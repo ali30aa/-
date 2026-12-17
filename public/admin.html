@@ -68,6 +68,7 @@
       <button type="button" data-section="merchants"><span data-icon="briefcase"></span><span class="lbl">حسابات التجار</span><span class="nav-count hidden" id="navPendingMerchant"></span></button>
       <button type="button" data-section="pricing"><span data-icon="settings"></span><span class="lbl">التسعير</span></button>
       <button type="button" data-section="payments"><span data-icon="card"></span><span class="lbl">الدفع وسوبر كي</span></button>
+      <button type="button" data-section="sms"><span data-icon="shield"></span><span class="lbl">رسائل التحقق OTP</span></button>
       <button type="button" data-section="coupons"><span data-icon="ticket"></span><span class="lbl">العروض الترويجية</span></button>
       <button type="button" data-section="actions"><span data-icon="list"></span><span class="lbl">سجل الإجراءات</span></button>
       <button type="button" data-section="tickets"><span data-icon="headset"></span><span class="lbl">تذاكر الدعم</span><span class="nav-count hidden" id="navOpenTickets"></span></button>
@@ -380,6 +381,61 @@
           <tbody id="paymentsTableBody"></tbody>
         </table></div>
         <div id="paymentsEmpty"></div>
+      </div>
+    </section>
+
+    <!-- رسائل التحقق OTP -->
+    <section id="secSms" class="admin-sec">
+      <div class="card">
+        <h3>التحقق برقم الهاتف OTP — Bulk SMS Iraq</h3>
+        <div id="smsStatus"></div>
+        <p class="muted small" style="line-height:1.8;margin:12px 0">
+          عند الإلزام يصل الزبون والسائق كود من ٦ أرقام عبر SMS أو واتساب قبل إنشاء
+          الحساب، ويُستخدم الكود نفسه لاستعادة كلمة السر. الكود يولّده المزود ولا يظهر
+          في التطبيق أو اللوحة أبداً. تحتاج حساباً عند Bulk SMS Iraq ومفتاح API واسم
+          مرسل (Sender ID) مسجلاً لديهم. حسابات التجار والسائقين التي تنشئها من اللوحة
+          مستثناة من الكود.
+        </p>
+        <div class="banner banner-warn" style="margin:0 0 14px"><span data-icon="alert"></span><div>
+          <b>الإلزام لا يبدأ إلا بعد إدخال مفتاح API واسم المرسل وتفعيله هنا.</b>
+          حتى ذلك يعمل التسجيل برقم الهاتف وكلمة السر كما هو دون كود، حتى لو فعّلت
+          خيار الإلزام وحده.
+        </div></div>
+        <form id="smsForm">
+          <div class="pricing-grid">
+            <div class="field"><label for="smsEnabled">إلزام كود التحقق عند التسجيل</label>
+              <select id="smsEnabled" class="input"><option value="false">غير ملزم</option><option value="true">ملزم للزبون والسائق</option></select></div>
+            <div class="field"><label for="smsChannel">قناة الإرسال</label>
+              <select id="smsChannel" class="input"><option value="sms">رسالة SMS</option><option value="whatsapp">واتساب</option></select></div>
+            <div class="field"><label for="smsFallback">بديل SMS عند فشل واتساب</label>
+              <select id="smsFallback" class="input"><option value="false">بدون بديل</option><option value="true">إرسال SMS بديلاً</option></select></div>
+            <div class="field"><label for="smsSenderId">اسم المرسل المسجل (Sender ID)</label>
+              <input id="smsSenderId" class="input ltr" type="text" autocomplete="off" placeholder="كما سجلته عند المزود"></div>
+            <div class="field"><label for="smsApiKey">مفتاح API</label>
+              <input id="smsApiKey" class="input ltr" type="password" autocomplete="new-password" placeholder="اتركه فارغاً للإبقاء على المحفوظ"></div>
+            <div class="field"><label for="smsBaseUrl">رابط المزود API</label>
+              <input id="smsBaseUrl" class="input ltr" type="url" dir="ltr" placeholder="https://api.bulksmsiraq.com/api"></div>
+          </div>
+          <p class="small muted" id="smsSecretsNote" style="margin-bottom:12px"></p>
+          <button id="btnSaveSms" class="btn btn-primary" type="submit" style="max-width:340px">حفظ إعدادات OTP</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>إرسال تجريبي ورصيد المزود</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          الإرسال التجريبي يرسل كود OTP حقيقياً عبر المزود إلى الرقم الذي تدخله
+          ويخصم من رصيدك لديهم، حتى لو لم تفعّل الإلزام بعد — للتأكد من المفتاح
+          واسم المرسل قبل الإلزام.
+        </p>
+        <div class="pricing-grid">
+          <div class="field"><label for="smsTestPhone">رقم الهاتف للتجربة</label>
+            <input id="smsTestPhone" class="input ltr" type="tel" inputmode="tel" placeholder="07xxxxxxxxx"></div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button id="btnSmsTest" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:22px">إرسال كود تجريبي</button>
+          <button id="btnSmsBalance" class="btn btn-outline btn-sm" type="button" style="min-height:50px;padding-inline:22px">عرض رصيد المزود</button>
+        </div>
+        <div id="smsTestResult" style="margin-top:14px"></div>
       </div>
     </section>
 

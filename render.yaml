@@ -28,3 +28,17 @@ services:
         sync: false
       - key: QI_GATEWAY_PUBLIC_KEY
         sync: false
+      # تحقق OTP عبر Bulk SMS Iraq — الإلزام يبدأ بعد ضبط المفتاح والمرسل والتفعيل.
+      # اتركها فارغة لإدارتها من لوحة التحكم ← رسائل التحقق OTP؛ أي قيمة هنا
+      # تتقدّم على إعدادات اللوحة (SMS_CHANNEL: sms أو whatsapp،
+      # SMS_BASE_URL الافتراضي https://api.bulksmsiraq.com/api).
+      - key: SMS_OTP_ENABLED
+        sync: false
+      - key: SMS_CHANNEL
+        sync: false
+      - key: SMS_BASE_URL
+        sync: false
+      - key: SMS_API_KEY
+        sync: false
+      - key: SMS_SENDER_ID
+        sync: false

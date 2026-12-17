@@ -59,6 +59,33 @@
         </div>
       </div>
       <button id="btnDLogin" class="btn btn-primary" type="submit">دخول</button>
+      <button id="btnForgotD" class="auth-link-btn hidden" type="button">نسيت كلمة السر؟</button>
+    </form>
+    <form id="formResetD" class="hidden" autocomplete="on">
+      <div id="dResetError" class="form-error" role="alert"></div>
+      <p class="small muted" style="line-height:1.7;margin-bottom:12px">استعادة كلمة السر بكود تحقق يصلك إلى رقم هاتفك المسجل.</p>
+      <div class="field">
+        <label for="dResetPhone">رقم الهاتف</label>
+        <div class="input-wrap"><span data-icon="phone"></span>
+          <input id="dResetPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xxxxxxxxx" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dResetPassword">كلمة السر الجديدة</label>
+        <div class="input-wrap"><span data-icon="key"></span>
+          <input id="dResetPassword" class="input" type="password" autocomplete="new-password" placeholder="٦ أحرف على الأقل" minlength="6" required>
+        </div>
+      </div>
+      <div id="dResetOtpBox" class="otp-box hidden">
+        <p id="dResetOtpNote" class="otp-note"></p>
+        <div class="field" style="margin:0">
+          <label for="dResetOtpCode">كود التحقق</label>
+          <input id="dResetOtpCode" class="input otp-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="------" maxlength="6">
+        </div>
+        <button id="btnDResetOtpResend" class="btn btn-ghost btn-sm otp-resend" type="button">إعادة إرسال الكود</button>
+      </div>
+      <button id="btnDReset" class="btn btn-primary" type="submit">إرسال كود التحقق</button>
+      <button id="btnDResetBack" class="auth-link-btn" type="button">رجوع لتسجيل الدخول</button>
     </form>
     <form id="formRegisterD" class="hidden" autocomplete="on">
       <div id="dRegError" class="form-error" role="alert"></div>
@@ -119,6 +146,15 @@
           <option value="plus">بلس VIP — واسعة وفاخرة</option>
           <option value="delivery">دلفري — توصيل طلبات فقط (للدراجات)</option>
         </select>
+      </div>
+      <p id="dRegOtpHint" class="small muted hidden" style="line-height:1.7;margin-bottom:12px"></p>
+      <div id="dRegOtpBox" class="otp-box hidden">
+        <p id="dRegOtpNote" class="otp-note"></p>
+        <div class="field" style="margin:0">
+          <label for="dRegOtpCode">كود التحقق</label>
+          <input id="dRegOtpCode" class="input otp-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="------" maxlength="6">
+        </div>
+        <button id="btnDRegOtpResend" class="btn btn-ghost btn-sm otp-resend" type="button">إعادة إرسال الكود</button>
       </div>
       <button id="btnDRegister" class="btn btn-primary" type="submit">إنشاء حساب السائق</button>
       <p class="small muted" style="text-align:center;margin-top:12px;line-height:1.7">

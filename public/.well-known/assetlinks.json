@@ -1,0 +1,26 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.wassalni.app",
+      "sha256_cert_fingerprints": ["28:DD:35:8F:7A:FA:3D:F1:16:F4:C6:82:7E:41:53:6D:B7:85:69:1C:33:E0:53:14:91:2C:7A:5E:E9:66:A3:46"]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.wassalni.driver",
+      "sha256_cert_fingerprints": ["28:DD:35:8F:7A:FA:3D:F1:16:F4:C6:82:7E:41:53:6D:B7:85:69:1C:33:E0:53:14:91:2C:7A:5E:E9:66:A3:46"]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.wassalni.merchant",
+      "sha256_cert_fingerprints": ["28:DD:35:8F:7A:FA:3D:F1:16:F4:C6:82:7E:41:53:6D:B7:85:69:1C:33:E0:53:14:91:2C:7A:5E:E9:66:A3:46"]
+    }
+  }
+]

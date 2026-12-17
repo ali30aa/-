@@ -113,6 +113,9 @@ async function main() {
       && health.storage === 'json' && health.persistent === false && health.dbReady === true);
     const config = await req('GET', '/api/config');
     check('config فيه pricing وcities وعروض مفعّلة فقط للرئيسية', Boolean(config.json.pricing && config.json.cities) && Array.isArray(config.json.coupons) && config.json.coupons.every((c) => c.active !== false));
+    check('config يعلن OTP غير مفعّل وغير ملزم قبل ضبط المزود',
+      config.json.otp && config.json.otp.enabled === false
+      && config.json.otp.configured === false && config.json.otp.required === false);
 
     const qEco = await req('POST', '/api/quote', { distanceKm: 1, durationMin: 3, category: 'economy' });
     check('اقتصادي: الحد الأدنى 2000', qEco.json.total === 2000, JSON.stringify(qEco.json));
@@ -716,7 +719,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v13', swJs.includes('taxi-iraq-v13'));
+    check('كاش Service Worker أصبح v14', swJs.includes('taxi-iraq-v14'));
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
@@ -1648,6 +1651,382 @@ async function main() {
   check('الخادم يرفض البدء بقاعدة دائمة غير متصلة بدل ضياع البيانات بصمت',
     badExit !== 'timeout' && badExit !== 0 && badLog.includes('DATABASE_URL'));
   fs.rmSync(tmp2, { recursive: true, force: true });
+
+  console.log('— تحقق OTP عبر مزود محاكاة محلي (Bulk SMS Iraq) —');
+  {
+    const http = require('http');
+    // مزود محاكاة بنفس حقول التوثيق الرسمي؛ الكود هنا يولّده «المزود»
+    // كما في الحقيقة، ولا يعرفه خادم التطبيق ولا يظهر في أي رد منه.
+    const mockOtp = { sends: [], verifies: 0, sessions: new Map(), seq: 0 };
+    const mockSms = http.createServer((rq, rs) => {
+      let raw = '';
+      rq.on('data', (c) => { raw += c; });
+      rq.on('end', () => {
+        const send = (code, obj) => { rs.writeHead(code, { 'Content-Type': 'application/json' }); rs.end(JSON.stringify(obj)); };
+        if (rq.headers.authorization !== 'Bearer sms-test-key') {
+          return send(401, { status: 'error', code: 1103 });
+        }
+        const body = raw ? JSON.parse(raw) : {};
+        if (rq.method === 'POST' && rq.url === '/api/v5/otp/send') {
+          if (!/^9647\d{9}$/.test(body.recipient || '')) return send(400, { status: 'error', code: 1216 });
+          if (body.sender_id !== 'Wassalni') return send(400, { status: 'error', code: 1106 });
+          if (body.channel !== 'whatsapp' && 'fallback' in body) return send(400, { status: 'error', code: 1218 });
+          mockOtp.seq++;
+          const id = 'mock-otp-' + mockOtp.seq;
+          mockOtp.sessions.set(id, { recipient: body.recipient, code: '123456', attempts: 0, expired: false, locked: false });
+          mockOtp.sends.push({ body, auth: rq.headers.authorization });
+          return send(200, { status: 'success', id });
+        }
+        if (rq.method === 'POST' && rq.url === '/api/v5/otp/verify') {
+          mockOtp.verifies++;
+          const sess = mockOtp.sessions.get(body.id);
+          if (!sess || sess.expired || sess.locked) return send(400, { status: 'error', code: 1507 });
+          if (sess.recipient !== body.recipient) return send(400, { status: 'error', code: 1511 });
+          if (sess.code !== body.code) {
+            sess.attempts++;
+            if (sess.attempts >= 5) sess.locked = true;
+            return send(400, { status: 'error', code: 1512 });
+          }
+          return send(200, { status: 'success' });
+        }
+        if (rq.method === 'POST' && rq.url === '/api/getbalance') {
+          return send(200, { status: 'success', balance: 54321 });
+        }
+        return send(404, { status: 'error', code: 404 });
+      });
+    });
+    await new Promise((r) => mockSms.listen(0, '127.0.0.1', r));
+    const mockSmsBase = `http://127.0.0.1:${mockSms.address().port}/api`;
+    const clearSmsEnv = {
+      SMS_API_KEY: '', SMS_SENDER_ID: '', SMS_CHANNEL: '',
+      SMS_OTP_ENABLED: '', SMS_BASE_URL: '',
+      SMS_OTP_RESEND_COOLDOWN_MS: '', SMS_OTP_SESSION_TTL_MS: '',
+    };
+    const tmpOtp = fs.mkdtempSync(path.join(os.tmpdir(), 'wassalni-otp-'));
+    const otpPort = port + 4;
+    const otpDb = path.join(tmpOtp, 'db.json');
+    const reqO = api(otpPort);
+    let otpSrv = startServer(otpPort, otpDb, clearSmsEnv);
+    try {
+      await waitHealth(otpPort);
+      const cfg0 = await reqO('GET', '/api/config');
+      check('OTP: config قبل الضبط enabled/configured/required كلها false',
+        cfg0.json.otp.enabled === false && cfg0.json.otp.configured === false && cfg0.json.otp.required === false);
+      const preReg = await reqO('POST', '/api/auth/register',
+        { role: 'passenger', name: 'قبل التحقق', phone: '07710000001', password: 'first-pass' });
+      check('OTP: التسجيل الحالي يعمل دون كود قبل ضبط المزود', preReg.status === 200 && Boolean(preReg.json.token));
+      const reqNoCfg = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000002', purpose: 'register' });
+      check('OTP: طلب كود قبل التفعيل يُرفض بصدق 409', reqNoCfg.status === 409);
+
+      const admO = await reqO('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+      const aTokO = admO.json.token;
+      const smsGet0 = await reqO('GET', '/api/admin/sms-settings', undefined, aTokO);
+      check('OTP: إعدادات الأدمن الافتراضية بلا مفتاح وبلا حقل apiKey',
+        smsGet0.status === 200 && smsGet0.json.sms.hasApiKey === false && !('apiKey' in smsGet0.json.sms));
+      const enableNoKey = await reqO('POST', '/api/admin/sms-settings', { enabled: true }, aTokO);
+      const cfg1 = await reqO('GET', '/api/config');
+      check('OTP: تفعيل الإلزام وحده دون مفتاح لا يفرض الكود بعد',
+        enableNoKey.json.sms.enabled === true && enableNoKey.json.sms.required === false
+        && cfg1.json.otp.required === false);
+      const smsSet = await reqO('POST', '/api/admin/sms-settings', {
+        enabled: true, apiKey: 'sms-test-key', senderId: 'Wassalni',
+        channel: 'sms', fallbackSms: false, baseUrl: mockSmsBase,
+      }, aTokO);
+      check('OTP: ضبط المفتاح والمرسل يفعّل الإلزام ولا يسرّب المفتاح في الرد',
+        smsSet.status === 200 && smsSet.json.sms.configured === true && smsSet.json.sms.required === true
+        && smsSet.json.sms.hasApiKey === true && !('apiKey' in smsSet.json.sms)
+        && !JSON.stringify(smsSet.json).includes('sms-test-key'));
+      const smsGet1 = await reqO('GET', '/api/admin/sms-settings', undefined, aTokO);
+      const ovO = await reqO('GET', '/api/admin/overview', undefined, aTokO);
+      check('OTP: لا ظهور لمفتاح API في GET الإعدادات ولا في overview',
+        !JSON.stringify(smsGet1.json).includes('sms-test-key')
+        && !JSON.stringify(ovO.json).includes('sms-test-key')
+        && ovO.json.smsSettings.required === true);
+      const cfg2 = await reqO('GET', '/api/config');
+      check('OTP: config يعلن الإلزام بعد الضبط والتفعيل',
+        cfg2.json.otp.enabled === true && cfg2.json.otp.configured === true && cfg2.json.otp.required === true);
+
+      const bypass = await reqO('POST', '/api/auth/register',
+        { role: 'passenger', name: 'متجاوز', phone: '07710000002', password: 'bypass-pass' });
+      const bypassLogin = await reqO('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000002', password: 'bypass-pass' });
+      check('OTP: لا يمكن تجاوز الإلزام بلا كود ولا يُنشأ حساب',
+        bypass.status === 400 && bypass.json.otpRequired === true && bypassLogin.status === 401);
+
+      const sendsBefore = mockOtp.sends.length;
+      const otpReq = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000002', purpose: 'register' });
+      const lastSend = mockOtp.sends[mockOtp.sends.length - 1];
+      check('OTP: إرسال الكود يعيد verificationId ومهلة إعادة والقناة دون الكود نفسه',
+        otpReq.status === 200 && Boolean(otpReq.json.verificationId)
+        && otpReq.json.resendAfterSec === 60 && otpReq.json.channel === 'sms'
+        && !('code' in otpReq.json) && !('otpCode' in otpReq.json));
+      check('OTP: جسم الإرسال للمزود مطابق للتوثيق (964 بلا +، sender_id، auto، ar، بلا fallback مع SMS)',
+        mockOtp.sends.length === sendsBefore + 1
+        && lastSend.body.recipient === '9647710000002'
+        && lastSend.body.sender_id === 'Wassalni' && lastSend.body.channel === 'sms'
+        && lastSend.body.message === 'auto' && lastSend.body.lang === 'ar'
+        && !('fallback' in lastSend.body)
+        && lastSend.auth === 'Bearer sms-test-key');
+      const earlyResend = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000002', purpose: 'register' });
+      check('OTP: إعادة الإرسال المبكرة مرفوضة 429 ولا تصل للمزود',
+        earlyResend.status === 429 && earlyResend.json.resendAfterSec > 0
+        && mockOtp.sends.length === sendsBefore + 1);
+
+      const wrongCode = await reqO('POST', '/api/auth/register', {
+        role: 'passenger', name: 'راكب موثق', phone: '07710000002', password: 'verified-pass',
+        verificationId: otpReq.json.verificationId, otpCode: '000000',
+      });
+      const wrongLogin = await reqO('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000002', password: 'verified-pass' });
+      check('OTP: كود خاطئ لا ينشئ حساباً', wrongCode.status === 400 && wrongLogin.status === 401);
+      const goodReg = await reqO('POST', '/api/auth/register', {
+        role: 'passenger', name: 'راكب موثق', phone: '07710000002', password: 'verified-pass',
+        verificationId: otpReq.json.verificationId, otpCode: '123456',
+      });
+      check('OTP: كود صحيح ينشئ الحساب ويعلّم الرقم موثقاً',
+        goodReg.status === 200 && Boolean(goodReg.json.token) && goodReg.json.user.phoneVerified === true);
+
+      const dupOtpReq = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000002', purpose: 'register' });
+      check('OTP: طلب كود تسجيل لرقم مسجل يُرفض دون إرسال',
+        dupOtpReq.status === 400 && mockOtp.sends.length === sendsBefore + 1);
+
+      const drvOtp = await reqO('POST', '/api/auth/otp/request',
+        { role: 'driver', phone: '07710000003', purpose: 'register' });
+      const drvReg = await reqO('POST', '/api/auth/register', {
+        role: 'driver', name: 'سائق موثق', phone: '07710000003', password: 'driver-pass',
+        vehicleType: 'car', car: 'سيدان', color: 'أبيض', city: 'بغداد', plate: 'بغداد 5', category: 'economy',
+        verificationId: drvOtp.json.verificationId, otpCode: '123456',
+      });
+      check('OTP: تسجيل السائق الذاتي بالكود الصحيح ينجح',
+        drvReg.status === 200 && drvReg.json.driver.phoneVerified === true);
+
+      const expOtp = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000004', purpose: 'register' });
+      for (const sess of mockOtp.sessions.values()) {
+        if (sess.recipient === '9647710000004') sess.expired = true;
+      }
+      const expReg = await reqO('POST', '/api/auth/register', {
+        role: 'passenger', name: 'منتهي', phone: '07710000004', password: 'expired-pass',
+        verificationId: expOtp.json.verificationId, otpCode: '123456',
+      });
+      const expLogin = await reqO('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000004', password: 'expired-pass' });
+      check('OTP: كود منتهٍ عند المزود (1507) لا ينشئ حساباً',
+        expReg.status === 400 && /انتهى/.test(expReg.json.error) && expLogin.status === 401);
+
+      const attOtp = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000005', purpose: 'register' });
+      let attStatuses = [];
+      for (let i = 0; i < 5; i++) {
+        const r = await reqO('POST', '/api/auth/register', {
+          role: 'passenger', name: 'محاولات', phone: '07710000005', password: 'attempts-pass',
+          verificationId: attOtp.json.verificationId, otpCode: '000000',
+        });
+        attStatuses.push(r.status);
+      }
+      const afterLock = await reqO('POST', '/api/auth/register', {
+        role: 'passenger', name: 'محاولات', phone: '07710000005', password: 'attempts-pass',
+        verificationId: attOtp.json.verificationId, otpCode: '123456',
+      });
+      const attLogin = await reqO('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000005', password: 'attempts-pass' });
+      check('OTP: حد المحاولات المحلي يقفل بعد 5 والكود الصحيح بعده مرفوض بلا حساب',
+        attStatuses.slice(0, 4).every((s) => s === 400) && attStatuses[4] === 429
+        && afterLock.status === 400 && attLogin.status === 401);
+
+      const admDriver = await reqO('POST', '/api/admin/drivers', {
+        name: 'سائق إدارة', phone: '07710000006', password: 'admin-driver-pass',
+        vehicleType: 'car', category: 'economy', car: 'سيدان', color: 'أسود', plate: 'بغداد 6', city: 'بغداد',
+      }, aTokO);
+      const admDriverLogin = await reqO('POST', '/api/auth/login',
+        { role: 'driver', phone: '07710000006', password: 'admin-driver-pass' });
+      check('OTP: سائق أنشأه الأدمن مستثنى من الكود ويدخل مباشرة',
+        admDriver.status === 200 && admDriverLogin.status === 200);
+      const admMerchant = await reqO('POST', '/api/admin/merchants',
+        { name: 'تاجر إدارة', phone: '07710000007', password: 'merchant-pass', sourceRefs: [] }, aTokO);
+      const admMerchantLogin = await reqO('POST', '/api/auth/login',
+        { role: 'merchant', phone: '07710000007', password: 'merchant-pass' });
+      check('OTP: تاجر أنشأه الأدمن مستثنى من الكود ويدخل مباشرة',
+        admMerchant.status === 200 && admMerchantLogin.status === 200);
+
+      const aLogin1 = await reqO('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000001', password: 'first-pass' });
+      const resetOtpReq = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000001', purpose: 'reset' });
+      const resetWrong = await reqO('POST', '/api/auth/reset-password', {
+        role: 'passenger', phone: '07710000001', newPassword: 'second-pass',
+        verificationId: resetOtpReq.json.verificationId, code: '000000',
+      });
+      const resetGood = await reqO('POST', '/api/auth/reset-password', {
+        role: 'passenger', phone: '07710000001', newPassword: 'second-pass',
+        verificationId: resetOtpReq.json.verificationId, code: '123456',
+      });
+      const meOldTok = await reqO('GET', '/api/me', undefined, aLogin1.json.token);
+      const loginOldPw = await reqO('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000001', password: 'first-pass' });
+      const loginNewPw = await reqO('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000001', password: 'second-pass' });
+      check('OTP: استعادة كلمة السر بالكود تنجح وتبطل الجلسات القديمة وكلمة السر السابقة',
+        resetOtpReq.status === 200 && resetWrong.status === 400 && resetGood.status === 200
+        && meOldTok.status === 401 && loginOldPw.status === 401 && loginNewPw.status === 200);
+      const sendsBeforeGhost = mockOtp.sends.length;
+      const ghostReset = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000055', purpose: 'reset' });
+      check('OTP: استعادة لرقم غير مسجل رسالة عامة دون إرسال',
+        ghostReset.status === 400 && mockOtp.sends.length === sendsBeforeGhost);
+
+      const smsTest = await reqO('POST', '/api/admin/sms-settings/test',
+        { phone: '07710000099' }, aTokO);
+      check('OTP: إرسال تجريبي من الأدمن يصل للمزود ويعرض الرصيد دون كود أو مفتاح',
+        smsTest.status === 200 && smsTest.json.balance === 54321
+        && mockOtp.sends.length === sendsBeforeGhost + 1
+        && !JSON.stringify(smsTest.json).includes('sms-test-key'));
+      const smsBalance = await reqO('GET', '/api/admin/sms-settings?balance=1', undefined, aTokO);
+      check('OTP: عرض رصيد المزود من إعدادات الأدمن',
+        smsBalance.status === 200 && smsBalance.json.balance === 54321);
+
+      // assetlinks: 404 صادق بلا ملف، و200 JSON عند وجوده
+      const alPath = path.join(__dirname, '..', 'public', '.well-known', 'assetlinks.json');
+      const alExisted = fs.existsSync(alPath);
+      if (!alExisted) {
+        const al404 = await fetch(`http://127.0.0.1:${otpPort}/.well-known/assetlinks.json`);
+        check('assetlinks: غياب الملف يعيد 404', al404.status === 404);
+        fs.mkdirSync(path.dirname(alPath), { recursive: true });
+        fs.writeFileSync(alPath, JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.example.test', sha256_cert_fingerprints: ['AA'] } }]));
+      }
+      try {
+        const al = await fetch(`http://127.0.0.1:${otpPort}/.well-known/assetlinks.json`);
+        const alJson = await al.json().catch(() => null);
+        check('assetlinks: وجود الملف يعيده application/json',
+          al.status === 200 && (al.headers.get('content-type') || '').includes('application/json')
+          && Array.isArray(alJson));
+      } finally {
+        if (!alExisted) {
+          fs.rmSync(alPath, { force: true });
+          try { fs.rmdirSync(path.dirname(alPath)); } catch { /* مجلد غير فارغ */ }
+        }
+      }
+
+      const [idxHtml, drvHtml, admHtml, appJsO, drvJsO, commonJsO, admJsO] = await Promise.all(
+        ['/', '/driver.html', '/admin.html', '/app.js', '/driver.js', '/common.js', '/admin.js']
+          .map(async (p) => (await fetch(`http://127.0.0.1:${otpPort}${p}`)).text()));
+      check('OTP: واجهة الزبون فيها كود التسجيل وإعادة الإرسال ونسيت كلمة السر والاستعادة',
+        idxHtml.includes('id="regOtpCode"') && idxHtml.includes('id="btnRegOtpResend"')
+        && idxHtml.includes('نسيت كلمة السر؟') && idxHtml.includes('id="formReset"')
+        && appJsO.includes('createOtpController') && appJsO.includes('/api/auth/reset-password'));
+      check('OTP: واجهة السائق فيها كود التسجيل وإعادة الإرسال ونسيت كلمة السر والاستعادة',
+        drvHtml.includes('id="dRegOtpCode"') && drvHtml.includes('id="btnDRegOtpResend"')
+        && drvHtml.includes('نسيت كلمة السر؟') && drvHtml.includes('id="formResetD"')
+        && drvJsO.includes('createOtpController') && drvJsO.includes('/api/auth/reset-password'));
+      check('OTP: المتحكم المشترك يطلب الكود ويعدّ تنازلياً لإعادة الإرسال',
+        commonJsO.includes('/api/auth/otp/request') && commonJsO.includes('إعادة إرسال الكود بعد'));
+      check('OTP: لوحة التحكم فيها قسم OTP والمفتاح كلمة سر والإرسال التجريبي والرصيد',
+        admHtml.includes('id="secSms"') && admHtml.includes('رسائل التحقق OTP')
+        && admHtml.includes('id="smsApiKey"') && admHtml.includes('type="password"')
+        && admHtml.includes('id="btnSmsTest"') && admHtml.includes('الإلزام لا يبدأ إلا بعد')
+        && admJsO.includes('/api/admin/sms-settings') && admJsO.includes('/api/admin/sms-settings/test'));
+
+      // ثبات الإعدادات والحسابات بعد إعادة التشغيل
+      await stopServer(otpSrv);
+      otpSrv = startServer(otpPort, otpDb, clearSmsEnv);
+      await waitHealth(otpPort);
+      const cfgAfterRestart = await reqO('GET', '/api/config');
+      const admO2 = await reqO('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+      const smsAfterRestart = await reqO('GET', '/api/admin/sms-settings', undefined, admO2.json.token);
+      const bLoginAfter = await reqO('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000002', password: 'verified-pass' });
+      check('OTP: الإعدادات (بالمفتاح على الخادم) والحساب الموثق يبقيان بعد إعادة التشغيل',
+        cfgAfterRestart.json.otp.required === true
+        && smsAfterRestart.json.sms.hasApiKey === true
+        && smsAfterRestart.json.sms.senderId === 'Wassalni'
+        && !JSON.stringify(smsAfterRestart.json).includes('sms-test-key')
+        && bLoginAfter.status === 200);
+      const aTokO2 = admO2.json.token;
+
+      await reqO('POST', '/api/admin/sms-settings', { senderId: 'WrongSender' }, aTokO2);
+      const badSenderTest = await reqO('POST', '/api/admin/sms-settings/test',
+        { phone: '07710000099' }, aTokO2);
+      check('OTP: مرسل غير مملوك (1106) يظهر للأدمن برسالة واضحة في التجربة',
+        badSenderTest.status === 502 && badSenderTest.json.providerCode === 1106);
+      await reqO('POST', '/api/admin/sms-settings',
+        { senderId: 'Wassalni', channel: 'whatsapp', fallbackSms: true }, aTokO2);
+      const waOtp = await reqO('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000008', purpose: 'register' });
+      const waSend = mockOtp.sends[mockOtp.sends.length - 1];
+      const waReg = await reqO('POST', '/api/auth/register', {
+        role: 'passenger', name: 'واتساب', phone: '07710000008', password: 'whatsapp-pass',
+        verificationId: waOtp.json.verificationId, otpCode: '123456',
+      });
+      check('OTP: قناة واتساب ترسل fallback=sms عند تفعيل البديل والتسجيل ينجح',
+        waOtp.status === 200 && waOtp.json.channel === 'whatsapp'
+        && waSend.body.channel === 'whatsapp' && waSend.body.fallback === 'sms'
+        && waReg.status === 200);
+      await stopServer(otpSrv);
+      otpSrv = null;
+    } finally {
+      if (otpSrv) await stopServer(otpSrv);
+    }
+
+    // تجاوزات البيئة + حد الساعة + انتهاء جلسة التحقق المحلية
+    const envPort = port + 5;
+    const envDb = path.join(tmpOtp, 'env-db.json');
+    const reqE = api(envPort);
+    let envSrv = startServer(envPort, envDb, {
+      ...clearSmsEnv,
+      SMS_OTP_ENABLED: 'true', SMS_API_KEY: 'sms-test-key', SMS_SENDER_ID: 'Wassalni',
+      SMS_CHANNEL: 'whatsapp', SMS_BASE_URL: mockSmsBase,
+      SMS_OTP_RESEND_COOLDOWN_MS: '60', SMS_OTP_SESSION_TTL_MS: '400',
+    });
+    try {
+      await waitHealth(envPort);
+      const cfgE = await reqE('GET', '/api/config');
+      check('OTP: متغيرات SMS_* تضبط الإلزام وقناة واتساب دون لوحة',
+        cfgE.json.otp.required === true && cfgE.json.otp.channel === 'whatsapp');
+      const admE = await reqE('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+      const smsE = await reqE('GET', '/api/admin/sms-settings', undefined, admE.json.token);
+      const smsEPost = await reqE('POST', '/api/admin/sms-settings',
+        { enabled: false, channel: 'sms' }, admE.json.token);
+      check('OTP: البيئة تتقدّم على اللوحة ولا يتسرب المفتاح',
+        smsE.json.sms.envManaged === true && smsE.json.sms.hasApiKey === true
+        && !JSON.stringify(smsE.json).includes('sms-test-key')
+        && smsEPost.json.sms.required === true && smsEPost.json.sms.channel === 'whatsapp');
+      let hourlyOk = true;
+      for (let i = 0; i < 5; i++) {
+        const r = await reqE('POST', '/api/auth/otp/request',
+          { role: 'passenger', phone: '07710000021', purpose: 'register' });
+        if (r.status !== 200) hourlyOk = false;
+        await sleep(80);
+      }
+      const waNoFallback = mockOtp.sends[mockOtp.sends.length - 1];
+      const sixth = await reqE('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000021', purpose: 'register' });
+      check('OTP: حد 5 أكواد/ساعة للرقم وواتساب بلا بديل ترسل fallback=none',
+        hourlyOk && sixth.status === 429
+        && waNoFallback.body.channel === 'whatsapp' && waNoFallback.body.fallback === 'none');
+      const ttlOtp = await reqE('POST', '/api/auth/otp/request',
+        { role: 'passenger', phone: '07710000022', purpose: 'register' });
+      await sleep(500);
+      const ttlReg = await reqE('POST', '/api/auth/register', {
+        role: 'passenger', name: 'جلسة منتهية', phone: '07710000022', password: 'ttl-pass-1',
+        verificationId: ttlOtp.json.verificationId, otpCode: '123456',
+      });
+      const ttlLogin = await reqE('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07710000022', password: 'ttl-pass-1' });
+      check('OTP: جلسة تحقق منتهية محلياً ترفض الكود الصحيح ولا تنشئ حساباً',
+        ttlOtp.status === 200 && ttlReg.status === 400 && /انتهت/.test(ttlReg.json.error)
+        && ttlLogin.status === 401);
+      await stopServer(envSrv);
+      envSrv = null;
+    } finally {
+      if (envSrv) await stopServer(envSrv);
+      mockSms.close();
+      fs.rmSync(tmpOtp, { recursive: true, force: true });
+    }
+  }
 
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);
   process.exit(failed ? 1 : 0);

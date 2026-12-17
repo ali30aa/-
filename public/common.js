@@ -789,6 +789,83 @@ window.Taxi = (() => {
       onerror="this.parentNode.classList.add('thumb-empty');this.remove()"></span>`;
   }
 
+  /* ---------- تحقق OTP برقم الهاتف (راكب/سائق) ----------
+   * الكود يولّده مزود الرسائل ويرسله SMS/واتساب؛ الواجهة تطلب الإرسال
+   * وتجمع الكود فقط، ولا تعرف أي كود مسبقاً ولا تعرضه. */
+  const otpChannelLabel = (channel) => (channel === 'whatsapp' ? 'واتساب' : 'رسالة SMS');
+  function createOtpController({ role, purpose, getPhone, box, codeInput, note, resendBtn, onError }) {
+    let verificationId = null;
+    let sentPhone = null;
+    let countdown = 0;
+    let timer = null;
+    function renderResend() {
+      if (!resendBtn) return;
+      resendBtn.disabled = countdown > 0;
+      resendBtn.textContent = countdown > 0
+        ? `إعادة إرسال الكود بعد ${fmtNum(countdown)} ثانية`
+        : 'إعادة إرسال الكود';
+    }
+    function startCountdown(sec) {
+      countdown = Math.max(0, Math.round(sec) || 0);
+      clearInterval(timer);
+      renderResend();
+      if (!countdown) return;
+      timer = setInterval(() => {
+        countdown--;
+        if (countdown <= 0) { countdown = 0; clearInterval(timer); }
+        renderResend();
+      }, 1000);
+    }
+    async function send() {
+      const phone = getPhone();
+      try {
+        const data = await api('/api/auth/otp/request', {
+          method: 'POST', body: { role, phone, purpose },
+        });
+        verificationId = data.verificationId;
+        sentPhone = phone;
+        if (box) box.classList.remove('hidden');
+        if (note) {
+          note.textContent = `أرسلنا كوداً من ٦ أرقام عبر ${otpChannelLabel(data.channel)} إلى ${phone}. أدخله هنا لإكمال العملية.`;
+        }
+        if (codeInput) { codeInput.value = ''; codeInput.focus(); }
+        startCountdown(data.resendAfterSec || 60);
+        return data;
+      } catch (e) {
+        if (e.data && e.data.resendAfterSec) startCountdown(e.data.resendAfterSec);
+        throw e;
+      }
+    }
+    function reset() {
+      verificationId = null;
+      sentPhone = null;
+      countdown = 0;
+      clearInterval(timer);
+      if (box) box.classList.add('hidden');
+      if (codeInput) codeInput.value = '';
+      renderResend();
+    }
+    if (resendBtn) {
+      resendBtn.addEventListener('click', async () => {
+        if (countdown > 0) return;
+        resendBtn.disabled = true;
+        try { await send(); toast('أُرسل كود جديد'); }
+        catch (e) { if (onError) onError(e); else toast(e.message); renderResend(); }
+      });
+    }
+    if (codeInput) {
+      codeInput.addEventListener('input', () => {
+        codeInput.value = codeInput.value.replace(/\D/g, '').slice(0, 6);
+      });
+    }
+    return {
+      send, reset,
+      hasCodeFor: (phone) => Boolean(verificationId && sentPhone === phone),
+      payload: () => ({ verificationId, otpCode: codeInput ? codeInput.value.trim() : '' }),
+      get verificationId() { return verificationId; },
+    };
+  }
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
@@ -801,5 +878,6 @@ window.Taxi = (() => {
     haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
+    createOtpController, otpChannelLabel,
   };
 })();

@@ -149,6 +149,11 @@ select.input{appearance:none}
 .tabs button{flex:1;min-height:46px;border-radius:12px;font-weight:800;font-size:15px;color:var(--muted);
   transition:background .2s,color .2s,box-shadow .2s}
 .tabs button.on{background:#fff;color:var(--brand-dark);box-shadow:0 3px 10px rgba(4,63,52,.12)}
+.auth-link-btn{display:block;margin:12px auto 0;color:var(--brand);font-weight:800;font-size:14.5px;padding:6px 10px}
+.otp-box{background:var(--brand-softer);border:1.5px solid var(--line-2);border-radius:17px;padding:14px;margin-bottom:14px}
+.otp-box .otp-note{font-size:13.5px;color:var(--ink-2);line-height:1.7;margin-bottom:10px}
+.otp-code-input{text-align:center;font-size:24px;font-weight:800;letter-spacing:10px;direction:ltr}
+.otp-resend{width:100%;margin-top:10px}
 
 /* ---------- الرئيسية: بحث سريع واختصارات ---------- */
 .where-to{display:flex;align-items:center;gap:12px;width:100%;text-align:start;background:#fbfdfc;

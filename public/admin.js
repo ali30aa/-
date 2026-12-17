@@ -14,7 +14,7 @@
   const TITLES = {
     overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
     passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'السوبر ماركت والمنتجات', merchants: 'حسابات التجار',
-    pricing: 'التسعير', payments: 'الدفع وسوبر كي', coupons: 'العروض الترويجية', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
+    pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
   const pill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.statusLabel(status)}</span>`;
@@ -118,6 +118,7 @@
     if (!S.pricingDirty) renderPricing();
     renderCoupons();
     renderPayments();
+    renderSms();
     renderTickets();
     renderNavCounts();
   }
@@ -1258,6 +1259,82 @@
     finally { btn.disabled = false; }
   }
 
+  /* ---------- رسائل التحقق OTP ---------- */
+  let smsDirty = false;
+  function renderSms() {
+    const cfg = S.data.smsSettings || {};
+    $('smsStatus').innerHTML = cfg.required
+      ? `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>كود التحقق ملزم الآن للزبون والسائق</b>القناة: ${cfg.channel === 'whatsapp' ? 'واتساب' + (cfg.fallbackSms ? ' مع بديل SMS' : '') : 'رسالة SMS'} — ولا يُنشأ حساب ذاتي دون كود صحيح، وتعمل استعادة كلمة السر بالكود.</div></div>`
+      : cfg.configured
+        ? `<div class="banner banner-warn" style="margin:0">${icon('clock')}<div><b>المزود مضبوط لكن الإلزام موقوف</b>التسجيل يعمل دون كود حالياً. فعّل الإلزام من النموذج بعد نجاح إرسال تجريبي.</div></div>`
+        : `<div class="banner banner-warn" style="margin:0">${icon('alert')}<div><b>OTP غير مضبوط بعد</b>أدخل مفتاح API واسم المرسل المسجل عند Bulk SMS Iraq. التسجيل يعمل دون كود حتى تضبطه وتفعّله.</div></div>`;
+    if (!smsDirty) {
+      $('smsEnabled').value = String(Boolean(cfg.enabled));
+      $('smsChannel').value = cfg.channel || 'sms';
+      $('smsFallback').value = String(Boolean(cfg.fallbackSms));
+      $('smsSenderId').value = cfg.senderId || '';
+      $('smsBaseUrl').value = cfg.baseUrl || 'https://api.bulksmsiraq.com/api';
+      $('smsSecretsNote').textContent =
+        `مفتاح API: ${cfg.hasApiKey ? 'محفوظ على الخادم ولا يظهر هنا' : 'غير مدخل'}`
+        + (cfg.envManaged ? ' • بعض القيم تأتي من متغيرات بيئة الخادم (SMS_*) وتتقدّم على هذه الإعدادات.' : '');
+    }
+    $('smsFallback').disabled = $('smsChannel').value !== 'whatsapp';
+  }
+  async function saveSms(ev) {
+    ev.preventDefault();
+    const btn = $('btnSaveSms'); btn.disabled = true;
+    try {
+      const body = {
+        enabled: $('smsEnabled').value === 'true',
+        channel: $('smsChannel').value,
+        fallbackSms: $('smsFallback').value === 'true',
+        senderId: $('smsSenderId').value.trim(),
+        baseUrl: $('smsBaseUrl').value.trim(),
+      };
+      if ($('smsApiKey').value) body.apiKey = $('smsApiKey').value;
+      const data = await api('/api/admin/sms-settings', { method: 'POST', body, token: S.token });
+      $('smsApiKey').value = '';
+      smsDirty = false;
+      if (S.data) S.data.smsSettings = data.sms;
+      renderSms();
+      toast(data.sms.required
+        ? 'كود التحقق صار ملزماً للزبون والسائق'
+        : 'حُفظت إعدادات OTP — الإلزام يبدأ بعد ضبط المفتاح والمرسل والتفعيل', 5200);
+      loadOverview();
+    } catch (e) { toast(e.message, 5600); }
+    finally { btn.disabled = false; }
+  }
+  function smsResultHtml(html, ok) {
+    $('smsTestResult').innerHTML = `<div class="banner ${ok ? 'banner-info' : 'banner-warn'}" style="margin:0">${icon(ok ? 'check' : 'alert')}<div>${html}</div></div>`;
+  }
+  async function testSms() {
+    const phone = $('smsTestPhone').value.replace(/[\s-]/g, '');
+    if (!/^07\d{9}$/.test(phone)) { toast('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07'); return; }
+    const btn = $('btnSmsTest'); btn.disabled = true;
+    try {
+      const data = await api('/api/admin/sms-settings/test', {
+        method: 'POST', body: { phone }, token: S.token,
+      });
+      smsResultHtml(`<b>أُرسل كود تجريبي حقيقي عبر ${data.channel === 'whatsapp' ? 'واتساب' : 'SMS'} إلى ${esc(phone)}</b>`
+        + (data.balance !== null && data.balance !== undefined
+          ? `رصيد المزود الحالي: ${esc(String(data.balance))}` : 'تعذّرت قراءة الرصيد من المزود.'), true);
+    } catch (e) {
+      smsResultHtml(`<b>فشل الإرسال التجريبي</b>${esc(e.message)}`, false);
+    } finally { btn.disabled = false; }
+  }
+  async function loadSmsBalance() {
+    const btn = $('btnSmsBalance'); btn.disabled = true;
+    try {
+      const data = await api('/api/admin/sms-settings?balance=1', { token: S.token });
+      if (data.balance !== null && data.balance !== undefined) {
+        smsResultHtml(`<b>رصيد المزود الحالي: ${esc(String(data.balance))}</b>`, true);
+      } else {
+        smsResultHtml(`<b>تعذّرت قراءة الرصيد</b>${esc(data.balanceError || 'المزود لم يعيد رصيداً')}`, false);
+      }
+    } catch (e) { smsResultHtml(`<b>تعذّرت قراءة الرصيد</b>${esc(e.message)}`, false); }
+    finally { btn.disabled = false; }
+  }
+
   /* ---------- تنقل وربط ---------- */
   function switchSection(name) {
     S.section = name;
@@ -1343,6 +1420,13 @@
     $('pricingForm').addEventListener('submit', savePricing);
     $('superQiForm').addEventListener('submit', saveSuperQi);
     $('superQiForm').addEventListener('input', () => { superQiDirty = true; });
+    $('smsForm').addEventListener('submit', saveSms);
+    $('smsForm').addEventListener('input', () => { smsDirty = true; renderSms(); });
+    $('smsChannel').addEventListener('change', () => {
+      $('smsFallback').disabled = $('smsChannel').value !== 'whatsapp';
+    });
+    $('btnSmsTest').addEventListener('click', testSms);
+    $('btnSmsBalance').addEventListener('click', loadSmsBalance);
     $('btnCreateCoupon').addEventListener('click', createCoupon);
     $('btnWalletCancel').addEventListener('click', () => $('walletModal').classList.remove('on'));
     $('walletModal').addEventListener('click', (e) => {

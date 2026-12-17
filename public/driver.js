@@ -10,6 +10,7 @@
     loc: null, watchId: null, lastEmit: 0, ride: null, offer: null, offerKind: 'ride',
     offerTimer: null, chatUnread: 0, markers: {}, earnings: null,
     order: null, orders: [], orderChatUnread: 0, chatCtx: 'ride',
+    otpRequired: false, otpChannel: 'sms',
   };
   const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
   function showStage(id) {
@@ -158,6 +159,49 @@
     loadDriverOrders(true);
     locateOnce();
   }
+  /* تحقق OTP: يظهر فقط عندما يعلن الخادم إلزامه (مفعّل + مزود مضبوط) */
+  function showFormError(id, msg) {
+    const el = $(id);
+    el.textContent = msg;
+    el.classList.add('on');
+  }
+  const regOtp = T.createOtpController({
+    role: 'driver', purpose: 'register',
+    getPhone: () => $('dRegPhone').value.replace(/[\s-]/g, ''),
+    box: $('dRegOtpBox'), codeInput: $('dRegOtpCode'), note: $('dRegOtpNote'),
+    resendBtn: $('btnDRegOtpResend'),
+    onError: (e) => showFormError('dRegError', e.message),
+  });
+  const resetOtp = T.createOtpController({
+    role: 'driver', purpose: 'reset',
+    getPhone: () => $('dResetPhone').value.replace(/[\s-]/g, ''),
+    box: $('dResetOtpBox'), codeInput: $('dResetOtpCode'), note: $('dResetOtpNote'),
+    resendBtn: $('btnDResetOtpResend'),
+    onError: (e) => showFormError('dResetError', e.message),
+  });
+  function updateOtpUi() {
+    $('btnForgotD').classList.toggle('hidden', !S.otpRequired);
+    const hint = $('dRegOtpHint');
+    hint.classList.toggle('hidden', !S.otpRequired);
+    if (S.otpRequired) {
+      hint.textContent = `لحماية حسابك سنرسل كود تحقق من ٦ أرقام عبر ${T.otpChannelLabel(S.otpChannel)} إلى رقم هاتفك قبل إنشاء الحساب.`;
+    }
+    const phone = $('dRegPhone').value.replace(/[\s-]/g, '');
+    $('btnDRegister').textContent = !S.otpRequired ? 'إنشاء حساب السائق'
+      : regOtp.hasCodeFor(phone) ? 'تأكيد الكود وإنشاء الحساب' : 'إرسال كود التحقق';
+    const resetPhone = $('dResetPhone').value.replace(/[\s-]/g, '');
+    $('btnDReset').textContent = resetOtp.hasCodeFor(resetPhone)
+      ? 'تأكيد الكود وتغيير كلمة السر' : 'إرسال كود التحقق';
+  }
+  async function loadOtpConfig() {
+    try {
+      const data = await api('/api/config');
+      const cfg = data.config || data;
+      S.otpRequired = Boolean(cfg.otp && cfg.otp.required);
+      S.otpChannel = (cfg.otp && cfg.otp.channel) || 'sms';
+      updateOtpUi();
+    } catch { /* عند فشل الإعدادات يبقى التسجيل الحالي، والخادم يفرض OTP إن فُعّل */ }
+  }
   async function authSubmit(kind, ev) {
     ev.preventDefault();
     const isLogin = kind === 'login';
@@ -167,13 +211,25 @@
     const phone = $(isLogin ? 'dLoginPhone' : 'dRegPhone').value.replace(/[\s-]/g, '');
     const password = $(isLogin ? 'dLoginPassword' : 'dRegPassword').value;
     if (!/^07\d{9}$/.test(phone)) {
-      errEl.textContent = 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً';
-      errEl.classList.add('on'); return;
+      showFormError(errEl.id, 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً');
+      return;
+    }
+    if (!isLogin && !$('dRegName').value.trim()) { showFormError('dRegError', 'أدخل اسمك'); return; }
+    if (!isLogin && password.length < 6) { showFormError('dRegError', 'كلمة السر قصيرة، يجب أن تكون 6 أحرف على الأقل'); return; }
+    if (!isLogin && S.otpRequired && regOtp.hasCodeFor(phone)
+      && !/^\d{6}$/.test(regOtp.payload().otpCode)) {
+      showFormError('dRegError', 'أدخل كود التحقق من ٦ أرقام الذي وصلك');
+      $('dRegOtpCode').focus(); return;
     }
     btn.disabled = true;
     const old = btn.innerHTML;
     btn.innerHTML = '<span class="spinner"></span> لحظة…';
     try {
+      if (!isLogin && S.otpRequired && !regOtp.hasCodeFor(phone)) {
+        await regOtp.send();
+        toast('أرسلنا كود التحقق إلى رقم هاتفك');
+        return;
+      }
       const body = isLogin
         ? { role: 'driver', phone, password }
         : {
@@ -182,10 +238,12 @@
           car: $('dRegCar').value.trim(), color: $('dRegColor').value.trim(),
           city: $('dRegCity').value.trim(), plate: $('dRegPlate').value.trim(),
           category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegCategory').value,
+          ...(regOtp.hasCodeFor(phone) ? regOtp.payload() : {}),
         };
       const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
       S.token = data.token;
       S.sessionExpiresAt = data.sessionExpiresAt || null;
+      regOtp.reset();
       applyDriver(data.driver || data.user || {});
       saveSession();
       toast(isLogin ? 'أهلاً بعودتك' : 'تم إنشاء حسابك — أكمل مستنداتك لتبدأ العمل');
@@ -194,9 +252,61 @@
         setTimeout(() => openPanel('مستنداتي', PANELS.documents), 600);
       }
     } catch (e) {
-      errEl.textContent = e.message;
-      errEl.classList.add('on');
-    } finally { btn.disabled = false; btn.innerHTML = old; }
+      if (!isLogin && e.data && e.data.otpRequired && !regOtp.hasCodeFor(phone)) {
+        S.otpRequired = true;
+        try {
+          await regOtp.send();
+          showFormError('dRegError', 'أرسلنا كود تحقق إلى رقم هاتفك، أدخله ثم أكّد إنشاء الحساب');
+        } catch (e2) { showFormError('dRegError', e2.message); }
+      } else {
+        showFormError(errEl.id, e.message);
+      }
+    } finally { btn.disabled = false; btn.innerHTML = old; updateOtpUi(); }
+  }
+  function openReset() {
+    $('formLoginD').classList.add('hidden');
+    $('formRegisterD').classList.add('hidden');
+    $('formResetD').classList.remove('hidden');
+    $('tabLoginD').classList.add('on');
+    $('tabRegisterD').classList.remove('on');
+    if (!$('dResetPhone').value) $('dResetPhone').value = $('dLoginPhone').value;
+    updateOtpUi();
+  }
+  async function resetSubmit(ev) {
+    ev.preventDefault();
+    const errEl = $('dResetError');
+    errEl.classList.remove('on');
+    const phone = $('dResetPhone').value.replace(/[\s-]/g, '');
+    const newPassword = $('dResetPassword').value;
+    if (!/^07\d{9}$/.test(phone)) { showFormError('dResetError', 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً'); return; }
+    if (newPassword.length < 6) { showFormError('dResetError', 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل'); return; }
+    if (resetOtp.hasCodeFor(phone) && !/^\d{6}$/.test(resetOtp.payload().otpCode)) {
+      showFormError('dResetError', 'أدخل كود التحقق من ٦ أرقام الذي وصلك');
+      $('dResetOtpCode').focus(); return;
+    }
+    const btn = $('btnDReset');
+    btn.disabled = true;
+    const old = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner"></span> لحظة…';
+    try {
+      if (!resetOtp.hasCodeFor(phone)) {
+        await resetOtp.send();
+        toast('أرسلنا كود التحقق إلى رقم هاتفك');
+        return;
+      }
+      await api('/api/auth/reset-password', {
+        method: 'POST',
+        body: { role: 'driver', phone, newPassword, code: resetOtp.payload().otpCode, verificationId: resetOtp.verificationId },
+      });
+      resetOtp.reset();
+      $('dResetPassword').value = '';
+      $('dLoginPhone').value = phone;
+      $('dLoginPassword').value = '';
+      switchTab(true);
+      toast('غُيّرت كلمة السر بنجاح، سجّل الدخول بها الآن');
+    } catch (e) {
+      showFormError('dResetError', e.message);
+    } finally { btn.disabled = false; btn.innerHTML = old; updateOtpUi(); }
   }
   async function logout(callServer = true) {
     if (S.online) setOnline(false);
@@ -907,12 +1017,24 @@
     $('tabRegisterD').classList.toggle('on', !login);
     $('formLoginD').classList.toggle('hidden', !login);
     $('formRegisterD').classList.toggle('hidden', login);
+    $('formResetD').classList.add('hidden');
   }
   function bind() {
     $('tabLoginD').addEventListener('click', () => switchTab(true));
     $('tabRegisterD').addEventListener('click', () => switchTab(false));
     $('formLoginD').addEventListener('submit', (e) => authSubmit('login', e));
     $('formRegisterD').addEventListener('submit', (e) => authSubmit('register', e));
+    $('btnForgotD').addEventListener('click', openReset);
+    $('btnDResetBack').addEventListener('click', () => switchTab(true));
+    $('formResetD').addEventListener('submit', resetSubmit);
+    $('dRegPhone').addEventListener('input', () => {
+      if (!regOtp.hasCodeFor($('dRegPhone').value.replace(/[\s-]/g, ''))) regOtp.reset();
+      updateOtpUi();
+    });
+    $('dResetPhone').addEventListener('input', () => {
+      if (!resetOtp.hasCodeFor($('dResetPhone').value.replace(/[\s-]/g, ''))) resetOtp.reset();
+      updateOtpUi();
+    });
     $('btnMenuD').addEventListener('click', () => { if (S.driver) openDrawer(); else toast('سجّل دخولك أولاً'); });
     $('drawerOverlayD').addEventListener('click', closeDrawer);
     $('btnLogoutD').addEventListener('click', () => logout());
@@ -968,6 +1090,7 @@
   async function init() {
     initMap();
     bind();
+    loadOtpConfig();
     const saved = session.get('driver');
     if (saved && saved.token) {
       S.token = saved.token;

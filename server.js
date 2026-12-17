@@ -9,8 +9,10 @@
  * أو بتعديل من الإدارة مع سبب، وكل تغيير يُسجَّل في transactions.
  * الإدارة: ADMIN_USER / ADMIN_PASS من متغيرات البيئة، وكل نقاطها بمصادقة.
  *
- * نقاط تكامل مستقبلية (غير مفعّلة، لا تُحاكى): مزود SMS للتحقق من الرقم،
- * وبوابة دفع إلكتروني لشحن المحفظة. حتى تُربط، لا يوجد شحن ولا تحقق برقم.
+ * التحقق من الرقم OTP عبر Bulk SMS Iraq (SMS/واتساب) اختياري الإلزام:
+ * لا يُفرض إلا بعد إدخال الإدارة مفتاح API واسم مرسل مسجل وتفعيله،
+ * وقبل ذلك يعمل التسجيل برقم + كلمة سر كما هو. الكود يولّده المزود
+ * ولا يمرّ بالخادم ولا يظهر في أي واجهة أو سجل أبداً.
  *
  * الحفظ: PostgreSQL دائمة عبر DATABASE_URL (Neon مثلاً) إن ضُبطت،
  * وإلا ملف JSON محلي للتطوير فقط — قرص Render المجاني مؤقت ويُمسح
@@ -101,12 +103,19 @@ function defaultSuperQiSettings() {
     publicBaseUrl: '', merchantName: 'وصلني',
   };
 }
+function defaultSmsSettings() {
+  return {
+    enabled: false, apiKey: '', channel: 'sms', fallbackSms: false,
+    senderId: '', baseUrl: 'https://api.bulksmsiraq.com/api',
+  };
+}
 function emptyDb() {
   return {
     users: [], drivers: [], rides: [], coupons: [], tickets: [], transactions: [],
     restaurants: [], stores: [], orders: [], adminActions: [], revokedTokens: {},
     merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
+    smsSettings: defaultSmsSettings(),
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -194,6 +203,10 @@ function normalizeDb(db) {
   }
   if (!db.paymentSettings || typeof db.paymentSettings !== 'object') db.paymentSettings = {};
   db.paymentSettings.superqi = { ...defaultSuperQiSettings(), ...(db.paymentSettings.superqi || {}) };
+  db.smsSettings = { ...defaultSmsSettings(), ...(db.smsSettings || {}) };
+  if (!['sms', 'whatsapp'].includes(db.smsSettings.channel)) db.smsSettings.channel = 'sms';
+  db.smsSettings.enabled = Boolean(db.smsSettings.enabled);
+  db.smsSettings.fallbackSms = Boolean(db.smsSettings.fallbackSms);
   if (!db.merchantSettings || typeof db.merchantSettings !== 'object') db.merchantSettings = {};
   if (!(Number(db.merchantSettings.approvalTimeoutMin) > 0)) {
     db.merchantSettings.approvalTimeoutMin = DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN;
@@ -519,6 +532,7 @@ function requireAuth(roles) {
 function passengerView(u) {
   return {
     id: u.id, name: u.name, phone: u.phone, wallet: u.wallet || 0,
+    phoneVerified: Boolean(u.phoneVerifiedAt),
     favorites: u.favorites || [], banned: Boolean(u.banned),
     banReason: u.banReason != null ? u.banReason : null, createdAt: u.createdAt,
   };
@@ -555,6 +569,7 @@ function driverView(d) {
   return {
     id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, category: d.category,
     vehicleType: d.vehicleType || 'car', color: d.color || '', city: d.city || '',
+    phoneVerified: Boolean(d.phoneVerifiedAt),
     createdByAdmin: Boolean(d.createdByAdmin),
     banned: Boolean(d.banned), banReason: d.banReason != null ? d.banReason : null,
     rating: d.rating != null ? d.rating : null, ratingsCount: d.ratingsCount || 0,
@@ -887,6 +902,7 @@ function verifySuperQiWebhook(payload, signature) {
 
 /* ---------- HTTP ---------- */
 const app = express();
+app.set('trust proxy', 1); // خلف بروكسي Render: req.ip هو IP الزبون الحقيقي لحدود المعدل
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*', methods: ['GET', 'POST'] }, maxHttpBufferSize: 1e6 });
 /* ---------- رفع صور من الاستوديو ----------
@@ -946,6 +962,16 @@ try {
     res.type('image/png').set('Cache-Control', 'public, max-age=604800').send(Buffer.from(data, 'base64'));
   });
 } catch { /* الأيقونات تُولّد لاحقاً */ }
+/* تحقق روابط أندرويد (TWA): express.static يتجاهل dotfiles افتراضياً،
+ * فنقرأ الملف صراحة إن وُجد، وإلا 404 صادق بلا محتوى مخترع. */
+app.get('/.well-known/assetlinks.json', (_req, res) => {
+  try {
+    const raw = fs.readFileSync(path.join(__dirname, 'public', '.well-known', 'assetlinks.json'), 'utf8');
+    res.type('application/json').set('Cache-Control', 'public, max-age=3600').send(raw);
+  } catch {
+    res.status(404).json({ error: 'assetlinks.json غير موجود' });
+  }
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/healthz', (_req, res) => res.json({
@@ -963,6 +989,7 @@ app.get('/api/config', (_req, res) => res.json({
   pricing: db.pricing, cities: CITIES,
   coupons: db.coupons.filter((c) => c.active !== false),
   payments: { superqi: { enabled: superQiEnabled() } },
+  otp: otpPublicStatus(),
 }));
 
 function findCoupon(code) {
@@ -995,6 +1022,295 @@ const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
 const CATEGORIES = ['economy', 'super', 'plus']; // فئات مشاوير الأفراد (سيارات فقط)
 const VEHICLE_TYPES = ['car', 'motorbike'];
 
+/* ---------- تحقق OTP عبر Bulk SMS Iraq ----------
+ * التوثيق الرسمي: https://bulksmsiraq.com/docs/
+ * POST {base}/v5/otp/send {recipient: 9647XXXXXXXXX, sender_id, channel,
+ *   fallback (واتساب فقط), message:'auto', lang:'ar'} -> {status:'success', id}
+ * POST {base}/v5/otp/verify {recipient, id, code} -> {status:'success'}
+ * الكود (6 أرقام) يولّده المزود ويرسله؛ لا يعرفه الخادم ولا يسجّله أبداً.
+ * الإلزام يبدأ فقط عند enabled + apiKey + senderId؛ قبلها التسجيل كما هو.
+ * جلسات التحقق وحدود المعدل بالذاكرة: إعادة تشغيل الخادم أثناء انتظار
+ * الكود تعني طلب كود جديد، وهذا مقبول وصادق. */
+const OTP_RESEND_COOLDOWN_MS = Number(process.env.SMS_OTP_RESEND_COOLDOWN_MS) || 60000;
+const OTP_MAX_PER_PHONE_HOUR = 5;
+const OTP_MAX_PER_IP_HOUR = 30;
+const OTP_MAX_ATTEMPTS = 5;
+const otpSessions = new Map(); // verificationId -> {providerId, phone, role, purpose, channel, expiresAt, attempts, verifying}
+const otpSentByPhone = new Map(); // phone -> [timestamps]
+const otpRequestsByIp = new Map(); // ip -> [timestamps]
+// تنظيف دوري حتى لا تنمو خرائط المعدل والجلسات المنتهية بلا حد
+setInterval(() => {
+  const now = Date.now();
+  for (const [vid, sess] of otpSessions) if (sess.expiresAt <= now) otpSessions.delete(vid);
+  for (const map of [otpSentByPhone, otpRequestsByIp]) {
+    for (const [key, arr] of map) {
+      const kept = arr.filter((t) => now - t < 3600000);
+      if (kept.length) map.set(key, kept); else map.delete(key);
+    }
+  }
+}, 600000).unref();
+
+function smsSettings() {
+  const saved = db.smsSettings || {};
+  const out = { ...defaultSmsSettings(), ...saved };
+  const env = {
+    enabled: process.env.SMS_OTP_ENABLED ? process.env.SMS_OTP_ENABLED === 'true' : undefined,
+    apiKey: process.env.SMS_API_KEY || undefined,
+    senderId: process.env.SMS_SENDER_ID || undefined,
+    channel: process.env.SMS_CHANNEL || undefined,
+    baseUrl: process.env.SMS_BASE_URL || undefined,
+  };
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && v !== '') out[k] = v;
+  if (!['sms', 'whatsapp'].includes(out.channel)) out.channel = 'sms';
+  out.enabled = Boolean(out.enabled);
+  out.fallbackSms = Boolean(out.fallbackSms);
+  return out;
+}
+function smsConfigured(s = smsSettings()) {
+  return Boolean(s.apiKey && s.senderId && s.baseUrl);
+}
+function otpRequired() {
+  const s = smsSettings();
+  return Boolean(s.enabled && smsConfigured(s));
+}
+function otpPublicStatus() {
+  const s = smsSettings();
+  const configured = smsConfigured(s);
+  return {
+    enabled: Boolean(s.enabled), configured,
+    required: Boolean(s.enabled && configured), channel: s.channel,
+  };
+}
+/** عرض آمن للإدارة: المفتاح لا يخرج أبداً، فقط hasApiKey. */
+function smsSettingsView() {
+  const s = smsSettings();
+  const configured = smsConfigured(s);
+  return {
+    enabled: Boolean(s.enabled), configured, required: Boolean(s.enabled && configured),
+    hasApiKey: Boolean(s.apiKey), channel: s.channel, fallbackSms: Boolean(s.fallbackSms),
+    senderId: s.senderId || '', baseUrl: s.baseUrl || '',
+    envManaged: Boolean(process.env.SMS_API_KEY || process.env.SMS_SENDER_ID
+      || process.env.SMS_CHANNEL || process.env.SMS_OTP_ENABLED || process.env.SMS_BASE_URL),
+  };
+}
+const smsRecipient = (phone) => '964' + String(phone).replace(/^0/, '');
+function providerErrorCode(data) {
+  if (!data || typeof data !== 'object') return null;
+  const raw = data.code ?? data.error_code ?? data.errorCode
+    ?? (data.error && typeof data.error === 'object' ? data.error.code : undefined);
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+const PROVIDER_ERROR_AR = {
+  1103: 'مفتاح API غير صحيح عند مزود الرسائل',
+  1106: 'اسم المرسل غير مملوك لحساب مزود الرسائل أو غير مسجل',
+  1216: 'رقم الهاتف العراقي غير صالح عند مزود الرسائل',
+  1218: 'إعداد قناة الإرسال/البديل غير صالح عند مزود الرسائل',
+  1512: 'كود التحقق غير صحيح',
+  1507: 'انتهى كود التحقق أو قُفل بعد محاولات خاطئة',
+  1511: 'الكود لا يطابق رقم الهاتف هذا',
+};
+async function smsProviderRequest(pathname, body) {
+  const s = smsSettings();
+  if (!smsConfigured(s)) {
+    const e = new Error('مزود رسائل التحقق غير مضبوط بمفتاح API واسم مرسل');
+    e.providerCode = null; e.notConfigured = true; throw e;
+  }
+  const url = String(s.baseUrl).replace(/\/+$/, '') + pathname;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  let data = {};
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + s.apiKey,
+      },
+      body: JSON.stringify(body || {}),
+      signal: controller.signal,
+    });
+    data = await res.json().catch(() => ({}));
+    if (!res.ok || (data && data.status && data.status !== 'success')) {
+      const code = providerErrorCode(data);
+      const e = new Error(PROVIDER_ERROR_AR[code] || 'رفض مزود الرسائل الطلب');
+      e.providerCode = code; e.providerStatus = res.status; throw e;
+    }
+    return data;
+  } catch (e) {
+    if (e.providerCode !== undefined) throw e;
+    const wrapped = new Error('تعذّر الاتصال بمزود رسائل التحقق');
+    wrapped.providerCode = null; wrapped.network = true; throw wrapped;
+  } finally { clearTimeout(timer); }
+}
+async function sendOtpViaProvider(phone) {
+  const s = smsSettings();
+  const body = {
+    recipient: smsRecipient(phone),
+    sender_id: s.senderId,
+    channel: s.channel,
+    message: 'auto',
+    lang: 'ar',
+  };
+  // fallback مع واتساب فقط؛ إرساله مع SMS خطأ 1218 عند المزود
+  if (s.channel === 'whatsapp') body.fallback = s.fallbackSms ? 'sms' : 'none';
+  const data = await smsProviderRequest('/v5/otp/send', body);
+  const providerId = data.id ?? (data.data && data.data.id) ?? data.otp_id ?? data.message_id;
+  if (!providerId) {
+    const e = new Error('مزود الرسائل لم يعيد معرّف التحقق');
+    e.providerCode = null; throw e;
+  }
+  return { providerId: String(providerId), channel: s.channel };
+}
+async function fetchSmsBalance() {
+  const data = await smsProviderRequest('/getbalance', {});
+  const raw = data.balance ?? (data.data && data.data.balance)
+    ?? data.credit ?? (data.data && data.data.credit) ?? null;
+  const num = raw === null ? null : Number(raw);
+  return Number.isFinite(num) ? num : raw;
+}
+function pruneTimestamps(map, key, windowMs, now) {
+  const arr = (map.get(key) || []).filter((t) => now - t < windowMs);
+  if (arr.length) map.set(key, arr); else map.delete(key);
+  return arr;
+}
+function otpSessionTtlMs(channel) {
+  const override = Number(process.env.SMS_OTP_SESSION_TTL_MS);
+  if (override > 0) return override;
+  return channel === 'whatsapp' ? 5 * 60000 : 10 * 60000;
+}
+function accountCollection(role) { return role === 'driver' ? db.drivers : db.users; }
+
+/** تحقق جلسة OTP عند المزود. يعيد {ok:true} أو {status, error, ...} بلا إنشاء أي شيء. */
+async function verifyOtpSession({ verificationId, code, phone, role, purpose }) {
+  const cleanCode = String(code || '').trim();
+  if (!verificationId || !cleanCode) {
+    return { status: 400, error: 'أدخل كود التحقق الذي وصلك لإكمال العملية', otpRequired: true };
+  }
+  const sess = otpSessions.get(String(verificationId));
+  if (!sess) {
+    return { status: 400, error: 'انتهت جلسة التحقق أو أنها غير صالحة، اطلب كوداً جديداً' };
+  }
+  if (sess.expiresAt <= Date.now()) {
+    otpSessions.delete(String(verificationId));
+    return { status: 400, error: 'انتهت صلاحية الكود، اطلب كوداً جديداً' };
+  }
+  if (sess.attempts >= OTP_MAX_ATTEMPTS) {
+    otpSessions.delete(String(verificationId));
+    return { status: 429, error: 'قُفل التحقق بعد محاولات خاطئة كثيرة، اطلب كوداً جديداً' };
+  }
+  if (sess.phone !== phone || sess.role !== role || sess.purpose !== purpose) {
+    sess.attempts++;
+    return { status: 400, error: 'جلسة التحقق لا تطابق هذا الرقم، اطلب كوداً جديداً' };
+  }
+  if (!/^\d{6}$/.test(cleanCode)) {
+    sess.attempts++;
+    return { status: 400, error: 'كود التحقق يجب أن يكون 6 أرقام' };
+  }
+  if (sess.verifying) return { status: 409, error: 'جارٍ التحقق من الكود، انتظر لحظة' };
+  sess.verifying = true;
+  sess.attempts++;
+  try {
+    await smsProviderRequest('/v5/otp/verify', {
+      recipient: smsRecipient(phone), id: sess.providerId, code: cleanCode,
+    });
+    otpSessions.delete(String(verificationId));
+    return { ok: true };
+  } catch (e) {
+    sess.verifying = false;
+    if (e.providerCode === 1512) {
+      if (sess.attempts >= OTP_MAX_ATTEMPTS) {
+        otpSessions.delete(String(verificationId));
+        return { status: 429, error: 'قُفل التحقق بعد محاولات خاطئة كثيرة، اطلب كوداً جديداً' };
+      }
+      return {
+        status: 400, error: 'كود التحقق غير صحيح، تأكد منه وحاول مجدداً',
+        attemptsLeft: OTP_MAX_ATTEMPTS - sess.attempts,
+      };
+    }
+    if (e.providerCode === 1507) {
+      otpSessions.delete(String(verificationId));
+      return { status: 400, error: 'انتهى الكود أو قُفل، اطلب كوداً جديداً' };
+    }
+    if (e.providerCode === 1511) {
+      otpSessions.delete(String(verificationId));
+      return { status: 400, error: 'الكود لا يطابق رقم الهاتف هذا، اطلب كوداً جديداً' };
+    }
+    // خطأ شبكة/إعداد عند المزود لا يحرق محاولة المستخدم
+    sess.attempts = Math.max(0, sess.attempts - 1);
+    console.error('otp verify provider error', e.providerCode || 'network');
+    return { status: 502, error: 'تعذّر التحقق من الكود الآن، حاول بعد لحظات' };
+  }
+}
+
+app.post('/api/auth/otp/request', async (req, res) => {
+  const b = req.body || {};
+  const role = b.role;
+  const purpose = b.purpose;
+  if (!['passenger', 'driver'].includes(role)) return res.status(400).json({ error: 'حدّد نوع الحساب: راكب أو سائق' });
+  if (!['register', 'reset'].includes(purpose)) return res.status(400).json({ error: 'حدّد غرض التحقق: إنشاء حساب أو استعادة كلمة السر' });
+  const phone = cleanPhone(b.phone);
+  if (!PHONE_RE.test(phone)) return res.status(400).json({ error: 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً' });
+  if (!otpRequired()) {
+    return res.status(409).json({ error: 'التحقق برقم الهاتف غير مفعّل حالياً', otp: otpPublicStatus() });
+  }
+  const now = Date.now();
+  const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+  const ipHits = pruneTimestamps(otpRequestsByIp, ip, 3600000, now);
+  if (ipHits.length >= OTP_MAX_PER_IP_HOUR) {
+    return res.status(429).json({ error: 'طلبات تحقق كثيرة من هذا الاتصال، حاول بعد ساعة' });
+  }
+  ipHits.push(now); otpRequestsByIp.set(ip, ipHits);
+
+  const account = accountCollection(role).find((a) => a.phone === phone);
+  if (account && account.banned) return res.status(403).json({ error: BAN_MSG });
+  if (purpose === 'register' && account && account.passHash) {
+    return res.status(400).json({ error: 'هذا الرقم مسجل مسبقاً، سجّل الدخول أو استعد كلمة السر' });
+  }
+  if (purpose === 'reset' && (!account || !account.passHash)) {
+    // رسالة عامة دون تأكيد وجود الحساب من عدمه
+    return res.status(400).json({ error: 'تعذّر إرسال الكود إلى هذا الرقم، تأكد من الرقم أو أنشئ حساباً جديداً' });
+  }
+  const sent = pruneTimestamps(otpSentByPhone, phone, 3600000, now);
+  const lastSent = sent.length ? sent[sent.length - 1] : 0;
+  if (lastSent && now - lastSent < OTP_RESEND_COOLDOWN_MS) {
+    const resendAfterSec = Math.ceil((OTP_RESEND_COOLDOWN_MS - (now - lastSent)) / 1000);
+    return res.status(429).json({
+      error: `انتظر ${resendAfterSec} ثانية قبل طلب كود جديد`, resendAfterSec,
+    });
+  }
+  if (sent.length >= OTP_MAX_PER_PHONE_HOUR) {
+    return res.status(429).json({ error: 'وصلت إلى حد أكواد التحقق لهذا الرقم، حاول بعد ساعة' });
+  }
+  let sentOtp;
+  try {
+    sentOtp = await sendOtpViaProvider(phone);
+  } catch (e) {
+    console.error('otp send provider error', e.providerCode || 'network');
+    if (e.providerCode === 1216) {
+      return res.status(400).json({ error: 'رقم الهاتف غير صالح لاستقبال كود التحقق' });
+    }
+    return res.status(502).json({ error: 'تعذّر إرسال كود التحقق حالياً، حاول بعد لحظات' });
+  }
+  sent.push(Date.now()); otpSentByPhone.set(phone, sent);
+  // كود جديد يلغي أي جلسة سابقة لنفس الرقم والدور والغرض
+  for (const [vid, sess] of otpSessions) {
+    if (sess.phone === phone && sess.role === role && sess.purpose === purpose) otpSessions.delete(vid);
+  }
+  const verificationId = crypto.randomBytes(18).toString('hex');
+  const ttlMs = otpSessionTtlMs(sentOtp.channel);
+  otpSessions.set(verificationId, {
+    providerId: sentOtp.providerId, phone, role, purpose,
+    channel: sentOtp.channel, expiresAt: Date.now() + ttlMs,
+    attempts: 0, verifying: false, createdAt: Date.now(),
+  });
+  res.json({
+    ok: true, verificationId, channel: sentOtp.channel,
+    resendAfterSec: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
+    expiresInSec: Math.floor(ttlMs / 1000),
+  });
+});
+
 app.post('/api/auth/register', async (req, res) => {
   const b = req.body || {};
   const role = b.role;
@@ -1012,10 +1328,26 @@ app.post('/api/auth/register', async (req, res) => {
   if (account && account.passHash) {
     return res.status(400).json({ error: 'هذا الرقم مسجل مسبقاً، سجّل الدخول بدلاً من إنشاء حساب' });
   }
+  // OTP إلزامي فقط عند تفعيله وضبط المزود؛ فشله لا ينشئ أي حساب
+  let phoneVerifiedAt = null;
+  if (otpRequired()) {
+    const verdict = await verifyOtpSession({
+      verificationId: b.verificationId, code: b.otpCode ?? b.code,
+      phone, role, purpose: 'register',
+    });
+    if (!verdict.ok) {
+      return res.status(verdict.status).json({
+        error: verdict.error, otpRequired: true,
+        ...(verdict.attemptsLeft !== undefined ? { attemptsLeft: verdict.attemptsLeft } : {}),
+      });
+    }
+    phoneVerifiedAt = Date.now();
+  }
   const { salt, passHash } = hashPassword(password);
   if (account) {
     // حساب حقيقي من النسخة القديمة بلا كلمة سر: تعيينها الآن يكمل الحساب
     account.name = name; account.salt = salt; account.passHash = passHash;
+    if (phoneVerifiedAt) account.phoneVerifiedAt = phoneVerifiedAt;
     if (role === 'driver') {
       if (b.car) account.car = String(b.car).slice(0, 60);
       if (b.plate) account.plate = String(b.plate).slice(0, 20);
@@ -1027,13 +1359,14 @@ app.post('/api/auth/register', async (req, res) => {
   } else if (role === 'passenger') {
     account = {
       id: id('u'), name, phone, salt, passHash, wallet: 0, favorites: [],
+      phoneVerifiedAt,
       banned: false, banReason: null, bannedAt: null, bannedBy: null, createdAt: Date.now(),
     };
     db.users.push(account);
   } else {
     const vehicleType = VEHICLE_TYPES.includes(b.vehicleType) ? b.vehicleType : 'car';
     account = {
-      id: id('d'), name, phone, salt, passHash,
+      id: id('d'), name, phone, salt, passHash, phoneVerifiedAt,
       car: String(b.car || '').slice(0, 60), plate: String(b.plate || '').slice(0, 20),
       color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
       vehicleType, createdByAdmin: false,
@@ -1059,6 +1392,49 @@ app.post('/api/auth/register', async (req, res) => {
   setSessionCookie(req, res, role, t);
   if (role === 'driver') return res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, driver: driverView(account) });
   res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, user: passengerView(account) });
+});
+
+/* استعادة كلمة السر بكود OTP — راكب/سائق فقط (التاجر ينشئه الأدمن) */
+app.post('/api/auth/reset-password', async (req, res) => {
+  const b = req.body || {};
+  const role = b.role;
+  if (!['passenger', 'driver'].includes(role)) return res.status(400).json({ error: 'حدّد نوع الحساب: راكب أو سائق' });
+  const phone = cleanPhone(b.phone);
+  if (!PHONE_RE.test(phone)) return res.status(400).json({ error: 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً' });
+  const newPassword = String(b.newPassword || '');
+  if (newPassword.length < 6) return res.status(400).json({ error: 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل' });
+  if (!otpRequired()) {
+    return res.status(409).json({ error: 'استعادة كلمة السر بالكود غير مفعّلة حالياً، تواصل مع الإدارة' });
+  }
+  const account = accountCollection(role).find((a) => a.phone === phone);
+  if (account && account.banned) return res.status(403).json({ error: BAN_MSG });
+  if (!account || !account.passHash) {
+    return res.status(400).json({ error: 'تعذّر إتمام الاستعادة لهذا الرقم، تأكد من الرقم أو أنشئ حساباً جديداً' });
+  }
+  const verdict = await verifyOtpSession({
+    verificationId: b.verificationId, code: b.code ?? b.otpCode,
+    phone, role, purpose: 'reset',
+  });
+  if (!verdict.ok) {
+    return res.status(verdict.status).json({
+      error: verdict.error, otpRequired: true,
+      ...(verdict.attemptsLeft !== undefined ? { attemptsLeft: verdict.attemptsLeft } : {}),
+    });
+  }
+  const { salt, passHash } = hashPassword(newPassword);
+  account.salt = salt; account.passHash = passHash;
+  account.phoneVerifiedAt = Date.now();
+  // إبطال كل الجلسات القديمة للحساب وفصل سوكيتاته فوراً
+  for (const [t, sess] of Object.entries(db.sessions)) {
+    if (sess.kind === role && sess.id === account.id) delete db.sessions[t];
+  }
+  try { await persistNow(); } catch (e) {
+    console.error('persist reset-password failed', e.message);
+    return res.status(503).json({ error: 'تعذّر حفظ كلمة السر الآن، حاول بعد لحظات' });
+  }
+  disconnectAccount(role, account.id, 'auth:error', { error: 'غُيّرت كلمة سر حسابك، سجّل الدخول مجدداً', status: 401 });
+  broadcastAdmin();
+  res.json({ ok: true });
 });
 
 app.post('/api/auth/login', async (req, res) => {
@@ -1759,6 +2135,7 @@ function overview() {
     merchantSettings: { approvalTimeoutMin: db.merchantSettings.approvalTimeoutMin },
     payments: [...db.payments].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(paymentView),
     paymentSettings: { superqi: superQiSettingsView() },
+    smsSettings: smsSettingsView(),
   };
 }
 app.get('/api/admin/overview', (req, res) => res.json({
@@ -1800,6 +2177,73 @@ app.post('/api/admin/payment-settings', (req, res) => {
   db.paymentSettings.superqi = next;
   saveDb(); broadcastAdmin();
   res.json({ ok: true, superqi: superQiSettingsView() });
+});
+/* إعدادات رسائل التحقق OTP (Bulk SMS Iraq) — المفتاح سر لا يُعاد أبداً */
+app.get('/api/admin/sms-settings', async (req, res) => {
+  const out = { ok: true, sms: smsSettingsView() };
+  if (req.query.balance === '1') {
+    try { out.balance = await fetchSmsBalance(); }
+    catch (e) {
+      out.balance = null;
+      out.balanceError = e.message;
+      if (e.providerCode) out.providerCode = e.providerCode;
+    }
+  }
+  res.json(out);
+});
+app.post('/api/admin/sms-settings', async (req, res) => {
+  const b = req.body || {};
+  const cur = { ...defaultSmsSettings(), ...(db.smsSettings || {}) };
+  const next = { ...cur };
+  if (b.enabled !== undefined) next.enabled = Boolean(b.enabled);
+  if (b.channel !== undefined) {
+    if (!['sms', 'whatsapp'].includes(b.channel)) {
+      return res.status(400).json({ error: 'قناة التحقق يجب أن تكون sms أو whatsapp' });
+    }
+    next.channel = b.channel;
+  }
+  if (b.fallbackSms !== undefined) next.fallbackSms = Boolean(b.fallbackSms);
+  if (b.senderId !== undefined) next.senderId = String(b.senderId || '').trim().slice(0, 40);
+  if (b.baseUrl !== undefined) next.baseUrl = String(b.baseUrl || '').trim().slice(0, 300);
+  if (b.apiKey) next.apiKey = String(b.apiKey).trim().slice(0, 300);
+  if (b.clearApiKey) next.apiKey = '';
+  if (next.baseUrl) {
+    let parsed;
+    try { parsed = new URL(next.baseUrl); } catch { return res.status(400).json({ error: 'رابط مزود الرسائل غير صالح' }); }
+    const local = ['localhost', '127.0.0.1'].includes(parsed.hostname);
+    if (parsed.protocol !== 'https:' && !local) {
+      return res.status(400).json({ error: 'رابط مزود الرسائل يجب أن يكون HTTPS' });
+    }
+  }
+  // التفعيل قبل الضبط مسموح: الإلزام يبدأ فقط بعد إدخال المفتاح والمرسل
+  db.smsSettings = next;
+  try { await persistNow(); } catch (e) {
+    console.error('persist sms-settings failed', e.message);
+    return res.status(503).json({ error: 'تعذّر حفظ الإعدادات الآن، حاول بعد لحظات' });
+  }
+  broadcastAdmin();
+  res.json({ ok: true, sms: smsSettingsView() });
+});
+app.post('/api/admin/sms-settings/test', async (req, res) => {
+  const phone = cleanPhone((req.body || {}).phone);
+  if (!PHONE_RE.test(phone)) {
+    return res.status(400).json({ error: 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً' });
+  }
+  if (!smsConfigured()) {
+    return res.status(409).json({ error: 'أدخل مفتاح API واسم المرسل أولاً ثم جرّب الإرسال' });
+  }
+  try {
+    const sent = await sendOtpViaProvider(phone);
+    let balance = null;
+    try { balance = await fetchSmsBalance(); } catch { /* الرصيد اختياري */ }
+    res.json({ ok: true, channel: sent.channel, balance, sms: smsSettingsView() });
+  } catch (e) {
+    console.error('otp admin test provider error', e.providerCode || 'network');
+    res.status(502).json({
+      error: 'فشل الإرسال التجريبي: ' + e.message,
+      ...(e.providerCode ? { providerCode: e.providerCode } : {}),
+    });
+  }
 });
 app.get('/api/admin/payments', (_req, res) => res.json({
   ok: true,

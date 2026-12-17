@@ -144,6 +144,33 @@
         </div>
       </div>
       <button id="btnLogin" class="btn btn-primary" type="submit">دخول</button>
+      <button id="btnForgot" class="auth-link-btn hidden" type="button">نسيت كلمة السر؟</button>
+    </form>
+    <form id="formReset" class="hidden" autocomplete="on">
+      <div id="resetError" class="form-error" role="alert"></div>
+      <p class="small muted" style="line-height:1.7;margin-bottom:12px">استعادة كلمة السر بكود تحقق يصلك إلى رقم هاتفك المسجل.</p>
+      <div class="field">
+        <label for="resetPhone">رقم الهاتف</label>
+        <div class="input-wrap"><span data-icon="phone"></span>
+          <input id="resetPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xxxxxxxxx" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="resetPassword">كلمة السر الجديدة</label>
+        <div class="input-wrap"><span data-icon="key"></span>
+          <input id="resetPassword" class="input" type="password" autocomplete="new-password" placeholder="٦ أحرف على الأقل" minlength="6" required>
+        </div>
+      </div>
+      <div id="resetOtpBox" class="otp-box hidden">
+        <p id="resetOtpNote" class="otp-note"></p>
+        <div class="field" style="margin:0">
+          <label for="resetOtpCode">كود التحقق</label>
+          <input id="resetOtpCode" class="input otp-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="------" maxlength="6">
+        </div>
+        <button id="btnResetOtpResend" class="btn btn-ghost btn-sm otp-resend" type="button">إعادة إرسال الكود</button>
+      </div>
+      <button id="btnReset" class="btn btn-primary" type="submit">إرسال كود التحقق</button>
+      <button id="btnResetBack" class="auth-link-btn" type="button">رجوع لتسجيل الدخول</button>
     </form>
     <form id="formRegister" class="hidden" autocomplete="on">
       <div id="regError" class="form-error" role="alert"></div>
@@ -164,6 +191,15 @@
         <div class="input-wrap"><span data-icon="key"></span>
           <input id="regPassword" class="input" type="password" autocomplete="new-password" placeholder="٦ أحرف على الأقل" minlength="6" required>
         </div>
+      </div>
+      <p id="regOtpHint" class="small muted hidden" style="line-height:1.7;margin-bottom:12px"></p>
+      <div id="regOtpBox" class="otp-box hidden">
+        <p id="regOtpNote" class="otp-note"></p>
+        <div class="field" style="margin:0">
+          <label for="regOtpCode">كود التحقق</label>
+          <input id="regOtpCode" class="input otp-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="------" maxlength="6">
+        </div>
+        <button id="btnRegOtpResend" class="btn btn-ghost btn-sm otp-resend" type="button">إعادة إرسال الكود</button>
       </div>
       <button id="btnRegister" class="btn btn-primary" type="submit">إنشاء الحساب</button>
       <p class="small muted" style="text-align:center;margin-top:12px">بإنشاء الحساب أنت توافق على استخدام رقم هاتفك للتواصل بخصوص رحلاتك.</p>
@@ -455,6 +491,7 @@
     <button class="drawer-item" data-panel="support" type="button"><span data-icon="headset"></span>الدعم<span class="chev" data-icon="back"></span></button>
     <button id="btnInstall" class="drawer-item hidden" type="button"><span data-icon="install"></span>تثبيت التطبيق على الهاتف<span class="chev" data-icon="back"></span></button>
     <a class="drawer-item" href="/driver.html"><span data-icon="wheel"></span>تطبيق السائق<span class="chev" data-icon="back"></span></a>
+    <a class="drawer-item" href="/privacy.html"><span data-icon="shield"></span>سياسة الخصوصية<span class="chev" data-icon="back"></span></a>
     <button id="btnLogout" class="drawer-item danger" type="button"><span data-icon="logout"></span>تسجيل الخروج</button>
   </nav>
   <div class="drawer-foot">وصلني — مشاوير وتوصيل داخل العراق</div>
