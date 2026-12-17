@@ -34,6 +34,8 @@ const ADMIN_PASS = process.env.ADMIN_PASS || 'admin123';
 const OFFER_TIMEOUT_MS = Number(process.env.OFFER_TIMEOUT_MS) || 20000; // عرض على سائق التطبيق مفتوح عنده
 const OFFER_TIMEOUT_CLOSED_MS = Number(process.env.OFFER_TIMEOUT_CLOSED_MS) || 45000; // عرض على سائق أغلق التطبيق ويصله إشعار دفع
 const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS) || 180000; // مهلة البحث عن سائق
+const REOFFER_COOLDOWN_MS = Number(process.env.REOFFER_COOLDOWN_MS) || 12000; // إعادة العرض على نفس السائق بعد فوات المهلة
+const REJECT_COOLDOWN_MS = Number(process.env.REJECT_COOLDOWN_MS) || 45000; // إعادة العرض بعد رفض صريح
 const SESSION_TTL_MS = { passenger: 180 * 86400000, driver: 180 * 86400000, merchant: 180 * 86400000, admin: 30 * 86400000 };
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(path.dirname(DB_PATH), 'uploads');
 const DATABASE_URL = process.env.DATABASE_URL || '';
@@ -651,8 +653,33 @@ function driverEarnings(driverId) {
     daily,
   };
 }
+/* جاهزية السائق لاستقبال الطلبات وأسباب المنع — تُعرض له وللإدارة بدل الصمت */
+function driverReadiness(d) {
+  const blockers = [];
+  if (d.banned) blockers.push('محظور من الإدارة');
+  if (d.suspended) blockers.push('موقوف من الإدارة');
+  if (!d.documents || d.documents.status !== 'approved') blockers.push('المستندات غير معتمدة');
+  if (d.status !== 'online') blockers.push('غير متصل — اضغط «ابدأ العمل»');
+  if (driverBusy(d)) blockers.push('مشغول بمشوار أو طلب نشط');
+  const socketOpen = typeof socketsOf === 'function' && socketsOf('driver', d.id).length > 0;
+  const push = hasPushSub('driver', d.id);
+  if (d.status === 'online' && !socketOpen && !push) blockers.push('التطبيق مغلق بلا إشعارات دفع مفعّلة');
+  if (d.status === 'online' && !socketOpen && push
+    && !(typeof d.lastSeenAt === 'number' && Date.now() - d.lastSeenAt < 12 * 3600000)) {
+    blockers.push('انتهت مهلة 12 ساعة منذ إغلاق التطبيق — افتحه واضغط «ابدأ العمل»');
+  }
+  const locationAgeMs = typeof d.locationAt === 'number' ? Date.now() - d.locationAt : null;
+  return {
+    canReceive: blockers.length === 0,
+    blockers,
+    socketOpen, pushEnabled: push,
+    locationAt: d.locationAt || null, locationAgeMs,
+    locationStale: d.lat == null || d.lng == null || locationAgeMs == null || locationAgeMs > 10 * 60000,
+  };
+}
 function driverView(d) {
   const e = driverEarnings(d.id);
+  const readiness = driverReadiness(d);
   return {
     id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, category: d.category,
     vehicleType: d.vehicleType || 'car', color: d.color || '', city: d.city || '',
@@ -663,6 +690,9 @@ function driverView(d) {
     wallet: d.wallet || 0, status: d.status, suspended: Boolean(d.suspended),
     lat: d.lat != null ? d.lat : null, lng: d.lng != null ? d.lng : null,
     documents: d.documents, earningsToday: e.today, earningsWeek: e.week, createdAt: d.createdAt,
+    canReceive: readiness.canReceive, receiveBlockers: readiness.blockers,
+    socketOpen: readiness.socketOpen, pushEnabled: readiness.pushEnabled,
+    locationAt: readiness.locationAt, locationStale: readiness.locationStale,
   };
 }
 function merchantSourceRefs(m) {
@@ -2395,7 +2425,8 @@ function overview() {
     daily,
     drivers: db.drivers.map(driverView),
     rides: [...db.rides].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100)
-      .map((r) => publicRide(r, { role: 'admin' })),
+      .map((r) => ({ ...publicRide(r, { role: 'admin' }),
+        ...(r.status === 'searching' ? { dispatch: dispatchReport(r, 'ride') } : {}) })),
     passengers: db.users.map((u) => ({ ...passengerView(u), rides: db.rides.filter((r) => r.passengerId === u.id).length })),
     pricing: db.pricing,
     coupons: db.coupons,
@@ -2403,7 +2434,9 @@ function overview() {
     transactions: [...db.transactions].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
     restaurants: db.restaurants,
     stores: db.stores,
-    orders: [...db.orders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map((o) => publicOrder(o, { role: 'admin' })),
+    orders: [...db.orders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100)
+      .map((o) => ({ ...publicOrder(o, { role: 'admin' }),
+        ...(o.status === 'ready' && !o.driverId ? { dispatch: dispatchReport(o, 'order') } : {}) })),
     adminActions: [...db.adminActions].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
     merchants: db.merchants.map(merchantView),
     merchantSettings: { approvalTimeoutMin: db.merchantSettings.approvalTimeoutMin },
@@ -3141,7 +3174,7 @@ function broadcastNearby() {
 }
 
 function publicRide(r, viewer = { role: 'admin' }) {
-  const { triedDrivers, offeredTo, pushStage, ...rest } = r;
+  const { triedDrivers, triedAt, offeredTo, pushStage, ...rest } = r;
   if (!(viewer.role === 'driver' && offeredTo === viewer.id)) {
     rest.offerExpiresAt = null; rest.offerTimeoutMs = null;
   }
@@ -3274,7 +3307,7 @@ function setOrderStatus(o, status, note) {
   refreshOrderEta(o);
 }
 function publicOrder(o, viewer = { role: 'admin' }) {
-  const { triedDrivers, offeredTo, stockRestored, pushStage, pushNotifiedMerchant, ...rest } = o;
+  const { triedDrivers, triedAt, offeredTo, stockRestored, pushStage, pushNotifiedMerchant, ...rest } = o;
   if (!(viewer.role === 'driver' && offeredTo === viewer.id)) {
     rest.offerExpiresAt = null; rest.offerTimeoutMs = null;
   }
@@ -3493,7 +3526,43 @@ function clearOffer(entity) {
   entity.offerTimeoutMs = null;
   entity.offerExpiresAt = null;
 }
+/* من فاتته المهلة أو رفض لا يُستبعد نهائياً: فترة تهدئة ثم يُعاد العرض،
+   وإلا ضاع الطلب إن كان هو السائق الوحيد المتاح. */
+function markTried(entity, driverId, cooldownMs) {
+  if (!Array.isArray(entity.triedDrivers)) entity.triedDrivers = [];
+  if (!entity.triedDrivers.includes(driverId)) entity.triedDrivers.push(driverId);
+  if (!entity.triedAt || typeof entity.triedAt !== 'object') entity.triedAt = {};
+  entity.triedAt[driverId] = { at: Date.now(), cooldownMs };
+}
+function triedRecently(entity, driverId) {
+  const t = entity.triedAt && entity.triedAt[driverId];
+  if (!t) return Array.isArray(entity.triedDrivers) && entity.triedDrivers.includes(driverId);
+  return Date.now() - t.at < (t.cooldownMs || REOFFER_COOLDOWN_MS);
+}
 const CATEGORY_RANK = { economy: 1, super: 2, plus: 3 };
+/* لماذا لا يصل هذا الطلب لأحد؟ أسباب الاستبعاد لكل سائق، للإدارة */
+function dispatchReport(entity, kind) {
+  const reasons = {};
+  let candidates = 0;
+  const bump = (k) => { reasons[k] = (reasons[k] || 0) + 1; };
+  for (const d of db.drivers) {
+    if (d.banned || d.suspended) { bump('محظور/موقوف'); continue; }
+    if (!d.documents || d.documents.status !== 'approved') { bump('مستندات غير معتمدة'); continue; }
+    if (d.status !== 'online') { bump('غير متصل'); continue; }
+    if (kind === 'ride' && (d.vehicleType || 'car') !== 'car') { bump('دراجة (دلفري فقط)'); continue; }
+    if (kind === 'order' && (d.vehicleType || 'car') !== 'motorbike') { bump('سيارة (المشاوير فقط)'); continue; }
+    if (kind === 'ride' && (CATEGORY_RANK[d.category] || 1) < (CATEGORY_RANK[entity.category] || 1)) { bump('فئة أقل من الطلب'); continue; }
+    if (!driverReachable(d)) { bump('مغلق التطبيق بلا إشعارات/انتهت 12 ساعة'); continue; }
+    const target = kind === 'ride' ? entity.from
+      : (entity.sourceLat != null ? { lat: entity.sourceLat, lng: entity.sourceLng } : null);
+    const limit = kind === 'ride' && (entity.intercity || entity.distanceKm > 60) ? 75 : 30;
+    if (target && d.lat != null && d.lng != null && haversineKm(d, target) > limit) { bump('أبعد من نطاق البحث'); continue; }
+    if (driverBusy(d)) { bump('مشغول'); continue; }
+    if (triedRecently(entity, d.id)) { bump('بانتظار إعادة العرض'); continue; }
+    candidates++;
+  }
+  return { candidates, excluded: reasons, offeredTo: entity.offeredTo || null };
+}
 function eligibleDrivers(r) {
   // مشاوير الأفراد لسيارات التكسي فقط؛ الدراجات للدلفري فقط
   // فئة السائق يجب أن تغطي فئة الطلب (بلس يخدم الكل، اقتصادية لا يخدم بلس)
@@ -3506,7 +3575,7 @@ function eligibleDrivers(r) {
       && d.documents && d.documents.status === 'approved'
       && driverReachable(d)
       && (d.lat == null || d.lng == null || haversineKm(d, r.from) <= pickupLimitKm)
-      && !r.triedDrivers.includes(d.id)
+      && !triedRecently(r, d.id)
       && !db.orders.some((x) => x.status === 'ready' && x.offeredTo === d.id)
       && !driverBusy(d))
     .sort((a, b) => {
@@ -3518,10 +3587,23 @@ function eligibleDrivers(r) {
       return distA - distB;
     });
 }
+function scheduleReoffer(entity, kind) {
+  const timers = kind === 'ride' ? offerTimers : orderOfferTimers;
+  const now = Date.now();
+  const waits = Object.values(entity.triedAt || {})
+    .map((t) => (t.at + (t.cooldownMs || REOFFER_COOLDOWN_MS)) - now)
+    .filter((w) => w > 0);
+  if (!waits.length) return;
+  clearTimer(timers, entity.id);
+  timers.set(entity.id, setTimeout(() => {
+    timers.delete(entity.id);
+    if (kind === 'ride') offerNext(entity); else offerNextOrder(entity);
+  }, Math.min(...waits) + 50));
+}
 function offerNext(r) {
   if (r.status !== 'searching') return;
   const candidates = eligibleDrivers(r);
-  if (!candidates.length) { r.offeredTo = null; saveDb(); return; }
+  if (!candidates.length) { r.offeredTo = null; saveDb(); scheduleReoffer(r, 'ride'); return; }
   const d = candidates[0];
   const timeoutMs = stampOffer(r, d);
   saveDb();
@@ -3541,7 +3623,7 @@ function offerNext(r) {
   offerTimers.set(r.id, setTimeout(() => {
     offerTimers.delete(r.id);
     if (r.status === 'searching' && r.offeredTo === d.id) {
-      r.triedDrivers.push(d.id); // لم يرد خلال المهلة: التالي
+      markTried(r, d.id, REOFFER_COOLDOWN_MS); // لم يرد خلال المهلة: التالي، ثم إعادة عرض بعد التهدئة
       clearOffer(r);
       offerNext(r);
     }
@@ -3563,7 +3645,7 @@ function startSearch(r, keepTried) {
   r.status = 'searching';
   r.etaMin = null;
   r.searchStartedAt = Date.now();
-  if (!keepTried) r.triedDrivers = [];
+  if (!keepTried) { r.triedDrivers = []; r.triedAt = {}; }
   r.offeredTo = null;
   saveDb(); pushRide(r);
   clearTimer(deadlineTimers, r.id);
@@ -3588,7 +3670,7 @@ function eligibleOrderDrivers(o) {
       && driverReachable(d)
       && (d.lat == null || d.lng == null || o.sourceLat == null
         || haversineKm(d, { lat: o.sourceLat, lng: o.sourceLng }) <= 30)
-      && !o.triedDrivers.includes(d.id)
+      && !triedRecently(o, d.id)
       && !db.rides.some((x) => x.status === 'searching' && x.offeredTo === d.id)
       && !driverBusy(d))
     .sort((a, b) => {
@@ -3601,7 +3683,7 @@ function eligibleOrderDrivers(o) {
 function offerNextOrder(o) {
   if (o.status !== 'ready' || o.driverId) return;
   const candidates = eligibleOrderDrivers(o);
-  if (!candidates.length) { o.offeredTo = null; saveDb(); return; }
+  if (!candidates.length) { o.offeredTo = null; saveDb(); scheduleReoffer(o, 'order'); return; }
   const d = candidates[0];
   const timeoutMs = stampOffer(o, d);
   saveDb();
@@ -3615,7 +3697,7 @@ function offerNextOrder(o) {
   orderOfferTimers.set(o.id, setTimeout(() => {
     orderOfferTimers.delete(o.id);
     if (o.status === 'ready' && o.offeredTo === d.id) {
-      o.triedDrivers.push(d.id); // لم يرد خلال المهلة: التالي
+      markTried(o, d.id, REOFFER_COOLDOWN_MS); // لم يرد خلال المهلة: التالي، ثم إعادة عرض بعد التهدئة
       clearOffer(o);
       offerNextOrder(o);
     }
@@ -3748,12 +3830,12 @@ function applyBan(targetType, account, banned, reason) {
     for (const r of db.rides) {
       if (r.status === 'searching' && r.offeredTo === account.id) {
         clearTimer(offerTimers, r.id);
-        r.triedDrivers.push(account.id);
+        markTried(r, account.id, 24 * 3600000);
         r.offeredTo = null;
         offerNext(r);
       } else if (r.driverId === account.id && ['accepted', 'arriving', 'arrived'].includes(r.status)) {
         // تعود الرحلة للبحث عن سائق آخر ويُشعَر الزبون
-        r.triedDrivers.push(account.id);
+        markTried(r, account.id, 24 * 3600000);
         r.driverId = null; r.driverName = null; r.driver = null;
         startSearch(r, true);
       } else if (r.driverId === account.id && r.status === 'in_progress') {
@@ -3767,12 +3849,12 @@ function applyBan(targetType, account, banned, reason) {
     for (const o of db.orders) {
       if (o.status === 'ready' && o.offeredTo === account.id) {
         clearTimer(orderOfferTimers, o.id);
-        o.triedDrivers.push(account.id);
+        markTried(o, account.id, 24 * 3600000);
         o.offeredTo = null;
         offerNextOrder(o);
       } else if (o.driverId === account.id && DRIVER_BUSY_ORDER_STATUSES.includes(o.status)) {
         // يعود الطلب جاهزاً لإعادة الإسناد ويُشعَر الزبون
-        o.triedDrivers.push(account.id);
+        markTried(o, account.id, 24 * 3600000);
         o.driverId = null; o.driverName = null; o.driverLastLocation = null;
         o.assignedAt = null; o.driverAtSourceAt = null; o.pickedUpAt = null;
         o.onTheWayAt = null; o.driverAtCustomerAt = null;
@@ -3862,7 +3944,7 @@ io.on('connection', (socket) => {
     sockets.set(socket.id, identity);
     if (session.kind === 'admin') socket.join('admins');
     if (session.kind === 'driver' && account && typeof p.lat === 'number' && typeof p.lng === 'number') {
-      account.lat = p.lat; account.lng = p.lng; saveDb();
+      account.lat = p.lat; account.lng = p.lng; account.locationAt = Date.now(); saveDb();
     }
     if (session.kind === 'passenger') {
       socket.emit('drivers:nearby', nearbyDriversFor(session.id));
@@ -3924,7 +4006,7 @@ io.on('connection', (socket) => {
       });
     }
     d.status = 'online'; d.lastSeenAt = Date.now();
-    if (typeof p.lat === 'number' && typeof p.lng === 'number') { d.lat = p.lat; d.lng = p.lng; }
+    if (typeof p.lat === 'number' && typeof p.lng === 'number') { d.lat = p.lat; d.lng = p.lng; d.locationAt = Date.now(); }
     saveDb(); broadcastNearby(); broadcastAdmin();
     reply({ ok: true, driver: driverView(d) });
     matchSearching(); // رحلات تنتظر سائقاً قد تجد هذا السائق الآن
@@ -3947,7 +4029,7 @@ io.on('connection', (socket) => {
     if (!s || s.role !== 'driver' || typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
     const d = db.drivers.find((x) => x.id === s.id);
     if (!d) return;
-    d.lat = p.lat; d.lng = p.lng; d.lastSeenAt = Date.now();
+    d.lat = p.lat; d.lng = p.lng; d.lastSeenAt = Date.now(); d.locationAt = Date.now();
     if (typeof p.heading === 'number' && Number.isFinite(p.heading)) d.heading = ((p.heading % 360) + 360) % 360;
     const active = db.rides.find((r) => r.driverId === d.id && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status));
     if (active) {
@@ -4092,8 +4174,8 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'الرحلة لم تعد متاحة' });
     }
     clearTimer(offerTimers, r.id);
-    r.triedDrivers.push(s.id);
-    r.offeredTo = null;
+    markTried(r, s.id, REJECT_COOLDOWN_MS);
+    clearOffer(r);
     saveDb();
     offerNext(r);
     reply({ ok: true });
@@ -4127,7 +4209,7 @@ io.on('connection', (socket) => {
     }
     if (isDriver && ['accepted', 'arriving', 'arrived'].includes(r.status)) {
       // إلغاء السائق يعيد الرحلة للبحث عن سائق آخر بدل إلغائها على الراكب
-      r.triedDrivers.push(s.id);
+      markTried(r, s.id, REJECT_COOLDOWN_MS);
       r.driverId = null; r.driverName = null; r.driver = null;
       reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
       startSearch(r, true);
@@ -4203,8 +4285,8 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'الطلب لم يعد متاحاً' });
     }
     clearTimer(orderOfferTimers, o.id);
-    o.triedDrivers.push(s.id);
-    o.offeredTo = null;
+    markTried(o, s.id, REJECT_COOLDOWN_MS);
+    clearOffer(o);
     saveDb();
     offerNextOrder(o);
     reply({ ok: true });

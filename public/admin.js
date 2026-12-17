@@ -224,6 +224,13 @@
       S.map.fitBounds(L.latLngBounds(bounds).pad(0.25), { animate: true });
     }
   }
+  function dispatchNote(x) {
+    const d = x && x.dispatch;
+    if (!d) return '';
+    const ex = Object.entries(d.excluded || {}).map(([k, v]) => `${k}: ${fmtNum(v)}`).join(' • ');
+    return `<br><span class="cell-sub">${d.offeredTo ? 'العرض عند سائق الآن'
+      : `مرشحون الآن: ${fmtNum(d.candidates)}`}${ex ? ` — مستبعدون (${esc(ex)})` : ''}</span>`;
+  }
   function rideRow(r, full) {
     return `<tr>
       <td class="num">${fmtDateTime(r.createdAt)}</td>
@@ -235,7 +242,7 @@
       <td class="num"><b>${fmt(r.total)}</b></td>
       ${full ? `<td class="num">${r.commission ? fmt(r.commission) : '—'}</td>
       <td>${T.paymentLabel(r.payment)}</td>` : ''}
-      <td>${pill(r.status)}</td>
+      <td>${pill(r.status)}${dispatchNote(r)}</td>
     </tr>`;
   }
   function renderRecent() {
@@ -296,7 +303,9 @@
         <td>${pill(docStatus)}
           <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || d.licenseNumber || 'لم تُرسل')}</span>
           <br><span class="cell-sub num">سنوية: ${esc(docs.registrationNumber || d.registrationNumber || 'لم تُرسل')}</span></td>
-        <td>${d.banned ? pill('banned') : suspended ? pill('suspended') : pill(d.status || 'offline')}</td>
+        <td>${d.banned ? pill('banned') : suspended ? pill('suspended') : pill(d.status || 'offline')}
+          <br><span class="cell-sub">${d.canReceive ? 'قابل لاستقبال الطلبات'
+            : esc((d.receiveBlockers || []).join(' • ') || 'غير قابل لاستقبال الطلبات')}</span></td>
         <td><div class="row-actions">
           <button class="mini-act" type="button" data-driver-edit="${esc(d.id)}">${icon('edit')}تعديل</button>
           ${docStatus !== 'approved' ? `<button class="mini-act" type="button" data-driver-act="approve-docs" data-id="${esc(d.id)}">${icon('check')}اعتماد المستندات</button>` : ''}

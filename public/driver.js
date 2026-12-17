@@ -11,7 +11,7 @@
     offerTimer: null, chatUnread: 0, markers: {}, smooth: {}, heading: null, earnings: null,
     order: null, orders: [], orderChatUnread: 0, chatCtx: 'ride',
     otpRequired: false, otpChannel: 'sms', followMe: true, radar: null, radarTimer: null,
-    accuracyCircle: null, socketConnected: false,
+    accuracyCircle: null, socketConnected: false, onlineIntent: false,
   };
   const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
   const voiceCall = T.createVoiceCall({ getSocket: () => S.socket });
@@ -183,7 +183,7 @@
   }
 
   /* ---------- جلسة ومصادقة ---------- */
-  function saveSession() { session.set('driver', { token: S.token, driver: S.driver, sessionExpiresAt: S.sessionExpiresAt }); }
+  function saveSession() { session.set('driver', { token: S.token, driver: S.driver, sessionExpiresAt: S.sessionExpiresAt, onlineIntent: S.onlineIntent }); }
   function docsOf() { return (S.driver && S.driver.documents) || {}; }
   function applyDriver(driver) {
     S.driver = driver;
@@ -202,6 +202,7 @@
       <span class="vehicle-badge">${bike ? 'دلفري' : esc(T.CATEGORIES[driver.category]?.name || T.vehicleLabel(driver))}</span>
     </div>`;
     renderDocsBanner();
+    renderReadiness();
   }
   function renderDocsBanner() {
     const box = $('docsBanner');
@@ -230,16 +231,37 @@
     if (btn) btn.addEventListener('click', () => openPanel('مستنداتي', PANELS.documents));
     requestAnimationFrame(updateSheetHeight);
   }
+  /* لماذا قد لا تصلك الطلبات؟ سبب واضح بدل الصمت */
+  function renderReadiness() {
+    const box = $('readinessBanner');
+    if (!box || !S.driver) return;
+    const blockers = (S.driver.receiveBlockers || []).filter((b) => !b.startsWith('غير متصل'));
+    const busy = blockers.some((b) => b.includes('مشغول'));
+    if (S.online && blockers.length && !busy) {
+      box.innerHTML = `<div class="banner banner-danger">${icon('alert')}<div>
+        <b>لن تصلك طلبات الآن</b> ${esc(blockers.join(' • '))}</div></div>`;
+    } else if (S.online && S.driver.locationStale) {
+      box.innerHTML = `<div class="banner banner-warn">${icon('alert')}<div>
+        <b>موقعك قديم أو غير معروف</b> فعّل إذن الموقع حتى تصلك الطلبات القريبة منك فعلاً.</div></div>`;
+    } else box.innerHTML = '';
+    requestAnimationFrame(updateSheetHeight);
+  }
   async function refreshMe() {
     try {
       const data = await T.verifyWithRetry('/api/me', S.token);
       if (data.token) S.token = data.token; // استُعيدت من الكوكي
       const driver = data.driver || data.user || data;
       if (data.sessionExpiresAt) S.sessionExpiresAt = data.sessionExpiresAt;
-      if (driver && driver.id) { applyDriver({ ...S.driver, ...driver }); saveSession(); }
+      if (driver && driver.id) {
+        applyDriver({ ...S.driver, ...driver });
+        if (driver.status === 'online' && !S.online) { S.online = true; S.onlineIntent = true; }
+        saveSession(); renderOnline();
+        if (S.online && S.socket && S.socket.connected) emitOnline();
+      }
     } catch (e) { if (e.status === 401 || e.status === 403) logout(false); }
   }
   function enterApp() {
+    if (S.onlineIntent || (S.driver && S.driver.status === 'online')) S.online = true;
     showStage('stageHomeD');
     $('statusPill').classList.remove('hidden');
     renderOnline();
@@ -491,11 +513,12 @@
       : approved ? 'جاهز للعمل — اضغط ابدأ العمل' : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك';
     requestAnimationFrame(updateSheetHeight);
     syncRadar();
+    renderReadiness();
   }
   async function setOnline(on) {
     if (!on) {
       if (S.socket && S.socket.connected) S.socket.emit('driver:offline');
-      S.online = false; renderOnline();
+      S.online = false; S.onlineIntent = false; saveSession(); renderOnline();
       toast('أصبحت غير متصل');
       return;
     }
@@ -515,6 +538,7 @@
       settled = true; clearTimeout(timer); sw.disabled = false;
       if (ack && ack.ok === false) {
         /* غالباً: المستندات غير معتمدة بعد — نعرض رسالة الخادم ونرشد للمستندات */
+        S.online = false; S.onlineIntent = false; saveSession();
         toast(ack.error || 'تعذّر الاتصال الآن', 5200);
         refreshMe();
         if (T.docStatus(S.driver || {}) !== 'approved') {
@@ -523,7 +547,8 @@
         renderOnline();
         return;
       }
-      S.online = true;
+      S.online = true; S.onlineIntent = true; saveSession();
+      if (ack.driver) applyDriver({ ...S.driver, ...ack.driver });
       S.followMe = true;
       startWatch();
       centerOnMe(15, true);
@@ -533,14 +558,27 @@
     });
   }
 
+  /* إعادة إعلان الاتصال بعد كل اتصال سوكيت/إعادة فتح، إن كان السائق قد ضغط «ابدأ العمل» */
+  function emitOnline() {
+    if (!S.socket || !S.socket.connected || !S.online) return;
+    S.socket.emit('driver:online', S.loc || {}, (ack) => {
+      if (ack && ack.ok === false) {
+        S.online = false; S.onlineIntent = false; saveSession(); renderOnline();
+        toast(ack.error || 'تعذّر الاتصال الآن', 5200);
+      } else if (ack && ack.driver) {
+        applyDriver({ ...S.driver, ...ack.driver }); saveSession(); renderOnline();
+      }
+    });
+  }
   /* ---------- سوكيت وطلبات ---------- */
   function connectSocket() {
     if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
     S.socket = io();
     S.socket.on('connect', () => {
       S.socketConnected = true;
-      S.socket.emit('register', { token: S.token });
-      if (S.online) S.socket.emit('driver:online', S.loc || {}, () => {});
+      S.socket.emit('register', { token: S.token, ...(S.loc || {}) }, (ack) => {
+        if (ack && ack.ok && S.online) emitOnline();
+      });
       renderOnline();
     });
     S.socket.on('disconnect', () => { S.socketConnected = false; renderOnline(); });
@@ -1256,6 +1294,7 @@
     const saved = session.get('driver');
     if (saved && saved.token) {
       S.token = saved.token;
+      S.onlineIntent = Boolean(saved.onlineIntent);
       S.sessionExpiresAt = saved.sessionExpiresAt || null;
       if (saved.driver) applyDriver(saved.driver);
       enterApp();

@@ -731,7 +731,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v23', swJs.includes('taxi-iraq-v23'));
+    check('كاش Service Worker أصبح v24', swJs.includes('taxi-iraq-v24'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2226,7 +2226,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v23'));
+      && swJs21.includes('taxi-iraq-v24'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2496,6 +2496,125 @@ async function main() {
       if (srv21) await stopServer(srv21);
       if (pushSrv) await new Promise((r) => pushSrv.close(r));
       fs.rmSync(tmp21, { recursive: true, force: true });
+    }
+  }
+
+
+  /* ---------- v24: لماذا لا تصل الطلبات للسائق؟ ---------- */
+  {
+    const driverJs24 = fs.readFileSync(path.join(__dirname, '..', 'public', 'driver.js'), 'utf8');
+    const driverHtml24 = fs.readFileSync(path.join(__dirname, '..', 'public', 'driver.html'), 'utf8');
+    const adminJs24 = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
+    check('v24: نية «ابدأ العمل» تُحفظ وتُستعاد عند إعادة الفتح وبانر جاهزية واضح',
+      driverJs24.includes('onlineIntent') && driverJs24.includes('function emitOnline()')
+      && driverJs24.includes('renderReadiness') && driverHtml24.includes('id="readinessBanner"')
+      && adminJs24.includes('dispatchNote') && adminJs24.includes('receiveBlockers'));
+    const tmp24 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v24-'));
+    const port24 = 4200 + Math.floor(Math.random() * 300);
+    let srv24 = null; const sockets24 = [];
+    try {
+      srv24 = startServer(port24, path.join(tmp24, 'db.json'),
+        { OFFER_TIMEOUT_MS: '1500', OFFER_TIMEOUT_CLOSED_MS: '6000',
+          REOFFER_COOLDOWN_MS: '1000', SEARCH_TIMEOUT_MS: '40000' });
+      const req24 = api(port24);
+      await waitHealth(port24);
+      const aTok24 = (await req24('POST', '/api/admin/login',
+        { username: 'boss', password: 'boss-pass-1' })).json.token;
+      const pass24 = await req24('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون أربعة وعشرون', phone: '07712424242', password: 'secret24' });
+      await req24('POST', '/api/admin/drivers', {
+        name: 'سائق أربعة وعشرون', phone: '07812424242', password: 'driver24',
+        vehicleType: 'car', category: 'economy', car: 'النترا', color: 'أبيض', plate: '12345',
+      }, aTok24);
+      await req24('POST', '/api/admin/drivers', {
+        name: 'دلفري أربعة وعشرون', phone: '07812424243', password: 'driver24',
+        vehicleType: 'motorbike', category: 'delivery', car: 'دراجة', color: 'أسود', plate: '54321',
+      }, aTok24);
+      const dTok24 = (await req24('POST', '/api/auth/login',
+        { role: 'driver', phone: '07812424242', password: 'driver24' })).json.token;
+      const bTok24 = (await req24('POST', '/api/auth/login',
+        { role: 'driver', phone: '07812424243', password: 'driver24' })).json.token;
+      const pSock24 = await connect(port24, pass24.json.token); sockets24.push(pSock24);
+      let dSock24 = await connect(port24, dTok24); sockets24.push(dSock24);
+
+      // سائق مفتوح التطبيق ومتصل: العرض يصل، وإن فاتته المهلة يُعاد العرض عليه
+      await emitAck(dSock24, 'driver:online', { lat: 33.312, lng: 44.385 });
+      const meReady = await req24('GET', '/api/me', undefined, dTok24);
+      check('v24: جاهزية السائق المتصل معلنة canReceive بلا موانع',
+        meReady.json.driver.canReceive === true
+        && (meReady.json.driver.receiveBlockers || []).length === 0);
+      const firstOfferWait = waitEvent(dSock24, 'ride:offer', null, 6000);
+      const ride24 = await emitAck(pSock24, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      const firstOffer = await firstOfferWait;
+      check('v24: العرض يصل السائق المفتوح المتصل', firstOffer.ride.id === ride24.ride.id);
+      const reOfferWait = waitEvent(dSock24, 'ride:offer',
+        (d) => d.ride.id === ride24.ride.id, 15000);
+      const reOffer = await reOfferWait; // تجاهل العرض الأول حتى تنتهي مهلته
+      check('v24: السائق الوحيد إن فاتته المهلة يُعاد العرض عليه لا يضيع الطلب',
+        reOffer.ride.id === ride24.ride.id);
+      const accept24 = await emitAck(dSock24, 'ride:accept', { rideId: ride24.ride.id });
+      check('v24: يقبل بعد إعادة العرض', accept24.ok === true);
+      for (const status of ['arriving', 'arrived', 'in_progress', 'completed']) {
+        await emitAck(dSock24, 'ride:status', { rideId: ride24.ride.id, status });
+      }
+
+      // إغلاق التطبيق بلا إشعارات ثم إعادة فتحه: العميل الجديد يعيد إعلان الاتصال
+      dSock24.close(); await sleep(600);
+      const meOffline = await req24('GET', '/api/me', undefined, dTok24);
+      check('v24: إغلاق التطبيق بلا إشعارات يطفئ الاتصال وسببه معلن للسائق',
+        meOffline.json.driver.status === 'offline'
+        && meOffline.json.driver.canReceive === false
+        && (meOffline.json.driver.receiveBlockers || []).some((b) => b.includes('ابدأ العمل')));
+      const rideOfflineWait = emitAck(pSock24, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      const rideOffline = await rideOfflineWait;
+      const ovDispatch = await req24('GET', '/api/admin/overview', undefined, aTok24);
+      const searchingRide = (ovDispatch.json.rides || []).find((r) => r.id === rideOffline.ride.id);
+      check('v24: الإدارة ترى سبب عدم وصول الطلب (سائق غير متصل) بدل الصمت',
+        Boolean(searchingRide && searchingRide.dispatch)
+        && searchingRide.dispatch.candidates === 0
+        && (searchingRide.dispatch.excluded['غير متصل'] || 0) >= 1);
+      dSock24 = await connect(port24, dTok24); sockets24.push(dSock24);
+      const reopenOfferWait = waitEvent(dSock24, 'ride:offer',
+        (d) => d.ride.id === rideOffline.ride.id, 8000);
+      await emitAck(dSock24, 'driver:online', { lat: 33.312, lng: 44.385 }); // ما يفعله العميل عند استعادة النية
+      const reopenOffer = await reopenOfferWait;
+      check('v24: عند إعادة الفتح واستعادة الاتصال يصل الطلب المنتظر فوراً',
+        reopenOffer.ride.id === rideOffline.ride.id);
+      await emitAck(dSock24, 'ride:reject', { rideId: rideOffline.ride.id });
+      await emitAck(pSock24, 'ride:cancel', { rideId: rideOffline.ride.id });
+
+      // دلفري دراجة: طلب توصيل جاهز يصله، ولا يصله مشوار تكسي
+      const bSock24 = await connect(port24, bTok24); sockets24.push(bSock24);
+      await emitAck(bSock24, 'driver:online', { lat: 33.311, lng: 44.388 });
+      const rest24 = await req24('POST', '/api/admin/restaurants', {
+        name: 'مطعم أربعة وعشرون', address: 'الكرادة', lat: 33.31, lng: 44.39,
+        deliveryFee: 2000, minOrder: 0,
+      }, aTok24);
+      const dish24 = await req24('POST', `/api/admin/restaurants/${rest24.json.restaurant.id}/menu`,
+        { name: 'كباب أربعة وعشرون', price: 10000, category: 'مشويات' }, aTok24);
+      const order24 = await req24('POST', '/api/orders', {
+        type: 'restaurant', sourceId: rest24.json.restaurant.id,
+        items: [{ itemId: dish24.json.item.id, qty: 1 }],
+        deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'cash',
+      }, pass24.json.token);
+      await req24('POST', `/api/admin/orders/${order24.json.order.id}/status`,
+        { status: 'preparing' }, aTok24);
+      const orderOfferWait = waitEvent(bSock24, 'order:offer',
+        (d) => d.order.id === order24.json.order.id, 8000);
+      await req24('POST', `/api/admin/orders/${order24.json.order.id}/status`,
+        { status: 'ready' }, aTok24);
+      const orderOffer24 = await orderOfferWait;
+      check('v24: طلب التوصيل الجاهز يصل دلفري الدراجة المتصل',
+        orderOffer24.order.id === order24.json.order.id);
+      const orderAccept24 = await emitAck(bSock24, 'order:accept',
+        { orderId: order24.json.order.id });
+      check('v24: الدلفري يقبل طلب التوصيل', orderAccept24.ok === true);
+    } finally {
+      sockets24.forEach((s) => { try { s.close(); } catch { /* مغلق */ } });
+      if (srv24) await stopServer(srv24);
+      fs.rmSync(tmp24, { recursive: true, force: true });
     }
   }
 
