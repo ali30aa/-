@@ -77,7 +77,7 @@
   }
 
   /* ---------- جلسة ومصادقة ---------- */
-  function saveSession() { session.set('driver', { token: S.token, driver: S.driver }); }
+  function saveSession() { session.set('driver', { token: S.token, driver: S.driver, sessionExpiresAt: S.sessionExpiresAt }); }
   function docsOf() { return (S.driver && S.driver.documents) || {}; }
   function applyDriver(driver) {
     S.driver = driver;
@@ -134,8 +134,9 @@
     try {
       const data = await api('/api/me', { token: S.token });
       const driver = data.driver || data.user || data;
+      if (data.sessionExpiresAt) S.sessionExpiresAt = data.sessionExpiresAt;
       if (driver && driver.id) { applyDriver({ ...S.driver, ...driver }); saveSession(); }
-    } catch (e) { if (e.status === 401) logout(false); }
+    } catch (e) { if (e.status === 401 || e.status === 403) logout(false); }
   }
   function enterApp() {
     showStage('stageHomeD');
@@ -172,6 +173,7 @@
         };
       const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
       S.token = data.token;
+      S.sessionExpiresAt = data.sessionExpiresAt || null;
       applyDriver(data.driver || data.user || {});
       saveSession();
       toast(isLogin ? 'أهلاً بعودتك' : 'تم إنشاء حسابك — أكمل مستنداتك لتبدأ العمل');
@@ -949,9 +951,10 @@
     initMap();
     bind();
     const saved = session.get('driver');
-    if (saved && saved.token && saved.driver) {
+    if (saved && saved.token) {
       S.token = saved.token;
-      applyDriver(saved.driver);
+      S.sessionExpiresAt = saved.sessionExpiresAt || null;
+      if (saved.driver) applyDriver(saved.driver);
       enterApp();
       refreshMe();
     } else {

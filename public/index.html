@@ -225,10 +225,11 @@
         <span data-icon="wallet"></span>
         <span><span class="pay-name">المحفظة</span><br><span class="pay-sub" id="walletBalanceNote">الرصيد: —</span></span>
       </button>
+      <button id="paySuperQi" class="pay-card hidden" type="button">
+        <span data-icon="card"></span>
+        <span><span class="pay-name">سوبر كي</span><br><span class="pay-sub">ادفع الآن عبر بوابة QiCard</span></span>
+      </button>
     </div>
-    <p class="small muted" style="display:flex;gap:7px;align-items:center;margin:-4px 2px 12px">
-      <span data-icon="info"></span><span>الدفع بالبطاقة غير مفعّل بعد — سيظهر هنا عند تفعيل بوابة الدفع.</span>
-    </p>
     <div class="coupon-row">
       <div class="input-wrap"><span data-icon="ticket"></span>
         <input id="couponInput" class="input" type="text" placeholder="عندك رمز خصم؟ أدخله هنا" autocomplete="off">
@@ -250,6 +251,7 @@
       <h2>جارٍ البحث عن أقرب سائق</h2>
       <p class="sub" id="searchingText">نرسل طلبك إلى السائقين المتصلين قربك الآن</p>
       <div id="searchingSummary" class="ride-mini"></div>
+      <button id="btnPayNow" class="btn btn-primary hidden" type="button" style="margin-bottom:10px">إتمام الدفع بسوبر كي</button>
       <button id="btnCancelSearch" class="btn btn-danger" type="button">إلغاء الطلب</button>
     </div>
   </section>
@@ -392,6 +394,10 @@
       <button id="orderPayWallet" class="pay-card" type="button">
         <span data-icon="wallet"></span>
         <span><span class="pay-name">المحفظة</span><br><span class="pay-sub" id="orderWalletNote">الرصيد: —</span></span>
+      </button>
+      <button id="orderPaySuperQi" class="pay-card hidden" type="button">
+        <span data-icon="card"></span>
+        <span><span class="pay-name">سوبر كي</span><br><span class="pay-sub">ادفع الآن عبر بوابة QiCard</span></span>
       </button>
     </div>
     <div id="orderTotals" class="fare-box"></div>

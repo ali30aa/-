@@ -59,6 +59,7 @@
       <button type="button" data-section="restaurants"><span data-icon="food"></span><span class="lbl">المطاعم والقوائم</span></button>
       <button type="button" data-section="stores"><span data-icon="store"></span><span class="lbl">السوبر ماركت</span></button>
       <button type="button" data-section="pricing"><span data-icon="settings"></span><span class="lbl">التسعير</span></button>
+      <button type="button" data-section="payments"><span data-icon="card"></span><span class="lbl">الدفع وسوبر كي</span></button>
       <button type="button" data-section="coupons"><span data-icon="ticket"></span><span class="lbl">العروض الترويجية</span></button>
       <button type="button" data-section="actions"><span data-icon="list"></span><span class="lbl">سجل الإجراءات</span></button>
       <button type="button" data-section="tickets"><span data-icon="headset"></span><span class="lbl">تذاكر الدعم</span><span class="nav-count hidden" id="navOpenTickets"></span></button>
@@ -288,6 +289,53 @@
         </div>
         <button id="btnSavePricing" class="btn btn-primary" type="submit" style="max-width:340px">حفظ التسعير</button>
       </form>
+    </section>
+
+    <!-- الدفع وسوبر كي -->
+    <section id="secPayments" class="admin-sec">
+      <div class="card">
+        <h3>بوابة سوبر كي / QiCard</h3>
+        <div id="superQiStatus"></div>
+        <p class="muted small" style="line-height:1.8;margin:12px 0">
+          للحصول على التفعيل الحقيقي: اطلب من شركة كي كارد (QiCard) فتح حساب تاجر ومحطة دفع
+          (Merchant Terminal) لتطبيق وصلني، واطلب تفعيل طريقة «Pay with SuperQi» على المحطة،
+          ثم استلم Terminal ID وبيانات API والمفتاح العام للبوابة. جرّب أولاً ببيئة Sandbox،
+          وبعد نجاح عملية اختبار بدّل إلى Production ببيانات الإنتاج. لن يظهر خيار سوبر كي
+          للزبون قبل إدخال البيانات وتفعيله هنا.
+        </p>
+        <form id="superQiForm">
+          <div class="pricing-grid">
+            <div class="field"><label for="qiEnabled">حالة التفعيل</label>
+              <select id="qiEnabled" class="input"><option value="false">موقوف</option><option value="true">مفعّل للزبائن</option></select></div>
+            <div class="field"><label for="qiEnvironment">البيئة</label>
+              <select id="qiEnvironment" class="input"><option value="sandbox">Sandbox للاختبار</option><option value="production">Production للإنتاج</option></select></div>
+            <div class="field"><label for="qiTerminalId">Terminal ID</label>
+              <input id="qiTerminalId" class="input ltr" type="text" autocomplete="off" placeholder="من كي كارد"></div>
+            <div class="field"><label for="qiUsername">اسم مستخدم API</label>
+              <input id="qiUsername" class="input ltr" type="text" autocomplete="off"></div>
+            <div class="field"><label for="qiPassword">كلمة سر API</label>
+              <input id="qiPassword" class="input ltr" type="password" autocomplete="new-password" placeholder="اتركها فارغة للإبقاء على المحفوظة"></div>
+            <div class="field"><label for="qiBaseUrl">رابط البوابة API</label>
+              <input id="qiBaseUrl" class="input ltr" type="url" dir="ltr"></div>
+            <div class="field"><label for="qiPublicBaseUrl">رابط التطبيق العام HTTPS</label>
+              <input id="qiPublicBaseUrl" class="input ltr" type="url" dir="ltr" placeholder="https://taxi-iraq.onrender.com"></div>
+            <div class="field"><label for="qiMerchantName">اسم التاجر</label>
+              <input id="qiMerchantName" class="input" type="text" placeholder="وصلني"></div>
+          </div>
+          <div class="field"><label for="qiPublicKey">المفتاح العام لبوابة QiCard (PEM) — للتحقق من Webhook</label>
+            <textarea id="qiPublicKey" class="input ltr" rows="5" dir="ltr" placeholder="اتركه فارغاً للإبقاء على المحفوظ"></textarea></div>
+          <p class="small muted" id="qiSecretsNote" style="margin-bottom:12px"></p>
+          <button id="btnSaveSuperQi" class="btn btn-primary" type="submit" style="max-width:340px">حفظ إعدادات سوبر كي</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>سجل مدفوعات سوبر كي</h3>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>الوقت</th><th>المرجع</th><th>النوع</th><th>المبلغ</th><th>الحالة</th><th>الاسترداد</th><th>إجراءات</th></tr></thead>
+          <tbody id="paymentsTableBody"></tbody>
+        </table></div>
+        <div id="paymentsEmpty"></div>
+      </div>
     </section>
 
     <!-- العروض الترويجية -->

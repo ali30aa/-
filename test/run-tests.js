@@ -695,7 +695,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v7', swJs.includes('taxi-iraq-v7'));
+    check('كاش Service Worker أصبح v8', swJs.includes('taxi-iraq-v8'));
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
@@ -731,6 +731,168 @@ async function main() {
     storeDetail = await req('GET', `/api/stores/${storeId}`);
     check('مخزون طلب الرفض عاد بعد الإلغاء', storeDetail.json.store.products[0].stock === 5);
     carSock.emit('driver:location', { lat: 33.312, lng: 44.385 });
+
+    console.log('— حفظ الجلسة ودفع سوبر كي بمحاكاة بوابة محلية —');
+    const http = require('http');
+    const crypto = require('crypto');
+    const qiKeys = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const qiPublicPem = qiKeys.publicKey.export({ type: 'spki', format: 'pem' });
+    const mockPayments = new Map();
+    const mockCalls = { create: 0, refund: 0, cancel: 0 };
+    const mockGateway = http.createServer((rq, rs) => {
+      let raw = '';
+      rq.on('data', (c) => { raw += c; });
+      rq.on('end', () => {
+        const send = (code, obj) => { rs.writeHead(code, { 'Content-Type': 'application/json' }); rs.end(JSON.stringify(obj)); };
+        if (rq.headers['x-terminal-id'] !== 'term-test'
+          || rq.headers.authorization !== 'Basic ' + Buffer.from('qi-user:qi-pass').toString('base64')) {
+          return send(401, { error: { description: 'bad credentials' } });
+        }
+        const body = raw ? JSON.parse(raw) : {};
+        if (rq.method === 'POST' && rq.url === '/api/v1/payment') {
+          mockCalls.create++;
+          const paymentId = crypto.randomUUID();
+          const pay = {
+            requestId: body.requestId, paymentId, status: 'CREATED', canceled: false,
+            amount: body.amount, currency: body.currency,
+            creationDate: '2026-12-17T12:00:00',
+            formUrl: `http://127.0.0.1:${mockGateway.address().port}/pay/${paymentId}`,
+            notificationUrl: body.notificationUrl, finishPaymentUrl: body.finishPaymentUrl,
+          };
+          mockPayments.set(paymentId, pay);
+          return send(200, pay);
+        }
+        const m = rq.url.match(/^\/api\/v1\/payment\/([^/]+)\/(status|cancel|refund)$/);
+        if (m) {
+          const pay = mockPayments.get(m[1]);
+          if (!pay) return send(404, { error: { description: 'not found' } });
+          if (m[2] === 'status') return send(200, pay);
+          if (m[2] === 'cancel') { mockCalls.cancel++; pay.canceled = true; return send(200, pay); }
+          mockCalls.refund++;
+          return send(200, { refundId: crypto.randomUUID(), paymentId: pay.paymentId,
+            amount: body.amount, status: 'SUCCESS', currency: 'IQD' });
+        }
+        return send(404, { error: { description: 'unknown' } });
+      });
+    });
+    await new Promise((r) => mockGateway.listen(0, '127.0.0.1', r));
+    const mockBase = `http://127.0.0.1:${mockGateway.address().port}/api/v1`;
+    const signWebhook = (pay) => {
+      const data = [pay.paymentId, Number(pay.amount).toFixed(3), pay.currency, pay.creationDate, pay.status].join('|');
+      const signer = crypto.createSign('sha256'); signer.update(data); signer.end();
+      return signer.sign(qiKeys.privateKey, 'base64');
+    };
+    const sendWebhook = async (pay, badSig = false) => {
+      const r = await fetch(`http://127.0.0.1:${port}/api/payments/superqi/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Signature': badSig ? 'AAAA' : signWebhook(pay) },
+        body: JSON.stringify({ requestId: pay.requestId, paymentId: pay.paymentId, status: pay.status,
+          amount: pay.amount, currency: pay.currency, creationDate: pay.creationDate, canceled: pay.canceled }),
+      });
+      return { status: r.status, json: await r.json().catch(() => ({})) };
+    };
+
+    const cfgBeforeQi = await req('GET', '/api/config');
+    check('سوبر كي مخفي/غير مفعّل قبل مفاتيح التاجر', cfgBeforeQi.json.payments.superqi.enabled === false);
+    const qiOrderRejected = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 1 }],
+      deliveryAddress: 'الكرادة', payment: 'superqi',
+    }, pTok2);
+    check('طلب سوبر كي قبل التفعيل يُرفض', qiOrderRejected.status === 400 && /غير مفعّل/.test(qiOrderRejected.json.error));
+    const qiEnableNoKeys = await req('POST', '/api/admin/payment-settings', { enabled: true }, aTok2);
+    check('تفعيل سوبر كي بلا مفاتيح يُرفض', qiEnableNoKeys.status === 400);
+    const qiSettings = await req('POST', '/api/admin/payment-settings', {
+      enabled: true, environment: 'sandbox', baseUrl: mockBase,
+      terminalId: 'term-test', username: 'qi-user', password: 'qi-pass',
+      gatewayPublicKey: qiPublicPem, publicBaseUrl: `http://127.0.0.1:${port}`,
+    }, aTok2);
+    check('حفظ إعدادات سوبر كي وتفعيلها بمفاتيح محاكاة محلية',
+      qiSettings.status === 200 && qiSettings.json.superqi.active === true
+      && qiSettings.json.superqi.hasPassword === true && !JSON.stringify(qiSettings.json).includes('qi-pass'));
+    const cfgAfterQi = await req('GET', '/api/config');
+    check('سوبر كي يظهر مفعّلاً في config بعد الإعداد دون أسرار',
+      cfgAfterQi.json.payments.superqi.enabled === true && !JSON.stringify(cfgAfterQi.json).includes('qi-pass'));
+
+    // طلب توصيل: لا يصل للمصدر قبل نجاح الدفع
+    const qiOrder = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.315, deliveryLng: 44.385, payment: 'superqi',
+    }, pTok2);
+    check('طلب سوبر كي يبدأ awaiting_payment مع رابط دفع',
+      qiOrder.status === 200 && qiOrder.json.order.status === 'awaiting_payment'
+      && qiOrder.json.payment.status === 'pending' && Boolean(qiOrder.json.payment.formUrl));
+    const qiOrderId = qiOrder.json.order.id;
+    const qiPay1 = mockPayments.get(qiOrder.json.payment.providerPaymentId);
+    const prepBeforePay = await req('POST', `/api/admin/orders/${qiOrderId}/status`, { status: 'preparing' }, aTok2);
+    check('لا تحضير لطلب قبل نجاح دفع سوبر كي', prepBeforePay.status === 400);
+    qiPay1.status = 'SUCCESS';
+    const badWebhook = await sendWebhook(qiPay1, true);
+    check('webhook بتوقيع خاطئ يُرفض', badWebhook.status === 401);
+    const goodWebhook = await sendWebhook(qiPay1);
+    check('webhook موقّع ينجّح الدفع ويحرّك الطلب إلى جديد',
+      goodWebhook.status === 200 && goodWebhook.json.payment.status === 'success');
+    const dupWebhook = await sendWebhook(qiPay1);
+    const qiOrderAfter = await req('GET', '/api/me/orders', undefined, pTok2);
+    check('تكرار webhook لا يكرر الأثر',
+      dupWebhook.status === 200 && qiOrderAfter.json.orders.find((o) => o.id === qiOrderId).status === 'new');
+    const qiOrderCancel = await req('POST', `/api/orders/${qiOrderId}/cancel`, {}, pTok2);
+    await sleep(400);
+    const adminPayments1 = await req('GET', '/api/admin/payments', undefined, aTok2);
+    check('إلغاء طلب مدفوع بسوبر كي يسترد المبلغ عند البوابة',
+      qiOrderCancel.status === 200 && mockCalls.refund >= 1
+      && adminPayments1.json.payments.find((x) => x.id === qiOrder.json.payment.id).status === 'refunded');
+
+    // مشوار: دفع ناجح ثم بحث، وإلغاء يسترد
+    const qiRide = await emitAck(pSock3, 'ride:request', { from: FROM, to: TO, category: 'economy', payment: 'superqi' });
+    check('مشوار سوبر كي ينتظر الدفع قبل البحث عن سائق',
+      qiRide.ok === true && qiRide.ride.status === 'awaiting_payment' && Boolean(qiRide.payment.formUrl));
+    const qiPay2 = mockPayments.get(qiRide.payment.providerPaymentId);
+    qiPay2.status = 'SUCCESS';
+    const qiRideSearchWait = waitEvent(pSock3, 'ride:update',
+      (d) => d.ride.id === qiRide.ride.id && d.ride.status === 'searching');
+    await sendWebhook(qiPay2);
+    await qiRideSearchWait;
+    check('نجاح دفع المشوار يبدأ البحث عن سائق', true);
+    await emitAck(pSock3, 'ride:cancel', { rideId: qiRide.ride.id });
+    await sleep(400);
+    const adminPayments2 = await req('GET', '/api/admin/payments', undefined, aTok2);
+    check('إلغاء مشوار مدفوع بسوبر كي يسترد المبلغ',
+      adminPayments2.json.payments.find((x) => x.id === qiRide.payment.id).status === 'refunded');
+
+    // دفع فاشل يلغي الطلب ويعيد المخزون
+    const stockBeforeFail = (await req('GET', `/api/stores/${storeId}`)).json.store.products[0].stock;
+    const qiFailOrder = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 1 }],
+      deliveryAddress: 'الكرادة', payment: 'superqi',
+    }, pTok2);
+    const qiPay3 = mockPayments.get(qiFailOrder.json.payment.providerPaymentId);
+    qiPay3.status = 'FAILED';
+    await sendWebhook(qiPay3);
+    const qiFailAfter = await req('GET', '/api/me/orders', undefined, pTok2);
+    const stockAfterFail = (await req('GET', `/api/stores/${storeId}`)).json.store.products[0].stock;
+    check('فشل دفع سوبر كي يلغي الطلب ويعيد المخزون',
+      qiFailAfter.json.orders.find((o) => o.id === qiFailOrder.json.order.id).status === 'cancelled'
+      && stockAfterFail === stockBeforeFail);
+
+    // إلغاء دفع معلّق من الزبون
+    const qiPendingOrder = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 1 }],
+      deliveryAddress: 'الكرادة', payment: 'superqi',
+    }, pTok2);
+    const qiCancelPay = await req('POST', `/api/payments/${qiPendingOrder.json.payment.id}/cancel`, {}, pTok2);
+    check('الزبون يلغي دفعاً معلّقاً عند البوابة',
+      qiCancelPay.status === 200 && qiCancelPay.json.payment.status === 'cancelled' && mockCalls.cancel >= 1);
+    mockGateway.close();
+
+    // جلسة طويلة منزلقة + خروج صريح
+    const sessLogin = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07701234567', password: 'secret1' });
+    check('جلسة الزبون طويلة العمر (نحو 180 يوماً)',
+      sessLogin.json.sessionExpiresAt > Date.now() + 170 * 86400000);
+    const sessMe = await req('GET', '/api/me', undefined, sessLogin.json.token);
+    check('نفس التوكن المحفوظ يدخل مباشرة دون حساب جديد', sessMe.status === 200);
+    await req('POST', '/api/auth/logout', {}, sessLogin.json.token);
+    const sessAfterLogout = await req('GET', '/api/me', undefined, sessLogin.json.token);
+    check('تسجيل الخروج الصريح ينهي الجلسة', sessAfterLogout.status === 401);
 
     console.log('— حظر زبون ورفعه —');
     const p2Sock = await connect(port, p2Token);

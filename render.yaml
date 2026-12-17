@@ -9,3 +9,19 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: QI_SUPERQI_ENABLED
+        value: "false"
+      - key: QI_ENVIRONMENT
+        value: sandbox
+      - key: QI_BASE_URL
+        value: https://uat-sandbox-3ds-api.qi.iq/api/v1
+      - key: QI_TERMINAL_ID
+        sync: false
+      - key: QI_USERNAME
+        sync: false
+      - key: QI_PASSWORD
+        sync: false
+      - key: QI_GATEWAY_PUBLIC_KEY
+        sync: false

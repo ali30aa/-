@@ -16,7 +16,7 @@
     service: 'taxi', config: null,
     sources: [], sourcesType: 'restaurant', sourcesCat: '', source: null, sourceCat: '',
     cart: null, deliveryPlace: null, orderPayment: 'cash',
-    order: null, orderDriverLoc: null, orderChatUnread: 0, chatCtx: 'ride',
+    order: null, orderDriverLoc: null, orderChatUnread: 0, chatCtx: 'ride', sessionExpiresAt: null, superQiEnabled: false,
   };
 
   /* ---------- مراحل البطاقة ---------- */
@@ -148,7 +148,7 @@
 
   /* ---------- جلسة ومصادقة ---------- */
   function saveSession() {
-    session.set('passenger', { token: S.token, user: S.user });
+    session.set('passenger', { token: S.token, user: S.user, sessionExpiresAt: S.sessionExpiresAt });
   }
   function applyUser(user) {
     S.user = user;
@@ -167,9 +167,11 @@
     try {
       const data = await api('/api/me', { token: S.token });
       const user = data.user || data.passenger || data;
+      if (data.sessionExpiresAt) S.sessionExpiresAt = data.sessionExpiresAt;
       if (user && user.id) { applyUser({ ...S.user, ...user }); saveSession(); }
     } catch (e) {
-      if (e.status === 401) logout(false);
+      // انقطاع شبكة أو نوم الخادم لا يمسح الدخول؛ فقط انتهاء/حظر حقيقي
+      if (e.status === 401 || e.status === 403) logout(false);
     }
   }
   function enterApp() {
@@ -208,6 +210,7 @@
         : { role: 'passenger', name: $('regName').value.trim(), phone, password };
       const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
       S.token = data.token;
+      S.sessionExpiresAt = data.sessionExpiresAt || null;
       applyUser(data.user || data.passenger || {});
       saveSession();
       toast(isLogin ? 'أهلاً بعودتك' : 'تم إنشاء حسابك، أهلاً بك في وصلني');
@@ -220,7 +223,7 @@
   async function logout(callServer = true) {
     if (callServer && S.token) api('/api/auth/logout', { method: 'POST', token: S.token }).catch(() => {});
     session.clear('passenger');
-    S.token = null; S.user = null; S.ride = null; S.nearby = [];
+    S.token = null; S.user = null; S.sessionExpiresAt = null; S.ride = null; S.nearby = [];
     S.order = null; S.cart = null; S.source = null;
     $('activeOrderSlot').innerHTML = '';
     clearMarker('driver'); clearMarker('orderDriver'); clearMarker('source'); clearMarker('delivery');
@@ -491,8 +494,11 @@
     updatePayState();
   }
   function updatePayState() {
+    if (S.payment === 'superqi' && !S.superQiEnabled) S.payment = 'cash';
     $('payCash').classList.toggle('on', S.payment === 'cash');
     $('payWallet').classList.toggle('on', S.payment === 'wallet');
+    $('paySuperQi').classList.toggle('hidden', !S.superQiEnabled);
+    $('paySuperQi').classList.toggle('on', S.payment === 'superqi');
     const balance = (S.user && S.user.wallet) || 0;
     $('walletBalanceNote').textContent = 'الرصيد: ' + fmt(balance);
     const q = S.quotes[S.category];
@@ -524,7 +530,7 @@
   /* ---------- طلب الرحلة وتتبعها ---------- */
   function rideSummaryHtml(ride) {
     return `${icon('nav')}<span><b>${esc(ride.from.name)}</b> ← <b>${esc(ride.to.name)}</b><br>
-      <span class="muted">${T.CATEGORIES[ride.category]?.name || ride.category} • ${fmtKm(ride.distanceKm)} • ${ride.payment === 'wallet' ? 'محفظة' : 'نقداً'} • </span><b>${fmt(ride.total)}</b></span>`;
+      <span class="muted">${T.CATEGORIES[ride.category]?.name || ride.category} • ${fmtKm(ride.distanceKm)} • ${T.paymentLabel(ride.payment)} • </span><b>${fmt(ride.total)}</b></span>`;
   }
   function confirmRide() {
     if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
@@ -555,6 +561,10 @@
       btn.disabled = false; renderQuotes();
       if (!ack || ack.ok === false) { toast((ack && ack.error) || 'تعذّر إنشاء الرحلة'); return; }
       onRideUpdate(ack.ride);
+      if (ack.payment && ack.payment.formUrl) {
+        toast('حوّلناك لإتمام الدفع بسوبر كي…');
+        setTimeout(() => { window.location.href = ack.payment.formUrl; }, 350);
+      }
     });
   }
 
@@ -604,9 +614,16 @@
     }
     renderNearby();
     switch (ride.status) {
+      case 'awaiting_payment':
+        $('searchingSummary').innerHTML = rideSummaryHtml(ride);
+        $('searchingText').textContent = 'أتمم الدفع بسوبر كي ليبدأ البحث عن سائق. جلستك وحسابك محفوظان وستعود هنا بعد الدفع.';
+        $('btnPayNow').classList.remove('hidden');
+        showStage('stageSearching');
+        break;
       case 'searching':
         $('searchingSummary').innerHTML = rideSummaryHtml(ride);
         $('searchingText').textContent = 'نرسل طلبك إلى أقرب سائق متاح قربك الآن';
+        $('btnPayNow').classList.add('hidden');
         showStage('stageSearching');
         break;
       case 'no_driver':
@@ -655,14 +672,16 @@
         $('doneDriverName').textContent = (ride.driver && ride.driver.name) || ride.driverName || 'السائق';
         $('donePayNote').textContent = ride.payment === 'wallet'
           ? 'خُصمت الأجرة من محفظتك. شكراً لركوبك معنا.'
-          : 'ادفع الأجرة نقداً للسائق. شكراً لركوبك معنا.';
+          : ride.payment === 'superqi'
+            ? 'دُفعت الأجرة بسوبر كي. شكراً لركوبك معنا.'
+            : 'ادفع الأجرة نقداً للسائق. شكراً لركوبك معنا.';
         const f = ride.fare || {};
         $('doneDetails').innerHTML = [
           ['من', esc(ride.from.name)], ['إلى', esc(ride.to.name)],
           ['الفئة', T.CATEGORIES[ride.category]?.name || ride.category],
           ['المسافة', fmtKm(ride.distanceKm)],
           f.discount ? ['خصم الكوبون', '<span class="disc">−' + fmt(f.discount) + '</span>'] : null,
-          ['الدفع', ride.payment === 'wallet' ? 'محفظة' : 'نقداً'],
+          ['الدفع', T.paymentLabel(ride.payment)],
         ].filter(Boolean).map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('');
         S.rating = 0; renderRateStars();
         $('rateComment').value = '';
@@ -990,6 +1009,9 @@
     try {
       const data = await api('/api/config');
       S.config = data.config || data;
+      S.superQiEnabled = Boolean(S.config.payments && S.config.payments.superqi && S.config.payments.superqi.enabled);
+      updatePayState();
+      if (currentStage === 'stageCheckout') renderCheckout();
       renderOffers();
     } catch { /* التسعير التقديري اختياري — الخادم يؤكد المجموع */ }
   }
@@ -1470,8 +1492,11 @@
     $('deliveryCoordsNote').textContent = S.deliveryPlace && typeof S.deliveryPlace.lat === 'number'
       ? 'نقطة التوصيل محددة على الخريطة وستصل السائق مع العنوان.'
       : 'لم تحدد نقطة على الخريطة بعد — حدّد موقعك أو اختر نقطة ليسهل على السائق الوصول.';
+    if (S.orderPayment === 'superqi' && !S.superQiEnabled) S.orderPayment = 'cash';
     $('orderPayCash').classList.toggle('on', S.orderPayment === 'cash');
     $('orderPayWallet').classList.toggle('on', S.orderPayment === 'wallet');
+    $('orderPaySuperQi').classList.toggle('hidden', !S.superQiEnabled);
+    $('orderPaySuperQi').classList.toggle('on', S.orderPayment === 'superqi');
     const balance = (S.user && S.user.wallet) || 0;
     $('orderWalletNote').textContent = 'الرصيد: ' + fmt(balance);
     const subtotal = cartSubtotal();
@@ -1523,8 +1548,12 @@
       const order = data.order || data;
       S.cart = null;
       renderCartBar(); renderSourcesCartBtn();
-      toast('وصل طلبك — تابع حالته هنا لحظة بلحظة');
+      toast(data.payment ? 'حوّلناك لإتمام الدفع بسوبر كي…' : 'وصل طلبك — تابع حالته هنا لحظة بلحظة');
       onOrderUpdate(order, true);
+      if (data.payment && data.payment.formUrl) {
+        setTimeout(() => { window.location.href = data.payment.formUrl; }, 350);
+        return;
+      }
       if (S.orderPayment === 'wallet') refreshMe();
     } catch (e) {
       toast(e.message, 5200);
@@ -1594,6 +1623,7 @@
     const o = S.order;
     if (!o) return;
     const titles = {
+      awaiting_payment: 'بانتظار إتمام الدفع بسوبر كي',
       new: 'استلمنا طلبك', preparing: 'جارٍ تحضير طلبك', ready: 'طلبك جاهز',
       assigned: 'أُسند طلبك إلى سائق', picked_up: 'استلم السائق طلبك',
       on_the_way: 'طلبك في الطريق إليك', delivered: 'تم تسليم طلبك', cancelled: 'أُلغي الطلب',
@@ -1630,14 +1660,14 @@
         <b>${fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('')}
       <div class="oi"><span>مجموع الأصناف</span><b>${fmt(o.subtotal)}</b></div>
       <div class="oi"><span>رسم التوصيل</span><b>${fmt(o.deliveryFee)}</b></div>
-      <div class="oi"><span><b>المجموع</b> • ${o.payment === 'wallet' ? 'محفظة' : 'نقداً عند الاستلام'}</span><b>${fmt(o.total)}</b></div>
+      <div class="oi"><span><b>المجموع</b> • ${o.payment === 'superqi' ? 'سوبر كي' : o.payment === 'wallet' ? 'المحفظة' : 'نقداً عند الاستلام'}</span><b>${fmt(o.total)}</b></div>
       <div class="oi"><span>التوصيل إلى: ${esc(o.deliveryAddress || '—')}
         ${o.note ? `<span class="note">ملاحظة: ${esc(o.note)}</span>` : ''}</span></div>`;
     const call = $('btnCallOrderDriver');
     if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
     else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
     $('btnOrderChat').style.opacity = hasDriver ? '1' : '.45';
-    $('btnCancelOrder').classList.toggle('hidden', o.status !== 'new');
+    $('btnCancelOrder').classList.toggle('hidden', !['new', 'awaiting_payment'].includes(o.status));
     /* علامات الخريطة: المصدر، عنوان التوصيل، السائق */
     if (typeof o.sourceLat === 'number') setMarker('source', [o.sourceLat, o.sourceLng], T.sourceMapIcon(o.type));
     else clearMarker('source');
@@ -1668,6 +1698,7 @@
       return;
     }
     $('orderStatusSub').textContent = {
+      awaiting_payment: `${o.sourceName || ''} • أتمم الدفع ليصل طلبك إلى المصدر`,
       new: `${o.sourceName || ''} • بانتظار تأكيد المصدر — يمكنك الإلغاء قبل بدء التحضير`,
       preparing: `${o.sourceName || ''} • طلبك يُحضَّر الآن`,
       ready: `${o.sourceName || ''} • جاهز وبانتظار استلام السائق`,
@@ -1840,6 +1871,7 @@
     $('btnAddrPick').addEventListener('click', () => startPicking('delivery', 'stageCheckout'));
     $('orderPayCash').addEventListener('click', () => { S.orderPayment = 'cash'; renderCheckout(); });
     $('orderPayWallet').addEventListener('click', () => { S.orderPayment = 'wallet'; renderCheckout(); });
+    $('orderPaySuperQi').addEventListener('click', () => { S.orderPayment = 'superqi'; renderCheckout(); });
     $('btnPlaceOrder').addEventListener('click', placeOrder);
     $('btnOrderChat').addEventListener('click', openOrderChat);
     $('btnCancelOrder').addEventListener('click', cancelOrder);
@@ -1881,6 +1913,15 @@
     });
     $('payCash').addEventListener('click', () => { S.payment = 'cash'; updatePayState(); });
     $('payWallet').addEventListener('click', () => { S.payment = 'wallet'; updatePayState(); });
+    $('paySuperQi').addEventListener('click', () => { S.payment = 'superqi'; updatePayState(); });
+    $('btnPayNow').addEventListener('click', async () => {
+      if (!S.ride || !S.ride.paymentId) return;
+      try {
+        const data = await api('/api/payments/' + encodeURIComponent(S.ride.paymentId), { token: S.token });
+        if (data.payment && data.payment.formUrl) window.location.href = data.payment.formUrl;
+        else if (data.ride) onRideUpdate(data.ride);
+      } catch (e) { toast(e.message); }
+    });
     $('btnCoupon').addEventListener('click', applyCoupon);
     $('couponInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(); } });
     $('btnConfirmRide').addEventListener('click', confirmRide);
@@ -1934,11 +1975,23 @@
     initMap();
     bind();
     const saved = session.get('passenger');
-    if (saved && saved.token && saved.user) {
+    if (saved && saved.token) {
       S.token = saved.token;
-      applyUser(saved.user);
+      S.sessionExpiresAt = saved.sessionExpiresAt || null;
+      if (saved.user) applyUser(saved.user);
       enterApp();
       refreshMe();
+      const payId = new URLSearchParams(window.location.search).get('payment');
+      if (payId) {
+        history.replaceState(null, '', window.location.pathname);
+        api('/api/payments/' + encodeURIComponent(payId), { token: S.token })
+          .then((data) => {
+            if (data.payment && data.payment.status === 'success') toast('تم الدفع بسوبر كي بنجاح');
+            else if (data.payment && data.payment.status === 'pending') toast('الدفع قيد التأكيد من البوابة…');
+            if (data.ride) onRideUpdate(data.ride);
+            if (data.order) onOrderUpdate(data.order, true);
+          }).catch(() => {});
+      }
     } else {
       showStage('stageAuth');
     }

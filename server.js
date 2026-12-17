@@ -27,6 +27,8 @@ const ADMIN_USER = process.env.ADMIN_USER || 'admin';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'admin123';
 const OFFER_TIMEOUT_MS = Number(process.env.OFFER_TIMEOUT_MS) || 20000; // عرض الرحلة على سائق
 const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS) || 180000; // مهلة البحث عن سائق
+const SESSION_TTL_MS = { passenger: 180 * 86400000, driver: 180 * 86400000, admin: 30 * 86400000 };
+const PAYMENT_TTL_MS = Number(process.env.PAYMENT_TTL_MS) || 30 * 60000;
 
 /* ---------- محرك الأسعار (دينار عراقي) ---------- */
 const DEFAULT_PRICING = {
@@ -84,10 +86,19 @@ function calculateFare(pricing, { distanceKm = 0, durationMin = 0, category = 'e
 
 /* ---------- قاعدة البيانات: فارغة تماماً عند البدء ---------- */
 const clone = (o) => JSON.parse(JSON.stringify(o));
+function defaultSuperQiSettings() {
+  return {
+    enabled: false, environment: 'sandbox',
+    baseUrl: 'https://uat-sandbox-3ds-api.qi.iq/api/v1',
+    terminalId: '', username: '', password: '', gatewayPublicKey: '',
+    publicBaseUrl: '', merchantName: 'وصلني',
+  };
+}
 function emptyDb() {
   return {
     users: [], drivers: [], rides: [], coupons: [], tickets: [], transactions: [],
     restaurants: [], stores: [], orders: [], adminActions: [], revokedTokens: {},
+    payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -160,10 +171,20 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions']) {
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
+  // جلسات قديمة بلا انتهاء: تُمنح عمراً طويلاً من إنشائها بدل إخراج أصحابها فجأة
+  for (const [t, sess] of Object.entries(db.sessions)) {
+    if (!sess || typeof sess !== 'object') { delete db.sessions[t]; continue; }
+    const ttl = SESSION_TTL_MS[sess.kind] || SESSION_TTL_MS.passenger;
+    if (!sess.expiresAt) sess.expiresAt = (sess.createdAt || Date.now()) + ttl;
+    if (!sess.lastSeenAt) sess.lastSeenAt = sess.createdAt || Date.now();
+    if (sess.expiresAt <= Date.now()) delete db.sessions[t];
+  }
+  if (!db.paymentSettings || typeof db.paymentSettings !== 'object') db.paymentSettings = {};
+  db.paymentSettings.superqi = { ...defaultSuperQiSettings(), ...(db.paymentSettings.superqi || {}) };
   if (!db.revokedTokens || typeof db.revokedTokens !== 'object') db.revokedTokens = {};
   db.pricing = mergePricing(db.pricing);
   for (const u of db.users) {
@@ -278,11 +299,27 @@ function safeEqual(a, b) {
   const ba = Buffer.from(String(a)); const bb = Buffer.from(String(b));
   return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
 }
+function sessionTtl(kind) { return SESSION_TTL_MS[kind] || SESSION_TTL_MS.passenger; }
 function issueSession(kind, accountId) {
   const t = newToken();
-  db.sessions[t] = { kind, id: accountId, createdAt: Date.now() };
+  const now = Date.now();
+  db.sessions[t] = { kind, id: accountId, createdAt: now, lastSeenAt: now, expiresAt: now + sessionTtl(kind) };
   saveDb();
   return t;
+}
+/** تجديد منزلق: كل استخدام فعلي يمدّ الجلسة، فلا يخرج المستخدم النشط أبداً فجأة. */
+function touchSession(token, session) {
+  if (!session) return false;
+  const now = Date.now();
+  if (!session.expiresAt) session.expiresAt = (session.createdAt || now) + sessionTtl(session.kind);
+  if (session.expiresAt <= now) { delete db.sessions[token]; saveDb(); return false; }
+  const ttl = sessionTtl(session.kind);
+  if (session.expiresAt - now < ttl / 2 || now - (session.lastSeenAt || 0) > 86400000) {
+    session.expiresAt = now + ttl;
+    session.lastSeenAt = now;
+    saveDb();
+  }
+  return true;
 }
 function accountOf(session) {
   if (!session) return null;
@@ -296,6 +333,9 @@ function requireAuth(roles) {
     const header = req.headers.authorization || '';
     const t = header.startsWith('Bearer ') ? header.slice(7) : null;
     const session = t ? db.sessions[t] : null;
+    if (session && !touchSession(t, session)) {
+      return res.status(401).json({ error: 'انتهت جلستك، سجّل الدخول مجدداً' });
+    }
     if (!session) {
       // جلسات المحظور حُذفت عند الحظر، لكن توكنه القديم يبقى معروفاً كمحظور (403 لا 401)
       const revoked = t ? db.revokedTokens[t] : null;
@@ -369,6 +409,277 @@ function recordTx(userId, amount, balanceAfter, type, reason, rideId, orderId) {
   return tx;
 }
 
+/* ---------- دفع سوبر كي عبر بوابة QiCard الرسمية ----------
+ * الوثائق الرسمية: developers-gate.qi.iq — إنشاء دفعة REST يعيد formUrl،
+ * وPay with SuperQi طريقة محفظة داخل بوابة/SDK كي كارد يفعّلها التاجر على
+ * محطته (Terminal). لا تظهر الطريقة للزبون ولا تُقبل إلا بعد إدخال الإدارة
+ * بيانات التاجر الحقيقية وتفعيلها. الأسرار تبقى على الخادم فقط.
+ */
+function superQiSettings() {
+  const saved = (db.paymentSettings && db.paymentSettings.superqi) || {};
+  const env = {
+    enabled: process.env.QI_SUPERQI_ENABLED != null ? process.env.QI_SUPERQI_ENABLED === 'true' : undefined,
+    environment: process.env.QI_ENVIRONMENT || undefined,
+    baseUrl: process.env.QI_BASE_URL || undefined,
+    terminalId: process.env.QI_TERMINAL_ID || undefined,
+    username: process.env.QI_USERNAME || undefined,
+    password: process.env.QI_PASSWORD || undefined,
+    gatewayPublicKey: process.env.QI_GATEWAY_PUBLIC_KEY || undefined,
+    publicBaseUrl: process.env.PUBLIC_BASE_URL || undefined,
+  };
+  const out = { ...defaultSuperQiSettings(), ...saved };
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && v !== '') out[k] = v;
+  return out;
+}
+function superQiConfigured(s = superQiSettings()) {
+  return Boolean(s.terminalId && s.username && s.password && s.gatewayPublicKey && s.baseUrl);
+}
+function superQiEnabled() {
+  const s = superQiSettings();
+  return Boolean(s.enabled && superQiConfigured(s));
+}
+function superQiSettingsView() {
+  const s = superQiSettings();
+  return {
+    enabled: Boolean(s.enabled), configured: superQiConfigured(s), active: superQiEnabled(),
+    environment: s.environment || 'sandbox', baseUrl: s.baseUrl || '',
+    terminalId: s.terminalId || '', username: s.username || '',
+    hasPassword: Boolean(s.password), hasGatewayPublicKey: Boolean(s.gatewayPublicKey),
+    publicBaseUrl: s.publicBaseUrl || '', merchantName: s.merchantName || 'وصلني',
+    envManaged: Boolean(process.env.QI_TERMINAL_ID || process.env.QI_USERNAME || process.env.QI_PASSWORD),
+  };
+}
+function publicBaseUrl(req) {
+  const s = superQiSettings();
+  const configured = String(s.publicBaseUrl || '').replace(/\/+$/, '');
+  if (configured) return configured;
+  if (req && req.headers && req.headers.host) {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+    return `${proto}://${req.headers.host}`;
+  }
+  return `http://localhost:${PORT}`;
+}
+function paymentView(pay) {
+  if (!pay) return null;
+  return {
+    id: pay.id, provider: pay.provider, reference: pay.reference,
+    purpose: pay.purpose, rideId: pay.rideId || null, orderId: pay.orderId || null,
+    amount: pay.amount, currency: pay.currency, status: pay.status,
+    providerStatus: pay.providerStatus || null, providerPaymentId: pay.providerPaymentId || null,
+    formUrl: pay.status === 'pending' ? (pay.formUrl || null) : null,
+    refundStatus: pay.refundStatus || null, refundId: pay.refundId || null,
+    createdAt: pay.createdAt, updatedAt: pay.updatedAt, expiresAt: pay.expiresAt || null,
+  };
+}
+async function qiGatewayRequest(method, pathname, body) {
+  const s = superQiSettings();
+  if (!superQiConfigured(s)) throw new Error('بوابة سوبر كي غير مهيأة بمفاتيح تاجر');
+  const url = String(s.baseUrl).replace(/\/+$/, '') + pathname;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Terminal-Id': s.terminalId,
+        Authorization: 'Basic ' + Buffer.from(`${s.username}:${s.password}`).toString('base64'),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = (data.error && (data.error.description || data.error.message)) || data.message || `رفضت بوابة الدفع الطلب (${res.status})`;
+      const e = new Error(msg); e.status = res.status; e.gateway = data; throw e;
+    }
+    return data;
+  } finally { clearTimeout(timer); }
+}
+function findPaymentFor(kind, entityId) {
+  return [...db.payments].reverse().find((pay) =>
+    (kind === 'ride' ? pay.rideId === entityId : pay.orderId === entityId));
+}
+async function initiateSuperQiPayment({ passenger, purpose, ride, order, amount, req }) {
+  if (!superQiEnabled()) throw new Error('الدفع بسوبر كي غير مفعّل حالياً');
+  const reference = crypto.randomUUID();
+  const base = publicBaseUrl(req);
+  const pay = {
+    id: id('pay'), provider: 'superqi', reference, purpose,
+    rideId: ride ? ride.id : null, orderId: order ? order.id : null,
+    passengerId: passenger.id, amount: Math.round(amount), currency: 'IQD',
+    status: 'pending', providerStatus: 'CREATED', providerPaymentId: null, formUrl: null,
+    refundStatus: null, refundId: null, events: [],
+    createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + PAYMENT_TTL_MS,
+  };
+  db.payments.push(pay);
+  if (ride) { ride.paymentId = pay.id; ride.paymentStatus = 'pending'; }
+  if (order) { order.paymentId = pay.id; order.paymentStatus = 'pending'; }
+  saveDb();
+  try {
+    const data = await qiGatewayRequest('POST', '/payment', {
+      requestId: reference,
+      amount: pay.amount,
+      currency: 'IQD',
+      locale: 'en_US',
+      finishPaymentUrl: `${base}/?payment=${encodeURIComponent(pay.id)}`,
+      notificationUrl: `${base}/api/payments/superqi/webhook`,
+      appChannel: false,
+      customerInfo: {
+        firstName: String(passenger.name || 'Customer').split(' ')[0].slice(0, 40),
+        phone: passenger.phone ? '00964' + String(passenger.phone).replace(/^0/, '') : undefined,
+        accountId: passenger.id,
+      },
+      additionalInfo: {
+        merchant: superQiSettings().merchantName || 'وصلني',
+        purpose, rideId: pay.rideId || '', orderId: pay.orderId || '',
+        method: 'superqi',
+      },
+    });
+    pay.providerPaymentId = data.paymentId || null;
+    pay.formUrl = data.formUrl || null;
+    pay.providerStatus = data.status || 'CREATED';
+    pay.updatedAt = Date.now();
+    if (!pay.providerPaymentId || !pay.formUrl) throw new Error('بوابة الدفع لم تعيد رابط إتمام الدفع');
+    saveDb(); broadcastAdmin();
+    return pay;
+  } catch (e) {
+    pay.status = 'failed'; pay.providerStatus = 'CREATE_FAILED';
+    pay.failureReason = e.message; pay.updatedAt = Date.now();
+    if (ride) ride.paymentStatus = 'failed';
+    if (order) order.paymentStatus = 'failed';
+    saveDb(); broadcastAdmin();
+    throw e;
+  }
+}
+function activatePaidEntity(pay) {
+  if (pay.rideId) {
+    const r = db.rides.find((x) => x.id === pay.rideId);
+    if (r && r.status === 'awaiting_payment') {
+      r.paymentStatus = 'success';
+      if (r.scheduledAt && r.scheduledAt > Date.now() + 60000) {
+        r.status = 'scheduled'; r.updatedAt = Date.now(); saveDb(); pushRide(r); armScheduled(r);
+      } else startSearch(r, false);
+    }
+  }
+  if (pay.orderId) {
+    const o = db.orders.find((x) => x.id === pay.orderId);
+    if (o && o.status === 'awaiting_payment') {
+      o.paymentStatus = 'success';
+      o.status = 'new'; o.updatedAt = Date.now();
+      saveDb(); pushOrder(o);
+    }
+  }
+}
+function failPaidEntity(pay, status) {
+  if (pay.rideId) {
+    const r = db.rides.find((x) => x.id === pay.rideId);
+    if (r && r.status === 'awaiting_payment') {
+      clearRideTimers(r.id); r.offeredTo = null;
+      r.paymentStatus = status; r.status = 'cancelled';
+      r.cancelReason = status === 'cancelled' ? 'أُلغي الدفع' : 'لم ينجح الدفع';
+      r.updatedAt = Date.now(); saveDb(); pushRide(r);
+    }
+  }
+  if (pay.orderId) {
+    const o = db.orders.find((x) => x.id === pay.orderId);
+    if (o && o.status === 'awaiting_payment') {
+      o.paymentStatus = status;
+      cancelOrder(o, status === 'cancelled' ? 'أُلغي الدفع' : 'لم ينجح الدفع');
+    }
+  }
+}
+/** تطبيق حالة بوابة على سجل الدفع — idempotent: تكرار webhook لا يكرر الأثر. */
+function applyProviderPaymentStatus(pay, providerStatus, canceled) {
+  const st = String(providerStatus || '').toUpperCase();
+  pay.providerStatus = st || pay.providerStatus;
+  pay.updatedAt = Date.now();
+  let next = null;
+  if (canceled) next = 'cancelled';
+  else if (st === 'SUCCESS') next = 'success';
+  else if (['FAILED', 'AUTHENTICATION_FAILED'].includes(st)) next = 'failed';
+  else if (st === 'CREATED' || st === 'PENDING') next = 'pending';
+  if (!next || pay.status === next || ['refunded', 'refund_pending'].includes(pay.status)) {
+    saveDb(); broadcastAdmin();
+    return pay;
+  }
+  // لا رجوع من حالة نهائية إلى أخرى بلا استرداد موثق
+  if (['success', 'failed', 'cancelled'].includes(pay.status)) { saveDb(); return pay; }
+  pay.status = next;
+  pay.events = Array.isArray(pay.events) ? pay.events : [];
+  pay.events.push({ status: next, providerStatus: st, at: Date.now() });
+  saveDb();
+  if (next === 'success') activatePaidEntity(pay);
+  else if (next === 'failed' || next === 'cancelled') failPaidEntity(pay, next);
+  broadcastAdmin();
+  return pay;
+}
+async function reconcileSuperQiPayment(pay) {
+  if (!pay || !pay.providerPaymentId || pay.status !== 'pending') return pay;
+  const data = await qiGatewayRequest('GET', `/payment/${encodeURIComponent(pay.providerPaymentId)}/status`);
+  if (data.amount != null && Math.round(Number(data.amount)) !== pay.amount) {
+    throw new Error('مبلغ الدفع عند البوابة لا يطابق مبلغ الطلب');
+  }
+  return applyProviderPaymentStatus(pay, data.status, data.canceled);
+}
+async function cancelOrRefundSuperQiPayment(pay, reason) {
+  if (!pay || ['cancelled', 'failed', 'refunded', 'refund_pending'].includes(pay.status)) return pay;
+  if (!pay.providerPaymentId) {
+    if (pay.status === 'pending') applyProviderPaymentStatus(pay, 'CREATED', true);
+    return pay;
+  }
+  if (pay.status === 'pending') {
+    const data = await qiGatewayRequest('POST', `/payment/${encodeURIComponent(pay.providerPaymentId)}/cancel`, {
+      requestId: crypto.randomUUID(),
+    });
+    return applyProviderPaymentStatus(pay, data.status || 'CREATED', data.canceled !== false);
+  }
+  if (pay.status === 'success') {
+    pay.refundStatus = 'pending'; pay.updatedAt = Date.now(); saveDb(); broadcastAdmin();
+    try {
+      const data = await qiGatewayRequest('POST', `/payment/${encodeURIComponent(pay.providerPaymentId)}/refund`, {
+        requestId: crypto.randomUUID(), amount: pay.amount,
+        message: String(reason || 'Refund from Wasalni').slice(0, 200),
+      });
+      pay.refundId = data.refundId || null;
+      if (String(data.status || '').toUpperCase() === 'SUCCESS') {
+        pay.status = 'refunded'; pay.refundStatus = 'success';
+      } else {
+        pay.refundStatus = String(data.status || 'pending').toLowerCase();
+      }
+    } catch (e) {
+      pay.refundStatus = 'failed'; pay.refundError = e.message;
+      throw e;
+    } finally {
+      pay.updatedAt = Date.now(); saveDb(); broadcastAdmin();
+    }
+  }
+  return pay;
+}
+function refundEntityPayment(kind, entity, reason) {
+  if (!entity || entity.payment !== 'superqi') return;
+  const pay = findPaymentFor(kind, entity.id);
+  if (!pay) return;
+  cancelOrRefundSuperQiPayment(pay, reason).catch((e) =>
+    console.error('superqi refund/cancel failed', pay.id, e.message));
+}
+function verifySuperQiWebhook(payload, signature) {
+  const s = superQiSettings();
+  if (!s.gatewayPublicKey || !signature) return false;
+  const fields = [
+    payload.paymentId || '-',
+    payload.amount != null && payload.amount !== '' ? `${Number(payload.amount).toFixed(3)}` : '-',
+    payload.currency || '-',
+    payload.creationDate || '-',
+    payload.status || '-',
+  ];
+  try {
+    const verifier = crypto.createVerify('sha256');
+    verifier.update(fields.join('|')); verifier.end();
+    return verifier.verify(s.gatewayPublicKey, Buffer.from(String(signature), 'base64'));
+  } catch { return false; }
+}
+
 /* ---------- HTTP ---------- */
 const app = express();
 const server = http.createServer(app);
@@ -396,6 +707,7 @@ const CITIES = [
 app.get('/api/config', (_req, res) => res.json({
   pricing: db.pricing, cities: CITIES,
   coupons: db.coupons.filter((c) => c.active !== false),
+  payments: { superqi: { enabled: superQiEnabled() } },
 }));
 
 function findCoupon(code) {
@@ -485,8 +797,8 @@ app.post('/api/auth/register', (req, res) => {
   }
   const t = issueSession(role, account.id);
   saveDb(); broadcastAdmin();
-  if (role === 'driver') return res.json({ ok: true, token: t, role, driver: driverView(account) });
-  res.json({ ok: true, token: t, role, user: passengerView(account) });
+  if (role === 'driver') return res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, driver: driverView(account) });
+  res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, user: passengerView(account) });
 });
 
 app.post('/api/auth/login', (req, res) => {
@@ -504,13 +816,14 @@ app.post('/api/auth/login', (req, res) => {
   }
   if (account.banned) return res.status(403).json({ error: BAN_MSG });
   const t = issueSession(role, account.id);
-  if (role === 'driver') return res.json({ ok: true, token: t, role, driver: driverView(account) });
-  res.json({ ok: true, token: t, role, user: passengerView(account) });
+  if (role === 'driver') return res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, driver: driverView(account) });
+  res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, user: passengerView(account) });
 });
 
 app.get('/api/me', requireAuth(['passenger', 'driver']), (req, res) => {
-  if (req.session.kind === 'driver') return res.json({ ok: true, role: 'driver', driver: driverView(req.account) });
-  res.json({ ok: true, role: 'passenger', user: passengerView(req.account) });
+  const sessionExpiresAt = req.session.expiresAt;
+  if (req.session.kind === 'driver') return res.json({ ok: true, role: 'driver', sessionExpiresAt, driver: driverView(req.account) });
+  res.json({ ok: true, role: 'passenger', sessionExpiresAt, user: passengerView(req.account) });
 });
 app.post('/api/auth/logout', requireAuth(), (req, res) => {
   delete db.sessions[req.sessionToken];
@@ -735,8 +1048,48 @@ app.get('/api/search', (req, res) => {
   });
 });
 
+/* ---------- مدفوعات سوبر كي: webhook واستعلام الزبون ---------- */
+app.post('/api/payments/superqi/webhook', async (req, res) => {
+  const payload = req.body || {};
+  if (!verifySuperQiWebhook(payload, req.headers['x-signature'])) {
+    return res.status(401).json({ error: 'توقيع إشعار الدفع غير صالح' });
+  }
+  const pay = db.payments.find((x) => x.providerPaymentId === payload.paymentId)
+    || db.payments.find((x) => x.reference === payload.requestId);
+  if (!pay) return res.status(404).json({ error: 'عملية الدفع غير معروفة' });
+  if (payload.amount != null && Math.round(Number(payload.amount)) !== pay.amount) {
+    return res.status(400).json({ error: 'مبلغ إشعار الدفع لا يطابق الطلب' });
+  }
+  if (payload.currency && payload.currency !== pay.currency) {
+    return res.status(400).json({ error: 'عملة إشعار الدفع لا تطابق الطلب' });
+  }
+  // تأكيد خادمي من البوابة قبل الاعتماد النهائي كلما أمكن
+  try { await reconcileSuperQiPayment(pay); } catch { /* التوقيع الموثق يبقى مصدراً */ }
+  if (pay.status === 'pending') applyProviderPaymentStatus(pay, payload.status, payload.canceled);
+  res.json({ ok: true, payment: paymentView(pay) });
+});
+app.get('/api/payments/:id', requireAuth(['passenger']), async (req, res) => {
+  const pay = db.payments.find((x) => x.id === req.params.id);
+  if (!pay || pay.passengerId !== req.account.id) return res.status(404).json({ error: 'عملية الدفع غير موجودة' });
+  if (pay.status === 'pending') {
+    try { await reconcileSuperQiPayment(pay); } catch { /* تبقى بانتظار webhook */ }
+  }
+  const ride = pay.rideId ? db.rides.find((r) => r.id === pay.rideId) : null;
+  const order = pay.orderId ? db.orders.find((o) => o.id === pay.orderId) : null;
+  res.json({ ok: true, payment: paymentView(pay),
+    ride: ride ? publicRide(ride) : null, order: order ? publicOrder(order) : null });
+});
+app.post('/api/payments/:id/cancel', requireAuth(['passenger']), async (req, res) => {
+  const pay = db.payments.find((x) => x.id === req.params.id);
+  if (!pay || pay.passengerId !== req.account.id) return res.status(404).json({ error: 'عملية الدفع غير موجودة' });
+  if (pay.status !== 'pending') return res.status(400).json({ error: 'لا يمكن إلغاء عملية دفع منتهية' });
+  try { await cancelOrRefundSuperQiPayment(pay, 'ألغى الزبون الدفع'); }
+  catch (e) { return res.status(502).json({ error: 'تعذّر إلغاء الدفع عند البوابة: ' + e.message }); }
+  res.json({ ok: true, payment: paymentView(pay) });
+});
+
 /* ---------- طلبات التوصيل ---------- */
-app.post('/api/orders', requireAuth(['passenger']), (req, res) => {
+app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   const b = req.body || {};
   const passenger = req.account; // requireAuth يرفض المحظور أصلاً
   if (!['restaurant', 'market'].includes(b.type)) {
@@ -762,10 +1115,13 @@ app.post('/api/orders', requireAuth(['passenger']), (req, res) => {
     || (deliveryLng != null && (Number.isNaN(deliveryLng) || Math.abs(deliveryLng) > 180))) {
     return res.status(400).json({ error: 'إحداثيات عنوان التوصيل غير صالحة' });
   }
-  if (b.payment && !['cash', 'wallet'].includes(b.payment)) {
-    return res.status(400).json({ error: 'طريقة الدفع هذه غير متاحة حالياً، المتاح: نقدي أو محفظة' });
+  if (b.payment && !['cash', 'wallet', 'superqi'].includes(b.payment)) {
+    return res.status(400).json({ error: 'طريقة الدفع هذه غير متاحة حالياً' });
   }
-  const payment = b.payment === 'wallet' ? 'wallet' : 'cash';
+  if (b.payment === 'superqi' && !superQiEnabled()) {
+    return res.status(400).json({ error: 'الدفع بسوبر كي غير مفعّل حالياً' });
+  }
+  const payment = ['wallet', 'superqi'].includes(b.payment) ? b.payment : 'cash';
   const catalog = b.type === 'restaurant' ? source.menu : source.products;
   const items = [];
   const wanted = new Map(); // itemId -> مجموع الكمية لفحص المخزون
@@ -824,13 +1180,25 @@ app.post('/api/orders', requireAuth(['passenger']), (req, res) => {
     items, subtotal, deliveryFee, total, payment,
     deliveryAddress, deliveryLat, deliveryLng,
     note: String(b.note || '').slice(0, 300),
-    status: 'new', driverId: null, driverName: null,
+    status: payment === 'superqi' ? 'awaiting_payment' : 'new', driverId: null, driverName: null,
+    paymentId: null, paymentStatus: payment === 'superqi' ? 'pending' : null,
     commission, driverEarning: deliveryFee - commission,
     messages: [], triedDrivers: [], offeredTo: null, stockRestored: false,
     createdAt: Date.now(), updatedAt: Date.now(),
   };
   db.orders.push(o);
-  saveDb(); pushOrder(o);
+  saveDb();
+  if (payment === 'superqi') {
+    try {
+      const pay = await initiateSuperQiPayment({ passenger, purpose: 'order', order: o, amount: total, req });
+      pushOrder(o);
+      return res.json({ ok: true, order: publicOrder(o), payment: paymentView(pay) });
+    } catch (e) {
+      cancelOrder(o, 'تعذّر بدء الدفع بسوبر كي');
+      return res.status(502).json({ error: 'تعذّر بدء الدفع بسوبر كي: ' + e.message });
+    }
+  }
+  pushOrder(o);
   res.json({ ok: true, order: publicOrder(o) });
 });
 app.get('/api/me/orders', requireAuth(['passenger']), (req, res) => {
@@ -847,7 +1215,7 @@ app.post('/api/orders/:id/cancel', requireAuth(['passenger']), (req, res) => {
   const o = db.orders.find((x) => x.id === req.params.id);
   if (!o) return res.status(404).json({ error: 'الطلب غير موجود' });
   if (o.passengerId !== req.account.id) return res.status(403).json({ error: 'هذا ليس طلبك' });
-  if (o.status !== 'new') {
+  if (!['new', 'awaiting_payment'].includes(o.status)) {
     return res.status(400).json({ error: 'لا يمكن إلغاء الطلب بعد بدء تحضيره، تواصل مع الدعم' });
   }
   cancelOrder(o, 'ألغاه الزبون');
@@ -861,7 +1229,7 @@ app.post('/api/admin/login', (req, res) => {
     return res.status(401).json({ error: 'بيانات الدخول غير صحيحة' });
   }
   const t = issueSession('admin', 'admin');
-  res.json({ ok: true, token: t });
+  res.json({ ok: true, token: t, sessionExpiresAt: db.sessions[t].expiresAt });
 });
 app.use('/api/admin', requireAuth(['admin']));
 
@@ -911,9 +1279,67 @@ function overview() {
     stores: db.stores,
     orders: [...db.orders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(publicOrder),
     adminActions: [...db.adminActions].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+    payments: [...db.payments].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(paymentView),
+    paymentSettings: { superqi: superQiSettingsView() },
   };
 }
 app.get('/api/admin/overview', (_req, res) => res.json(overview()));
+app.get('/api/admin/payment-settings', (_req, res) => res.json({ ok: true, superqi: superQiSettingsView() }));
+app.post('/api/admin/payment-settings', (req, res) => {
+  const b = req.body || {};
+  const cur = { ...defaultSuperQiSettings(), ...((db.paymentSettings || {}).superqi || {}) };
+  const next = { ...cur };
+  if (b.enabled !== undefined) next.enabled = Boolean(b.enabled);
+  if (b.environment !== undefined) {
+    if (!['sandbox', 'production'].includes(b.environment)) return res.status(400).json({ error: 'بيئة الدفع يجب أن تكون sandbox أو production' });
+    next.environment = b.environment;
+    if (b.baseUrl === undefined) {
+      next.baseUrl = b.environment === 'sandbox' ? 'https://uat-sandbox-3ds-api.qi.iq/api/v1' : cur.baseUrl;
+    }
+  }
+  for (const k of ['baseUrl', 'terminalId', 'username', 'publicBaseUrl', 'merchantName']) {
+    if (b[k] !== undefined) next[k] = String(b[k] || '').trim().slice(0, k === 'baseUrl' || k === 'publicBaseUrl' ? 300 : 120);
+  }
+  if (b.password) next.password = String(b.password).slice(0, 300);
+  if (b.gatewayPublicKey) next.gatewayPublicKey = String(b.gatewayPublicKey).trim().slice(0, 5000);
+  if (b.clearPassword) next.password = '';
+  if (b.clearGatewayPublicKey) next.gatewayPublicKey = '';
+  for (const [label, url] of [['رابط بوابة الدفع', next.baseUrl], ['رابط التطبيق العام', next.publicBaseUrl]]) {
+    if (!url) continue;
+    let parsed;
+    try { parsed = new URL(url); } catch { return res.status(400).json({ error: label + ' غير صالح' }); }
+    const local = ['localhost', '127.0.0.1'].includes(parsed.hostname);
+    if (parsed.protocol !== 'https:' && !local) return res.status(400).json({ error: label + ' يجب أن يكون HTTPS' });
+  }
+  if (next.enabled && !superQiConfigured(next)) {
+    return res.status(400).json({ error: 'لا يمكن التفعيل قبل إدخال Terminal ID واسم المستخدم وكلمة السر والمفتاح العام للبوابة' });
+  }
+  db.paymentSettings = db.paymentSettings || {};
+  db.paymentSettings.superqi = next;
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, superqi: superQiSettingsView() });
+});
+app.get('/api/admin/payments', (_req, res) => res.json({
+  ok: true,
+  payments: [...db.payments].sort((a, b) => b.createdAt - a.createdAt).slice(0, 200).map(paymentView),
+}));
+app.post('/api/admin/payments/:id/status', async (req, res) => {
+  const pay = db.payments.find((x) => x.id === req.params.id);
+  if (!pay) return res.status(404).json({ error: 'عملية الدفع غير موجودة' });
+  try { await reconcileSuperQiPayment(pay); }
+  catch (e) { return res.status(502).json({ error: 'تعذّر الاستعلام من البوابة: ' + e.message }); }
+  res.json({ ok: true, payment: paymentView(pay) });
+});
+app.post('/api/admin/payments/:id/refund', async (req, res) => {
+  const pay = db.payments.find((x) => x.id === req.params.id);
+  if (!pay) return res.status(404).json({ error: 'عملية الدفع غير موجودة' });
+  if (!['success', 'pending'].includes(pay.status)) {
+    return res.status(400).json({ error: 'هذه العملية لا تقبل إلغاءً أو استرداداً الآن' });
+  }
+  try { await cancelOrRefundSuperQiPayment(pay, String((req.body || {}).reason || 'استرداد من الإدارة')); }
+  catch (e) { return res.status(502).json({ error: 'تعذّر الاسترداد عند البوابة: ' + e.message }); }
+  res.json({ ok: true, payment: paymentView(pay) });
+});
 app.post('/api/admin/pricing', (req, res) => {
   const p = (req.body || {}).pricing;
   if (!p || typeof p !== 'object') return res.status(400).json({ error: 'بيانات أسعار غير صالحة' });
@@ -1297,7 +1723,7 @@ const orderOfferTimers = new Map(); // orderId -> timer عرض طلب توصيل
 const deadlineTimers = new Map(); // rideId -> timer مهلة البحث
 const scheduledTimers = new Map(); // rideId -> timer رحلة مجدولة
 const ACTIVE_STATUSES = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
-const ACTIVE_ORDER_STATUSES = ['new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
+const ACTIVE_ORDER_STATUSES = ['awaiting_payment', 'new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
 const DRIVER_BUSY_ORDER_STATUSES = ['assigned', 'picked_up', 'on_the_way'];
 
 function socketsOf(role, accountId) {
@@ -1396,6 +1822,7 @@ function cancelOrder(o, reason) {
   o.updatedAt = Date.now();
   restoreOrderStock(o); // الإلغاء قبل الاستلام يعيد المخزون
   saveDb(); pushOrder(o);
+  refundEntityPayment('order', o, reason || 'أُلغي الطلب');
   matchSearching(); matchReadyOrders();
 }
 function clearTimer(map, rideId) {
@@ -1421,6 +1848,15 @@ function completeRide(r) {
       const net = r.total - r.commission;
       driver.wallet = (driver.wallet || 0) + net;
       const tx = recordTx(driver.id, net, driver.wallet, 'ride_earning', 'أرباح رحلة محفظة بعد العمولة', r.id);
+      emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
+    }
+  }
+  if (r.payment === 'superqi') {
+    const driver = db.drivers.find((d) => d.id === r.driverId);
+    if (driver) {
+      const net = r.total - r.commission;
+      driver.wallet = (driver.wallet || 0) + net;
+      const tx = recordTx(driver.id, net, driver.wallet, 'ride_earning', 'أرباح رحلة مدفوعة بسوبر كي بعد العمولة', r.id);
       emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
     }
   }
@@ -1491,6 +1927,7 @@ function expireSearch(r) {
   r.status = 'no_driver';
   r.updatedAt = Date.now();
   saveDb(); pushRide(r);
+  refundEntityPayment('ride', r, 'تعذّر العثور على سائق');
   emitTo('passenger', r.passengerId, 'ride:no_driver', { ride: publicRide(r) });
 }
 function startSearch(r, keepTried) {
@@ -1574,7 +2011,7 @@ function adminSetOrderStatus(o, status) {
   } else if (status === 'ready') {
     if (o.status !== 'preparing') return 'لا يمكن جعل الطلب جاهزاً إلا بعد التحضير';
   } else if (status === 'cancelled') {
-    if (!['new', 'preparing', 'ready', 'assigned'].includes(o.status)) {
+    if (!['awaiting_payment', 'new', 'preparing', 'ready', 'assigned'].includes(o.status)) {
       return 'لا يمكن إلغاء الطلب في هذه المرحلة';
     }
     cancelOrder(o, 'ألغته الإدارة');
@@ -1614,6 +2051,14 @@ function settleDeliveredOrder(o) {
     if (driver) {
       driver.wallet = (driver.wallet || 0) + o.driverEarning;
       const tx = recordTx(driver.id, o.driverEarning, driver.wallet, 'order_earning', 'أرباح توصيل طلب بعد العمولة', null, o.id);
+      emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
+    }
+  }
+  if (o.payment === 'superqi') {
+    const driver = db.drivers.find((d) => d.id === o.driverId);
+    if (driver) {
+      driver.wallet = (driver.wallet || 0) + o.driverEarning;
+      const tx = recordTx(driver.id, o.driverEarning, driver.wallet, 'order_earning', 'أرباح توصيل مدفوع بسوبر كي بعد العمولة', null, o.id);
       emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
     }
   }
@@ -1659,6 +2104,7 @@ function applyBan(targetType, account, banned, reason) {
         r.offeredTo = null;
         r.cancelReason = 'أُلغيت من الإدارة';
         setStatus(r, 'cancelled'); // دون خصم محفظة: الخصم عند الإتمام فقط
+        refundEntityPayment('ride', r, 'أُلغيت الرحلة من الإدارة');
       }
     }
     for (const o of db.orders) {
@@ -1679,17 +2125,18 @@ function applyBan(targetType, account, banned, reason) {
     }
   } else {
     for (const r of db.rides) {
-      if (r.passengerId === account.id && ['searching', 'scheduled'].includes(r.status)) {
+      if (r.passengerId === account.id && ['awaiting_payment', 'searching', 'scheduled'].includes(r.status)) {
         clearRideTimers(r.id);
         r.offeredTo = null;
         r.status = 'cancelled';
         r.cancelReason = 'أُلغيت من الإدارة';
         r.updatedAt = Date.now();
         saveDb(); pushRide(r); // يُشعَر السائق إن وُجد
+        refundEntityPayment('ride', r, 'أُلغيت الرحلة من الإدارة');
       }
     }
     for (const o of db.orders) {
-      if (o.passengerId === account.id && ['new', 'preparing'].includes(o.status)) {
+      if (o.passengerId === account.id && ['awaiting_payment', 'new', 'preparing'].includes(o.status)) {
         cancelOrder(o, 'أُلغي من الإدارة'); // يعيد المخزون
       }
     }
@@ -1729,6 +2176,10 @@ io.on('connection', (socket) => {
   socket.on('register', (p = {}, ack) => {
     const reply = replyOf(ack);
     const session = p.token ? db.sessions[p.token] : null;
+    if (session && !touchSession(p.token, session)) {
+      socket.emit('auth:error', { error: 'انتهت جلستك، سجّل الدخول مجدداً', status: 401 });
+      return reply({ ok: false, error: 'انتهت جلستك، سجّل الدخول مجدداً', status: 401 });
+    }
     if (!session) {
       const revoked = p.token ? db.revokedTokens[p.token] : null;
       const revokedAccount = revoked ? accountOf(revoked) : null;
@@ -1758,7 +2209,7 @@ io.on('connection', (socket) => {
     socket.emit('drivers:nearby', nearbyDrivers());
     // استعادة الحالة بعد إعادة الاتصال: رحلة جارية أو عرض قائم
     if (session.kind === 'passenger') {
-      const active = db.rides.find((r) => r.passengerId === session.id && [...ACTIVE_STATUSES, 'scheduled'].includes(r.status));
+      const active = db.rides.find((r) => r.passengerId === session.id && [...ACTIVE_STATUSES, 'scheduled', 'awaiting_payment'].includes(r.status));
       if (active) socket.emit('ride:update', { ride: publicRide(active) });
       const activeOrder = db.orders.find((o) => o.passengerId === session.id && ACTIVE_ORDER_STATUSES.includes(o.status));
       if (activeOrder) socket.emit('order:update', { order: publicOrder(activeOrder) });
@@ -1847,7 +2298,7 @@ io.on('connection', (socket) => {
     if (d.status === 'online') broadcastAdminThrottled(); // مراقبة حية في اللوحة
   });
 
-  socket.on('ride:request', (p = {}, ack) => {
+  socket.on('ride:request', async (p = {}, ack) => {
     const reply = replyOf(ack);
     const s = me();
     if (!s || s.role !== 'passenger') return reply({ ok: false, error: 'سجّل الدخول كراكب أولاً' });
@@ -1857,7 +2308,7 @@ io.on('connection', (socket) => {
     if (!p.from || !p.to || typeof p.from.lat !== 'number' || typeof p.to.lat !== 'number') {
       return reply({ ok: false, error: 'حدّد نقطة الانطلاق والوجهة' });
     }
-    if (db.rides.some((r) => r.passengerId === passenger.id && ACTIVE_STATUSES.includes(r.status))) {
+    if (db.rides.some((r) => r.passengerId === passenger.id && [...ACTIVE_STATUSES, 'awaiting_payment'].includes(r.status))) {
       return reply({ ok: false, error: 'لديك رحلة جارية، أنهِها أو ألغِها أولاً' });
     }
     let coupon = null;
@@ -1873,11 +2324,13 @@ io.on('connection', (socket) => {
       intercity: Boolean(p.intercity), airport: Boolean(p.airport),
       couponPercent: coupon ? coupon.percent : 0,
     });
-    // نقدي ومحفظة فقط؛ لا دفع بالبطاقة حتى يُربط مزود دفع حقيقي
-    if (p.payment && !['cash', 'wallet'].includes(p.payment)) {
-      return reply({ ok: false, error: 'طريقة الدفع هذه غير متاحة حالياً، المتاح: نقدي أو محفظة' });
+    if (p.payment && !['cash', 'wallet', 'superqi'].includes(p.payment)) {
+      return reply({ ok: false, error: 'طريقة الدفع هذه غير متاحة حالياً' });
     }
-    const payment = p.payment === 'wallet' ? 'wallet' : 'cash';
+    if (p.payment === 'superqi' && !superQiEnabled()) {
+      return reply({ ok: false, error: 'الدفع بسوبر كي غير مفعّل حالياً' });
+    }
+    const payment = ['wallet', 'superqi'].includes(p.payment) ? p.payment : 'cash';
     if (payment === 'wallet' && (passenger.wallet || 0) < fare.total) {
       return reply({ ok: false, error: 'رصيد المحفظة لا يكفي لأجرة هذه الرحلة، اختر الدفع النقدي أو تواصل مع الإدارة' });
     }
@@ -1890,13 +2343,26 @@ io.on('connection', (socket) => {
       category, payment, coupon: coupon ? coupon.code : null,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin,
       total: fare.total, fare, commission: 0,
-      status: scheduledAt && scheduledAt > Date.now() + 60000 ? 'scheduled' : 'searching',
+      status: payment === 'superqi' ? 'awaiting_payment'
+        : scheduledAt && scheduledAt > Date.now() + 60000 ? 'scheduled' : 'searching',
+      paymentId: null, paymentStatus: payment === 'superqi' ? 'pending' : null,
       scheduledAt: scheduledAt || null, searchStartedAt: null, etaMin: null,
       rating: null, comment: '', messages: [], triedDrivers: [], offeredTo: null,
       createdAt: Date.now(), updatedAt: Date.now(),
     };
     db.rides.push(r);
     saveDb();
+    if (payment === 'superqi') {
+      try {
+        const pay = await initiateSuperQiPayment({ passenger, purpose: 'ride', ride: r, amount: fare.total });
+        pushRide(r);
+        return reply({ ok: true, ride: publicRide(r), payment: paymentView(pay) });
+      } catch (e) {
+        r.status = 'cancelled'; r.cancelReason = 'تعذّر بدء الدفع بسوبر كي'; r.updatedAt = Date.now();
+        saveDb(); pushRide(r);
+        return reply({ ok: false, error: 'تعذّر بدء الدفع بسوبر كي: ' + e.message });
+      }
+    }
     reply({ ok: true, ride: publicRide(r) });
     if (r.status === 'scheduled') { pushRide(r); armScheduled(r); }
     else startSearch(r, false);
@@ -1976,6 +2442,7 @@ io.on('connection', (socket) => {
     r.offeredTo = null;
     r.cancelReason = isPassenger ? 'ألغاها الراكب' : 'ألغاها السائق';
     setStatus(r, 'cancelled');
+    refundEntityPayment('ride', r, 'أُلغيت الرحلة');
     reply({ ok: true, ride: publicRide(r) });
   });
   socket.on('ride:rate', (p = {}, ack) => {
@@ -2117,6 +2584,18 @@ for (const r of db.rides) {
 for (const o of db.orders) {
   if (o.status === 'ready' && !o.driverId) offerNextOrder(o);
 }
+function expirePendingPayments() {
+  for (const pay of db.payments) {
+    if (pay.status === 'pending' && pay.expiresAt && pay.expiresAt <= Date.now()) {
+      cancelOrRefundSuperQiPayment(pay, 'انتهت مهلة إتمام الدفع').catch((e) => {
+        console.error('superqi payment expiry failed', pay.id, e.message);
+        applyProviderPaymentStatus(pay, 'FAILED', false);
+      });
+    }
+  }
+}
+expirePendingPayments();
+setInterval(expirePendingPayments, 60000).unref();
 // شبكة أمان: رحلة بحث أو طلب جاهز بلا عرض (سائق تحرر أو عاد) يُعرض من جديد دورياً
 setInterval(() => { matchSearching(); matchReadyOrders(); }, 10000).unref();
 

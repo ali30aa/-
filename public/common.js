@@ -25,6 +25,7 @@ window.Taxi = (() => {
     heart: '<path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7z"/>',
     wallet: '<path d="M3.5 7A2.5 2.5 0 0 1 6 4.5h12.5v3H6a2.5 2.5 0 0 0 0 5h14.5v7H6A2.5 2.5 0 0 1 3.5 17V7z"/><circle cx="16.8" cy="15.5" r="1.3" fill="currentColor" stroke="none"/>',
     cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9.5h.01M18 14.5h.01"/>',
+    card: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6 15h4"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
     history: '<path d="M3.5 12a8.5 8.5 0 1 1 2.5 6"/><path d="M3.5 12H7M3.5 12l.2-3.5M12 8v4.5l3 1.8"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/>',
@@ -350,6 +351,7 @@ window.Taxi = (() => {
   const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : 'سيارة';
   const STATUS = {
     searching: 'جارٍ البحث عن سائق', no_driver: 'تعذّر العثور على سائق', scheduled: 'رحلة مجدولة',
+    awaiting_payment: 'بانتظار إتمام الدفع',
     accepted: 'قبل السائق رحلتك', arriving: 'السائق في الطريق إليك', arrived: 'السائق وصل',
     in_progress: 'الرحلة جارية', completed: 'اكتملت الرحلة', cancelled: 'أُلغيت الرحلة',
     open: 'مفتوحة', closed: 'مغلقة', online: 'متصل', offline: 'غير متصل', suspended: 'موقوف',
@@ -360,7 +362,8 @@ window.Taxi = (() => {
     delivered: 'تم التسليم',
   };
   const statusLabel = (s) => STATUS[s] || s || '—';
-  const ORDER_ACTIVE = ['new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
+  const ORDER_ACTIVE = ['awaiting_payment', 'new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
+  const paymentLabel = (p) => ({ cash: 'نقداً', wallet: 'المحفظة', superqi: 'سوبر كي' }[p] || p || 'نقداً');
   const orderTypeLabel = (t) => (t === 'market' ? 'سوبر ماركت' : 'مطعم');
   const ratingText = (r) => (r === null || r === undefined || Number(r) === 0)
     ? '<span class="badge badge-new">جديد</span>'
@@ -611,7 +614,7 @@ window.Taxi = (() => {
   return {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
-    statusLabel, ORDER_ACTIVE, orderTypeLabel, ratingText,
+    statusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon,
     haversineKm, route, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,

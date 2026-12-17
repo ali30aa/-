@@ -14,7 +14,7 @@
   const TITLES = {
     overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
     passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'السوبر ماركت والمنتجات',
-    pricing: 'التسعير', coupons: 'العروض الترويجية', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
+    pricing: 'التسعير', payments: 'الدفع وسوبر كي', coupons: 'العروض الترويجية', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
   const pill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.statusLabel(status)}</span>`;
@@ -34,14 +34,15 @@
         body: { username: $('adminUser').value.trim(), password: $('adminPass').value },
       });
       S.token = data.token;
-      session.set('admin', { token: S.token });
+      session.set('admin', { token: S.token, sessionExpiresAt: data.sessionExpiresAt || null });
       enterApp();
     } catch (e) {
       err.textContent = e.message;
       err.classList.add('on');
     } finally { btn.disabled = false; btn.innerHTML = old; }
   }
-  function logout() {
+  function logout(callServer = true) {
+    if (callServer && S.token) api('/api/auth/logout', { method: 'POST', token: S.token }).catch(() => {});
     session.clear('admin');
     S.token = null; S.data = null;
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
@@ -65,7 +66,7 @@
       S.data = data.overview || data;
       renderAll();
     } catch (e) {
-      if (e.status === 401) { toast('انتهت جلسة الإدارة، سجّل دخولك مجدداً'); logout(); }
+      if (e.status === 401 || e.status === 403) { toast('انتهت جلسة الإدارة، سجّل دخولك مجدداً'); logout(false); }
       else toast(e.message);
     }
   }
@@ -110,6 +111,7 @@
     renderActions();
     if (!S.pricingDirty) renderPricing();
     renderCoupons();
+    renderPayments();
     renderTickets();
     renderNavCounts();
   }
@@ -206,7 +208,7 @@
       ${full ? `<td class="num">${fmtKm(r.distanceKm)}</td>` : ''}
       <td class="num"><b>${fmt(r.total)}</b></td>
       ${full ? `<td class="num">${r.commission ? fmt(r.commission) : '—'}</td>
-      <td>${r.payment === 'wallet' ? 'محفظة' : 'نقداً'}</td>` : ''}
+      <td>${T.paymentLabel(r.payment)}</td>` : ''}
       <td>${pill(r.status)}</td>
     </tr>`;
   }
@@ -1024,6 +1026,85 @@
         'الحظر ورفعه وتسجيل السائقين وغيرها من إجراءات اللوحة ستُحفظ هنا بوقتها وسببها.');
   }
 
+  /* ---------- الدفع وسوبر كي ---------- */
+  let superQiDirty = false;
+  function renderPayments() {
+    const cfg = (S.data.paymentSettings && S.data.paymentSettings.superqi) || {};
+    $('superQiStatus').innerHTML = cfg.active
+      ? `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>سوبر كي مفعّل للزبائن</b>البيئة: ${cfg.environment === 'production' ? 'الإنتاج' : 'Sandbox للاختبار'} — تظهر الطريقة في المشاوير والتوصيل.</div></div>`
+      : cfg.configured
+        ? `<div class="banner banner-warn" style="margin:0">${icon('clock')}<div><b>بيانات التاجر محفوظة لكن التفعيل موقوف</b>لن يظهر سوبر كي للزبون حتى تفعّله من النموذج.</div></div>`
+        : `<div class="banner banner-warn" style="margin:0">${icon('alert')}<div><b>سوبر كي غير مهيأ بعد</b>أدخل بيانات محطة التاجر من كي كارد. الخيار مخفي عن الزبون حالياً.</div></div>`;
+    if (!superQiDirty) {
+      $('qiEnabled').value = String(Boolean(cfg.enabled));
+      $('qiEnvironment').value = cfg.environment || 'sandbox';
+      $('qiTerminalId').value = cfg.terminalId || '';
+      $('qiUsername').value = cfg.username || '';
+      $('qiBaseUrl').value = cfg.baseUrl || '';
+      $('qiPublicBaseUrl').value = cfg.publicBaseUrl || '';
+      $('qiMerchantName').value = cfg.merchantName || 'وصلني';
+      $('qiSecretsNote').textContent =
+        `كلمة السر: ${cfg.hasPassword ? 'محفوظة على الخادم' : 'غير مدخلة'} • المفتاح العام: ${cfg.hasGatewayPublicKey ? 'محفوظ على الخادم' : 'غير مدخل'}`
+        + (cfg.envManaged ? ' • بعض القيم تأتي من متغيرات بيئة الخادم وتتقدّم على هذه الإعدادات.' : '');
+    }
+    const labels = { pending: 'بانتظار الدفع', success: 'ناجح', failed: 'فاشل', cancelled: 'ملغي', refunded: 'مُسترد', refund_pending: 'جارٍ الاسترداد' };
+    const list = S.data.payments || [];
+    $('paymentsTableBody').innerHTML = list.map((pay) => `<tr>
+      <td class="num">${fmtDateTime(pay.createdAt)}</td>
+      <td><span class="cell-main num">${esc(String(pay.reference || '').slice(0, 8))}…</span><br><span class="cell-sub num">${esc(pay.providerPaymentId || '—')}</span></td>
+      <td>${pay.purpose === 'order' ? 'طلب توصيل' : 'مشوار'}</td>
+      <td class="num"><b>${fmt(pay.amount)}</b></td>
+      <td><span class="status-pill"><i></i>${labels[pay.status] || esc(pay.status)}</span></td>
+      <td>${pay.refundStatus ? esc(pay.refundStatus) : '—'}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${pay.status === 'pending' ? `<button class="btn btn-ghost btn-sm" type="button" data-pay-status="${esc(pay.id)}">استعلام</button>` : ''}
+        ${['pending', 'success'].includes(pay.status) ? `<button class="btn btn-danger btn-sm" type="button" data-pay-refund="${esc(pay.id)}">${pay.status === 'success' ? 'استرداد' : 'إلغاء'}</button>` : ''}
+      </div></td>
+    </tr>`).join('');
+    $('paymentsEmpty').innerHTML = list.length ? ''
+      : T.emptyState('card', 'لا مدفعات سوبر كي بعد', 'ستظهر هنا كل عملية دفع حقيقية بعد تفعيل البوابة.');
+    $('paymentsTableBody').querySelectorAll('[data-pay-status]').forEach((el) =>
+      el.addEventListener('click', () => paymentAction(el.dataset.payStatus, 'status')));
+    $('paymentsTableBody').querySelectorAll('[data-pay-refund]').forEach((el) =>
+      el.addEventListener('click', () => {
+        if (confirm('تنفيذ إلغاء/استرداد هذه العملية عند بوابة الدفع؟')) paymentAction(el.dataset.payRefund, 'refund');
+      }));
+  }
+  async function paymentAction(id, action) {
+    try {
+      await api(`/api/admin/payments/${encodeURIComponent(id)}/${action}`, {
+        method: 'POST', body: {}, token: S.token,
+      });
+      toast(action === 'refund' ? 'أُرسل طلب الإلغاء/الاسترداد إلى البوابة' : 'حُدّثت حالة الدفع من البوابة');
+      loadOverview();
+    } catch (e) { toast(e.message, 5200); }
+  }
+  async function saveSuperQi(ev) {
+    ev.preventDefault();
+    const btn = $('btnSaveSuperQi'); btn.disabled = true;
+    try {
+      const body = {
+        enabled: $('qiEnabled').value === 'true',
+        environment: $('qiEnvironment').value,
+        terminalId: $('qiTerminalId').value.trim(),
+        username: $('qiUsername').value.trim(),
+        baseUrl: $('qiBaseUrl').value.trim(),
+        publicBaseUrl: $('qiPublicBaseUrl').value.trim(),
+        merchantName: $('qiMerchantName').value.trim(),
+      };
+      if ($('qiPassword').value) body.password = $('qiPassword').value;
+      if ($('qiPublicKey').value.trim()) body.gatewayPublicKey = $('qiPublicKey').value.trim();
+      const data = await api('/api/admin/payment-settings', { method: 'POST', body, token: S.token });
+      $('qiPassword').value = ''; $('qiPublicKey').value = '';
+      superQiDirty = false;
+      if (S.data) S.data.paymentSettings = { superqi: data.superqi };
+      renderPayments();
+      toast(data.superqi.active ? 'سوبر كي صار مفعّلاً للزبائن' : 'حُفظت إعدادات سوبر كي');
+      loadOverview();
+    } catch (e) { toast(e.message, 5600); }
+    finally { btn.disabled = false; }
+  }
+
   /* ---------- تنقل وربط ---------- */
   function switchSection(name) {
     S.section = name;
@@ -1076,6 +1157,8 @@
     });
     $('btnBanConfirm').addEventListener('click', confirmBan);
     $('pricingForm').addEventListener('submit', savePricing);
+    $('superQiForm').addEventListener('submit', saveSuperQi);
+    $('superQiForm').addEventListener('input', () => { superQiDirty = true; });
     $('btnCreateCoupon').addEventListener('click', createCoupon);
     $('btnWalletCancel').addEventListener('click', () => $('walletModal').classList.remove('on'));
     $('walletModal').addEventListener('click', (e) => {
