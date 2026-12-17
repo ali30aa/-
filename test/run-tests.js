@@ -217,9 +217,11 @@ async function main() {
     check('الراكب يرى السائق وتقييمه null (جديد)', accepted.ride.driver.name === 'سائق اختبار' && accepted.ride.driver.rating === null);
     check('ride:update فيه ETA وصول السائق', typeof accepted.ride.etaMin === 'number' && accepted.ride.etaMin >= 1);
     const locWait = waitEvent(pSock, 'driver:location', (d) => d.rideId === rideId);
-    dSock.emit('driver:location', { lat: 33.3105, lng: 44.3895 });
+    dSock.emit('driver:location', { lat: 33.3105, lng: 44.3895, heading: 87 });
     const loc = await locWait;
     check('driver:location يحدّث ETA وينقص عند الاقتراب', typeof loc.etaMin === 'number' && loc.etaMin <= accepted.ride.etaMin);
+    check('driver:location يمرر اتجاه السير والمسافة المتبقية للزبون',
+      loc.heading === 87 && typeof loc.routeDistanceKm === 'number' && loc.routeDistanceKm >= 0);
     const adminSock = await connect(port, aToken);
     const adminLiveWait = waitEvent(adminSock, 'admin:update',
       (d) => d.overview.drivers.some((x) => x.id === driverId && x.lat === 33.3108), 6000);
@@ -719,7 +721,81 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v16', swJs.includes('taxi-iraq-v16'));
+    check('كاش Service Worker أصبح v17', swJs.includes('taxi-iraq-v17'));
+    const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
+    const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
+    check('مجسّم تكسي من الأعلى نابض عند الزبون ومسار حي وكاميرا تتبع',
+      commonJs.includes('function taxiTopSvg') && commonJs.includes('veh-pulse')
+      && commonJs.includes('createSmoothMarker') && appJs.includes('setVehicleMarker')
+      && appJs.includes('drawRideLiveRoute') && appJs.includes('followVehicle')
+      && appJs.includes('المسافة المتبقية') && stylesLive.includes('@keyframes veh-pulse'));
+    check('لا سيارات وهمية: القريبة من drivers:nearby الحقيقية فقط وتُحذف عند اختفائها',
+      appJs.includes('nearbySmooth') && appJs.includes('صفر سيارات وهمية')
+      && appJs.includes("case 'searching':") && appJs.includes("clearMarker('driver')"));
+    check('شخصية زبون كارتونية ملوّحة عند السائق والدلفري بعد القبول فقط',
+      commonJs.includes('function customerPersonSvg') && commonJs.includes('wave-arm')
+      && driverJsLive.includes('customerMapIcon') && driverJsLive.includes('الراكب بانتظارك')
+      && driverJsLive.includes('موقع الزبون لا يظهر قبل القبول')
+      && stylesLive.includes('@keyframes wave-arm') && stylesLive.includes('@keyframes person-bob'));
+    check('تقليل الحركة محترم في الاستيفاء والأنيميشن',
+      commonJs.includes('prefersReducedMotion') && commonJs.includes('prefers-reduced-motion: reduce')
+      && stylesLive.includes('@media (prefers-reduced-motion:reduce)'));
+    {
+      // اختبار وحدة فعلي لمحرك الحركة: استيفاء موضع ودوران بأقصر زاوية
+      const vm = require('vm');
+      let reduced = false; let rafQ = []; let nowMs = 0;
+      const sandbox = {
+        console, Intl, Date, Math, JSON, Promise, setTimeout, clearTimeout,
+        window: { matchMedia: () => ({ matches: reduced }), addEventListener: () => {} },
+        document: { getElementById: () => null, createElement: () => ({ style: {}, classList: { add() {}, toggle() {} }, appendChild() {} }), body: { appendChild() {} }, querySelectorAll: () => [] },
+        navigator: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+        fetch: async () => { throw new Error('no'); },
+        requestAnimationFrame: (cb) => { rafQ.push(cb); return rafQ.length; },
+        cancelAnimationFrame: () => {},
+        performance: { now: () => nowMs },
+        L: {
+          divIcon: (o) => o,
+          marker: (ll, o) => {
+            const m = { ll, icon: o.icon, el: null, addTo() { return m; },
+              on() { return m; }, setLatLng(x) { m.ll = x; }, setIcon(i) { m.icon = i; },
+              bindTooltip() { return m; }, getElement() { return m.el; } };
+            return m;
+          },
+        },
+      };
+      vm.createContext(sandbox);
+      vm.runInContext(commonJs, sandbox);
+      const T = sandbox.window.Taxi;
+      check('اتجاهات السير الأربعة صحيحة والدوران بأقصر زاوية',
+        Math.round(T.bearingDeg({ lat: 33.3, lng: 44.3 }, { lat: 33.4, lng: 44.3 })) === 0
+        && Math.round(T.bearingDeg({ lat: 33.3, lng: 44.3 }, { lat: 33.3, lng: 44.4 })) === 90
+        && Math.round(T.bearingDeg({ lat: 33.3, lng: 44.3 }, { lat: 33.2, lng: 44.3 })) === 180
+        && Math.round(T.lerpAngle(350, 10, 0.5)) % 360 === 0);
+      const taxiIcon = T.vehicleMapIcon(true, 'car');
+      const personIcon = T.customerMapIcon();
+      check('أيقونتا التكسي والشخصية SVG كاملتان بنبض وتلويح',
+        taxiIcon.html.includes('<svg') && taxiIcon.html.includes('veh-pulse')
+        && taxiIcon.html.includes('veh-rot')
+        && personIcon.html.includes('wave-arm') && personIcon.html.includes('person-pulse'));
+      const sm = T.createSmoothMarker({ removeLayer() {} }, [33.3, 44.3], taxiIcon, { heading: 0 });
+      const rotEl = { style: {} };
+      sm.marker.el = { querySelector: () => rotEl };
+      sm.moveTo({ lat: 33.3, lng: 44.31 }, undefined);
+      const mid = [];
+      for (let t = 0; t <= 4000; t += 400) {
+        nowMs = t; const q = rafQ; rafQ = []; q.forEach((cb) => cb(t));
+        mid.push(sm.getLatLng().lng);
+      }
+      check('التكسي تتحرك باستيفاء سلس وتصل وتدور نحو الشرق',
+        mid.some((lng) => lng > 44.3 && lng < 44.31)
+        && Math.abs(sm.getLatLng().lng - 44.31) < 1e-9
+        && Math.abs(sm.getHeading() - 90) < 1
+        && String(rotEl.style.transform).includes('rotate(8'));
+      reduced = true;
+      sm.moveTo({ lat: 33.31, lng: 44.31 }, undefined);
+      check('تقليل الحركة: انتقال فوري بلا استيفاء',
+        sm.getLatLng().lat === 33.31 && Math.round(sm.getHeading()) === 0);
+    }
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();

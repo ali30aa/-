@@ -8,7 +8,7 @@
   const S = {
     token: null, driver: null, socket: null, map: null, online: false,
     loc: null, watchId: null, lastEmit: 0, ride: null, offer: null, offerKind: 'ride',
-    offerTimer: null, chatUnread: 0, markers: {}, earnings: null,
+    offerTimer: null, chatUnread: 0, markers: {}, smooth: {}, heading: null, earnings: null,
     order: null, orders: [], orderChatUnread: 0, chatCtx: 'ride',
     otpRequired: false, otpChannel: 'sms',
   };
@@ -40,6 +40,22 @@
   }
   function clearMarker(key) {
     if (S.markers[key]) { S.map.removeLayer(S.markers[key]); delete S.markers[key]; }
+    if (S.smooth[key]) { S.smooth[key].remove(); delete S.smooth[key]; }
+  }
+  /* مركبتي على الخريطة: مجسّم تكسي/دراجة من الأعلى يتحرك ويدور بسلاسة مع GPS */
+  function setMyVehicle(latlng, heading) {
+    const vt = S.driver && S.driver.vehicleType;
+    if (!S.smooth.me) {
+      S.smooth.me = T.createSmoothMarker(S.map, latlng, T.vehicleMapIcon(true, vt),
+        { heading: heading ?? undefined });
+      S.smooth.me.vehicleType = vt;
+    } else {
+      if (S.smooth.me.vehicleType !== vt) {
+        S.smooth.me.setIcon(T.vehicleMapIcon(true, vt));
+        S.smooth.me.vehicleType = vt;
+      }
+      S.smooth.me.moveTo({ lat: latlng[0], lng: latlng[1] }, heading);
+    }
   }
   let navSeq = 0;
   function navTarget() {
@@ -324,7 +340,7 @@
     try {
       const p = await T.geolocate();
       S.loc = { lat: p.lat, lng: p.lng };
-      setMarker('me', [p.lat, p.lng], T.driverMapIcon(true, S.driver && S.driver.vehicleType));
+      setMyVehicle([p.lat, p.lng], S.heading);
       S.map.flyTo([p.lat, p.lng], 13, { duration: .8 });
       return p;
     } catch { return null; }
@@ -334,7 +350,7 @@
     const now = Date.now();
     if (!force && now - S.lastEmit < 4000) return;
     S.lastEmit = now;
-    const payload = { lat: S.loc.lat, lng: S.loc.lng };
+    const payload = { lat: S.loc.lat, lng: S.loc.lng, heading: S.heading };
     if (S.ride) payload.rideId = S.ride.id;
     if (S.order) payload.orderId = S.order.id;
     S.socket.emit('driver:location', payload);
@@ -343,7 +359,10 @@
     if (!navigator.geolocation || S.watchId !== null) return;
     S.watchId = navigator.geolocation.watchPosition((p) => {
       S.loc = { lat: p.coords.latitude, lng: p.coords.longitude };
-      setMarker('me', [S.loc.lat, S.loc.lng], T.driverMapIcon(true, S.driver && S.driver.vehicleType));
+      if (typeof p.coords.heading === 'number' && Number.isFinite(p.coords.heading) && p.coords.heading >= 0) {
+        S.heading = p.coords.heading;
+      }
+      setMyVehicle([S.loc.lat, S.loc.lng], S.heading);
       emitLocation();
       if (S.ride || S.order) drawNavRouteThrottled();
     }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
@@ -510,7 +529,7 @@
       ride.airport ? 'رحلة مطار' : ride.intercity ? 'بين المحافظات' : null,
     ].filter(Boolean);
     $('offerMeta').textContent = bits.join(' • ');
-    setMarker('pickup', [ride.from.lat, ride.from.lng], T.originIcon());
+    setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon(), 'الراكب بانتظارك');
     setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
     startOfferCountdown();
   }
@@ -625,8 +644,12 @@
       const next = NEXT_ACTION[ride.status];
       $('btnRideAction').textContent = next ? next[1] : '—';
       $('btnCancelRideD').classList.toggle('hidden', ride.status === 'in_progress');
-      setMarker('pickup', [ride.from.lat, ride.from.lng], T.originIcon());
-      setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
+      if (ride.status === 'in_progress') {
+        clearMarker('pickup'); // ركب الزبون: تبقى الوجهة بدبوس مميز
+      } else {
+        setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon(), 'الراكب بانتظارك');
+      }
+      setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon(), 'الوجهة');
       showStage('stageRideD');
       navThrottle = 0;
       drawNavRoute();
@@ -734,7 +757,7 @@
       setMarker('source', [order.sourceLat, order.sourceLng], T.sourceMapIcon(order.type), order.sourceName || srcWord);
     }
     if (typeof order.deliveryLat === 'number') {
-      setMarker('delivery', [order.deliveryLat, order.deliveryLng], T.homeMapIcon(),
+      setMarker('delivery', [order.deliveryLat, order.deliveryLng], T.customerMapIcon(),
         order.passengerName || 'الزبون');
     } else clearMarker('delivery');
     showStage('stageOrderD');

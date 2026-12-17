@@ -2829,6 +2829,7 @@ function nearbyDrivers() {
     .map((d) => ({
       id: d.id, name: d.name, lat: d.lat, lng: d.lng, category: d.category,
       vehicleType: d.vehicleType || 'car', color: d.color || '',
+      heading: typeof d.heading === 'number' ? d.heading : null,
       rating: d.rating != null ? d.rating : null, status: d.status,
     }));
 }
@@ -3544,24 +3545,36 @@ io.on('connection', (socket) => {
     const d = db.drivers.find((x) => x.id === s.id);
     if (!d) return;
     d.lat = p.lat; d.lng = p.lng;
+    if (typeof p.heading === 'number' && Number.isFinite(p.heading)) d.heading = ((p.heading % 360) + 360) % 360;
     const active = db.rides.find((r) => r.driverId === d.id && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status));
     if (active) {
-      if (active.driver) { active.driver.lat = p.lat; active.driver.lng = p.lng; }
+      if (active.driver) {
+        active.driver.lat = p.lat; active.driver.lng = p.lng;
+        if (typeof d.heading === 'number') active.driver.heading = d.heading;
+      }
       // ETA محدّث مع كل موقع: نحو نقطة الانطلاق، أو الوجهة أثناء الرحلة
       const target = active.status === 'in_progress' ? active.to : active.from;
       active.etaMin = active.status === 'arrived' ? 0 : etaMinutes(d, target, p.routeEtaMin);
+      active.routeDistanceKm = active.status === 'arrived' ? 0
+        : Math.round(haversineKm(d, target) * 1.35 * 10) / 10;
       emitTo('passenger', active.passengerId, 'driver:location', {
         rideId: active.id, lat: p.lat, lng: p.lng, etaMin: active.etaMin,
+        routeDistanceKm: active.routeDistanceKm,
+        heading: typeof d.heading === 'number' ? d.heading : null,
       });
     }
     const activeOrder = db.orders.find((o) => o.driverId === d.id && DRIVER_BUSY_ORDER_STATUSES.includes(o.status));
     if (activeOrder) {
       const prevAt = activeOrder.driverLastLocation && activeOrder.driverLastLocation.at;
-      activeOrder.driverLastLocation = { lat: p.lat, lng: p.lng, at: Date.now() };
+      activeOrder.driverLastLocation = {
+        lat: p.lat, lng: p.lng, at: Date.now(),
+        heading: typeof d.heading === 'number' ? d.heading : null,
+      };
       refreshOrderEta(activeOrder); // تقدير فوري + OSRM مخنوق
       if (!prevAt || Date.now() - prevAt > 10000) saveDb(); // آخر موقع محفوظ للاستعادة
       emitTo('passenger', activeOrder.passengerId, 'driver:location', {
         orderId: activeOrder.id, lat: p.lat, lng: p.lng, status: activeOrder.status,
+        heading: typeof d.heading === 'number' ? d.heading : null,
         etaMin: activeOrder.etaMin, etaAt: activeOrder.etaAt,
         routeDistanceKm: activeOrder.routeDistanceKm, etaEstimated: activeOrder.etaEstimated,
       });

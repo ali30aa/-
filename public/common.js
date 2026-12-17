@@ -461,11 +461,179 @@ window.Taxi = (() => {
     className: 'pin-wrap', html: '<div class="pin-me"><span></span></div>',
     iconSize: [24, 24], iconAnchor: [12, 12],
   });
-  const driverMapIcon = (active, vehicleType) => L.divIcon({
+  /* ---------- مجسّمات خريطة حية: تكسي من الأعلى + شخصية زبون كارتونية ---------- */
+  let svgUid = 0;
+  const prefersReducedMotion = () => {
+    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+  };
+  /* اتجاه السير بالدرجات: 0 = شمال، 90 = شرق */
+  function bearingDeg(a, b) {
+    const dLng = (b.lng - a.lng) * Math.PI / 180;
+    const lat1 = a.lat * Math.PI / 180; const lat2 = b.lat * Math.PI / 180;
+    const y = Math.sin(dLng) * Math.cos(lat2);
+    const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+    return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  }
+  /* دوران بأقصر طريق زاوي حتى لا تلفّ السيارة دورة كاملة عند عبور الشمال */
+  function lerpAngle(from, to, t) {
+    let d = ((to - from) % 360 + 540) % 360 - 180;
+    return from + d * t;
+  }
+  function taxiTopSvg() {
+    const u = ++svgUid;
+    return `<svg class="veh-svg" viewBox="0 0 64 64" aria-hidden="true">
+      <defs>
+        <linearGradient id="taxiBody${u}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#0aa87e"/><stop offset=".55" stop-color="#00795f"/><stop offset="1" stop-color="#043f34"/>
+        </linearGradient>
+        <linearGradient id="taxiGlass${u}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#cdeef5"/><stop offset="1" stop-color="#5d93a8"/>
+        </linearGradient>
+      </defs>
+      <rect x="13" y="12" width="6" height="13" rx="3" fill="#16211d"/>
+      <rect x="45" y="12" width="6" height="13" rx="3" fill="#16211d"/>
+      <rect x="13" y="40" width="6" height="13" rx="3" fill="#16211d"/>
+      <rect x="45" y="40" width="6" height="13" rx="3" fill="#16211d"/>
+      <rect x="17" y="4" width="30" height="56" rx="12" fill="url(#taxiBody${u})" stroke="#03291f" stroke-width="1.6"/>
+      <rect x="17" y="4" width="30" height="56" rx="12" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="1"/>
+      <path d="M21 20 Q32 14 43 20 L41.5 27 L22.5 27 Z" fill="url(#taxiGlass${u})"/>
+      <rect x="21.5" y="27" width="21" height="15" rx="4" fill="#075e4a"/>
+      <path d="M22.5 42 L41.5 42 L43 48 Q32 52 21 48 Z" fill="url(#taxiGlass${u})" opacity=".9"/>
+      <rect x="17" y="30.5" width="30" height="3" fill="#f5b301"/>
+      <rect x="25" y="30" width="14" height="8" rx="2.5" fill="#ffd34d" stroke="#b97e00" stroke-width="1"/>
+      <text x="32" y="36.6" text-anchor="middle" font-size="7.5" font-weight="800" fill="#5c3d00">و</text>
+      <circle cx="22" cy="7.5" r="2.6" fill="#ffe9a8" stroke="#d99e00"/>
+      <circle cx="42" cy="7.5" r="2.6" fill="#ffe9a8" stroke="#d99e00"/>
+      <rect x="19.5" y="55.5" width="6" height="3" rx="1.5" fill="#e5484d"/>
+      <rect x="38.5" y="55.5" width="6" height="3" rx="1.5" fill="#e5484d"/>
+      <path d="M17 16 q-3.5 1 -3.5 4 l3.5 0 Z" fill="#043f34"/>
+      <path d="M47 16 q3.5 1 3.5 4 l-3.5 0 Z" fill="#043f34"/>
+    </svg>`;
+  }
+  function bikeTopSvg() {
+    const u = ++svgUid;
+    return `<svg class="veh-svg" viewBox="0 0 64 64" aria-hidden="true">
+      <defs><linearGradient id="bikeBody${u}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#0aa87e"/><stop offset="1" stop-color="#043f34"/>
+      </linearGradient></defs>
+      <rect x="28.5" y="2" width="7" height="16" rx="3.5" fill="#16211d"/>
+      <rect x="28.5" y="47" width="7" height="15" rx="3.5" fill="#16211d"/>
+      <path d="M14 15 Q32 10 50 15" fill="none" stroke="#16211d" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="14" cy="15" r="3" fill="#ffd34d"/><circle cx="50" cy="15" r="3" fill="#ffd34d"/>
+      <path d="M32 12 L38 30 Q38 40 32 44 Q26 40 26 30 Z" fill="url(#bikeBody${u})" stroke="#03291f" stroke-width="1.4"/>
+      <circle cx="32" cy="24" r="6.5" fill="#ffd34d" stroke="#b97e00" stroke-width="1.4"/>
+      <path d="M27 33 Q32 30 37 33 L36 42 Q32 44 28 42 Z" fill="#33473f"/>
+      <rect x="19" y="43" width="26" height="17" rx="4" fill="#f5b301" stroke="#b97e00" stroke-width="1.6"/>
+      <path d="M19 49.5 h26" stroke="#b97e00" stroke-width="1.4"/>
+      <text x="32" y="57.5" text-anchor="middle" font-size="8" font-weight="800" fill="#5c3d00">و</text>
+    </svg>`;
+  }
+  /* مركبة حية: مجسّم من الأعلى يدور مع اتجاه السير، بنبض وظل.
+     active = المركبة المعيّنة للزبون (كبيرة نابضة)؛ غيرها سيارات حقيقية قريبة صغيرة. */
+  const vehicleMapIcon = (active, vehicleType) => L.divIcon({
     className: 'pin-wrap',
-    html: `<div class="pin-driver${active ? ' active' : ''}">${icon(vehicleType === 'motorbike' ? 'bike' : 'car')}</div>`,
-    iconSize: [38, 38], iconAnchor: [19, 19],
+    html: `<div class="pin-veh${active ? ' active' : ' nearby'}">`
+      + `${active ? '<span class="veh-pulse"></span>' : ''}<span class="veh-shadow"></span>`
+      + `<span class="veh-rot">${vehicleType === 'motorbike' ? bikeTopSvg() : taxiTopSvg()}</span></div>`,
+    iconSize: active ? [58, 58] : [42, 42],
+    iconAnchor: active ? [29, 29] : [21, 21],
   });
+  const driverMapIcon = vehicleMapIcon;
+  /* شخصية زبون كارتونية واقفة تلوّح بيدها عند نقطة الانطلاق/العنوان */
+  function customerPersonSvg() {
+    const u = ++svgUid;
+    return `<svg class="person-svg" viewBox="0 0 80 96" aria-hidden="true">
+      <defs>
+        <linearGradient id="shirt${u}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0aa87e"/><stop offset="1" stop-color="#065f4c"/>
+        </linearGradient>
+        <radialGradient id="skin${u}" cx=".4" cy=".35" r=".85">
+          <stop offset="0" stop-color="#ffd9b3"/><stop offset="1" stop-color="#f0b27e"/>
+        </radialGradient>
+      </defs>
+      <g class="person-bob">
+        <path d="M31 62 L29 84 L37 84 L39 68 L41 68 L43 84 L51 84 L49 62 Z" fill="#274b63"/>
+        <ellipse cx="32" cy="87" rx="6.5" ry="3.4" fill="#16211d"/>
+        <ellipse cx="48" cy="87" rx="6.5" ry="3.4" fill="#16211d"/>
+        <path d="M25 40 Q25 33 33 32 L47 32 Q55 33 55 40 L53.5 64 Q40 67 26.5 64 Z" fill="url(#shirt${u})"/>
+        <path d="M34 32 L40 38 L46 32 L43 31 L40 34 L37 31 Z" fill="#ffd34d"/>
+        <rect x="36" y="46" width="8" height="8" rx="2" fill="#f5b301"/>
+        <text x="40" y="52.6" text-anchor="middle" font-size="6.5" font-weight="800" fill="#5c3d00">و</text>
+        <path d="M26 36 Q17 42 15.5 54" fill="none" stroke="#087a5f" stroke-width="8" stroke-linecap="round"/>
+        <circle cx="15" cy="57" r="4.6" fill="url(#skin${u})"/>
+        <g class="wave-arm">
+          <path d="M54 36 Q64 30 66 18" fill="none" stroke="#087a5f" stroke-width="8" stroke-linecap="round"/>
+          <circle cx="66.5" cy="14.5" r="5.2" fill="url(#skin${u})"/>
+          <path d="M62 8 l-1.6 -3.4 M66.5 7.4 L66.5 3.6 M70.8 8.6 l2 -3" stroke="#f0b27e" stroke-width="2.2" stroke-linecap="round"/>
+        </g>
+        <circle cx="40" cy="19" r="13.5" fill="url(#skin${u})"/>
+        <path d="M26.8 17 Q27 5.5 40 5.5 Q53 5.5 53.2 17 Q49 10.5 40 10.8 Q31 10.5 26.8 17 Z" fill="#2b2118"/>
+        <circle cx="35" cy="19.5" r="1.7" fill="#20242a"/>
+        <circle cx="45" cy="19.5" r="1.7" fill="#20242a"/>
+        <circle cx="35.6" cy="18.9" r=".55" fill="#fff"/>
+        <circle cx="45.6" cy="18.9" r=".55" fill="#fff"/>
+        <path d="M35.5 25 Q40 28.6 44.5 25" fill="none" stroke="#9c5a2e" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="31" cy="23.5" r="2.6" fill="#ff9d8a" opacity=".65"/>
+        <circle cx="49" cy="23.5" r="2.6" fill="#ff9d8a" opacity=".65"/>
+      </g>
+    </svg>`;
+  }
+  const customerMapIcon = () => L.divIcon({
+    className: 'pin-wrap',
+    html: `<div class="pin-person"><span class="person-pulse"></span><span class="person-shadow"></span>${customerPersonSvg()}</div>`,
+    iconSize: [62, 78], iconAnchor: [31, 74],
+  });
+  /* علامة مركبة تتحرك بسلاسة بين تحديثات GPS: استيفاء موضع ودوران، بلا قفزات.
+     قفزة GPS بعيدة (>2كم) أو تقليل الحركة = انتقال فوري صادق. */
+  function createSmoothMarker(map, latlng, ic, opts = {}) {
+    const marker = L.marker(latlng, { icon: ic, interactive: false, keyboard: false, zIndexOffset: opts.zIndexOffset || 600 }).addTo(map);
+    let cur = { lat: latlng[0], lng: latlng[1] };
+    let heading = typeof opts.heading === 'number' ? opts.heading : 0;
+    let raf = null; let lastAt = Date.now();
+    const applyRotation = () => {
+      const el = marker.getElement && marker.getElement();
+      const rot = el && el.querySelector('.veh-rot');
+      if (rot) rot.style.transform = `rotate(${heading}deg)`;
+    };
+    marker.on('add', applyRotation);
+    requestAnimationFrame(applyRotation);
+    function moveTo(next, nextHeading) {
+      const distKm = haversineKm(cur, next);
+      const now = Date.now();
+      const gap = now - lastAt; lastAt = now;
+      let targetHeading = heading;
+      if (distKm > 0.008) targetHeading = bearingDeg(cur, next);
+      else if (typeof nextHeading === 'number' && Number.isFinite(nextHeading)) targetHeading = nextHeading;
+      if (prefersReducedMotion() || distKm > 2 || distKm < 0.0005) {
+        if (raf) cancelAnimationFrame(raf); raf = null;
+        cur = { lat: next.lat, lng: next.lng }; heading = targetHeading;
+        marker.setLatLng([cur.lat, cur.lng]); applyRotation();
+        return;
+      }
+      const from = { ...cur }; const fromHeading = heading;
+      const dur = Math.min(3800, Math.max(850, gap * 0.95));
+      const t0 = performance.now();
+      if (raf) cancelAnimationFrame(raf);
+      const step = (t) => {
+        const k = Math.min(1, (t - t0) / dur);
+        const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        cur = { lat: from.lat + (next.lat - from.lat) * e, lng: from.lng + (next.lng - from.lng) * e };
+        heading = lerpAngle(fromHeading, targetHeading, e);
+        marker.setLatLng([cur.lat, cur.lng]); applyRotation();
+        raf = k < 1 ? requestAnimationFrame(step) : null;
+      };
+      raf = requestAnimationFrame(step);
+    }
+    return {
+      marker,
+      moveTo,
+      setIcon(nextIcon) { marker.setIcon(nextIcon); requestAnimationFrame(applyRotation); },
+      bindTooltip(...args) { marker.bindTooltip(...args); return this; },
+      getLatLng: () => ({ ...cur }),
+      getHeading: () => heading,
+      remove() { if (raf) cancelAnimationFrame(raf); map.removeLayer(marker); },
+    };
+  }
   const sourceMapIcon = (type) => L.divIcon({
     className: 'pin-wrap',
     html: `<div class="pin-source">${icon(type === 'market' ? 'store' : 'food')}</div>`,
@@ -946,7 +1114,7 @@ window.Taxi = (() => {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
-    toast, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon, homeMapIcon, mapLinks,
+    toast, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
     haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,

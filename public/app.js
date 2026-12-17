@@ -11,7 +11,7 @@
     coupon: null, flags: { scheduled: false, intercity: false },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
     picking: null, pickReturn: 'stageSearch', activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
-    markers: {}, nearbyLayer: null, searchTimer: null, installPrompt: null, doneRideId: null,
+    markers: {}, smooth: {}, nearbySmooth: new Map(), nearbyLayer: null, searchTimer: null, installPrompt: null, doneRideId: null,
     /* الخدمات والتوصيل */
     service: 'taxi', config: null,
     sources: [], sourcesType: 'restaurant', sourcesCat: '', source: null, sourceCat: '',
@@ -114,6 +114,59 @@
   }
   function clearMarker(key) {
     if (S.markers[key]) { S.map.removeLayer(S.markers[key]); delete S.markers[key]; }
+    if (S.smooth[key]) { S.smooth[key].remove(); delete S.smooth[key]; }
+  }
+  /* مركبة حية على خريطة الزبون: مجسّم تكسي/دلفري من الأعلى يتحرك ويدور بسلاسة
+     بين تحديثات GPS الحقيقية فقط — لا تُرسم أي مركبة بلا موقع حقيقي من الخادم. */
+  function setVehicleMarker(key, loc, vehicleType, label, heading) {
+    if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') { clearMarker(key); return null; }
+    if (!S.smooth[key]) {
+      S.smooth[key] = T.createSmoothMarker(S.map, [loc.lat, loc.lng],
+        T.vehicleMapIcon(true, vehicleType), { heading: heading ?? undefined });
+      S.smooth[key].vehicleType = vehicleType;
+      if (label) S.smooth[key].bindTooltip(label, {
+        permanent: true, direction: 'top', offset: [0, -30], className: 'map-label',
+      });
+    } else {
+      if (S.smooth[key].vehicleType !== vehicleType) {
+        S.smooth[key].setIcon(T.vehicleMapIcon(true, vehicleType));
+        S.smooth[key].vehicleType = vehicleType;
+      }
+      S.smooth[key].moveTo({ lat: loc.lat, lng: loc.lng }, heading);
+    }
+    return S.smooth[key];
+  }
+  /* كاميرا هادئة تتبع التكسي إن خرجت من إطار الخريطة، بلا قفزات مزعجة */
+  function followVehicle(loc) {
+    if (!loc || !S.map || !MAP_STAGES.includes(currentStage)) return;
+    const pt = L.latLng(loc.lat, loc.lng);
+    if (!S.map.getBounds().pad(-0.16).contains(pt)) {
+      S.map.panTo(pt, { animate: !T.prefersReducedMotion(), duration: .8 });
+    }
+  }
+  /* خط مسار حي من التكسي إلى الزبون، ثم إلى الوجهة بعد الركوب */
+  let rideRouteSeq = 0; let rideRouteThrottle = 0;
+  async function drawRideLiveRoute(force = false) {
+    const ride = S.ride;
+    if (!ride || !S.driverLoc || !['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
+      clearMarker('rideLiveRoute'); clearMarker('rideLiveCase'); return;
+    }
+    const now = Date.now();
+    if (!force && now - rideRouteThrottle < 9000) return;
+    rideRouteThrottle = now;
+    const target = ride.status === 'in_progress' ? ride.to : ride.from;
+    const seq = ++rideRouteSeq;
+    const r = await T.route(S.driverLoc, target);
+    if (seq !== rideRouteSeq || !S.ride || S.ride.id !== ride.id || !r) return;
+    clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
+    S.markers.rideLiveCase = L.polyline(r.coords, {
+      color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round',
+    }).addTo(S.map);
+    S.markers.rideLiveRoute = L.polyline(r.coords, {
+      color: '#f5b301', weight: 5, opacity: .98, lineJoin: 'round',
+      dashArray: r.estimated ? '2 9' : null,
+    }).addTo(S.map);
+    if (S.smooth.driver) S.smooth.driver.marker.bringToFront();
   }
   function drawRoute() {
     if (S.markers.route) { S.map.removeLayer(S.markers.route); delete S.markers.route; }
@@ -128,13 +181,26 @@
     S.map.fitBounds(L.latLngBounds(coords).pad(0.22), { animate: true });
   }
   function renderNearby() {
-    if (!S.nearbyLayer) return;
-    S.nearbyLayer.clearLayers();
+    if (!S.map) return;
     const activeId = S.ride && S.ride.driver ? S.ride.driver.id : null;
+    const seen = new Set();
     S.nearby.forEach((d) => {
+      // سيارات حقيقية متصلة فقط بموقعها الحقيقي من الخادم — صفر سيارات وهمية
       if (typeof d.lat !== 'number' || typeof d.lng !== 'number') return;
       if (activeId && d.id === activeId) return;
-      L.marker([d.lat, d.lng], { icon: T.driverMapIcon(false, d.vehicleType), interactive: false }).addTo(S.nearbyLayer);
+      seen.add(d.id);
+      let sm = S.nearbySmooth.get(d.id);
+      if (!sm) {
+        sm = T.createSmoothMarker(S.map, [d.lat, d.lng],
+          T.vehicleMapIcon(false, d.vehicleType),
+          { heading: typeof d.heading === 'number' ? d.heading : undefined, zIndexOffset: 300 });
+        S.nearbySmooth.set(d.id, sm);
+      } else {
+        sm.moveTo({ lat: d.lat, lng: d.lng }, typeof d.heading === 'number' ? d.heading : undefined);
+      }
+    });
+    S.nearbySmooth.forEach((sm, id) => {
+      if (!seen.has(id)) { sm.remove(); S.nearbySmooth.delete(id); }
     });
     const n = S.nearby.length;
     /* شارة إيجابية فقط عند وجود سائقين — بلا أي تنبيه مسبق عند عدم وجودهم */
@@ -341,6 +407,8 @@
     S.order = null; S.cart = null; S.source = null;
     $('activeOrderSlot').innerHTML = '';
     clearMarker('driver'); clearMarker('orderDriver'); clearMarker('source'); clearMarker('delivery');
+    clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
+    S.nearbySmooth.forEach((sm) => sm.remove()); S.nearbySmooth.clear();
     clearMarker('orderRoute'); clearMarker('orderRouteCase'); clearMarker('orderExpected');
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     closeDrawer(); closePanel();
@@ -391,7 +459,8 @@
           S.order.routeDistanceKm = p.routeDistanceKm; S.order.etaEstimated = p.etaEstimated;
         }
         const vt = S.order.driver && S.order.driver.vehicleType;
-        setMarker('orderDriver', [p.lat, p.lng], T.driverMapIcon(true, vt), 'الدلفري');
+        setVehicleMarker('orderDriver', S.orderDriverLoc, vt, 'الدلفري',
+          typeof p.heading === 'number' ? p.heading : undefined);
         updateOrderEta();
         drawOrderRouteThrottled();
         followOrderDriver();
@@ -400,8 +469,12 @@
       if (!S.ride || p.rideId !== S.ride.id) return;
       S.driverLoc = { lat: p.lat, lng: p.lng };
       if (typeof p.etaMin === 'number') S.etaMin = p.etaMin;
-      setMarker('driver', [p.lat, p.lng], T.driverMapIcon(true, S.ride.driver && S.ride.driver.vehicleType));
+      if (typeof p.routeDistanceKm === 'number') S.ride.routeDistanceKm = p.routeDistanceKm;
+      setVehicleMarker('driver', S.driverLoc, S.ride.driver && S.ride.driver.vehicleType, 'تكسيك',
+        typeof p.heading === 'number' ? p.heading : undefined);
       updateEta();
+      drawRideLiveRoute();
+      followVehicle(S.driverLoc);
     });
     S.socket.on('chat', (msg) => {
       if (!S.ride || msg.rideId !== S.ride.id) return;
@@ -711,14 +784,15 @@
     const ride = S.ride;
     if (!ride || !S.driverLoc) return;
     const target = ride.status === 'in_progress' ? ride.to : ride.from;
-    const straight = T.haversineKm(S.driverLoc, target);
+    const straight = typeof ride.routeDistanceKm === 'number'
+      ? ride.routeDistanceKm : T.haversineKm(S.driverLoc, target) * 1.35;
     const etaMin = typeof S.etaMin === 'number'
       ? Math.max(1, Math.round(S.etaMin))
       : Math.max(1, Math.round(straight * 1.35 / 30 * 60));
     const label = ride.status === 'in_progress' ? 'الوصول المتوقع إلى وجهتك' : 'وصول السائق المتوقع إليك';
     $('trackStatusSub').textContent = ride.status === 'arrived'
       ? 'السائق بانتظارك عند نقطة الانطلاق'
-      : `${label}: نحو ${fmtNum(etaMin)} ${etaMin === 1 ? 'دقيقة' : 'دقائق'} • يبعد ${fmtKm(straight)}`;
+      : `${label}: نحو ${fmtNum(etaMin)} ${etaMin === 1 ? 'دقيقة' : 'دقائق'} • المسافة المتبقية ${fmtKm(straight)}`;
     clearTimeout(etaTimer);
     if (typeof S.etaMin === 'number') return;
     etaTimer = setTimeout(async () => {
@@ -734,9 +808,11 @@
     const prevStatus = S.ride && S.ride.id === ride.id ? S.ride.status : null;
     S.ride = ride;
     if (typeof ride.etaMin === 'number') S.etaMin = ride.etaMin;
-    if (ride.driver && typeof ride.driver.lat === 'number') {
+    if (ride.driver && typeof ride.driver.lat === 'number'
+      && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
       S.driverLoc = { lat: ride.driver.lat, lng: ride.driver.lng };
-      setMarker('driver', [ride.driver.lat, ride.driver.lng], T.driverMapIcon(true));
+      setVehicleMarker('driver', S.driverLoc, ride.driver.vehicleType, 'تكسيك',
+        typeof ride.driver.heading === 'number' ? ride.driver.heading : undefined);
     }
     renderNearby();
     switch (ride.status) {
@@ -747,6 +823,8 @@
         showStage('stageSearching');
         break;
       case 'searching':
+        clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
+        S.driverLoc = null;
         $('searchingSummary').innerHTML = rideSummaryHtml(ride);
         $('searchingText').textContent = 'نرسل طلبك إلى أقرب سائق متاح قربك الآن';
         $('btnPayNow').classList.add('hidden');
@@ -786,14 +864,22 @@
           if (ride.status === 'arrived') { toast('سائقك وصل إلى نقطة الانطلاق'); T.beep(2); }
           if (ride.status === 'accepted') toast('قبل سائق رحلتك، تابع موقعه على الخريطة');
         }
+        if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon(), 'نقطة الانطلاق');
+        if (ride.to) setMarker('to', [ride.to.lat, ride.to.lng], T.destIcon(), 'الوجهة');
         showStage('stageTracking');
         updateEta();
+        drawRideLiveRoute(true);
+        if (S.driverLoc && ride.from && prevStatus !== ride.status) {
+          const pts = [[S.driverLoc.lat, S.driverLoc.lng],
+            [ride.from.lat, ride.from.lng], [ride.to.lat, ride.to.lng]];
+          S.map.fitBounds(L.latLngBounds(pts).pad(0.24), { animate: !T.prefersReducedMotion() });
+        }
         break;
       }
       case 'completed': {
         if (S.doneRideId === ride.id) break;
         S.doneRideId = ride.id;
-        clearMarker('driver');
+        clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
         $('doneFare').textContent = fmt(ride.total);
         $('doneDriverName').textContent = (ride.driver && ride.driver.name) || ride.driverName || 'السائق';
         $('donePayNote').textContent = ride.payment === 'wallet'
@@ -816,7 +902,7 @@
         break;
       }
       case 'cancelled':
-        clearMarker('driver');
+        clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
         if (prevStatus && prevStatus !== 'cancelled') toast('أُلغيت الرحلة');
         S.ride = null;
         showHome();
@@ -832,7 +918,7 @@
   }
   function resetToHome() {
     S.ride = null; S.doneRideId = null; S.chatUnread = 0; renderChatBadge();
-    clearMarker('driver');
+    clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
     showHome();
     loadRecent();
   }
@@ -1961,7 +2047,9 @@
     else clearMarker('source');
     if (home) setMarker('delivery', [home.lat, home.lng], T.homeMapIcon(), 'بيتك');
     else clearMarker('delivery');
-    if (driver) setMarker('orderDriver', [driver.lat, driver.lng], T.driverMapIcon(true, d.vehicleType), 'الدلفري');
+    if (driver) setVehicleMarker('orderDriver', driver, d.vehicleType, 'الدلفري',
+      S.order.driverLastLocation && typeof S.order.driverLastLocation.heading === 'number'
+        ? S.order.driverLastLocation.heading : undefined);
     else clearMarker('orderDriver');
     $('orderMapLegend').innerHTML = [
       source ? `<span>${icon(o.type === 'market' ? 'store' : 'food')}${esc(o.sourceName || srcWord)}</span>` : '',
