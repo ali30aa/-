@@ -1,7 +1,7 @@
 {
   "name": "taxi-iraq-app",
   "version": "1.0.0",
-  "description": "تكسي العراق — تطبيق راكب وسائق ولوحة تحكم",
+  "description": "وصلني — تطبيق راكب وسائق ولوحة تحكم",
   "main": "server.js",
   "scripts": { "start": "node server.js", "test": "node test/run-tests.js" },
   "engines": { "node": ">=18" },

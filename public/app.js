@@ -1,5 +1,5 @@
 'use strict';
-/* تكسي العراق — واجهة الراكب: خريطة حية، حجز بسعر ثابت، تتبع، دفع نقدي/محفظة، تقييم */
+/* وصلني — واجهة الراكب: خريطة حية، حجز بسعر ثابت، تتبع، دفع نقدي/محفظة، تقييم */
 (() => {
   const T = window.Taxi;
   const { $, esc, fmt, fmtNum, fmtKm, fmtDateTime, fmtTime, icon, starIcon, toast, api, session } = T;
@@ -154,7 +154,7 @@
     S.user = user;
     S.favorites = Array.isArray(user.favorites) ? user.favorites : S.favorites;
     const first = (user.name || '').trim().split(' ')[0];
-    $('homeGreeting').textContent = first ? `أهلاً ${first}` : 'أهلاً بك في تكسي العراق';
+    $('homeGreeting').textContent = first ? `أهلاً ${first}` : 'أهلاً بك في وصلني';
     $('homeWallet').textContent = fmt(user.wallet || 0);
     $('drawerName').textContent = user.name || 'راكب';
     $('drawerPhone').textContent = user.phone || '';
@@ -210,7 +210,7 @@
       S.token = data.token;
       applyUser(data.user || data.passenger || {});
       saveSession();
-      toast(isLogin ? 'أهلاً بعودتك' : 'تم إنشاء حسابك، أهلاً بك في تكسي العراق');
+      toast(isLogin ? 'أهلاً بعودتك' : 'تم إنشاء حسابك، أهلاً بك في وصلني');
       enterApp();
     } catch (e) {
       errEl.textContent = e.message;
@@ -751,10 +751,10 @@
     if (!S.ride) return;
     const r = S.ride; const d = r.driver || {};
     const loc = S.driverLoc || r.to;
-    const text = `أنا في رحلة مع تكسي العراق من ${r.from.name} إلى ${r.to.name}.`
+    const text = `أنا في رحلة مع وصلني من ${r.from.name} إلى ${r.to.name}.`
       + (d.name ? ` السائق: ${d.name}${d.car ? ' — ' + d.car : ''}${d.plate ? ' — لوحة ' + d.plate : ''}.` : '')
       + ` الحالة: ${T.statusLabel(r.status)}. الموقع: https://www.google.com/maps?q=${loc.lat},${loc.lng}`;
-    const res = await T.shareText('رحلتي — تكسي العراق', text);
+    const res = await T.shareText('رحلتي — وصلني', text);
     if (res === 'copied') toast('نُسخت تفاصيل الرحلة، الصقها لمن تريد');
     if (res === 'failed') toast('تعذّرت المشاركة على هذا الجهاز');
   }
@@ -762,7 +762,7 @@
     try {
       const p = await T.geolocate();
       const text = `أحتاج مساعدة. موقعي الحالي: https://www.google.com/maps?q=${p.lat},${p.lng}`
-        + (S.ride && S.ride.driver ? ` — أنا في رحلة تكسي العراق، السائق ${S.ride.driver.name || ''} لوحة ${S.ride.driver.plate || ''}` : '');
+        + (S.ride && S.ride.driver ? ` — أنا في رحلة وصلني، السائق ${S.ride.driver.name || ''} لوحة ${S.ride.driver.plate || ''}` : '');
       const res = await T.shareText('موقعي — طوارئ', text);
       if (res === 'copied') toast('نُسخ موقعك، أرسله فوراً لمن تثق به');
     } catch (e) { toast(e.message); }
@@ -863,7 +863,7 @@
           <div class="wallet-hero">
             <div class="lbl">${icon('wallet')} رصيد محفظتك</div>
             <div class="amount">${fmt(S.user.wallet || 0)}</div>
-            <p class="note">المحفظة تبدأ من صفر. الشحن يتم عبر إدارة تكسي العراق، وسيُتاح الدفع بالبطاقة هنا عند تفعيل بوابة الدفع — لا توجد وسيلة شحن ذاتي حالياً.</p>
+            <p class="note">المحفظة تبدأ من صفر. الشحن يتم عبر إدارة وصلني، وسيُتاح الدفع بالبطاقة هنا عند تفعيل بوابة الدفع — لا توجد وسيلة شحن ذاتي حالياً.</p>
           </div>
           <div class="card"><h3>سجل المعاملات</h3>
           ${list.length ? list.map((t) => `
@@ -940,7 +940,7 @@
       const render = async () => {
         body.innerHTML = `
           <div class="card"><h3>راسل فريق الدعم</h3>
-            <p class="muted small" style="margin-bottom:12px;line-height:1.7">اكتب مشكلتك أو استفسارك وسيرد عليك فريق تكسي العراق. تظهر حالة رسائلك أسفل هذه الصفحة.</p>
+            <p class="muted small" style="margin-bottom:12px;line-height:1.7">اكتب مشكلتك أو استفسارك وسيرد عليك فريق وصلني. تظهر حالة رسائلك أسفل هذه الصفحة.</p>
             <div class="field"><textarea class="input" data-support-msg placeholder="اكتب رسالتك هنا…" maxlength="1000"></textarea></div>
             <button class="btn btn-primary" type="button" data-support-send>${icon('send')} إرسال الرسالة</button>
           </div>

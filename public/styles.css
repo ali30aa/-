@@ -1,4 +1,4 @@
-/* تكسي العراق — هوية خضراء/فيروزية مع أصفر التكسي، عربي RTL، هاتف أولاً */
+/* وصلني — مشاوير وتوصيل: هوية زمردية/فيروزية مع ذهبي، عربي RTL، هاتف أولاً */
 :root{
   --brand:#00795f; --brand-2:#00a87e; --brand-3:#0bb5a0; --brand-dark:#043f34; --brand-deep:#032e26;
   --brand-soft:#e2f4ee; --brand-softer:#f0f9f5;
@@ -68,11 +68,13 @@ h1,h2,h3,p{margin:0}
 .fab .ic{width:23px;height:23px}
 .brand-pill{display:flex;align-items:center;gap:9px;background:var(--card);border-radius:16px;
   padding:7px 14px 7px 10px;box-shadow:var(--shadow-card);font-weight:800;font-size:16px;color:var(--brand-dark)}
-.brand-mark{width:34px;height:34px;border-radius:11px;background:var(--grad);color:#fff;
-  display:grid;place-items:center;position:relative;overflow:hidden}
-.brand-mark .ic{width:21px;height:21px}
-.brand-mark::after{content:"";position:absolute;inset-inline:0;bottom:0;height:5px;
-  background:repeating-conic-gradient(#0d211b 0 25%,var(--yellow) 0 50%) 0 0/10px 10px}
+.brand-mark{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;
+  position:relative;overflow:hidden;flex:none;box-shadow:0 4px 12px rgba(4,63,52,.28)}
+.brand-mark [data-icon]{display:block;width:100%;height:100%}
+.brand-art{display:block;width:100%;height:100%}
+.home-brand{width:46px;height:46px;border-radius:14px;overflow:hidden;flex:none;
+  box-shadow:0 6px 16px rgba(0,0,0,.25)}
+.home-brand [data-icon]{display:block;width:100%;height:100%}
 .topbar .spacer{flex:1}
 .nearby-pill{display:flex;align-items:center;gap:7px;background:rgba(4,63,52,.92);color:#eafff6;
   border-radius:999px;padding:8px 13px;font-size:13px;font-weight:700;box-shadow:var(--shadow-card)}
@@ -139,11 +141,9 @@ select.input{appearance:none}
 
 /* تبويبات الدخول */
 .auth-hero{text-align:center;padding:6px 0 16px}
-.auth-logo{width:76px;height:76px;border-radius:24px;background:var(--grad-dark);color:#fff;margin:0 auto 12px;
-  display:grid;place-items:center;position:relative;overflow:hidden;box-shadow:0 14px 32px rgba(4,63,52,.35)}
-.auth-logo .ic{width:42px;height:42px}
-.auth-logo::after{content:"";position:absolute;inset-inline:0;bottom:0;height:9px;
-  background:repeating-conic-gradient(#0d211b 0 25%,var(--yellow) 0 50%) 0 0/14px 14px}
+.auth-logo{width:84px;height:84px;border-radius:26px;margin:0 auto 12px;
+  position:relative;overflow:hidden;box-shadow:0 14px 32px rgba(4,63,52,.35)}
+.auth-logo [data-icon]{display:block;width:100%;height:100%}
 .auth-hero h2{font-size:24px}
 .tabs{display:flex;background:var(--brand-softer);border-radius:15px;padding:4px;margin-bottom:16px}
 .tabs button{flex:1;min-height:46px;border-radius:12px;font-weight:800;font-size:15px;color:var(--muted);
@@ -513,7 +513,7 @@ select.input{appearance:none}
 .admin-side{width:264px;flex:none;background:var(--grad-dark);color:#eafff6;display:flex;flex-direction:column;
   position:sticky;top:0;height:100dvh;overflow-y:auto}
 .admin-side .side-brand{display:flex;align-items:center;gap:11px;padding:22px 20px 16px}
-.admin-side .brand-mark{width:42px;height:42px;border-radius:13px;background:rgba(255,255,255,.14)}
+.admin-side .brand-mark{width:44px;height:44px;border-radius:13px}
 .admin-side .side-brand b{font-size:17.5px;display:block;line-height:1.3}
 .admin-side .side-brand span{font-size:12.5px;color:#bfe9db}
 .admin-nav{padding:8px 12px;display:flex;flex-direction:column;gap:3px}

@@ -1,6 +1,6 @@
 'use strict';
 /**
- * تكسي العراق — خادم حقيقي بالكامل.
+ * وصلني — خادم حقيقي بالكامل.
  * لا بيانات وهمية، لا سائقون وهميون، لا قبول تلقائي، لا أرصدة افتتاحية.
  * كل ما يظهر في الواجهات يأتي من حسابات ورحلات حقيقية فقط.
  *
@@ -2121,6 +2121,6 @@ for (const o of db.orders) {
 setInterval(() => { matchSearching(); matchReadyOrders(); }, 10000).unref();
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`تكسي العراق يعمل على المنفذ ${PORT} — http://localhost:${PORT}`));
+  server.listen(PORT, () => console.log(`وصلني يعمل على المنفذ ${PORT} — http://localhost:${PORT}`));
 }
 module.exports = { app, server, io, db, calculateFare, DEFAULT_PRICING };

@@ -1,5 +1,5 @@
 'use strict';
-/* تكسي العراق — أدوات مشتركة: أيقونات SVG، جلسات، خرائط OSM، بحث أماكن، مسارات، تنسيق */
+/* وصلني — أدوات مشتركة: أيقونات SVG، جلسات، خرائط OSM، بحث أماكن، مسارات، تنسيق */
 window.Taxi = (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -80,9 +80,37 @@ window.Taxi = (() => {
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.dot}</svg>`;
   const starIcon = (filled, cls = '') =>
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${P.star}</svg>`;
+  /* علامة «وصلني»: دبوس موقع ذهبي يحمل حرف «و» — نفس رسم أيقونة التطبيق */
+  let brandUid = 0;
+  function brandArt(cls = '') {
+    const u = 'b' + (++brandUid);
+    return `<svg class="brand-art ${cls}" viewBox="0 0 96 96" aria-hidden="true">
+      <defs>
+        <linearGradient id="${u}bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#0a7a5c"/><stop offset="1" stop-color="#032e26"/>
+        </linearGradient>
+        <linearGradient id="${u}pin" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffde5c"/><stop offset="1" stop-color="#f39c12"/>
+        </linearGradient>
+      </defs>
+      <rect width="96" height="96" rx="24" fill="url(#${u}bg)"/>
+      <circle cx="14" cy="80" r="1.8" fill="#fff" opacity=".45"/>
+      <circle cx="23" cy="73" r="2.1" fill="#fff" opacity=".5"/>
+      <circle cx="33" cy="67" r="2.4" fill="#fff" opacity=".55"/>
+      <path d="M50 12a26 26 0 0 1 26 26c0 17-26 42-26 42S24 55 24 38a26 26 0 0 1 26-26z" fill="url(#${u}pin)"/>
+      <ellipse cx="39" cy="24" rx="9" ry="5.5" fill="#fff" opacity=".35"/>
+      <circle cx="50" cy="38" r="17" fill="#043f34"/>
+      <text x="50" y="48" text-anchor="middle" font-size="27" font-weight="900"
+        font-family="inherit" fill="#fff">و</text>
+      <ellipse cx="50" cy="83" rx="7" ry="2" fill="none" stroke="#ffd94d" stroke-width="1.6"/>
+    </svg>`;
+  }
   function hydrateIcons(root = document) {
     root.querySelectorAll('[data-icon]').forEach((el) => {
-      if (!el.dataset.done) { el.innerHTML = icon(el.dataset.icon, el.dataset.iconCls || ''); el.dataset.done = '1'; }
+      if (!el.dataset.done) {
+        el.innerHTML = el.dataset.icon === 'brand' ? brandArt() : icon(el.dataset.icon, el.dataset.iconCls || '');
+        el.dataset.done = '1';
+      }
     });
   }
 
@@ -524,7 +552,7 @@ window.Taxi = (() => {
     if (!socket) return;
     socket.on('account:banned', (payload) => {
       const msg = (payload && (payload.error || payload.message || payload.reason))
-        || 'حُظر حسابك من إدارة تكسي العراق. تواصل مع الدعم للاستفسار.';
+        || 'حُظر حسابك من إدارة وصلني. تواصل مع الدعم للاستفسار.';
       toast(msg, 9000);
       try { logoutFn(false); } catch { /* الخروج يتم رغم أي خطأ */ }
       toast(msg, 9000);
@@ -582,7 +610,7 @@ window.Taxi = (() => {
 
   return {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
-    icon, starIcon, hydrateIcons, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
+    icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, ORDER_ACTIVE, orderTypeLabel, ratingText,
     toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon,
     haversineKm, route, searchPlaces, reverseName, geolocate, beep, shareText,

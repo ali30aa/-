@@ -1,6 +1,6 @@
 'use strict';
 /**
- * اختبارات تكسي العراق — من قاعدة فارغة مؤقتة، بلا أي بيانات جاهزة.
+ * اختبارات وصلني — من قاعدة فارغة مؤقتة، بلا أي بيانات جاهزة.
  * تشغّل الخادم كعملية مستقلة وتختبر العقد كاملاً: أسعار، مصادقة،
  * تدفق رحلة بعميلين حقيقيين، محفظة، إدارة، غياب سائق، إعادة تشغيل،
  * وتطهير قاعدة النسخة القديمة مرة واحدة.
@@ -695,7 +695,19 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v6', swJs.includes('taxi-iraq-v6'));
+    check('كاش Service Worker أصبح v7', swJs.includes('taxi-iraq-v7'));
+    const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
+    const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
+    const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
+    check('هوية «وصلني» في المانيفست وعناوين الصفحات الثلاث',
+      manifestJson.name.includes('وصلني') && manifestJson.short_name === 'وصلني'
+      && homeHtml.includes('<title>وصلني') && driverHtml.includes('<title>وصلني')
+      && adminHtml.includes('<title>وصلني'));
+    check('غياب الاسم القديم من واجهات المستخدم وحضور علامة وصلني',
+      !homeHtml.includes('تكسي العراق') && !driverHtml.includes('تكسي العراق')
+      && !adminHtml.includes('تكسي العراق') && !appJs.includes('تكسي العراق')
+      && homeHtml.includes('data-icon="brand"') && driverHtml.includes('data-icon="brand"')
+      && adminHtml.includes('data-icon="brand"') && commonJs.includes('function brandArt'));
     carSock.emit('driver:location', { lat: 33.35, lng: 44.45 }); // سيارة بعيدة عن المتجر
     bikeSock.emit('driver:location', { lat: 33.311, lng: 44.388 }); // دراجة قريبة
     await sleep(200);

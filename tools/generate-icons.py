@@ -1,42 +1,84 @@
 #!/usr/bin/env python3
-"""توليد أيقونات تكسي العراق: خلفية خضراء، سيارة صفراء، شريط شطرنجي."""
-import base64, os, textwrap
-from PIL import Image, ImageDraw
+"""توليد أيقونة «وصلني»: دبوس موقع ذهبي يحمل حرف «و» على زمردي عميق،
+مع مسار وصول منقّط وحلقة وصول — مرسومة بالكود وتُضمّن base64 في icons-data.js."""
+import base64, math, os, textwrap
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
+FONT = '/usr/share/fonts/truetype/noto/NotoKufiArabic-Black.ttf'
+S = 2048
+
+def lerp(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+def background():
+    img = Image.new('RGB', (S, S))
+    px = img.load()
+    top, bot, glow = (6, 84, 66), (3, 46, 38), (16, 185, 140)
+    for y in range(S):
+        for x in range(0, S, 4):
+            c = lerp(top, bot, (x + y) / (2 * S))
+            d = math.hypot(x - S * 0.28, y - S * 0.18) / (S * 0.85)
+            c = lerp(c, glow, max(0, 1 - d) ** 2 * 0.55)
+            for dx in range(4):
+                px[x + dx, y] = c
+    return img
+
+def master():
+    img = background()
+    d = ImageDraw.Draw(img, 'RGBA')
+    for i in range(26):  # مسار وصول منقّط يقترب من الدبوس
+        t = i / 25
+        x = S * (0.10 + 0.55 * t)
+        y = S * (0.86 - 0.34 * math.sin(t * math.pi * 0.72))
+        r = S * 0.008 * (0.7 + t)
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 70))
+    cx, cy, R = S * 0.52, S * 0.42, S * 0.30
+    shadow = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow)
+    sd.ellipse([cx - R, cy - R + 40, cx + R, cy + R + 40], fill=(0, 0, 0, 120))
+    sd.polygon([(cx - R * 0.62, cy + R * 0.72 + 40), (cx + R * 0.62, cy + R * 0.72 + 40),
+                (cx, cy + R * 1.62 + 40)], fill=(0, 0, 0, 120))
+    img = Image.alpha_composite(img.convert('RGBA'),
+                                shadow.filter(ImageFilter.GaussianBlur(36))).convert('RGB')
+    mask = Image.new('L', (S, S), 0)  # جسم الدبوس بتدرج ذهبي
+    md = ImageDraw.Draw(mask)
+    md.ellipse([cx - R, cy - R, cx + R, cy + R], fill=255)
+    md.polygon([(cx - R * 0.60, cy + R * 0.70), (cx + R * 0.60, cy + R * 0.70),
+                (cx, cy + R * 1.60)], fill=255)
+    gold = Image.new('RGB', (S, S))
+    gp = gold.load()
+    for y in range(S):
+        c = lerp((255, 222, 92), (243, 156, 18), y / S)
+        for x in range(S):
+            gp[x, y] = c
+    img.paste(gold, (0, 0), mask)
+    d = ImageDraw.Draw(img, 'RGBA')
+    d.ellipse([cx - R * 0.72, cy - R * 0.82, cx - R * 0.05, cy - R * 0.25],
+              fill=(255, 255, 255, 70))  # لمعة علوية
+    r2 = R * 0.66
+    d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], fill=(4, 63, 52, 255))
+    d.ellipse([cx - r2, cy - r2, cx + r2, cy + r2], outline=(255, 255, 255, 60), width=6)
+    font = ImageFont.truetype(FONT, int(r2 * 1.62))
+    bbox = d.textbbox((0, 0), 'و', font=font)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    d.text((cx - tw / 2 - bbox[0], cy - th / 2 - bbox[1] - r2 * 0.06), 'و',
+           font=font, fill=(255, 255, 255, 255))
+    ty = cy + R * 1.60  # حلقة الوصول تحت طرف الدبوس
+    d.ellipse([cx - S * 0.045, ty - S * 0.012, cx + S * 0.045, ty + S * 0.012],
+              outline=(255, 217, 77, 220), width=10)
+    return img
+
+MASTER = master()
 
 def draw(size, pad_ratio=0.0):
-    S = size * 4
-    img = Image.new('RGB', (S, S), (10, 122, 92))
-    d = ImageDraw.Draw(img, 'RGBA')
-    # توهج فيروزي
-    for i in range(28):
-        r = S * (0.75 - i * 0.02)
-        d.ellipse([S/2-r, S*0.30-r, S/2+r, S*0.30+r], fill=(14, 180, 150, 6))
-    p = S * pad_ratio
-    u = (S - 2*p) / 512.0
-    def X(v): return p + v*u
-    def Y(v): return p + v*u
-    # لافتة تكسي
-    d.rounded_rectangle([X(196), Y(128), X(316), Y(182)], radius=16*u, fill=(255, 196, 0))
-    d.rectangle([X(226), Y(182), X(286), Y(200)], fill=(30,30,30))
-    # جسم السيارة
-    d.rounded_rectangle([X(86), Y(268), X(426), Y(356)], radius=34*u, fill=(255, 196, 0))
-    d.polygon([(X(140),Y(272)),(X(190),Y(196)),(X(330),Y(196)),(X(382),Y(272))], fill=(255, 196, 0))
-    # نوافذ
-    d.polygon([(X(168),Y(262)),(X(204),Y(212)),(X(246),Y(212)),(X(246),Y(262))], fill=(190,235,245))
-    d.polygon([(X(262),Y(262)),(X(262),Y(212)),(X(318),Y(212)),(X(356),Y(262))], fill=(190,235,245))
-    # شريط شطرنجي
-    for i in range(10):
-        x = X(96 + i*32)
-        d.rectangle([x, Y(318), x+16*u, Y(334)], fill=(20,20,20))
-        d.rectangle([x+16*u, Y(334), x+32*u, Y(350)], fill=(20,20,20))
-    # عجلات ومصابيح
-    for cx in (150, 362):
-        d.ellipse([X(cx-42), Y(330), X(cx+42), Y(414)], fill=(22,28,26))
-        d.ellipse([X(cx-19), Y(353), X(cx+19), Y(391)], fill=(225,232,230))
-    d.ellipse([X(96), Y(284), X(128), Y(308)], fill=(255,244,190))
-    d.ellipse([X(384), Y(284), X(416), Y(308)], fill=(255,244,190))
+    if pad_ratio:
+        inner = int(S * (1 - 2 * pad_ratio))
+        img = background()
+        img.paste(MASTER.resize((inner, inner), Image.LANCZOS),
+                  ((S - inner) // 2, (S - inner) // 2))
+    else:
+        img = MASTER
     return img.resize((size, size), Image.LANCZOS)
 
 os.makedirs(os.path.join(ROOT, 'public', 'icons'), exist_ok=True)
@@ -44,8 +86,7 @@ specs = {'icon-192.png': (192, 0.0), 'icon-512.png': (512, 0.0),
          'icon-maskable-512.png': (512, 0.12), 'apple-touch-icon.png': (180, 0.0)}
 for name, (size, pad) in specs.items():
     draw(size, pad).save(os.path.join(ROOT, 'public', 'icons', name))
-# تضمين base64 حتى تصل الأيقونات مع أي رفع نصي
-out = ["'use strict';", "// أيقونات تكسي العراق مضمّنة كنص وتُخدَم من الخادم", "module.exports = {"]
+out = ["'use strict';", "// أيقونات «وصلني» مضمّنة كنص وتُخدَم من الخادم", "module.exports = {"]
 for name in specs:
     data = base64.b64encode(open(os.path.join(ROOT, 'public', 'icons', name), 'rb').read()).decode()
     chunks = "\n".join(f"    '{c}' +" for c in textwrap.wrap(data, 100))

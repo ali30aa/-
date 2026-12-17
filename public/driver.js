@@ -1,5 +1,5 @@
 'use strict';
-/* تكسي العراق — تطبيق السائق: اتصال بعد اعتماد المستندات، طلبات، ملاحة، أرباح حقيقية */
+/* وصلني — تطبيق السائق: اتصال بعد اعتماد المستندات، طلبات، ملاحة، أرباح حقيقية */
 (() => {
   const T = window.Taxi;
   const { $, esc, fmt, fmtNum, fmtKm, fmtDateTime, fmtTime, icon, toast, api, session } = T;

@@ -1,5 +1,5 @@
 'use strict';
-/* تكسي العراق — لوحة التحكم: مراقبة حية، حسابات، تسعير، عروض الإدارة، دعم */
+/* وصلني — لوحة التحكم: مراقبة حية، حسابات، تسعير، عروض الإدارة، دعم */
 (() => {
   const T = window.Taxi;
   const { $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtDateTime, icon, toast, api, session } = T;
