@@ -431,7 +431,7 @@
         const code = el.dataset.couponDel;
         if (!confirm(`حذف العرض ${code}؟ لن يقبله التطبيق بعد الآن.`)) return;
         try {
-          await api('/api/admin/coupons', { method: 'DELETE', body: { code }, token: S.token });
+          await api(`/api/admin/coupons/${encodeURIComponent(code)}`, { method: 'DELETE', token: S.token });
           toast('حُذف العرض');
           loadOverview();
         } catch (e) {
@@ -962,15 +962,26 @@
           : `/api/admin/stores/${encodeURIComponent(entity.id)}/products/${encodeURIComponent(el.dataset.itemDel)}`;
         await api(base, { method: 'DELETE', token: S.token });
         toast('حُذف الصنف');
-        openSourceItems(kind, entity);
-        loadOverview();
+        await loadOverview();
+        const fresh = ((isRest ? S.data.restaurants : S.data.stores) || []).find((x) => x.id === entity.id);
+        openSourceItems(kind, fresh || entity);
       } catch (err) { toast(err.message); }
     }));
   }
   function openItemForm(kind, entity, item) {
     const isRest = kind === 'restaurant';
     const edit = Boolean(item);
-    const fields = isRest ? [
+    const sources = (isRest ? S.data.restaurants : S.data.stores) || [];
+    if (!entity && !sources.length) {
+      toast(isRest ? 'أضف مطعماً أولاً ثم أضف أطباقه' : 'أضف متجراً أولاً ثم أضف منتجاته');
+      openSourceForm(kind, null);
+      return;
+    }
+    const sourceField = entity ? [] : [{
+      key: 'sourceId', label: isRest ? 'المطعم' : 'المتجر', type: 'select', span: true,
+      options: sources.map((x) => [x.id, x.name || '—']),
+    }];
+    const fields = [...sourceField, ...(isRest ? [
       { key: 'name', label: 'اسم الصنف', required: true },
       { key: 'category', label: 'القسم', placeholder: 'مثال: مشويات، مقبلات، حلويات' },
       { key: 'description', label: 'وصف', type: 'textarea' },
@@ -985,21 +996,26 @@
       { key: 'stock', label: 'المخزون المتوفر', type: 'number', min: 0, step: 1 },
       { key: 'imageUrl', label: 'رابط الصورة', span: true, ltr: true, placeholder: 'https://…' },
       { key: 'available', label: 'متوفر للطلب الآن', type: 'checkbox' },
-    ];
+    ])];
     openEntityForm({
-      title: edit ? `تعديل ${item.name || ''}` : (isRest ? 'إضافة صنف للقائمة' : 'إضافة منتج'),
-      sub: `في ${entity.name || ''}`,
+      title: edit ? `تعديل ${item.name || ''}` : (isRest ? '+ إضافة طبق' : '+ إضافة منتج'),
+      sub: entity ? `في ${entity.name || ''}` : (isRest ? 'اختر المطعم ثم أدخل بيانات الطبق' : 'اختر المتجر ثم أدخل بيانات المنتج'),
+      saveLabel: edit ? 'حفظ التعديلات' : (isRest ? 'إضافة الطبق' : 'إضافة المنتج'),
       fields,
-      values: edit ? { ...item, available: item.available !== false } : { available: true },
+      values: edit ? { ...item, available: item.available !== false }
+        : { available: true, sourceId: sources[0] && sources[0].id },
       onSave: async (v) => {
+        const target = entity || sources.find((x) => x.id === v.sourceId) || sources[0];
+        delete v.sourceId;
         const base = isRest
-          ? `/api/admin/restaurants/${encodeURIComponent(entity.id)}/menu`
-          : `/api/admin/stores/${encodeURIComponent(entity.id)}/products`;
+          ? `/api/admin/restaurants/${encodeURIComponent(target.id)}/menu`
+          : `/api/admin/stores/${encodeURIComponent(target.id)}/products`;
         if (edit) await api(`${base}/${encodeURIComponent(item.id)}`, { method: 'PUT', body: v, token: S.token });
         else await api(base, { method: 'POST', body: v, token: S.token });
-        toast(edit ? 'حُفظت التعديلات' : 'أُضيف الصنف');
-        openSourceItems(kind, entity);
-        loadOverview();
+        toast(edit ? 'حُفظت التعديلات' : (isRest ? 'أُضيف الطبق' : 'أُضيف المنتج'));
+        await loadOverview();
+        const fresh = ((isRest ? S.data.restaurants : S.data.stores) || []).find((x) => x.id === target.id);
+        openSourceItems(kind, fresh || target);
       },
     });
   }
@@ -1110,11 +1126,16 @@
     S.section = name;
     document.querySelectorAll('#adminNav [data-section]').forEach((el) => {
       el.classList.toggle('on', el.dataset.section === name);
+      if (el.dataset.section === name) el.setAttribute('aria-current', 'page');
+      else el.removeAttribute('aria-current');
     });
     Object.keys(TITLES).forEach((key) => {
       $('sec' + key.charAt(0).toUpperCase() + key.slice(1)).classList.toggle('on', key === name);
     });
     $('adminTitle').textContent = TITLES[name];
+    if (window.innerWidth <= 960) {
+      document.querySelector('.admin-main').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
     if (name === 'overview' && S.map) setTimeout(() => { S.map.invalidateSize(); renderMap(); }, 80);
   }
   function bind() {
@@ -1145,6 +1166,18 @@
     $('btnNewProduct').addEventListener('click', () => {
       const e = (S.data.stores || []).find((x) => x.id === S.selectedStore);
       if (e) openItemForm('market', e, null);
+    });
+    $('btnQuickMenuItem').addEventListener('click', () => {
+      const e = (S.data.restaurants || []).find((x) => x.id === S.selectedRestaurant);
+      openItemForm('restaurant', e || null, null);
+    });
+    $('btnQuickProduct').addEventListener('click', () => {
+      const e = (S.data.stores || []).find((x) => x.id === S.selectedStore);
+      openItemForm('market', e || null, null);
+    });
+    $('btnFocusCoupon').addEventListener('click', () => {
+      $('couponFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setTimeout(() => $('couponCode').focus(), 350);
     });
     $('entityForm').addEventListener('submit', submitEntityForm);
     $('btnEntityCancel').addEventListener('click', closeEntityForm);

@@ -164,6 +164,10 @@
 
     <!-- السائقون -->
     <section id="secDrivers" class="admin-sec">
+      <div class="admin-add-bar">
+        <button id="btnNewDriver" class="btn btn-yellow admin-add-btn" type="button">
+          <span data-icon="plus"></span>+ إضافة سائق</button>
+      </div>
       <div class="card">
         <div class="toolbar">
           <div class="input-wrap"><span data-icon="search"></span>
@@ -182,8 +186,6 @@
             <option value="car">سيارات</option>
             <option value="motorbike">دراجات</option>
           </select>
-          <button id="btnNewDriver" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:20px">
-            <span data-icon="plus"></span>تسجيل سائق جديد</button>
         </div>
         <div class="table-wrap"><table class="tbl">
           <thead><tr><th>السائق</th><th>المركبة واللوحة</th><th>الفئة</th><th>التقييم</th><th>المستندات</th><th>الحالة</th><th>إجراءات</th></tr></thead>
@@ -215,11 +217,15 @@
 
     <!-- المطاعم والقوائم -->
     <section id="secRestaurants" class="admin-sec">
+      <div class="admin-add-bar admin-add-bar-2">
+        <button id="btnNewRestaurant" class="btn btn-yellow admin-add-btn" type="button">
+          <span data-icon="plus"></span>+ إضافة مطعم</button>
+        <button id="btnQuickMenuItem" class="btn btn-primary admin-add-btn" type="button">
+          <span data-icon="plus"></span>+ إضافة طبق</button>
+      </div>
       <div class="card">
         <div class="entity-head">
           <h3>المطاعم المسجلة</h3>
-          <button id="btnNewRestaurant" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:20px">
-            <span data-icon="plus"></span>إضافة مطعم</button>
         </div>
         <div id="restaurantsList"></div>
         <div id="restaurantsEmpty"></div>
@@ -228,7 +234,7 @@
         <div class="entity-head">
           <h3 id="menuTitle">قائمة المطعم</h3>
           <button id="btnNewMenuItem" class="btn btn-primary btn-sm" type="button" style="min-height:48px;padding-inline:18px;width:auto">
-            <span data-icon="plus"></span>إضافة صنف</button>
+            <span data-icon="plus"></span>+ إضافة طبق</button>
         </div>
         <div id="menuList"></div>
         <div id="menuEmpty"></div>
@@ -237,11 +243,15 @@
 
     <!-- السوبر ماركت والمنتجات -->
     <section id="secStores" class="admin-sec">
+      <div class="admin-add-bar admin-add-bar-2">
+        <button id="btnNewStore" class="btn btn-yellow admin-add-btn" type="button">
+          <span data-icon="plus"></span>+ إضافة متجر</button>
+        <button id="btnQuickProduct" class="btn btn-primary admin-add-btn" type="button">
+          <span data-icon="plus"></span>+ إضافة منتج</button>
+      </div>
       <div class="card">
         <div class="entity-head">
           <h3>المتاجر المسجلة</h3>
-          <button id="btnNewStore" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:20px">
-            <span data-icon="plus"></span>إضافة متجر</button>
         </div>
         <div id="storesList"></div>
         <div id="storesEmpty"></div>
@@ -250,7 +260,7 @@
         <div class="entity-head">
           <h3 id="productsTitle">منتجات المتجر</h3>
           <button id="btnNewProduct" class="btn btn-primary btn-sm" type="button" style="min-height:48px;padding-inline:18px;width:auto">
-            <span data-icon="plus"></span>إضافة منتج</button>
+            <span data-icon="plus"></span>+ إضافة منتج</button>
         </div>
         <div id="productsList"></div>
         <div id="productsEmpty"></div>
@@ -340,7 +350,11 @@
 
     <!-- العروض الترويجية -->
     <section id="secCoupons" class="admin-sec">
-      <div class="card">
+      <div class="admin-add-bar">
+        <button id="btnFocusCoupon" class="btn btn-yellow admin-add-btn" type="button">
+          <span data-icon="plus"></span>+ إضافة عرض</button>
+      </div>
+      <div class="card" id="couponFormCard">
         <h3>إنشاء عرض ترويجي</h3>
         <p class="muted small" style="margin-bottom:14px;line-height:1.7">العروض التي تنشئها هنا فقط هي التي يقبلها التطبيق عند إدخال الراكب للرمز. لا توجد عروض جاهزة معروضة للركاب.</p>
         <div class="pricing-grid">
@@ -352,7 +366,7 @@
             <input id="couponDesc" class="input" type="text" placeholder="مثال: عرض افتتاح بغداد"></div>
         </div>
         <button id="btnCreateCoupon" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:22px">
-          <span data-icon="plus"></span>إنشاء العرض</button>
+          <span data-icon="plus"></span>+ إضافة عرض</button>
       </div>
       <div class="card">
         <h3>العروض الحالية</h3>
@@ -407,7 +421,7 @@
         <p class="small muted" style="margin-bottom:8px">انقر على الخريطة لتحديد الموقع، أو أدخل الإحداثيات يدوياً في الحقول أعلاه.</p>
         <div id="entityMap" class="pick-map"></div>
       </div>
-      <div style="display:flex;gap:10px;margin-top:18px">
+      <div class="entity-actions">
         <button id="btnEntityCancel" class="btn btn-ghost" type="button">إلغاء</button>
         <button id="btnEntitySave" class="btn btn-primary" type="submit">حفظ</button>
       </div>

@@ -695,7 +695,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v8', swJs.includes('taxi-iraq-v9'));
+    check('كاش Service Worker أصبح v10', swJs.includes('taxi-iraq-v10'));
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
@@ -708,6 +708,17 @@ async function main() {
       && !adminHtml.includes('تكسي العراق') && !appJs.includes('تكسي العراق')
       && homeHtml.includes('data-icon="brand"') && driverHtml.includes('data-icon="brand"')
       && adminHtml.includes('data-icon="brand"') && commonJs.includes('function brandArt'));
+    const adminJs = await (await fetch(`http://127.0.0.1:${port}/admin.js`)).text();
+    const stylesCss = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
+    check('لوحة التحكم: أزرار إضافة بارزة وشبكة أقسام ظاهرة على الهاتف',
+      adminHtml.includes('+ إضافة سائق') && adminHtml.includes('+ إضافة مطعم')
+      && adminHtml.includes('id="btnQuickMenuItem"') && adminHtml.includes('+ إضافة طبق')
+      && adminHtml.includes('+ إضافة متجر') && adminHtml.includes('id="btnQuickProduct"')
+      && adminHtml.includes('+ إضافة منتج') && adminHtml.includes('+ إضافة عرض')
+      && stylesCss.includes('.admin-nav{display:grid;grid-template-columns:repeat(3,1fr)')
+      && !stylesCss.includes('.admin-nav{flex-direction:row;overflow-x:auto')
+      && adminJs.includes('btnQuickMenuItem') && adminJs.includes('btnQuickProduct')
+      && adminJs.includes('btnFocusCoupon'));
     carSock.emit('driver:location', { lat: 33.35, lng: 44.45 }); // سيارة بعيدة عن المتجر
     bikeSock.emit('driver:location', { lat: 33.311, lng: 44.388 }); // دراجة قريبة
     await sleep(200);
