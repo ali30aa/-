@@ -524,7 +524,7 @@
     sw.setAttribute('aria-checked', S.online ? 'true' : 'false');
     $('onlineStateText').textContent = S.online ? 'إيقاف الاتصال' : 'ابدأ العمل';
     $('onlineStateSub').textContent = S.online
-      ? (bike ? 'متصل — بانتظار طلبات التوصيل القريبة' : 'متصل — بانتظار طلبات المشاوير القريبة')
+      ? (bike ? 'بانتظار طلبات التوصيل القريبة' : 'بانتظار طلبات المشاوير القريبة')
       : (!approved ? 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك'
         : bike ? 'اتصل لاستقبال طلبات التوصيل القريبة منك' : 'اتصل لاستقبال طلبات المشاوير القريبة منك');
     const pill = $('statusPill');
@@ -534,7 +534,7 @@
     $('statusPillText').textContent = !S.online ? 'غير متصل'
       : S.socketConnected ? 'متصل — بانتظار الطلبات' : 'جارٍ إعادة الاتصال…';
     $('driverSub').textContent = S.online
-      ? (S.socketConnected ? 'متصل الآن وبانتظار طلب قريب منك' : 'انقطع الاتصال مؤقتاً — جارٍ إعادة المحاولة')
+      ? (S.socketConnected ? 'بانتظار طلب قريب منك' : 'انقطع الاتصال مؤقتاً — جارٍ إعادة المحاولة')
       : approved ? 'جاهز للعمل — اضغط ابدأ العمل' : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك';
     requestAnimationFrame(updateSheetHeight);
     syncRadar();

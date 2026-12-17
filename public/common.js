@@ -1502,8 +1502,11 @@ window.Taxi = (() => {
   function bindPushButton(btn, getToken) {
     if (!btn) return;
     const label = btn.querySelector('[data-push-label]') || btn;
+    const hint = btn.parentElement && btn.parentElement.querySelector('[data-push-hint]');
+    const setHint = (enabled) => { if (hint) hint.classList.toggle('hidden', enabled); };
     async function refresh() {
       if (!pushSupported()) {
+        setHint(false);
         label.textContent = isIosDevice() && !isStandalone()
           ? 'الإشعارات: أضف التطبيق للشاشة الرئيسية أولاً'
           : 'الإشعارات غير مدعومة هنا';
@@ -1516,11 +1519,14 @@ window.Taxi = (() => {
           label.textContent = sub
             ? 'الإشعارات مفعّلة — تصلك نغمة حتى والتطبيق مغلق'
             : 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
-        } catch { label.textContent = 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)'; }
+          setHint(Boolean(sub));
+        } catch { label.textContent = 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)'; setHint(false); }
       } else if (Notification.permission === 'denied') {
         label.textContent = 'الإشعارات محظورة — فعّلها من إعدادات الهاتف';
+        setHint(false);
       } else {
         label.textContent = 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
+        setHint(false);
       }
     }
     window.addEventListener('focus', refresh);

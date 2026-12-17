@@ -742,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v27') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v28') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2237,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v27'));
+      && swJs21.includes('taxi-iraq-v28'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2640,7 +2640,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v27'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v28'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3046,7 +3046,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v27')
+      swF.includes('taxi-iraq-v28')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3235,13 +3235,30 @@ async function main() {
         /dark|night|ليلي/i.test(appJs27 + index27) && /font|خط أكبر/i.test(appJs27 + index27)
         && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
         && /cart/i.test(appJs27));
-      check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v27',
-        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v27'));
+      check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v28',
+        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v28'));
     } finally {
       socks27.forEach((s) => { try { s.close(); } catch {} });
       if (srv27) await stopServer(srv27);
       fs.rmSync(tmp27, { recursive: true, force: true });
     }
+  }
+
+  {
+    const driverHtml28 = fs.readFileSync(path.join(__dirname, '..', 'public', 'driver.html'), 'utf8');
+    const common28 = fs.readFileSync(path.join(__dirname, '..', 'public', 'common.js'), 'utf8');
+    const css28 = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
+    const driverJs28 = fs.readFileSync(path.join(__dirname, '..', 'public', 'driver.js'), 'utf8');
+    check('v28: إرشاد الإشعارات يختفي عند تفعيلها ويبقى عند عدمها',
+      driverHtml28.includes('data-push-hint') && common28.includes("querySelector('[data-push-hint]')")
+      && common28.includes('setHint(Boolean(sub))') && common28.includes('setHint(false)'));
+    check('v28: بطاقة السائق تنتهي بحافة نظيفة مع الحافة الآمنة دون شريط خريطة',
+      css28.includes('.driver-body .sheet.driver-home-sheet{inset-inline:0;bottom:0;')
+      && css28.includes('border-radius:28px 28px 0 0')
+      && css28.includes('padding:5px 16px calc(15px + var(--safe-b))'));
+    check('v28: اختصار تكرار نصوص حالة الاتصال في شاشة السائق',
+      !driverJs28.includes('متصل الآن وبانتظار طلب قريب منك')
+      && !driverJs28.includes('متصل — بانتظار طلبات المشاوير القريبة'));
   }
 
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);
