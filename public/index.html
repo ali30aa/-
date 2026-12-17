@@ -48,28 +48,36 @@
       </button>
     </header>
 
-    <button id="btnWhereTo" class="where-to home-search" type="button">
-      <span data-icon="search"></span><span>إلى أين تريد الذهاب؟</span><span class="hint">ابحث أو اختر على الخريطة</span>
-    </button>
+    <div class="home-search-box">
+      <div class="home-search-field">
+        <span data-icon="search"></span>
+        <input id="homeSearchInput" type="search" autocomplete="off"
+          placeholder="ابحث عن منتج، مطعم، أو وجهة" aria-label="بحث شامل">
+        <button id="btnHomeSearchClear" class="home-search-clear hidden" type="button" aria-label="مسح البحث"><span data-icon="x"></span></button>
+      </div>
+      <div id="homeSearchResults" class="home-search-results hidden" role="listbox" aria-label="نتائج البحث"></div>
+    </div>
 
-    <div class="service-grid service-grid-6" role="tablist" aria-label="الخدمات">
-      <button class="service-card" type="button" data-service="taxi">
-        <span class="svc-ic"><span data-icon="car"></span></span>تكسي<span class="svc-sub">سيارة بسعر ثابت</span>
+    <div class="service-grid service-grid-lux" role="tablist" aria-label="الخدمات">
+      <button class="service-card svc-taxi" type="button" data-service="taxi">
+        <span class="svc-art" data-art="taxi"></span>
+        <span class="svc-label">تكسي</span><span class="svc-sub">سيارة بسعر ثابت تعرفه قبل التأكيد</span>
       </button>
-      <button class="service-card" type="button" data-service="motorbike">
-        <span class="svc-ic"><span data-icon="bike"></span></span>دراجة<span class="svc-sub">أسرع بالزحام</span>
+      <button class="service-card svc-bike" type="button" data-service="motorbike">
+        <span class="svc-art" data-art="motorbike"></span>
+        <span class="svc-label">دراجة</span><span class="svc-sub">أسرع بالزحام</span>
       </button>
-      <button class="service-card" type="button" data-service="restaurant">
-        <span class="svc-ic"><span data-icon="food"></span></span>توصيل مطاعم<span class="svc-sub">أكل لبابك</span>
+      <button class="service-card svc-food" type="button" data-service="restaurant">
+        <span class="svc-art" data-art="restaurant"></span>
+        <span class="svc-label">توصيل مطاعم</span><span class="svc-sub">أكل لبابك</span>
       </button>
-      <button class="service-card" type="button" data-service="market">
-        <span class="svc-ic"><span data-icon="store"></span></span>سوبر ماركت<span class="svc-sub">مقاضي البيت</span>
+      <button class="service-card svc-market" type="button" data-service="market">
+        <span class="svc-art" data-art="market"></span>
+        <span class="svc-label">سوبر ماركت</span><span class="svc-sub">مقاضي البيت</span>
       </button>
-      <button class="service-card" type="button" data-service="intercity">
-        <span class="svc-ic"><span data-icon="road"></span></span>بين المحافظات<span class="svc-sub">مشاوير طويلة</span>
-      </button>
-      <button class="service-card" type="button" data-service="airport">
-        <span class="svc-ic"><span data-icon="plane"></span></span>المطار<span class="svc-sub">من / إلى المطار</span>
+      <button class="service-card svc-road" type="button" data-service="intercity">
+        <span class="svc-art" data-art="intercity"></span>
+        <span class="svc-label">بين المحافظات</span><span class="svc-sub">مشاوير طويلة</span>
       </button>
     </div>
 
@@ -90,8 +98,8 @@
       <div id="recentList" class="home-card"></div>
     </div>
 
-    <p class="small muted home-drivers-note">
-      <span data-icon="info"></span><span id="homeDriversText">جارٍ التحقق من السائقين المتصلين قربك…</span>
+    <p class="small muted home-drivers-note hidden" id="homeDriversNote">
+      <span data-icon="info"></span><span id="homeDriversText"></span>
     </p>
   </div>
 
@@ -201,7 +209,6 @@
     <div class="flag-row" id="flagRow">
       <button id="flagScheduled" class="chip" type="button"><span data-icon="calendar"></span><span>مجدولة</span></button>
       <button id="flagIntercity" class="chip" type="button"><span data-icon="road"></span><span>بين المحافظات</span></button>
-      <button id="flagAirport" class="chip" type="button"><span data-icon="plane"></span><span>مطار</span></button>
     </div>
     <div id="scheduleRow" class="field hidden">
       <label for="scheduleInput">موعد الانطلاق</label>
@@ -246,13 +253,13 @@
     </div>
   </section>
 
-  <!-- لا سائق -->
+  <!-- نتيجة البحث عن سائق -->
   <section id="stageNoDriver" class="stage">
     <div class="center-stage">
       <div class="empty" style="padding:10px 0 4px">
         <div class="empty-ic"><span data-icon="car"></span></div>
-        <p class="empty-t">ما لقينا سائق متاح حالياً</p>
-        <p class="empty-s">كل السائقين المتصلين مشغولون أو لا يوجد سائق متصل قربك الآن. جرّب بعد قليل أو غيّر الفئة.</p>
+        <p class="empty-t">تعذّر العثور على سائق حالياً</p>
+        <p class="empty-s">حاول مرة أخرى بعد قليل أو غيّر الفئة.</p>
       </div>
       <button id="btnRetryRide" class="btn btn-primary" type="button" style="margin-bottom:10px">حاول مرة أخرى</button>
       <button id="btnNoDriverBack" class="btn btn-ghost" type="button">تغيير الفئة أو الوجهة</button>

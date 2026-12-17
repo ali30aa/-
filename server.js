@@ -628,6 +628,113 @@ app.get('/api/stores/:id', (req, res) => {
   res.json({ ok: true, store: s });
 });
 
+/* ---------- بحث شامل للزبون: منتجات وأطباق ومطاعم ومتاجر وأقسام ----------
+ * يبحث في البيانات الحقيقية المفعّلة والمتوفرة فقط، بتطبيع عربي بسيط
+ * (همزات، تاء مربوطة، ألف مقصورة، تشكيل وتطويل ومسافات)، وحدّ للنتائج.
+ * لا يعيد أي حقول حساسة — فقط ما يحتاجه الزبون للتنقل لقسم النتيجة. */
+function normalizeArabic(s) {
+  return String(s ?? '')
+    .toLowerCase()
+    .replace(/[ً-ٰٟ]/g, '') // تشكيل
+    .replace(/ـ/g, '') // تطويل
+    .replace(/[إأآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function searchScore(query, fields) {
+  // fields: [[نص, وزن], ...] — الأعلى تطابقاً أولاً
+  const tokens = query.split(' ').filter(Boolean);
+  let best = 0;
+  for (const [raw, weight] of fields) {
+    const text = normalizeArabic(raw);
+    if (!text) continue;
+    let score = 0;
+    if (text === query) score = 100;
+    else if (text.startsWith(query)) score = 82;
+    else if (text.includes(query)) score = 64;
+    else if (tokens.length > 1 && tokens.every((t) => text.includes(t))) score = 52;
+    else if (tokens.some((t) => t.length > 1 && text.includes(t))) score = 30;
+    if (score) best = Math.max(best, score + weight);
+  }
+  return best;
+}
+app.get('/api/search', (req, res) => {
+  const rawQuery = String(req.query.q || '').slice(0, 80);
+  const query = normalizeArabic(rawQuery);
+  const limit = Math.min(40, Math.max(1, Number(req.query.limit) || 24));
+  if (!query) return res.json({ ok: true, query: rawQuery, results: [] });
+  const results = [];
+  const push = (result, score) => { if (score > 0) results.push({ ...result, _score: score }); };
+
+  const sources = [
+    ...db.restaurants.filter((r) => r.active !== false)
+      .map((r) => ({ entity: r, sourceType: 'restaurant', items: r.menu || [] })),
+    ...db.stores.filter((s) => s.active !== false)
+      .map((s) => ({ entity: s, sourceType: 'market', items: s.products || [] })),
+  ];
+  const sourceCategories = new Map(); // type|category -> عدد المصادر
+  for (const { entity: e, sourceType, items } of sources) {
+    const isRest = sourceType === 'restaurant';
+    push({
+      type: isRest ? 'restaurant' : 'store',
+      id: e.id, sourceId: e.id, sourceType,
+      name: e.name || '', category: e.category || '',
+      description: e.description || '', address: e.address || '',
+      imageUrl: e.imageUrl || '', isOpen: e.isOpen !== false,
+      deliveryFee: e.deliveryFee != null ? e.deliveryFee : null,
+      minOrder: e.minOrder || 0,
+    }, searchScore(query, [[e.name, 12], [e.category, 4], [e.description, 0], [e.address, 0]]));
+
+    if (e.category) {
+      const key = sourceType + '|' + e.category;
+      sourceCategories.set(key, (sourceCategories.get(key) || 0) + 1);
+    }
+    const itemCategories = new Map(); // قسم داخل هذا المصدر -> عدد الأصناف المتوفرة
+    for (const item of items) {
+      const available = item.available !== false
+        && !(typeof item.stock === 'number' && item.stock <= 0);
+      if (!available) continue;
+      if (item.category) itemCategories.set(item.category, (itemCategories.get(item.category) || 0) + 1);
+      push({
+        type: isRest ? 'dish' : 'product',
+        id: item.id, itemId: item.id, sourceId: e.id, sourceType,
+        sourceName: e.name || '', name: item.name || '',
+        category: item.category || '', description: item.description || '',
+        price: Number(item.price) || 0, unit: item.unit || '',
+        imageUrl: item.imageUrl || '', isOpen: e.isOpen !== false,
+      }, searchScore(query, [[item.name, 14], [item.category, 3], [e.name, 2], [item.description, 0]]));
+    }
+    for (const [category, count] of itemCategories) {
+      push({
+        type: 'category', scope: 'items',
+        id: 'cat-' + e.id + '-' + category, sourceId: e.id, sourceType,
+        sourceName: e.name || '', name: category, category, count,
+      }, searchScore(query, [[category, 6]]));
+    }
+  }
+  for (const [key, count] of sourceCategories) {
+    const [sourceType, category] = key.split('|');
+    push({
+      type: 'category', scope: 'sources',
+      id: 'cat-' + sourceType + '-' + category, sourceType,
+      name: category, category, count,
+    }, searchScore(query, [[category, 5]]));
+  }
+
+  const typeRank = { product: 0, dish: 0, restaurant: 1, store: 1, category: 2 };
+  results.sort((a, b) => (b._score - a._score)
+    || (typeRank[a.type] - typeRank[b.type])
+    || String(a.name).localeCompare(String(b.name), 'ar'));
+  res.json({
+    ok: true, query: rawQuery,
+    results: results.slice(0, limit).map(({ _score, ...r }) => r),
+  });
+});
+
 /* ---------- طلبات التوصيل ---------- */
 app.post('/api/orders', requireAuth(['passenger']), (req, res) => {
   const b = req.body || {};

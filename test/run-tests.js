@@ -624,6 +624,78 @@ async function main() {
     check('منتج بمخزون غير محدود', tempProduct.json.product.stock === null);
     const deleteProduct = await req('DELETE', `/api/admin/stores/${storeId}/products/${tempProduct.json.product.id}`, undefined, aTok2);
     check('حذف منتج من المتجر', deleteProduct.status === 200 && deleteProduct.json.store.products.length === 1);
+
+    console.log('— بحث شامل وواجهة زبون بلا مطار وبلا عبارات سائقين —');
+    const search = async (q) => (await req('GET', '/api/search?q=' + encodeURIComponent(q))).json.results || [];
+    const sProduct = await search('حليب');
+    check('بحث شامل يجد منتجاً حقيقياً بسعره ومتجره', sProduct.some((r) => r.type === 'product'
+      && r.itemId === productId && r.sourceId === storeId && r.sourceType === 'market' && r.price === 1500));
+    const sDish = await search('كباب');
+    check('بحث شامل يجد طبقاً حقيقياً بسعره ومطعمه', sDish.some((r) => r.type === 'dish'
+      && r.itemId === dishId && r.sourceId === restId && r.sourceType === 'restaurant' && r.price === 5000));
+    const sRest = await search('مطعم اختبار');
+    check('بحث شامل يجد المطعم نفسه', sRest.some((r) => r.type === 'restaurant' && r.sourceId === restId));
+    const sStore = await search('سوبر اختبار');
+    check('بحث شامل يجد المتجر نفسه', sStore.some((r) => r.type === 'store' && r.sourceId === storeId));
+    const sCat = await search('البان'); // بلا همزة: التطبيع العربي يطابق «ألبان»
+    check('بحث شامل يجد قسماً بتطبيع الهمزات', sCat.some((r) => r.type === 'category'
+      && r.scope === 'items' && r.sourceId === storeId && r.category === 'ألبان'));
+    const sCat2 = await search('مشويات');
+    check('بحث شامل يجد قسم مطاعم وقسم أطباق', sCat2.some((r) => r.type === 'category' && r.scope === 'sources')
+      && sCat2.some((r) => r.type === 'category' && r.scope === 'items' && r.sourceId === restId));
+    const sUnavailable = await search('عصير');
+    check('بحث شامل لا يجد طبقاً غير متوفر', !sUnavailable.some((r) => r.type === 'dish'));
+    const inactiveSearchRest = await req('POST', '/api/admin/restaurants',
+      { name: 'مطعم زعفران معطل', active: false, isOpen: true }, aTok2);
+    await req('POST', `/api/admin/restaurants/${inactiveSearchRest.json.restaurant.id}/menu`,
+      { name: 'زعفران خاص', price: 9000, category: 'خاص', available: true }, aTok2);
+    const sInactive = await search('زعفران');
+    check('بحث شامل لا يجد مطعماً غير مفعّل ولا أطباقه', sInactive.length === 0);
+    await req('DELETE', `/api/admin/restaurants/${inactiveSearchRest.json.restaurant.id}`, undefined, aTok2);
+    const goneProduct = await req('POST', `/api/admin/stores/${storeId}/products`,
+      { name: 'هيل نادر', price: 700, available: true, stock: 3 }, aTok2);
+    const sBeforeDelete = await search('هيل نادر');
+    check('بحث شامل يجد المنتج قبل حذفه', sBeforeDelete.some((r) => r.type === 'product'));
+    await req('DELETE', `/api/admin/stores/${storeId}/products/${goneProduct.json.product.id}`, undefined, aTok2);
+    const sAfterDelete = await search('هيل نادر');
+    check('بحث شامل لا يجد منتجاً محذوفاً', !sAfterDelete.some((r) => r.type === 'product'));
+    const outStock = await req('POST', `/api/admin/stores/${storeId}/products`,
+      { name: 'قرفة نافدة', price: 600, available: true, stock: 0 }, aTok2);
+    const sOutStock = await search('قرفة نافدة');
+    check('بحث شامل لا يجد منتجاً نفد مخزونه', !sOutStock.some((r) => r.type === 'product'));
+    await req('DELETE', `/api/admin/stores/${storeId}/products/${outStock.json.product.id}`, undefined, aTok2);
+    const sEmpty = await req('GET', '/api/search?q=');
+    check('بحث فارغ يعيد نتائج فارغة بلا خطأ', sEmpty.status === 200 && sEmpty.json.results.length === 0);
+    const sLimit = await req('GET', '/api/search?q=' + encodeURIComponent('ا') + '&limit=2');
+    check('بحث شامل يحترم حد النتائج', sLimit.json.results.length <= 2);
+    const sNone = await search('شيءغيرموجودابدا');
+    check('بحث بلا نتائج يعيد قائمة فارغة صادقة', sNone.length === 0);
+
+    const homeHtml = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const appJs = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
+    const commonJs = await (await fetch(`http://127.0.0.1:${port}/common.js`)).text();
+    const swJs = await (await fetch(`http://127.0.0.1:${port}/sw.js`)).text();
+    check('واجهة الزبون بلا بطاقة مطار وبلا شريحة مطار',
+      !homeHtml.includes('data-service="airport"') && !homeHtml.includes('flagAirport')
+      && !homeHtml.includes('>المطار<') && !appJs.toLowerCase().includes('airport'));
+    check('خدمات الزبون خمس فقط برسوم فنية', (homeHtml.match(/data-art=/g) || []).length === 5
+      && ['taxi', 'motorbike', 'restaurant', 'market', 'intercity']
+        .every((k) => homeHtml.includes(`data-art="${k}"`)));
+    check('حقل البحث الشامل بنصه الجديد', homeHtml.includes('ابحث عن منتج، مطعم، أو وجهة')
+      && homeHtml.includes('id="homeSearchInput"') && homeHtml.includes('id="homeSearchResults"'));
+    check('رسوم الخدمات SVG مفصّلة بتدرجات بلا صور خارجية',
+      commonJs.includes('function serviceArt') && commonJs.includes('linearGradient')
+      && commonJs.includes('radialGradient') && commonJs.includes('TAXI'));
+    check('تنقل نتيجة البحث لقسمها وإبرازها وإضافتها للسلة مربوط في الواجهة',
+      appJs.includes('/api/search') && appJs.includes('openSearchResult')
+      && appJs.includes('data-hsr-add') && appJs.includes('highlightSourceItem')
+      && appJs.includes("type: 'place'"));
+    check('واجهة الراكب بلا عبارات لا سائق متصل وبرسالة نتيجة محايدة فقط',
+      !homeHtml.includes('لا سائقين متصلين') && !homeHtml.includes('لا يوجد سائق')
+      && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
+      && !appJs.includes('لا سائق متصل')
+      && homeHtml.includes('تعذّر العثور على سائق حالياً'));
+    check('كاش Service Worker أصبح v6', swJs.includes('taxi-iraq-v6'));
     carSock.emit('driver:location', { lat: 33.35, lng: 44.45 }); // سيارة بعيدة عن المتجر
     bikeSock.emit('driver:location', { lat: 33.311, lng: 44.388 }); // دراجة قريبة
     await sleep(200);

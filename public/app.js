@@ -8,7 +8,7 @@
   const S = {
     token: null, user: null, socket: null, map: null,
     from: null, to: null, routeInfo: null, category: 'economy', payment: 'cash',
-    coupon: null, flags: { scheduled: false, intercity: false, airport: false },
+    coupon: null, flags: { scheduled: false, intercity: false },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
     picking: null, pickReturn: 'stageSearch', activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
     markers: {}, nearbyLayer: null, searchTimer: null, installPrompt: null, doneRideId: null,
@@ -51,6 +51,7 @@
     renderActiveOrderBanner();
     renderHomeCart();
     renderOffers();
+    if (typeof closeHomeSearch === 'function') closeHomeSearch(true);
   }
   function renderHomeCart() {
     const slot = $('homeCartSlot');
@@ -126,13 +127,13 @@
       L.marker([d.lat, d.lng], { icon: T.driverMapIcon(false, d.vehicleType), interactive: false }).addTo(S.nearbyLayer);
     });
     const n = S.nearby.length;
-    $('nearbyPill').classList.toggle('hidden', !S.user);
+    /* شارة إيجابية فقط عند وجود سائقين — بلا أي تنبيه مسبق عند عدم وجودهم */
+    $('nearbyPill').classList.toggle('hidden', !S.user || n === 0);
     $('nearbyText').textContent = n > 0
-      ? `${fmtNum(n)} ${n === 1 ? 'سائق متصل الآن' : 'سائقين متصلين الآن'}`
-      : 'لا سائقين متصلين الآن';
+      ? `${fmtNum(n)} ${n === 1 ? 'سائق متصل الآن' : 'سائقين متصلين الآن'}` : '';
+    $('homeDriversNote').classList.toggle('hidden', n === 0);
     $('homeDriversText').textContent = n > 0
-      ? `يوجد ${fmtNum(n)} ${n === 1 ? 'سائق متصل' : 'سائقين متصلين'} الآن — السيارات على الخريطة حقيقية ومباشرة.`
-      : 'لا يوجد سائق متصل حالياً. يمكنك تجهيز رحلتك أو جدولتها، وسنبحث فور توفر سائق.';
+      ? `يوجد ${fmtNum(n)} ${n === 1 ? 'سائق متصل' : 'سائقين متصلين'} الآن — السيارات على الخريطة حقيقية ومباشرة.` : '';
   }
 
   async function locateMe(moveMap = true) {
@@ -453,7 +454,7 @@
           method: 'POST',
           body: {
             distanceKm: r.distanceKm, durationMin: r.durationMin, category: c,
-            intercity, airport: !bike && S.flags.airport, coupon: S.coupon ? S.coupon.code : undefined,
+            intercity, coupon: S.coupon ? S.coupon.code : undefined,
           },
         }).then((q) => [c, q])));
       S.quotes = Object.fromEntries(results);
@@ -542,7 +543,7 @@
       coupon: S.coupon ? S.coupon.code : undefined,
       distanceKm: S.routeInfo.distanceKm, durationMin: S.routeInfo.durationMin,
       intercity: S.category !== 'motorbike' && (S.flags.intercity || S.routeInfo.distanceKm > 60),
-      airport: S.category !== 'motorbike' && S.flags.airport, scheduledAt,
+      scheduledAt,
     };
     let settled = false;
     const timer = setTimeout(() => {
@@ -605,9 +606,7 @@
     switch (ride.status) {
       case 'searching':
         $('searchingSummary').innerHTML = rideSummaryHtml(ride);
-        $('searchingText').textContent = S.nearby.length
-          ? 'نرسل طلبك إلى السائقين المتصلين قربك الآن'
-          : 'لا سائق متصل حالياً — سنواصل المحاولة لحظات ثم نخبرك';
+        $('searchingText').textContent = 'نرسل طلبك إلى أقرب سائق متاح قربك الآن';
         showStage('stageSearching');
         break;
       case 'no_driver':
@@ -994,6 +993,111 @@
       renderOffers();
     } catch { /* التسعير التقديري اختياري — الخادم يؤكد المجموع */ }
   }
+  /* ---------- بحث شامل في الرئيسية: منتج/طبق/مطعم/متجر/قسم/وجهة ---------- */
+  const SEARCH_BADGES = {
+    product: 'منتج', dish: 'طبق', restaurant: 'مطعم',
+    store: 'متجر', category: 'قسم', place: 'وجهة',
+  };
+  const SEARCH_ICONS = {
+    product: 'box', dish: 'food', restaurant: 'food',
+    store: 'store', category: 'list', place: 'pin',
+  };
+  let homeSearchSeq = 0;
+  let homeSearchTimer = null;
+  function closeHomeSearch(clearInput = false) {
+    homeSearchSeq++;
+    clearTimeout(homeSearchTimer);
+    $('homeSearchResults').classList.add('hidden');
+    $('homeSearchResults').innerHTML = '';
+    if (clearInput) $('homeSearchInput').value = '';
+    $('btnHomeSearchClear').classList.toggle('hidden', !$('homeSearchInput').value);
+  }
+  function homeSearchRow(r, idx) {
+    const sub = r.type === 'place'
+      ? (r.detail || 'وجهة مشوار')
+      : r.type === 'category'
+        ? (r.scope === 'items'
+          ? `قسم في ${r.sourceName || ''} • ${fmtNum(r.count || 0)} أصناف`
+          : `${fmtNum(r.count || 0)} ${r.sourceType === 'market' ? 'متاجر' : 'مطاعم'} في هذا القسم`)
+        : [r.sourceName, r.category, r.address].filter(Boolean).join(' • ')
+          || (r.isOpen === false ? 'مغلق الآن' : '');
+    const price = (r.type === 'product' || r.type === 'dish')
+      ? `<span class="hsr-price">${fmt(r.price)}${r.unit ? ` <span class="muted small">/ ${esc(r.unit)}</span>` : ''}</span>` : '';
+    const addBtn = (r.type === 'product' || r.type === 'dish')
+      ? `<button class="hsr-add" type="button" data-hsr-add="${idx}">${icon('plus')}أضف</button>` : '';
+    return `<div class="hsr-row" role="option">
+      <button class="hsr-main" type="button" data-hsr-open="${idx}">
+        ${T.thumbHtml(r.imageUrl, SEARCH_ICONS[r.type] || 'search', 'thumb-sm')}
+        <span class="hsr-text"><span class="hsr-name">${esc(r.name)}</span>
+        ${sub ? `<span class="hsr-sub">${esc(sub)}</span>` : ''}</span>
+        ${price}
+        <span class="hsr-badge hsr-badge-${r.type}">${SEARCH_BADGES[r.type] || ''}</span>
+      </button>${addBtn}
+    </div>`;
+  }
+  async function runHomeSearch() {
+    const q = $('homeSearchInput').value.trim();
+    const box = $('homeSearchResults');
+    $('btnHomeSearchClear').classList.toggle('hidden', !q);
+    if (q.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    const seq = ++homeSearchSeq;
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="hsr-note"><span class="spinner"></span>جارٍ البحث في المنتجات والمطاعم والوجهات…</div>';
+    const near = S.from || (S.map ? { lat: S.map.getCenter().lat, lng: S.map.getCenter().lng } : null);
+    const [catalog, places] = await Promise.all([
+      api('/api/search?q=' + encodeURIComponent(q) + '&limit=18', { token: S.token })
+        .then((d) => d.results || []).catch(() => null),
+      T.searchPlaces(q, near).then((list) => list.slice(0, 4)
+        .map((p) => ({ type: 'place', name: p.name, detail: p.detail, lat: p.lat, lng: p.lng })))
+        .catch(() => []),
+    ]);
+    if (seq !== homeSearchSeq) return; // نتيجة بحث أحدث سبقتنا
+    if (catalog === null && !places.length) {
+      box.innerHTML = `<div class="hsr-empty">${T.emptyState('alert', 'تعذّر البحث الآن', 'تحقق من اتصالك وحاول مرة أخرى.')}</div>`;
+      return;
+    }
+    const results = [...(catalog || []), ...places];
+    S.homeSearchResults = results;
+    if (!results.length) {
+      box.innerHTML = `<div class="hsr-empty">${T.emptyState('search',
+        `لا نتائج عن «${q}»`,
+        'جرّب اسم منتج أو طبق أو مطعم أو حي آخر — تظهر هنا فقط الأصناف والمطاعم المسجلة فعلياً.')}</div>`;
+      return;
+    }
+    box.innerHTML = `<p class="hsr-head">${fmtNum(results.length)} نتيجة — اضغط أي نتيجة للذهاب إلى قسمها</p>`
+      + results.map((r, i) => homeSearchRow(r, i)).join('');
+    box.querySelectorAll('[data-hsr-open]').forEach((el) =>
+      el.addEventListener('click', () => openSearchResult(results[Number(el.dataset.hsrOpen)], false)));
+    box.querySelectorAll('[data-hsr-add]').forEach((el) =>
+      el.addEventListener('click', () => openSearchResult(results[Number(el.dataset.hsrAdd)], true)));
+  }
+  function openSearchResult(r, addToCart) {
+    if (!r) return;
+    closeHomeSearch(true);
+    if (r.type === 'place') {
+      selectService('taxi');
+      setTo({ name: r.name, lat: r.lat, lng: r.lng });
+      goOptions();
+      return;
+    }
+    if (r.type === 'category' && r.scope === 'sources') {
+      S.service = r.sourceType;
+      document.querySelectorAll('[data-service]').forEach((el) =>
+        el.classList.toggle('on', el.dataset.service === r.sourceType));
+      openSources(r.sourceType, { category: r.category });
+      return;
+    }
+    /* منتج/طبق/مطعم/متجر/قسم داخل مصدر: افتح صفحته بقسمه وأبرز الصنف */
+    S.service = r.sourceType;
+    document.querySelectorAll('[data-service]').forEach((el) =>
+      el.classList.toggle('on', el.dataset.service === r.sourceType));
+    openSource(r.sourceId, {
+      type: r.sourceType,
+      category: r.category || '',
+      highlightItemId: (r.type === 'product' || r.type === 'dish') ? r.itemId : null,
+      addItemId: addToCart ? r.itemId : null,
+    });
+  }
   function selectService(svc) {
     document.querySelectorAll('[data-service]').forEach((el) =>
       el.classList.toggle('on', el.dataset.service === svc));
@@ -1002,12 +1106,11 @@
       openSources(svc);
       return;
     }
-    /* تكسي / دراجة / بين المحافظات / المطار: كلها تدفق مشوار، والخريطة تظهر الآن فقط */
+    /* تكسي / دراجة / بين المحافظات: كلها تدفق مشوار، والخريطة تظهر الآن فقط */
     S.service = svc === 'motorbike' ? 'motorbike' : 'taxi';
     S.category = svc === 'motorbike' ? 'motorbike'
       : (S.category === 'motorbike' ? 'economy' : S.category);
     setFlag('intercity', svc === 'intercity');
-    setFlag('airport', svc === 'airport');
     if (svc === 'motorbike') setFlag('scheduled', false);
     showStage('stageSearch');
     setTimeout(() => $('inputTo').focus(), 300);
@@ -1034,9 +1137,9 @@
     return bits.length ? `<div class="src-meta">${bits.join('')}</div>` : '';
   }
 
-  async function openSources(type) {
+  async function openSources(type, opts = {}) {
     S.sourcesType = type;
-    S.sourcesCat = '';
+    S.sourcesCat = opts.category || '';
     $('sourcesTitle').textContent = sourceNouns[type].title;
     $('sourcesSub').textContent = type === 'restaurant'
       ? 'اختر مطعماً واطلب — يصلك الطلب مع سائقنا'
@@ -1104,8 +1207,9 @@
   }
 
   /* ---------- صفحة المصدر (قائمة / منتجات) ---------- */
-  async function openSource(id) {
-    const type = S.sourcesType;
+  async function openSource(id, opts = {}) {
+    const type = opts.type || S.sourcesType;
+    S.sourcesType = type;
     const nouns = sourceNouns[type];
     showStage('stageSource');
     $('sourceName').textContent = 'جارٍ التحميل…';
@@ -1115,7 +1219,8 @@
     $('sourceCats').innerHTML = '';
     $('sourceItems').innerHTML = T.skeleton(5);
     $('sourceSearch').value = '';
-    S.sourceCat = '';
+    S.sourceCat = opts.category || '';
+    S.highlightItemId = opts.highlightItemId || null;
     renderCartBar();
     try {
       const data = await api(
@@ -1125,13 +1230,30 @@
       const items = entity.menu || entity.products || data.menu || data.products || [];
       S.source = { ...entity, items, type };
       renderSource();
+      if (opts.addItemId) {
+        const item = items.find((i) => i.id === opts.addItemId);
+        if (item && itemAvailable(item)) {
+          setCartQty(item, cartQty(item.id) + 1);
+          toast(`أُضيف «${item.name}» إلى سلتك من ${entity.name || ''}`);
+        }
+      }
+      if (S.highlightItemId) highlightSourceItem(S.highlightItemId);
     } catch (e) {
       $('sourceName').textContent = nouns.one;
       $('sourceItems').innerHTML = `${T.emptyState('alert', 'تعذّر تحميل الصفحة', e.message)}
         <button class="btn btn-ghost" type="button" data-retry-source>${icon('refresh')} حاول مجدداً</button>`;
       const b = $('sourceItems').querySelector('[data-retry-source]');
-      if (b) b.addEventListener('click', () => openSource(id));
+      if (b) b.addEventListener('click', () => openSource(id, opts));
     }
+  }
+  /* إبراز صنف وصل إليه الزبون من البحث الشامل وتمريره إلى مجال الرؤية */
+  function highlightSourceItem(itemId) {
+    const el = $('sourceItems').querySelector(`[data-item-id="${CSS.escape(String(itemId))}"]`);
+    if (!el) return;
+    el.classList.remove('flash');
+    void el.offsetWidth; // إعادة تشغيل الحركة
+    el.classList.add('flash');
+    setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
   }
   function renderSource() {
     const e = S.source;
@@ -1201,7 +1323,7 @@
     const qty = cartQty(i.id);
     const stockNote = typeof i.stock === 'number' && i.stock > 0 && i.stock <= 5
       ? ` • تبقّى ${fmtNum(i.stock)}` : '';
-    return `<div class="menu-item ${avail ? '' : 'unavailable'}">
+    return `<div class="menu-item ${avail ? '' : 'unavailable'}" data-item-id="${esc(i.id)}">
       ${T.thumbHtml(i.imageUrl, S.source.type === 'market' ? 'box' : 'food', 'thumb-sm')}
       <div class="mi-main">
         <div class="mi-name">${esc(i.name || 'صنف')}</div>
@@ -1621,8 +1743,7 @@
     S.flags[name] = value;
     $('flagScheduled').classList.toggle('on', S.flags.scheduled);
     $('flagIntercity').classList.toggle('on', S.flags.intercity);
-    $('flagAirport').classList.toggle('on', S.flags.airport);
-    ['Scheduled', 'Intercity', 'Airport'].forEach((n) => {
+    ['Scheduled', 'Intercity'].forEach((n) => {
       const el = $('quick' + n);
       if (el) el.classList.toggle('on', S.flags[n.toLowerCase()]);
     });
@@ -1658,7 +1779,20 @@
         if (!S.from) setFrom({ name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng }, false);
       } catch (e) { toast(e.message); }
     });
-    $('btnWhereTo').addEventListener('click', () => selectService('taxi'));
+    document.querySelectorAll('[data-art]').forEach((el) => {
+      el.innerHTML = T.serviceArt(el.dataset.art);
+    });
+    $('homeSearchInput').addEventListener('input', () => {
+      clearTimeout(homeSearchTimer);
+      homeSearchTimer = setTimeout(runHomeSearch, 230);
+    });
+    $('homeSearchInput').addEventListener('focus', () => {
+      if ($('homeSearchInput').value.trim().length >= 2) runHomeSearch();
+    });
+    $('btnHomeSearchClear').addEventListener('click', () => {
+      closeHomeSearch(true);
+      $('homeSearchInput').focus();
+    });
     document.querySelectorAll('[data-service]').forEach((el) =>
       el.addEventListener('click', () => selectService(el.dataset.service)));
     $('btnMenuHome').addEventListener('click', () => { if (S.user) openDrawer(); else toast('سجّل دخولك أولاً'); });
@@ -1670,7 +1804,7 @@
         const titles = { orders: 'طلباتي (توصيل)', wallet: 'محفظتي ومعاملاتي', account: 'حسابي' };
         openPanel(titles[nav], PANELS[nav]);
       }));
-    ['Scheduled', 'Intercity', 'Airport'].forEach((n) => {
+    ['Scheduled', 'Intercity'].forEach((n) => {
       const key = n.toLowerCase();
       $('flag' + n).addEventListener('click', () => setFlag(key, !S.flags[key]));
     });

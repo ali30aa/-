@@ -126,6 +126,192 @@ window.Taxi = (() => {
     </svg>`;
   }
 
+  /* ---------- رسوم خدمات فاخرة مرسومة بالكود (بطاقات الرئيسية) ----------
+   * مشاهد SVG مفصّلة بتدرجات وظلال وإضاءة لكل خدمة — بلا صور خارجية ولا إيموجي. */
+  let artUid = 0;
+  function serviceArt(kind) {
+    const u = 'a' + (++artUid) + kind;
+    const defs = (inner) => `<defs>${inner}</defs>`;
+    const lin = (id, stops, x2 = 1, y2 = 1) =>
+      `<linearGradient id="${u}${id}" x1="0" y1="0" x2="${x2}" y2="${y2}">${
+        stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+    const rad = (id, stops) =>
+      `<radialGradient id="${u}${id}" cx=".38" cy=".32" r=".85">${
+        stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</radialGradient>`;
+    const sparkles = (pts) => pts.map(([x, y, s]) =>
+      `<path d="M${x} ${y - s} L${x + s * .28} ${y - s * .28} L${x + s} ${y} L${x + s * .28} ${y + s * .28} L${x} ${y + s} L${x - s * .28} ${y + s * .28} L${x - s} ${y} L${x - s * .28} ${y - s * .28} Z" fill="#fff" opacity=".9"/>`).join('');
+    const wheel = (cx, cy, r) => `
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="#15211d"/>
+      <circle cx="${cx}" cy="${cy}" r="${r * .68}" fill="url(#${u}rim)"/>
+      ${[0, 72, 144, 216, 288].map((a) => {
+        const rad2 = a * Math.PI / 180;
+        return `<line x1="${cx}" y1="${cy}" x2="${(cx + Math.cos(rad2) * r * .6).toFixed(1)}" y2="${(cy + Math.sin(rad2) * r * .6).toFixed(1)}" stroke="#5b6d66" stroke-width="${(r * .16).toFixed(1)}" stroke-linecap="round"/>`;
+      }).join('')}
+      <circle cx="${cx}" cy="${cy}" r="${r * .2}" fill="#e8f2ee" stroke="#8fa89e" stroke-width="1"/>`;
+    const rimDef = rad('rim', [[0, '#ffffff'], [.55, '#c9d8d1'], [1, '#7e948a']]);
+
+    if (kind === 'taxi') {
+      return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+      ${defs(lin('body', [[0, '#0bb5a0'], [.45, '#00795f'], [1, '#043f34']])
+        + lin('glass', [[0, '#dff7ff'], [.6, '#8fd3e8'], [1, '#3d7f9e']])
+        + lin('road', [[0, '#2c3e38'], [1, '#16241f']], 0, 1) + rimDef
+        + `<radialGradient id="${u}glow"><stop offset="0" stop-color="#fff6c9"/><stop offset="1" stop-color="#fff6c9" stop-opacity="0"/></radialGradient>`)}
+      <circle cx="188" cy="20" r="11" fill="#ffd34d"/><circle cx="188" cy="20" r="17" fill="#ffd34d" opacity=".25"/>
+      <g fill="#ffffff" opacity=".85"><ellipse cx="34" cy="22" rx="17" ry="7"/><ellipse cx="47" cy="18" rx="12" ry="6"/>
+      <ellipse cx="150" cy="14" rx="13" ry="5.5"/></g>
+      <g fill="#043f34" opacity=".16"><rect x="6" y="34" width="16" height="46" rx="2"/><rect x="26" y="24" width="13" height="56" rx="2"/>
+      <rect x="176" y="30" width="15" height="50" rx="2"/><rect x="195" y="42" width="12" height="38" rx="2"/></g>
+      <rect x="0" y="88" width="220" height="30" fill="url(#${u}road)"/>
+      <g fill="#ffc61a"><rect x="8" y="101" width="26" height="4" rx="2"/><rect x="52" y="101" width="26" height="4" rx="2"/>
+      <rect x="96" y="101" width="26" height="4" rx="2"/><rect x="140" y="101" width="26" height="4" rx="2"/>
+      <rect x="184" y="101" width="26" height="4" rx="2"/></g>
+      <ellipse cx="110" cy="94" rx="88" ry="7" fill="#000" opacity=".28"/>
+      <path d="M18 78 C20 64 34 57 54 54 L72 36 C78 29 87 25 97 25 L138 25 C149 25 157 30 164 38 L176 52 C192 55 202 62 204 72 C205 79 201 83 194 83 L184 83 A19 19 0 0 0 146 83 L78 83 A19 19 0 0 0 40 83 L27 83 C20 83 17 82 18 78 Z" fill="url(#${u}body)"/>
+      <path d="M18 78 C20 64 34 57 54 54 L72 36 C78 29 87 25 97 25 L138 25 C149 25 157 30 164 38 L176 52 C192 55 202 62 204 72 L204 74 L18 74 Z" fill="#ffffff" opacity=".14"/>
+      <path d="M78 51 L90 34 C93 30 97 28 102 28 L112 28 L112 51 Z" fill="url(#${u}glass)"/>
+      <path d="M118 28 L136 28 C144 28 150 32 155 38 L163 48 C164 50 163 51 160 51 L118 51 Z" fill="url(#${u}glass)"/>
+      <path d="M84 49 L96 31 L102 31 L92 49 Z" fill="#ffffff" opacity=".55"/>
+      <path d="M124 49 L138 31 L143 33 L132 49 Z" fill="#ffffff" opacity=".4"/>
+      <rect x="98" y="13" width="34" height="13" rx="4" fill="#ffc61a" stroke="#d99e00" stroke-width="1.6"/>
+      <text x="115" y="23.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#433200" letter-spacing="1">TAXI</text>
+      <path d="M22 68 L200 68" stroke="#ffffff" stroke-width="2" opacity=".35"/>
+      <g>${Array.from({ length: 12 }, (_, i) =>
+        `<rect x="${34 + i * 13}" y="70" width="6.5" height="6.5" fill="${i % 2 ? '#0d211b' : '#ffc61a'}"/>`).join('')}</g>
+      <path d="M112 54 L112 80 M70 56 C66 66 65 74 66 81 M158 55 C162 65 163 73 162 81" stroke="#032e26" stroke-width="1.8" fill="none" opacity=".45"/>
+      <rect x="96" y="58" width="11" height="3.4" rx="1.7" fill="#d9efe7"/><rect x="128" y="58" width="11" height="3.4" rx="1.7" fill="#d9efe7"/>
+      <ellipse cx="196" cy="63" rx="17" ry="8" fill="url(#${u}glow)" opacity=".8"/>
+      <path d="M188 59 L202 62 C203 65 202 68 199 68 L189 67 Z" fill="#fff3b0" stroke="#f5a800" stroke-width="1.2"/>
+      <path d="M20 62 L31 60 L31 67 L21 68 Z" fill="#ff6b5e"/>
+      <rect x="196" y="74" width="8" height="5" rx="2" fill="#cfded7"/>
+      ${wheel(59, 83, 16)}${wheel(165, 83, 16)}
+      ${sparkles([[206, 34, 5], [16, 44, 4]])}
+      </svg>`;
+    }
+    if (kind === 'motorbike') {
+      return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+      ${defs(lin('tank', [[0, '#ffd34d'], [.55, '#f5a800'], [1, '#c77400']])
+        + lin('suit', [[0, '#0bb5a0'], [1, '#043f34']])
+        + lin('road', [[0, '#2c3e38'], [1, '#16241f']], 0, 1) + rimDef)}
+      <g stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity=".55">
+        <path d="M6 34 H44"/><path d="M0 48 H34"/><path d="M10 62 H40"/></g>
+      <rect x="0" y="92" width="220" height="26" fill="url(#${u}road)"/>
+      <g fill="#ffc61a"><rect x="14" y="103" width="28" height="4" rx="2"/><rect x="66" y="103" width="28" height="4" rx="2"/>
+      <rect x="118" y="103" width="28" height="4" rx="2"/><rect x="170" y="103" width="28" height="4" rx="2"/></g>
+      <ellipse cx="112" cy="96" rx="82" ry="6.5" fill="#000" opacity=".28"/>
+      ${wheel(52, 84, 19)}${wheel(176, 84, 19)}
+      <path d="M52 84 L92 58 L128 62 L150 84 M92 58 L104 84 L150 84" fill="none" stroke="#22332d" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M150 84 L168 44 L182 40" fill="none" stroke="#33473f" stroke-width="6" stroke-linecap="round"/>
+      <path d="M84 52 C96 40 118 38 132 46 C138 50 136 58 128 60 L96 62 C86 62 79 58 84 52 Z" fill="url(#${u}tank)"/>
+      <path d="M92 50 C102 43 116 42 126 46" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".65"/>
+      <path d="M58 50 L92 46 L96 54 L64 58 Z" fill="#22332d"/>
+      <path d="M132 46 L158 34 L170 42 L146 58 Z" fill="url(#${u}suit)"/>
+      <path d="M158 40 L186 52 L192 62 L172 62 L156 50 Z" fill="#dff7ff" opacity=".75"/>
+      <ellipse cx="190" cy="60" rx="7" ry="5" fill="#fff3b0" stroke="#f5a800" stroke-width="1.4"/>
+      <rect x="14" y="34" width="38" height="30" rx="7" fill="url(#${u}suit)"/>
+      <path d="M14 46 H52" stroke="#ffc61a" stroke-width="5"/>
+      <circle cx="33" cy="55" r="4.5" fill="#ffc61a"/>
+      <path d="M96 84 L132 78 L138 86 L104 90 Z" fill="#8fa89e"/>
+      <circle cx="108" cy="72" r="10" fill="#33473f"/><circle cx="108" cy="72" r="5" fill="#c9d8d1"/>
+      <path d="M92 44 C84 30 92 16 106 12 L132 20 C140 24 140 34 132 40 L108 48 Z" fill="url(#${u}suit)"/>
+      <path d="M104 46 L88 66 L98 72 L116 54 Z" fill="#22332d"/>
+      <path d="M124 30 L150 44 L146 54 L118 42 Z" fill="url(#${u}suit)"/>
+      <circle cx="150" cy="48" r="6" fill="#f2c49b"/>
+      <path d="M116 14 a17 17 0 0 1 30 8 l-4 8 -30 -4 Z" fill="url(#${u}tank)"/>
+      <path d="M128 22 L146 26 L143 33 L126 30 Z" fill="#16302a"/>
+      <path d="M116 16 a17 17 0 0 1 14 -5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+      ${sparkles([[202, 22, 5], [24, 18, 4]])}
+      </svg>`;
+    }
+    if (kind === 'restaurant') {
+      return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+      ${defs(lin('dome', [[0, '#ffffff'], [.45, '#d7e6df'], [1, '#93a89e']])
+        + lin('gold', [[0, '#ffd34d'], [1, '#f5a800']])
+        + rad('plate', [[0, '#ffffff'], [1, '#d7e6df']]))}
+      <circle cx="110" cy="56" r="47" fill="#ffffff" opacity=".35"/>
+      <g fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" opacity=".85">
+        <path d="M84 34 C78 26 90 22 84 13"/><path d="M110 30 C104 22 116 18 110 8"/><path d="M136 34 C130 26 142 22 136 13"/></g>
+      <ellipse cx="110" cy="98" rx="76" ry="8" fill="#7a2d12" opacity=".22"/>
+      <ellipse cx="110" cy="90" rx="80" ry="13" fill="url(#${u}plate)"/>
+      <ellipse cx="110" cy="88" rx="62" ry="9" fill="#eef6f2"/>
+      <path d="M48 86 a62 52 0 0 1 124 0 Z" fill="url(#${u}dome)"/>
+      <path d="M66 78 a48 40 0 0 1 26 -34" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+      <path d="M48 86 H172" stroke="url(#${u}gold)" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="110" cy="30" r="8" fill="url(#${u}gold)"/>
+      <circle cx="107" cy="27" r="2.6" fill="#fff" opacity=".85"/>
+      <g stroke="#c9d8d1" stroke-width="4" stroke-linecap="round">
+        <path d="M26 52 V92"/><path d="M19 40 V54 M26 40 V54 M33 40 V54"/><path d="M19 54 H33"/></g>
+      <path d="M194 40 C202 52 202 66 194 74 V94" fill="none" stroke="#c9d8d1" stroke-width="4.5" stroke-linecap="round"/>
+      <circle cx="52" cy="96" r="7" fill="#e5483d"/><path d="M52 89 q3 -5 8 -5" fill="none" stroke="#0a8a5f" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="170" cy="97" r="6" fill="#7ac74f"/><circle cx="181" cy="100" r="5" fill="#e5483d"/>
+      <g fill="#0a8a5f"><ellipse cx="64" cy="100" rx="8" ry="3.4" transform="rotate(-18 64 100)"/>
+      <ellipse cx="158" cy="101" rx="8" ry="3.4" transform="rotate(16 158 101)"/></g>
+      ${sparkles([[188, 24, 6], [30, 26, 5], [164, 52, 4]])}
+      </svg>`;
+    }
+    if (kind === 'market') {
+      return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+      ${defs(lin('wall', [[0, '#ffffff'], [1, '#dff0e8']], 0, 1)
+        + lin('awning', [[0, '#0bb5a0'], [1, '#00795f']])
+        + lin('cart', [[0, '#ffd34d'], [1, '#f5a800']]))}
+      <ellipse cx="110" cy="104" rx="88" ry="7" fill="#043f34" opacity=".18"/>
+      <rect x="34" y="34" width="118" height="66" rx="8" fill="url(#${u}wall)"/>
+      <rect x="46" y="52" width="42" height="48" rx="5" fill="#bfe6f2"/>
+      <path d="M50 96 L74 56 L82 56 L60 96 Z" fill="#ffffff" opacity=".55"/>
+      <rect x="98" y="52" width="42" height="34" rx="5" fill="#eaf5ef"/>
+      <g><rect x="102" y="58" width="8" height="11" rx="2" fill="#e5483d"/><rect x="113" y="55" width="8" height="14" rx="2" fill="#f5a800"/>
+      <rect x="124" y="59" width="8" height="10" rx="2" fill="#0a8a5f"/>
+      <rect x="102" y="73" width="8" height="10" rx="2" fill="#3d7f9e"/><rect x="113" y="71" width="8" height="12" rx="2" fill="#7ac74f"/>
+      <rect x="124" y="74" width="8" height="9" rx="2" fill="#e58bb1"/></g>
+      <path d="M26 40 L38 16 H148 L160 40 Z" fill="url(#${u}awning)"/>
+      <g fill="#ffffff" opacity=".9"><path d="M52 16 L58 40 H70 L66 16 Z"/><path d="M88 16 L90 40 H102 L100 16 Z"/>
+      <path d="M124 16 L122 40 H134 L138 16 Z"/></g>
+      <path d="M26 40 a11 9 0 0 0 22 0 a11 9 0 0 0 22 0 a11 9 0 0 0 22 0 a11 9 0 0 0 22 0 a11 9 0 0 0 22 0 a12 9 0 0 0 24 0 Z" fill="#006b54"/>
+      <rect x="66" y="6" width="54" height="15" rx="7.5" fill="#ffc61a"/>
+      <circle cx="80" cy="13.5" r="4" fill="#fff"/><path d="M90 10 h20 M90 16 h14" stroke="#8a6400" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M140 62 L196 62 L188 94 L150 94 Z" fill="none" stroke="#33473f" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M146 74 H192 M149 84 H189 M158 62 L162 94 M176 62 L174 94" stroke="#8fa89e" stroke-width="3"/>
+      <path d="M132 56 L142 62" stroke="#33473f" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="156" cy="102" r="6" fill="#22332d"/><circle cx="184" cy="102" r="6" fill="#22332d"/>
+      <path d="M150 62 C146 48 156 40 164 46 C160 54 158 58 158 62 Z" fill="#7ac74f"/>
+      <path d="M164 62 C164 48 176 42 182 50 C176 56 174 59 174 62 Z" fill="#0a8a5f"/>
+      <rect x="178" y="38" width="10" height="24" rx="4" fill="#e5483d"/><rect x="180.5" y="33" width="5" height="7" rx="2" fill="#f5a800"/>
+      <path d="M146 62 L152 44 L162 48 L158 62 Z" fill="#f2c49b"/>
+      <circle cx="196" cy="52" r="8" fill="#f5a800"/><path d="M196 44 q2 -6 8 -7" fill="none" stroke="#0a8a5f" stroke-width="3" stroke-linecap="round"/>
+      ${sparkles([[204, 18, 5], [18, 62, 4]])}
+      </svg>`;
+    }
+    /* بين المحافظات: طريق سريع بمنظر ولوحة إرشادية */
+    return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+    ${defs(lin('sky', [[0, '#bfe9f7'], [1, '#eafaf3']], 0, 1)
+      + lin('hill', [[0, '#37b58a'], [1, '#00795f']], 0, 1)
+      + lin('road', [[0, '#46564f'], [1, '#22332d']], 0, 1)
+      + lin('car', [[0, '#ffd34d'], [1, '#f5a800']]))}
+    <rect x="0" y="0" width="220" height="118" fill="url(#${u}sky)"/>
+    <circle cx="186" cy="20" r="12" fill="#ffd34d"/><circle cx="186" cy="20" r="19" fill="#ffd34d" opacity=".25"/>
+    <g fill="#ffffff" opacity=".9"><ellipse cx="36" cy="20" rx="18" ry="7"/><ellipse cx="50" cy="16" rx="12" ry="6"/></g>
+    <path d="M0 66 L44 34 L78 58 L108 30 L146 60 L220 38 L220 118 L0 118 Z" fill="url(#${u}hill)" opacity=".55"/>
+    <path d="M0 82 L52 54 L96 76 L140 50 L220 74 L220 118 L0 118 Z" fill="url(#${u}hill)"/>
+    <path d="M86 118 L104 66 H118 L140 118 Z" fill="url(#${u}road)"/>
+    <path d="M110 112 L111 100 M111.5 94 L112 84 M112.5 78 L113 70" stroke="#ffc61a" stroke-width="3.4" stroke-linecap="round"/>
+    <g stroke="#0a6b4f" stroke-width="3.4" stroke-linecap="round" fill="none">
+      <path d="M30 92 C30 80 30 74 28 66"/><path d="M28 66 C20 58 12 58 7 62 M28 66 C26 56 20 50 13 50 M28 66 C32 56 39 52 46 54 M28 66 C36 60 43 61 48 65"/></g>
+    <g stroke="#0a6b4f" stroke-width="3" stroke-linecap="round" fill="none">
+      <path d="M196 96 C196 86 196 80 195 74"/><path d="M195 74 C188 67 181 67 177 70 M195 74 C193 66 188 61 182 61 M195 74 C199 66 205 63 211 64"/></g>
+    <rect x="152" y="52" width="5" height="34" rx="2" fill="#5b6d66"/>
+    <rect x="128" y="34" width="56" height="22" rx="6" fill="#00795f" stroke="#ffffff" stroke-width="2.4"/>
+    <path d="M138 45 H168 M160 38 L168 45 L160 52" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <g>
+      <ellipse cx="66" cy="104" rx="34" ry="5" fill="#000" opacity=".22"/>
+      <path d="M38 100 C40 90 50 86 60 85 L68 76 C71 72 76 70 81 70 L92 70 C97 70 101 73 104 77 L108 84 C116 86 120 90 120 96 C120 100 117 101 113 101 L108 101 A9 9 0 0 0 90 101 L66 101 A9 9 0 0 0 48 101 L43 101 C39 101 37 101 38 100 Z" fill="url(#${u}car)"/>
+      <path d="M70 84 L78 74 L86 74 L86 84 Z M90 74 L92 74 C96 74 99 76 101 80 L103 84 L90 84 Z" fill="#dff7ff"/>
+      <circle cx="57" cy="101" r="8" fill="#15211d"/><circle cx="57" cy="101" r="3.6" fill="#e8f2ee"/>
+      <circle cx="99" cy="101" r="8" fill="#15211d"/><circle cx="99" cy="101" r="3.6" fill="#e8f2ee"/>
+      <path d="M40 92 H118" stroke="#ffffff" stroke-width="2" opacity=".5"/>
+    </g>
+    ${sparkles([[206, 52, 4], [14, 34, 4]])}
+    </svg>`;
+  }
+
   const CATEGORIES = {
     economy: { name: 'اقتصادية', desc: 'الأوفر لتنقلاتك اليومية' },
     super: { name: 'سوبر', desc: 'سيارات أحدث وراحة أكثر' },
@@ -135,7 +321,7 @@ window.Taxi = (() => {
   const TAXI_CATEGORIES = ['economy', 'super', 'plus'];
   const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : 'سيارة';
   const STATUS = {
-    searching: 'جارٍ البحث عن سائق', no_driver: 'لا سائق متاح الآن', scheduled: 'رحلة مجدولة',
+    searching: 'جارٍ البحث عن سائق', no_driver: 'تعذّر العثور على سائق', scheduled: 'رحلة مجدولة',
     accepted: 'قبل السائق رحلتك', arriving: 'السائق في الطريق إليك', arrived: 'السائق وصل',
     in_progress: 'الرحلة جارية', completed: 'اكتملت الرحلة', cancelled: 'أُلغيت الرحلة',
     open: 'مفتوحة', closed: 'مغلقة', online: 'متصل', offline: 'غير متصل', suspended: 'موقوف',
@@ -396,7 +582,7 @@ window.Taxi = (() => {
 
   return {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
-    icon, starIcon, hydrateIcons, carArt, bikeArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
+    icon, starIcon, hydrateIcons, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, ORDER_ACTIVE, orderTypeLabel, ratingText,
     toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon,
     haversineKm, route, searchPlaces, reverseName, geolocate, beep, shareText,

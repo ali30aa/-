@@ -818,3 +818,82 @@ body.map-hidden .sheet{inset:0;width:auto;max-width:640px;margin:0 auto;max-heig
 body.map-hidden .sheet .stage.on{background:#fff;border-radius:26px;padding:22px 18px;
   margin:16px 0 26px;box-shadow:0 4px 22px rgba(4,63,52,.09)}
 body.map-hidden .sheet{padding-inline:14px}
+
+/* ---------- بطاقات خدمات فاخرة + بحث شامل (الرئيسية) ---------- */
+.home-search-box{position:relative;margin:0 0 18px;z-index:5}
+.home-search-field{display:flex;align-items:center;gap:11px;background:#fff;border-radius:19px;
+  padding:6px 16px;min-height:60px;box-shadow:var(--shadow-pop);border:2px solid transparent;
+  transition:border-color .18s,box-shadow .18s}
+.home-search-field:focus-within{border-color:var(--yellow);box-shadow:0 14px 38px rgba(3,46,38,.30),0 0 0 4px rgba(255,198,26,.22)}
+.home-search-field>.ic,.home-search-field>[data-icon]{color:var(--brand);flex:none}
+.home-search-field [data-icon]{display:grid;place-items:center}
+.home-search-field input{flex:1;min-width:0;border:none;outline:none;background:none;
+  font-size:16.5px;font-weight:700;color:var(--ink);min-height:46px}
+.home-search-field input::placeholder{color:var(--faint);font-weight:600}
+.home-search-clear{width:34px;height:34px;border-radius:50%;background:var(--brand-softer);
+  color:var(--muted);display:grid;place-items:center;flex:none}
+.home-search-clear .ic{width:17px;height:17px}
+.home-search-results{margin-top:10px;background:#fff;border-radius:21px;overflow:hidden;
+  box-shadow:var(--shadow-pop);border:1.5px solid var(--line);animation:stage-in .25s cubic-bezier(.25,1,.35,1)}
+.hsr-head{padding:12px 16px 4px;font-size:12.5px;font-weight:800;color:var(--muted)}
+.hsr-row{display:flex;align-items:center;gap:11px;width:100%;text-align:start;padding:11px 14px;
+  border-top:1px solid var(--line);transition:background .15s}
+.hsr-row:first-of-type{border-top:none}
+.hsr-row:active{background:var(--brand-softer)}
+.hsr-main{flex:1;min-width:0;display:flex;align-items:center;gap:11px;text-align:start;padding:0}
+.hsr-text{flex:1;min-width:0}
+.hsr-name{display:block;font-weight:800;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hsr-sub{display:block;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.hsr-price{font-weight:800;color:var(--brand-dark);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hsr-badge{flex:none;font-size:11px;font-weight:800;border-radius:999px;padding:3.5px 10px}
+.hsr-badge-product{background:#e7f6ee;color:#067647}
+.hsr-badge-dish{background:#fff1e5;color:#b54708}
+.hsr-badge-restaurant{background:#ffe9e5;color:#c4320a}
+.hsr-badge-store{background:#e8f1fd;color:#175cd3}
+.hsr-badge-category{background:var(--yellow-soft);color:#8a6400}
+.hsr-badge-place{background:var(--brand-soft);color:var(--brand-dark)}
+.hsr-add{flex:none;display:inline-flex;align-items:center;gap:5px;background:var(--grad);color:#fff;
+  font-weight:800;font-size:13.5px;border-radius:999px;padding:8px 14px;box-shadow:0 6px 16px rgba(0,121,95,.32)}
+.hsr-add:active{transform:scale(.94)}
+.hsr-add .ic{width:15px;height:15px}
+.hsr-empty{padding:26px 20px;text-align:center}
+.hsr-empty .empty-ic{margin:0 auto 10px}
+.hsr-note{padding:14px 16px;display:flex;align-items:center;gap:10px;color:var(--muted);font-weight:700;font-size:14px}
+.hsr-note .spinner{width:19px;height:19px;border-radius:50%;border:2.5px solid var(--line-2);
+  border-top-color:var(--brand);animation:spin .7s linear infinite;flex:none}
+
+.service-grid-lux{grid-template-columns:1fr 1fr;gap:13px;margin:0 0 8px}
+.service-grid-lux .service-card{position:relative;overflow:hidden;border:none;border-radius:24px;
+  padding:0 0 13px;gap:2px;color:#fff;text-align:center;align-items:stretch;
+  box-shadow:0 14px 32px rgba(3,46,38,.22),inset 0 1px 0 rgba(255,255,255,.35);
+  transition:transform .16s cubic-bezier(.25,1,.35,1),box-shadow .16s}
+.service-grid-lux .service-card:active{transform:scale(.965);box-shadow:0 6px 18px rgba(3,46,38,.22)}
+.service-grid-lux .svc-taxi{grid-column:1/-1}
+.service-grid-lux .svc-art{display:block;line-height:0}
+.service-grid-lux .svc-art-svg{width:100%;height:auto;display:block}
+.service-grid-lux .svc-label{font-size:17.5px;font-weight:800;line-height:1.35;padding:0 10px;
+  text-shadow:0 1px 8px rgba(0,0,0,.18)}
+.service-grid-lux .svc-sub{display:block;font-size:12px;font-weight:600;color:rgba(255,255,255,.85);padding:0 12px}
+.svc-taxi{background:linear-gradient(150deg,#0bb5a0 0%,#00795f 55%,#043f34 100%)}
+.svc-bike{background:linear-gradient(150deg,#ffb03a 0%,#f08c00 58%,#b45f06 100%)}
+.svc-food{background:linear-gradient(150deg,#ff8a5c 0%,#e85d2a 55%,#b23a12 100%)}
+.svc-market{background:linear-gradient(150deg,#2ea36b 0%,#0a7a4b 55%,#04532f 100%)}
+.svc-road{background:linear-gradient(150deg,#3d9db5 0%,#1d7290 55%,#0d4a63 100%)}
+.service-grid-lux .service-card.on{outline:3px solid var(--yellow);outline-offset:2px}
+
+/* تنقل سفلي أثقل حضوراً: أيقونة داخل حبة ملوّنة عند التفعيل */
+.bottom-nav button [data-icon]{display:grid;place-items:center;width:46px;height:30px;border-radius:999px;
+  transition:background .18s,color .18s,transform .18s}
+.bottom-nav button .ic{width:22px;height:22px;stroke-width:2.1}
+.bottom-nav button.on{background:none}
+.bottom-nav button.on [data-icon]{background:var(--grad);color:#fff;box-shadow:0 7px 18px rgba(0,121,95,.38);transform:translateY(-2px)}
+
+/* إبراز صنف وصل إليه الزبون من البحث الشامل */
+.menu-item.flash{animation:item-flash 1.6s ease-out;border-radius:16px}
+@keyframes item-flash{0%,55%{background:var(--yellow-soft);box-shadow:0 0 0 2px var(--yellow)}100%{background:transparent;box-shadow:none}}
+@media (max-width:560px){
+  .service-grid-lux .svc-label{font-size:16px}
+  .service-grid-lux .svc-sub{display:block;font-size:11px}
+  .hsr-badge{font-size:10.5px;padding:3px 8px}
+  .hsr-add{padding:8px 11px}
+}
