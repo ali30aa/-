@@ -594,13 +594,23 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
 }
 @media (max-width:960px){
   .admin-grid{grid-template-columns:1fr}
-  .admin-side{width:76px}
-  .admin-side .side-brand b,.admin-side .side-brand span,.admin-nav button span.lbl,
-  .admin-side .side-foot span{display:none}
-  .admin-nav button{justify-content:center;padding:13px 0}
-  .admin-nav .nav-count{position:absolute;margin:0;transform:translate(-14px,-14px)}
-  .admin-nav button{position:relative}
-  .admin-side .side-foot button{justify-content:center}
+  .admin-shell{flex-direction:column}
+  .admin-side{width:100%;position:sticky;top:0;z-index:50}
+  .admin-side .side-brand{padding:12px 16px 4px}
+  .admin-side .side-brand b{font-size:16px}
+  .admin-side .side-brand span{display:none}
+  .admin-nav{flex-direction:row;overflow-x:auto;padding:8px 10px 12px;scrollbar-width:none}
+  .admin-nav::-webkit-scrollbar{display:none}
+  .admin-nav button{flex:none;padding:9px 13px;font-size:13.5px}
+  .admin-nav button span.lbl{display:inline}
+  .admin-nav .nav-count{margin-inline-start:2px}
+  .admin-side .side-foot{margin:0;padding:0 10px 10px}
+  .admin-side .side-foot button{justify-content:center;padding:9px}
+  .kpi-grid,.kpi-grid-5{grid-template-columns:1fr 1fr;gap:10px}
+  .kpi{padding:13px}
+  .kpi .kpi-ic{width:34px;height:34px;border-radius:10px;margin-bottom:7px}
+  .kpi .kpi-val{font-size:20px}
+  .kpi .kpi-lbl{font-size:12px}
 }
 @media (max-width:560px){
   .car-art{width:82px}

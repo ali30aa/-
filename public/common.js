@@ -3,11 +3,11 @@
 window.Taxi = (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const fmt = (n) => new Intl.NumberFormat('ar-IQ').format(Math.round(Number(n) || 0)) + ' د.ع';
-  const fmtNum = (n) => new Intl.NumberFormat('ar-IQ').format(Math.round(Number(n) || 0));
-  const fmtKm = (n) => (Math.round((Number(n) || 0) * 10) / 10).toLocaleString('ar-IQ') + ' كم';
-  const fmtDate = (t) => t ? new Date(t).toLocaleDateString('ar-IQ', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
-  const fmtTime = (t) => t ? new Date(t).toLocaleTimeString('ar-IQ', { hour: 'numeric', minute: '2-digit' }) : '—';
+  const fmt = (n) => new Intl.NumberFormat('ar-IQ-u-nu-latn').format(Math.round(Number(n) || 0)) + ' د.ع';
+  const fmtNum = (n) => new Intl.NumberFormat('ar-IQ-u-nu-latn').format(Math.round(Number(n) || 0));
+  const fmtKm = (n) => (Math.round((Number(n) || 0) * 10) / 10).toLocaleString('ar-IQ-u-nu-latn') + ' كم';
+  const fmtDate = (t) => t ? new Date(t).toLocaleDateString('ar-IQ-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const fmtTime = (t) => t ? new Date(t).toLocaleTimeString('ar-IQ-u-nu-latn', { hour: 'numeric', minute: '2-digit' }) : '—';
   const fmtDateTime = (t) => t ? fmtDate(t) + ' • ' + fmtTime(t) : '—';
 
   /* ---------- أيقونات SVG مرسومة (خطوط نظيفة، بلا إيموجي) ---------- */
@@ -150,7 +150,7 @@ window.Taxi = (() => {
   const orderTypeLabel = (t) => (t === 'market' ? 'سوبر ماركت' : 'مطعم');
   const ratingText = (r) => (r === null || r === undefined || Number(r) === 0)
     ? '<span class="badge badge-new">جديد</span>'
-    : `<span class="rating">${starIcon(true, 'ic-star')}${Number(r).toLocaleString('ar-IQ', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>`;
+    : `<span class="rating">${starIcon(true, 'ic-star')}${Number(r).toLocaleString('ar-IQ-u-nu-latn', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>`;
 
   function toast(msg, ms = 3400) {
     let t = $('toast');

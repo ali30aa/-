@@ -480,7 +480,7 @@
       ['أجرة الانطلاق', fmt(q.base)],
       q.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(q.distanceFare)] : null,
       q.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(q.timeFare)] : null,
-      q.surge && q.surge > 1 ? ['معامل وقت الذروة', '×' + Number(q.surge).toLocaleString('ar-IQ')] : null,
+      q.surge && q.surge > 1 ? ['معامل وقت الذروة', '×' + Number(q.surge).toLocaleString('ar-IQ-u-nu-latn')] : null,
       q.minApplied ? ['طُبّق الحد الأدنى للأجرة', fmt(q.minFare)] : null,
       q.discount ? [`خصم الكوبون ${S.coupon ? '(' + esc(S.coupon.code) + ')' : ''}`, '<span class="disc">−' + fmt(q.discount) + '</span>'] : null,
     ].filter(Boolean);
