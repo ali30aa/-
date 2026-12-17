@@ -1,9 +1,9 @@
 'use strict';
 /* وصلني — عامل خدمة: هيكل التطبيق فقط، بلا لمس /api أو /socket.io */
-const CACHE = 'taxi-iraq-v26';
+const CACHE = 'taxi-iraq-v27';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
-  '/privacy.html', '/terms.html', '/cancellation.html',
+  '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
   '/styles.css', '/common.js', '/i18n.js', '/app.js', '/driver.js', '/admin.js', '/merchant.js', '/legal.js',
   '/manifest.webmanifest', '/manifest-admin.webmanifest',
   '/manifest-driver.webmanifest', '/manifest-merchant.webmanifest',
@@ -28,7 +28,7 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/.well-known/') || url.pathname === '/healthz') return;
   if (e.request.mode === 'navigate') {
     const knownPages = ['/admin.html', '/driver.html', '/merchant.html',
-      '/privacy.html', '/terms.html', '/cancellation.html'];
+      '/privacy.html', '/terms.html', '/cancellation.html', '/share.html'];
     e.respondWith(fetch(e.request).catch(() => caches.match(e.request, { ignoreSearch: true })
       .then((r) => r || caches.match(knownPages.includes(url.pathname) ? url.pathname : '/'))));
     return;

@@ -303,9 +303,9 @@ async function main() {
     const fav = await req('PUT', '/api/me/favorites', { favorites: [{ label: 'البيت', name: 'الكرادة', lat: 33.31, lng: 44.39 }] }, pToken);
     check('حفظ مكان مفضل', fav.status === 200 && fav.json.favorites.length === 1);
     const favMany = await req('PUT', '/api/me/favorites', {
-      favorites: Array.from({ length: 11 }, (_, i) => ({ label: 'م' + i, name: 'مكان', lat: 33.3, lng: 44.3 })),
+      favorites: Array.from({ length: 21 }, (_, i) => ({ label: 'م' + i, name: 'مكان', lat: 33.3, lng: 44.3 })),
     }, pToken);
-    check('أكثر من 10 مفضلات يُرفض', favMany.status === 400);
+    check('أكثر من 20 مفضلاً يُرفض', favMany.status === 400);
     const ticket = await req('POST', '/api/support', { message: 'أحتاج مساعدة في رحلتي' }, pToken);
     check('إنشاء تذكرة دعم من حساب الراكب', ticket.status === 200 && ticket.json.ticket.status === 'open');
     const myTickets = await req('GET', '/api/me/tickets', undefined, pToken);
@@ -742,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v26') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v27') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2237,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v26'));
+      && swJs21.includes('taxi-iraq-v27'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2640,7 +2640,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v26'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v27'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3046,7 +3046,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v26')
+      swF.includes('taxi-iraq-v27')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3083,6 +3083,165 @@ async function main() {
     check('لا تحقق تيليجرام في الواجهة الجديدة إطلاقاً',
       ![termsHtml, cancelHtml, privacyHtmlF, legalJsF, indexHtmlF, driverHtmlF, merchantHtmlF]
         .some((h) => /telegram|تيليجرام/i.test(h)));
+  }
+
+
+  /* ---------- v27: تحسينات الزبون كاملة ---------- */
+  {
+    const tmp27 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v27-'));
+    const port27 = 3900 + Math.floor(Math.random() * 300);
+    const db27 = path.join(tmp27, 'db.json');
+    let srv27 = startServer(port27, db27, { RECURRING_TICK_MS: '200', SEARCH_TIMEOUT_MS: '60000' });
+    const req27 = api(port27);
+    const socks27 = [];
+    try {
+      await waitHealth(port27);
+      const admin27 = await req27('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+      const aTok27 = admin27.json.token;
+      const inviter = await req27('POST', '/api/auth/register', { role: 'passenger', name: 'داعٍ', phone: '07710000001', password: 'secret1' });
+      const inviterCode = inviter.json.user.referralCode;
+      check('v27: رمز دعوة حقيقي لكل زبون', Boolean(inviterCode && inviterCode.startsWith('WSL-')));
+      const invitee = await req27('POST', '/api/auth/register', { role: 'passenger', name: 'مدعو', phone: '07710000002', password: 'secret1', referralCode: inviterCode });
+      const pTok27 = invitee.json.token;
+      check('v27: تطبيق رمز الدعوة عند التسجيل', invitee.status === 200 && invitee.json.user.loyalty && invitee.json.user.emergencyContact === null);
+      const selfRef = await req27('POST', '/api/me/referral/apply', { code: invitee.json.user.referralCode }, pTok27);
+      check('v27: منع إساءة الدعوة الذاتية/المكررة', selfRef.status === 400);
+      const fav27 = await req27('PUT', '/api/me/favorites', { favorites: [
+        { kind: 'home', label: 'البيت', name: 'الكرادة', lat: FROM.lat, lng: FROM.lng },
+        { kind: 'work', label: 'العمل', name: 'المنصور', lat: TO.lat, lng: TO.lng },
+      ] }, pTok27);
+      check('v27: عناوين بيت وعمل موسعة محفوظة', fav27.status === 200 && fav27.json.favorites[0].kind === 'home' && fav27.json.favorites[1].kind === 'work');
+      const emerg = await req27('PUT', '/api/me/emergency-contact', { name: 'أخي', phone: '07710000009' }, pTok27);
+      check('v27: جهة اتصال طوارئ محفوظة ومتحقق من رقمها', emerg.status === 200 && emerg.json.emergencyContact.phone === '07710000009');
+      const support1 = await req27('POST', '/api/support/messages', { message: 'أحتاج مساعدة' }, pTok27);
+      const thread1 = await req27('GET', '/api/me/support-thread', undefined, pTok27);
+      check('v27: دعم محادثة فورية بخيط رسائل', support1.status === 200 && thread1.json.messages.some((m) => m.text === 'أحتاج مساعدة'));
+      const ov27 = await req27('GET', '/api/admin/overview', undefined, aTok27);
+      const ticket27 = (ov27.json.tickets || []).find((t) => t.userId === invitee.json.user.id);
+      const adminReply = await req27('POST', '/api/admin/ticket', { ticketId: ticket27.id, reply: 'أهلاً، كيف نساعدك؟' }, aTok27);
+      const thread2 = await req27('GET', '/api/me/support-thread', undefined, pTok27);
+      check('v27: رد الإدارة يصل خيط دعم الزبون', adminReply.status === 200 && thread2.json.messages.some((m) => m.from === 'admin'));
+      await req27('POST', '/api/admin/pricing', { pricing: { surge: 1.5 } }, aTok27);
+      const quote27 = await req27('POST', '/api/quote', { distanceKm: 10, durationMin: 20, category: 'economy' });
+      check('v27: تنبيه ذروة وسعر ووقت من بيانات التسعير الحقيقية', quote27.json.surgeNotice.active === true && quote27.json.surgeNotice.amount > 0 && quote27.json.timeNotice.durationMin === 20);
+      await req27('POST', '/api/admin/pricing', { pricing: { surge: 1 } }, aTok27);
+      const pSock = await connect(port27, pTok27); socks27.push(pSock);
+      const rideAck = await emitAck(pSock, 'ride:request', {
+        from: FROM, to: TO, category: 'economy', payment: 'cash',
+        passengerFor: { name: 'صديقي', phone: '07710000003' },
+      });
+      check('v27: طلب لشخص آخر بالاسم والرقم', rideAck.ok && rideAck.ride.passengerFor.name === 'صديقي' && rideAck.ride.passengerFor.phone === '07710000003');
+      const share = await req27('POST', `/api/rides/${rideAck.ride.id}/share`, {}, pTok27);
+      const token27 = new URL(share.json.url).searchParams.get('token');
+      const pubShare = await req27('GET', `/api/public/ride-share/${token27}`);
+      check('v27: رابط مشاركة حي عام آمن بلا هاتف', share.status === 200 && pubShare.status === 200
+        && pubShare.json.destinationName === TO.name && !JSON.stringify(pubShare.json).includes('07710000002'));
+      const sos = await req27('POST', `/api/rides/${rideAck.ride.id}/sos`, { lat: FROM.lat, lng: FROM.lng }, pTok27);
+      check('v27: طوارئ يجهز واتساب ورسالة لجهة الاتصال وينبه الإدارة', sos.status === 200
+        && sos.json.whatsappUrl.includes('wa.me/9647710000009') && sos.json.smsUrl.startsWith('sms:07710000009'));
+      await emitAck(pSock, 'ride:cancel', { rideId: rideAck.ride.id });
+      const revoked = await req27('DELETE', `/api/rides/${rideAck.ride.id}/share`, undefined, pTok27);
+      const pubAfter = await req27('GET', `/api/public/ride-share/${token27}`);
+      check('v27: إلغاء رابط المشاركة يوقفه فوراً', revoked.status === 200 && pubAfter.status === 404);
+      // مشوار متكرر ينشئ مشواراً حقيقياً في وقته (بغداد)
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Baghdad', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+      const getP = (t) => (parts.find((x) => x.type === t) || {}).value;
+      const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+      const rec = await req27('POST', '/api/me/recurring', {
+        from: FROM, to: TO, category: 'economy', payment: 'cash',
+        days: [dayMap[getP('weekday')]], time: `${getP('hour')}:${getP('minute')}`, active: true,
+      }, pTok27);
+      check('v27: إنشاء مشوار مجدول متكرر بأيام ووقت', rec.status === 200 && Boolean(rec.json.recurring.id));
+      let recurringRide = null;
+      for (let i = 0; i < 25 && !recurringRide; i++) {
+        await sleep(200);
+        const hist = await req27('GET', '/api/me/history', undefined, pTok27);
+        recurringRide = (hist.json.rides || []).find((r) => r.recurringId === rec.json.recurring.id);
+      }
+      check('v27: المتكرر ينشئ مشواراً حقيقياً في وقته', Boolean(recurringRide && recurringRide.status === 'searching'));
+      if (recurringRide) await emitAck(pSock, 'ride:cancel', { rideId: recurringRide.id });
+      // بذر مشوار/طلب مكتملين في ملف القاعدة ثم إعادة تشغيل: ولاء وفواتير وتقييم وإعادة طلب ومكافأة دعوة
+      socks27.forEach((s) => { try { s.close(); } catch {} });
+      await stopServer(srv27);
+      const raw27 = JSON.parse(fs.readFileSync(db27, 'utf8'));
+      const inviteeId = invitee.json.user.id;
+      raw27.restaurants.push({
+        id: 'rest-v27', name: 'مطعم اختبار', address: 'بغداد', lat: FROM.lat, lng: FROM.lng,
+        active: true, approvalStatus: 'approved', deliveryFee: 2000, minOrder: 0,
+        menu: [
+          { id: 'dish-v27', name: 'طبق', price: 12000, available: true },
+          { id: 'dish-gone', name: 'نافد', price: 5000, available: false },
+        ],
+      });
+      raw27.rides.push({
+        id: 'ride-v27', passengerId: inviteeId, passengerName: 'مدعو', phone: '07710000002',
+        driverId: null, driverName: 'سائق اختبار', from: FROM, to: TO, category: 'economy',
+        payment: 'cash', total: 10000, discount: 0, distanceKm: 5, durationMin: 15,
+        status: 'completed', rating: null, comment: '', messages: [], triedDrivers: [],
+        createdAt: Date.now() - 3600000, updatedAt: Date.now() - 3500000, completedAt: Date.now() - 3500000,
+      });
+      raw27.orders.push({
+        id: 'order-v27', type: 'restaurant', sourceId: 'rest-v27', sourceName: 'مطعم اختبار',
+        passengerId: inviteeId, passengerName: 'مدعو', phone: '07710000002',
+        items: [
+          { itemId: 'dish-v27', name: 'طبق', price: 10000, qty: 1, note: '' },
+          { itemId: 'dish-gone', name: 'نافد', price: 5000, qty: 1, note: '' },
+        ],
+        subtotal: 15000, deliveryFee: 2000, deliveryFeeBase: 2000, total: 17000,
+        payment: 'cash', discount: 0, deliveryAddress: 'الكرادة', status: 'delivered',
+        merchantStatus: 'accepted', messages: [], triedDrivers: [], timeline: [],
+        createdAt: Date.now() - 7200000, updatedAt: Date.now() - 7000000, deliveredAt: Date.now() - 7000000,
+      });
+      fs.writeFileSync(db27, JSON.stringify(raw27));
+      srv27 = startServer(port27, db27, { RECURRING_TICK_MS: '200', SEARCH_TIMEOUT_MS: '60000' });
+      await waitHealth(port27);
+      const login27 = await req27('POST', '/api/auth/login', { role: 'passenger', phone: '07710000002', password: 'secret1' });
+      const pTok27b = login27.json.token;
+      const plus = await req27('GET', '/api/me/customer-plus', undefined, pTok27b);
+      check('v27: نقاط ولاء من مشوار وطلب مكتملين وفواتيرهما', plus.status === 200
+        && plus.json.loyalty.points >= 27 && plus.json.invoices.length >= 2);
+      const inviterLogin = await req27('POST', '/api/auth/login', { role: 'passenger', phone: '07710000001', password: 'secret1' });
+      check('v27: مكافأة دعوة للطرفين بعد أول طلب مكتمل', inviterLogin.json.user.wallet >= 1000 && login27.json.user.wallet >= 1000);
+      const rateRide = await req27('POST', '/api/me/ratings', { kind: 'ride', entityId: 'ride-v27', stars: 5, reasons: ['قيادة آمنة'], comment: 'ممتاز' }, pTok27b);
+      const rateOrder = await req27('POST', '/api/me/ratings', { kind: 'order', entityId: 'order-v27', stars: 4, reasons: ['طعم ممتاز', 'سبب وهمي'], comment: 'جيد' }, pTok27b);
+      check('v27: تقييم مفصل للسائق والمطعم بأسباب معتمدة فقط', rateRide.status === 200 && rateOrder.status === 200
+        && rateOrder.json.rating.reasons.length === 1);
+      const admin27b = await req27('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+      const ratingsAdmin = await req27('GET', '/api/admin/ratings', undefined, admin27b.json.token);
+      const replyRate = await req27('POST', `/api/admin/ratings/${rateRide.json.rating.id}/reply`, { reply: 'شكراً لتقييمك' }, admin27b.json.token);
+      const myRatings = await req27('GET', '/api/me/ratings', undefined, pTok27b);
+      check('v27: رد الإدارة على التقييم يظهر للزبون', ratingsAdmin.json.ratings.length >= 2
+        && replyRate.status === 200 && myRatings.json.ratings.some((x) => x.adminReply === 'شكراً لتقييمك'));
+      const reorder = await req27('POST', '/api/me/orders/order-v27/reorder-check', {}, pTok27b);
+      check('v27: إعادة طلب تفحص تغير السعر والتوفر', reorder.status === 200
+        && reorder.json.priceChanges.length === 1 && reorder.json.unavailable.length === 1
+        && reorder.json.items[0].price === 12000);
+      const invoice = await req27('GET', '/api/me/invoices/order/order-v27', undefined, pTok27b);
+      const csvRes = await fetch(`http://127.0.0.1:${port27}/api/me/history.csv`, { headers: { Authorization: 'Bearer ' + pTok27b } });
+      const csvText = await csvRes.text();
+      check('v27: فاتورة إلكترونية وسجل قابل للتصدير', invoice.status === 200 && invoice.json.invoice.total === 17000
+        && csvRes.status === 200 && csvText.includes('ORD-'));
+      await req27('POST', '/api/admin/ops-settings', { loyalty: { enabled: true, minRedeemPoints: 10, redeemValuePerPoint: 10, maxDiscountPercent: 20 } }, admin27b.json.token);
+      const loyaltyOrder = await req27('POST', '/api/orders', {
+        type: 'restaurant', sourceId: 'rest-v27', items: [{ itemId: 'dish-v27', qty: 1 }],
+        deliveryAddress: 'الكرادة', payment: 'cash', loyaltyPoints: 20,
+      }, pTok27b);
+      check('v27: استبدال نقاط الولاء خصماً حقيقياً بحد أدنى مضبوط', loyaltyOrder.status === 200 && loyaltyOrder.json.order.loyaltyDiscount === 200 && loyaltyOrder.json.order.total === 13800);
+      const appJs27 = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+      const index27 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+      const i18n27 = fs.readFileSync(path.join(__dirname, '..', 'public', 'i18n.js'), 'utf8');
+      const sw27 = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
+      check('v27: واجهة الزبون فيها ليلي وخط أكبر وبحث صوتي وسلة محفوظة وإرشاد إشعارات',
+        /dark|night|ليلي/i.test(appJs27 + index27) && /font|خط أكبر/i.test(appJs27 + index27)
+        && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
+        && /cart/i.test(appJs27));
+      check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v27',
+        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v27'));
+    } finally {
+      socks27.forEach((s) => { try { s.close(); } catch {} });
+      if (srv27) await stopServer(srv27);
+      fs.rmSync(tmp27, { recursive: true, force: true });
+    }
   }
 
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);

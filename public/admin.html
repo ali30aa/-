@@ -82,6 +82,7 @@
       <button type="button" data-section="reports"><span data-icon="chart"></span><span class="lbl">التقارير والتسويات</span></button>
       <button type="button" data-section="operations"><span data-icon="shield"></span><span class="lbl">التشغيل والنسخ والمراقبة</span><span class="nav-count hidden" id="navIncidents"></span></button>
       <button type="button" data-section="actions"><span data-icon="list"></span><span class="lbl">سجل الإجراءات</span></button>
+      <button type="button" data-section="ratings"><span data-icon="star"></span><span class="lbl">تقييمات الزبائن</span><span class="nav-count hidden" id="navUnrepliedRatings"></span></button>
       <button type="button" data-section="tickets"><span data-icon="headset"></span><span class="lbl">تذاكر الدعم</span><span class="nav-count hidden" id="navOpenTickets"></span></button>
     </nav>
     <div class="side-foot">
@@ -656,6 +657,36 @@
       </div>
 
       <div class="card">
+        <h3>نقاط الولاء ودعوة صديق</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          يكسب الزبون نقاطاً عن كل ١٠٠٠ دينار يدفعها، ويستبدلها خصماً على طلباته
+          القادمة بقيمة النقطة المضبوطة هنا، بحد أدنى للنقاط المستبدلة وحد أقصى
+          لنسبة الخصم من قيمة الطلب. ودعوة صديق تمنح المكافأة المضبوطة عند
+          تسجيل الصديق برقم الدعوة، وتُطبق القيم المحفوظة هنا على الزبائن فوراً.
+        </p>
+        <form id="loyaltyForm">
+          <div class="pricing-grid">
+            <div class="field"><label for="loyaltyEnabled">نقاط الولاء</label>
+              <select id="loyaltyEnabled" class="input"><option value="false">موقوفة</option><option value="true">مفعّلة للزبائن</option></select></div>
+            <div class="field"><label for="loyaltyEarnPer1000">نقاط مكتسبة لكل ١٠٠٠ د.ع</label>
+              <input id="loyaltyEarnPer1000" class="input num" type="number" min="0" max="100" step="any"></div>
+            <div class="field"><label for="loyaltyRedeemValue">قيمة النقطة عند الاستبدال (د.ع)</label>
+              <input id="loyaltyRedeemValue" class="input num" type="number" min="0" max="1000" step="any"></div>
+            <div class="field"><label for="loyaltyMinRedeem">أقل نقاط للاستبدال</label>
+              <input id="loyaltyMinRedeem" class="input num" type="number" min="0" step="1"></div>
+            <div class="field"><label for="loyaltyMaxDiscount">أقصى خصم بالنقاط ٪ من الطلب</label>
+              <input id="loyaltyMaxDiscount" class="input num" type="number" min="0" max="90" step="any"></div>
+            <div class="field"><label for="referralEnabled">دعوة صديق</label>
+              <select id="referralEnabled" class="input"><option value="false">موقوفة</option><option value="true">مفعّلة للزبائن</option></select></div>
+            <div class="field"><label for="referralReward">مكافأة الدعوة (د.ع)</label>
+              <input id="referralReward" class="input num" type="number" min="0" max="100000" step="250"></div>
+          </div>
+          <p class="small muted" id="loyaltySummary" style="line-height:1.8;margin:4px 0 12px"></p>
+          <button class="btn btn-primary" type="submit" style="max-width:340px">حفظ إعدادات الولاء والدعوة</button>
+        </form>
+      </div>
+
+      <div class="card">
         <h3>الإعدادات العامة والدعم</h3>
         <p class="muted small" style="line-height:1.8;margin-bottom:12px">
           تظهر هذه البيانات للزبائن والسائقين في واجهاتهم عبر الإعدادات العامة.
@@ -674,10 +705,58 @@
       </div>
     </section>
 
+    <!-- تقييمات الزبائن -->
+    <section id="secRatings" class="admin-sec">
+      <div class="card">
+        <h3>تقييمات الزبائن</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          تقييمات حقيقية من الزبائن بعد المشاوير والطلبات. ردّك هنا يظهر للزبون
+          صاحب التقييم، فاجعله واضحاً ومباشراً — وانتبه خصوصاً للتقييمات
+          المنخفضة بلا رد.
+        </p>
+        <div id="ratingsSummary"></div>
+        <div class="toolbar">
+          <select id="ratingsKindFilter" class="input" aria-label="تصفية التقييمات حسب النوع">
+            <option value="">كل الأنواع</option>
+          </select>
+          <select id="ratingsStarsFilter" class="input" aria-label="تصفية التقييمات حسب النجوم">
+            <option value="">كل النجوم</option>
+            <option value="5">٥ نجوم</option>
+            <option value="4">٤ نجوم</option>
+            <option value="3">٣ نجوم</option>
+            <option value="2">نجمتان</option>
+            <option value="1">نجمة واحدة</option>
+            <option value="low">منخفضة (٣ فأقل)</option>
+          </select>
+          <select id="ratingsReplyFilter" class="input" aria-label="تصفية التقييمات حسب الرد">
+            <option value="">الكل من حيث الرد</option>
+            <option value="unreplied">بلا رد بعد</option>
+            <option value="replied">تم الرد عليها</option>
+          </select>
+          <button id="btnRefreshRatings" class="btn btn-outline btn-sm" type="button" style="min-height:50px">
+            <span data-icon="refresh"></span>تحديث التقييمات</button>
+        </div>
+        <div id="ratingsError"></div>
+        <div id="ratingsList"></div>
+        <div id="ratingsEmpty"></div>
+      </div>
+    </section>
+
     <!-- التذاكر -->
     <section id="secTickets" class="admin-sec">
       <div class="card">
         <h3>تذاكر دعم الركاب</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          كل تذكرة محادثة كاملة بين الزبون والإدارة: ردّك يُضاف إلى الخيط نفسه
+          ويصل الزبون، وإغلاق التذكرة لا يحذف المحادثة.
+        </p>
+        <div class="toolbar">
+          <select id="ticketsFilter" class="input" aria-label="تصفية التذاكر حسب الحالة">
+            <option value="">كل التذاكر</option>
+            <option value="open">المفتوحة</option>
+            <option value="closed">المغلقة</option>
+          </select>
+        </div>
         <div id="ticketsList"></div>
         <div id="ticketsEmpty"></div>
       </div>

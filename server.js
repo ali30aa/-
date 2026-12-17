@@ -146,6 +146,11 @@ function defaultOpsSettings() {
       intervalMin: 5, searchingThreshold: 5, readyThreshold: 5,
       lastCheckAt: null, dbOk: null, lastError: null, searching: 0, readyWaiting: 0,
     },
+    loyalty: {
+      enabled: true, earnPer1000: 1, redeemValuePerPoint: 10,
+      minRedeemPoints: 100, maxDiscountPercent: 20,
+      referralEnabled: true, referralRewardIqd: 1000,
+    },
     marketing: {
       firstOrder: {
         enabled: false, type: 'percent', percent: 0, amount: 0, maxDiscount: 0,
@@ -159,7 +164,7 @@ function mergeOpsSettings(saved) {
   const def = defaultOpsSettings();
   const src = saved && typeof saved === 'object' ? saved : {};
   const out = clone(def);
-  for (const section of ['backup', 'fraud', 'health']) {
+  for (const section of ['backup', 'fraud', 'health', 'loyalty']) {
     if (src[section] && typeof src[section] === 'object') {
       out[section] = { ...def[section], ...src[section] };
     }
@@ -183,6 +188,7 @@ function emptyDb() {
     settings: defaultGeneralSettings(), opsSettings: defaultOpsSettings(),
     backups: [], fraudEvents: [], incidents: [], settlements: [],
     marketingRewards: [], docAlerts: [], cancelLog: [],
+    ratings: [], recurringRides: [], loyaltyLedger: [], referrals: [],
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -225,6 +231,9 @@ function migrateLegacy(db) {
   delete db['ot' + 'ps']; // رموز تحقق النسخة القديمة تُلغى نهائياً
   for (const u of db.users) {
     u.favorites = Array.isArray(u.favorites) ? u.favorites : [];
+    if (!u.referralCode) u.referralCode = 'WSL-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+    if (u.referredBy === undefined) u.referredBy = null;
+    if (u.emergencyContact === undefined) u.emergencyContact = null;
     u.wallet = Number(u.wallet) || 0;
     if (u.wallet > 0 && !db.transactions.some((t) => t.userId === u.id)) {
       db.transactions.push({
@@ -257,7 +266,8 @@ function migrateLegacy(db) {
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
     'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions',
-    'backups', 'fraudEvents', 'incidents', 'settlements', 'marketingRewards', 'docAlerts', 'cancelLog']) {
+    'backups', 'fraudEvents', 'incidents', 'settlements', 'marketingRewards', 'docAlerts', 'cancelLog',
+    'ratings', 'recurringRides', 'loyaltyLedger', 'referrals']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
   db.settings = { ...defaultGeneralSettings(),
@@ -688,6 +698,7 @@ function requireAuth(roles) {
 
 /* ---------- عروض آمنة (بلا تجزئات كلمات السر) ---------- */
 function passengerView(u) {
+  maybeReferralReward(u.id);
   const reserved = walletReserved(u.id);
   return {
     id: u.id, name: u.name, phone: u.phone, wallet: u.wallet || 0,
@@ -697,6 +708,9 @@ function passengerView(u) {
     banReason: u.banReason != null ? u.banReason : null, createdAt: u.createdAt,
     fraudSuspendedUntil: fraudSuspended(u) ? u.fraudSuspendedUntil : null,
     firstOrderEligible: passengerFirstOrderEligible(u.id),
+    referralCode: ensureReferralCode(u),
+    emergencyContact: u.emergencyContact || null,
+    loyalty: loyaltySummary(u.id),
   };
 }
 function driverEarnings(driverId) {
@@ -1920,11 +1934,16 @@ app.post('/api/quote', (req, res) => {
   }
   if (!durationMin) durationMin = Math.max(2, distanceKm / 32 * 60);
   const coupon = findCoupon(b.coupon);
-  res.json(calculateFare(db.pricing, {
+  const fare = calculateFare(db.pricing, {
     distanceKm, durationMin, category: b.category,
     intercity: Boolean(b.intercity), airport: Boolean(b.airport),
     couponPercent: coupon ? coupon.percent : 0,
-  }));
+  });
+  fare.surgeNotice = fare.surge > 1
+    ? { active: true, multiplier: fare.surge, amount: fare.surgeAmount, reason: 'peak' }
+    : { active: false, multiplier: fare.surge, amount: 0, reason: null };
+  fare.timeNotice = { durationMin: fare.durationMin, distanceKm: fare.distanceKm };
+  res.json(fare);
 });
 
 /* ---------- الدخول برقم هاتف + كلمة سر ---------- */
@@ -2310,6 +2329,8 @@ app.post('/api/auth/register', async (req, res) => {
   } else if (role === 'passenger') {
     account = {
       id: id('u'), name, phone, salt, passHash, wallet: 0, favorites: [],
+      referralCode: 'WSL-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+      referredBy: null, emergencyContact: null,
       phoneVerifiedAt,
       banned: false, banReason: null, bannedAt: null, bannedBy: null, createdAt: Date.now(),
     };
@@ -2336,6 +2357,7 @@ app.post('/api/auth/register', async (req, res) => {
     };
     db.drivers.push(account);
   }
+  if (role === 'passenger' && b.referralCode) applyReferralCode(account, b.referralCode);
   const t = issueSession(role, account.id);
   try { await persistNow(); } catch (e) {
     console.error('persist register failed', e.message);
@@ -2508,13 +2530,14 @@ app.get('/api/me/transactions', requireAuth(['passenger']), (req, res) => {
 app.put('/api/me/favorites', requireAuth(['passenger']), (req, res) => {
   const favorites = (req.body || {}).favorites;
   if (!Array.isArray(favorites)) return res.status(400).json({ error: 'بيانات المفضلة غير صالحة' });
-  if (favorites.length > 10) return res.status(400).json({ error: 'الحد الأقصى 10 أماكن مفضلة' });
+  if (favorites.length > 20) return res.status(400).json({ error: 'الحد الأقصى 20 مكاناً محفوظاً' });
   const clean = [];
   for (const f of favorites) {
     if (!f || typeof f.lat !== 'number' || typeof f.lng !== 'number') {
       return res.status(400).json({ error: 'كل مكان مفضل يحتاج إحداثيات صحيحة' });
     }
     clean.push({
+      kind: ['home', 'work', 'other'].includes(f.kind) ? f.kind : 'other',
       label: String(f.label || '').slice(0, 30),
       name: String(f.name || '').slice(0, 80),
       lat: f.lat, lng: f.lng,
@@ -2531,6 +2554,7 @@ app.post('/api/support', requireAuth(['passenger', 'driver', 'merchant']), (req,
     id: id('t'), userId: req.account.id, role: req.session.kind,
     name: req.account.name, phone: req.account.phone,
     message: message.slice(0, 1000), status: 'open', createdAt: Date.now(),
+    messages: [{ from: req.session.kind, text: message.slice(0, 1000), at: Date.now() }],
   };
   db.tickets.unshift(t); saveDb(); broadcastAdmin();
   res.json({ ok: true, ticket: t });
@@ -2539,6 +2563,477 @@ app.get('/api/me/tickets', requireAuth(['passenger', 'driver', 'merchant']), (re
   const tickets = db.tickets.filter((t) => t.userId === req.account.id)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
   res.json({ tickets });
+});
+
+/* ---------- تحسينات الزبون: ولاء، دعوة، تقييم، مشاركة، فواتير، متكرر ---------- */
+function loyaltyCfg() { return (db.opsSettings && db.opsSettings.loyalty) || {}; }
+function ensureReferralCode(u) {
+  if (!u.referralCode) u.referralCode = 'WSL-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+  return u.referralCode;
+}
+function completedSpend(userId) {
+  const rides = db.rides.filter((r) => r.passengerId === userId && r.status === 'completed');
+  const orders = db.orders.filter((o) => o.passengerId === userId && o.status === 'delivered');
+  return {
+    rides, orders,
+    total: rides.reduce((s, r) => s + (r.total || 0), 0) + orders.reduce((s, o) => s + (o.total || 0), 0),
+    count: rides.length + orders.length,
+  };
+}
+function loyaltyEarned(userId) {
+  const cfg = loyaltyCfg();
+  if (!cfg.enabled) return 0;
+  return Math.floor(completedSpend(userId).total / 1000 * (Number(cfg.earnPer1000) || 0));
+}
+function loyaltyRedeemed(userId) {
+  return (db.loyaltyLedger || []).filter((x) => x.userId === userId && x.type === 'redeem')
+    .filter((x) => {
+      const e = x.kind === 'ride' ? db.rides.find((r) => r.id === x.entityId)
+        : db.orders.find((o) => o.id === x.entityId);
+      return e && !['cancelled', 'no_driver'].includes(e.status);
+    }).reduce((s, x) => s + (x.points || 0), 0);
+}
+function loyaltySummary(userId) {
+  const cfg = loyaltyCfg();
+  const earned = loyaltyEarned(userId);
+  const redeemed = loyaltyRedeemed(userId);
+  const points = Math.max(0, earned - redeemed);
+  return {
+    enabled: Boolean(cfg.enabled), points, earned, redeemed,
+    pointsValueIqd: Math.round(points * (Number(cfg.redeemValuePerPoint) || 0)),
+    earnPer1000: Number(cfg.earnPer1000) || 0,
+    redeemValuePerPoint: Number(cfg.redeemValuePerPoint) || 0,
+    minRedeemPoints: Number(cfg.minRedeemPoints) || 0,
+    maxDiscountPercent: Number(cfg.maxDiscountPercent) || 0,
+    ledger: (db.loyaltyLedger || []).filter((x) => x.userId === userId)
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
+  };
+}
+function loyaltyDiscount(userId, total, requestedPoints) {
+  const cfg = loyaltyCfg();
+  const points = Math.floor(Number(requestedPoints) || 0);
+  if (!cfg.enabled || points <= 0) return { points: 0, discount: 0 };
+  if (points < (Number(cfg.minRedeemPoints) || 0)) {
+    return { error: `الحد الأدنى لاستبدال النقاط ${cfg.minRedeemPoints} نقطة` };
+  }
+  const available = loyaltySummary(userId).points;
+  if (points > available) return { error: 'نقاط الولاء المتاحة لا تكفي' };
+  const maxDiscount = Math.floor(total * (Number(cfg.maxDiscountPercent) || 0) / 100);
+  const discount = Math.min(maxDiscount, Math.round(points * (Number(cfg.redeemValuePerPoint) || 0)), total);
+  const usedPoints = discount > 0 && cfg.redeemValuePerPoint > 0
+    ? Math.min(points, Math.ceil(discount / cfg.redeemValuePerPoint)) : 0;
+  return { points: usedPoints, discount };
+}
+function recordLoyaltyRedeem(userId, kind, entityId, points, discount) {
+  if (!points || !discount) return;
+  db.loyaltyLedger.push({
+    id: id('loy'), userId, type: 'redeem', kind, entityId,
+    points, discount, createdAt: Date.now(),
+  });
+}
+function applyReferralCode(user, code) {
+  const cfg = loyaltyCfg();
+  if (!cfg.referralEnabled || !user || user.referredBy) return { ok: false, error: 'الدعوة غير متاحة لهذا الحساب' };
+  const clean = String(code || '').trim().toUpperCase();
+  const inviter = db.users.find((u) => ensureReferralCode(u) === clean);
+  if (!inviter) return { ok: false, error: 'رمز الدعوة غير صحيح' };
+  if (inviter.id === user.id) return { ok: false, error: 'لا يمكنك استخدام رمز دعوتك' };
+  if (inviter.phone === user.phone) return { ok: false, error: 'لا يمكن دعوة نفس الرقم' };
+  if (completedSpend(user.id).count > 0) return { ok: false, error: 'رمز الدعوة للمستخدمين الجدد قبل أول طلب مكتمل فقط' };
+  user.referredBy = inviter.id;
+  db.referrals.push({
+    id: id('ref'), inviterId: inviter.id, inviteeId: user.id, code: clean,
+    status: 'pending', rewardIqd: Math.round(Number(cfg.referralRewardIqd) || 0),
+    createdAt: Date.now(), rewardedAt: null,
+  });
+  return { ok: true };
+}
+function maybeReferralReward(userId) {
+  const cfg = loyaltyCfg();
+  if (!cfg.referralEnabled) return;
+  const ref = (db.referrals || []).find((x) => x.inviteeId === userId && x.status === 'pending');
+  if (!ref || completedSpend(userId).count < 1) return;
+  const amount = Math.round(Number(ref.rewardIqd) || 0);
+  ref.status = 'rewarded'; ref.rewardedAt = Date.now();
+  if (amount > 0) {
+    for (const uid of [ref.inviterId, ref.inviteeId]) {
+      const u = db.users.find((x) => x.id === uid);
+      if (!u) continue;
+      u.wallet = (u.wallet || 0) + amount;
+      const tx = recordTx(uid, amount, u.wallet, 'referral_reward', 'مكافأة دعوة صديق بعد أول طلب مكتمل');
+      emitTo('passenger', uid, 'wallet:update', { wallet: u.wallet, transaction: tx });
+      notifyPush('passenger', uid, { title: 'مكافأة دعوة صديق', body: `أُضيف ${amount} د.ع إلى محفظتك`, url: '/', tag: 'referral-' + ref.id });
+    }
+  }
+  saveDb();
+}
+function referralSummary(user) {
+  const cfg = loyaltyCfg();
+  const mine = (db.referrals || []).filter((x) => x.inviterId === user.id);
+  return {
+    enabled: Boolean(cfg.referralEnabled), code: ensureReferralCode(user),
+    rewardIqd: Math.round(Number(cfg.referralRewardIqd) || 0),
+    invited: mine.length, completed: mine.filter((x) => x.status === 'rewarded').length,
+    referredBy: Boolean(user.referredBy),
+  };
+}
+function cleanPassengerFor(v) {
+  if (!v || typeof v !== 'object') return null;
+  const name = String(v.name || '').trim().slice(0, 40);
+  const phone = cleanPhone(v.phone);
+  if (!name && !phone) return null;
+  if (!name) return { error: 'أدخل اسم الشخص الذي تطلب له' };
+  if (!PHONE_RE.test(phone)) return { error: 'أدخل رقم هاتف صحيح للشخص الذي تطلب له يبدأ بـ 07' };
+  return { name, phone };
+}
+function invoiceView(kind, e) {
+  const isRide = kind === 'ride';
+  return {
+    id: e.id, kind, number: (isRide ? 'RIDE-' : 'ORD-') + String(e.id).slice(-8).toUpperCase(),
+    status: e.status, createdAt: e.createdAt,
+    completedAt: isRide ? (e.completedAt || null) : (e.deliveredAt || null),
+    passengerName: e.passengerName, passengerFor: e.passengerFor || null,
+    title: isRide ? `${(e.from && e.from.name) || 'نقطة الانطلاق'} ← ${(e.to && e.to.name) || 'الوجهة'}`
+      : `${e.sourceName || 'طلب توصيل'}`,
+    items: isRide ? [] : (e.items || []),
+    subtotal: isRide ? e.total + (e.discount || 0) : e.subtotal,
+    deliveryFee: isRide ? 0 : (e.deliveryFee || 0),
+    discount: e.discount || 0, loyaltyPoints: e.loyaltyPoints || 0,
+    loyaltyDiscount: e.loyaltyDiscount || 0,
+    total: e.total, payment: e.payment,
+    distanceKm: isRide ? e.distanceKm : (e.routeDistanceKm || null),
+    driverName: e.driverName || null,
+  };
+}
+function passengerInvoices(userId) {
+  const rides = db.rides.filter((r) => r.passengerId === userId && r.status === 'completed')
+    .map((r) => invoiceView('ride', r));
+  const orders = db.orders.filter((o) => o.passengerId === userId && o.status === 'delivered')
+    .map((o) => invoiceView('order', o));
+  return [...rides, ...orders].sort((a, b) => (b.completedAt || b.createdAt) - (a.completedAt || a.createdAt));
+}
+app.get('/api/me/customer-plus', requireAuth(['passenger']), (req, res) => {
+  maybeReferralReward(req.account.id);
+  res.json({
+    ok: true, favorites: req.account.favorites || [],
+    recurring: (db.recurringRides || []).filter((x) => x.passengerId === req.account.id),
+    loyalty: loyaltySummary(req.account.id), referral: referralSummary(req.account),
+    emergencyContact: req.account.emergencyContact || null,
+    ratings: (db.ratings || []).filter((x) => x.passengerId === req.account.id)
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
+    invoices: passengerInvoices(req.account.id).slice(0, 50),
+  });
+});
+app.get('/api/me/loyalty', requireAuth(['passenger']), (req, res) => {
+  maybeReferralReward(req.account.id);
+  res.json({ ok: true, loyalty: loyaltySummary(req.account.id), referral: referralSummary(req.account) });
+});
+app.post('/api/me/referral/apply', requireAuth(['passenger']), (req, res) => {
+  const r = applyReferralCode(req.account, (req.body || {}).code);
+  if (!r.ok) return res.status(400).json({ error: r.error });
+  saveDb(); res.json({ ok: true, referral: referralSummary(req.account) });
+});
+app.put('/api/me/emergency-contact', requireAuth(['passenger']), (req, res) => {
+  const b = req.body || {};
+  if (!b.name && !b.phone) { req.account.emergencyContact = null; saveDb(); return res.json({ ok: true, emergencyContact: null }); }
+  const name = String(b.name || '').trim().slice(0, 40);
+  const phone = cleanPhone(b.phone);
+  if (!name) return res.status(400).json({ error: 'أدخل اسم جهة اتصال الطوارئ' });
+  if (!PHONE_RE.test(phone)) return res.status(400).json({ error: 'أدخل رقم هاتف عراقي صحيح لجهة الطوارئ يبدأ بـ 07' });
+  req.account.emergencyContact = { name, phone };
+  saveDb(); res.json({ ok: true, emergencyContact: req.account.emergencyContact });
+});
+function cleanRecurring(b, existing) {
+  const from = b.from || (existing && existing.from);
+  const to = b.to || (existing && existing.to);
+  if (!from || !to || typeof from.lat !== 'number' || typeof to.lat !== 'number') {
+    return { error: 'حدّد نقطة الانطلاق والوجهة للمشوار المتكرر' };
+  }
+  const days = Array.isArray(b.days) ? [...new Set(b.days.map(Number).filter((d) => d >= 0 && d <= 6))] : (existing && existing.days);
+  if (!days || !days.length) return { error: 'اختر يوماً واحداً على الأقل للمشوار المتكرر' };
+  const time = String(b.time || (existing && existing.time) || '');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return { error: 'اختر وقتاً صحيحاً للمشوار المتكرر' };
+  const passengerFor = b.passengerFor !== undefined ? cleanPassengerFor(b.passengerFor)
+    : (existing ? existing.passengerFor : null);
+  if (passengerFor && passengerFor.error) return passengerFor;
+  return {
+    from: { name: String(from.name || '').slice(0, 80), lat: from.lat, lng: from.lng },
+    to: { name: String(to.name || '').slice(0, 80), lat: to.lat, lng: to.lng },
+    category: CATEGORIES.includes(b.category) ? b.category : (existing ? existing.category : 'economy'),
+    payment: ['cash', 'wallet'].includes(b.payment) ? b.payment : (existing ? existing.payment : 'cash'),
+    days, time, passengerFor: passengerFor || null,
+    active: b.active !== undefined ? Boolean(b.active) : (existing ? existing.active : true),
+  };
+}
+app.get('/api/me/recurring', requireAuth(['passenger']), (req, res) => {
+  res.json({ ok: true, recurring: (db.recurringRides || []).filter((x) => x.passengerId === req.account.id) });
+});
+app.post('/api/me/recurring', requireAuth(['passenger']), (req, res) => {
+  const clean = cleanRecurring(req.body || {}, null);
+  if (clean.error) return res.status(400).json({ error: clean.error });
+  const item = { id: id('rec'), passengerId: req.account.id, ...clean, lastCreatedKey: null, createdAt: Date.now(), updatedAt: Date.now() };
+  db.recurringRides.push(item); saveDb();
+  res.json({ ok: true, recurring: item });
+});
+app.put('/api/me/recurring/:id', requireAuth(['passenger']), (req, res) => {
+  const item = (db.recurringRides || []).find((x) => x.id === req.params.id && x.passengerId === req.account.id);
+  if (!item) return res.status(404).json({ error: 'المشوار المتكرر غير موجود' });
+  const clean = cleanRecurring({ ...item, ...(req.body || {}) }, item);
+  if (clean.error) return res.status(400).json({ error: clean.error });
+  Object.assign(item, clean, { updatedAt: Date.now() }); saveDb();
+  res.json({ ok: true, recurring: item });
+});
+app.delete('/api/me/recurring/:id', requireAuth(['passenger']), (req, res) => {
+  const before = db.recurringRides.length;
+  db.recurringRides = db.recurringRides.filter((x) => !(x.id === req.params.id && x.passengerId === req.account.id));
+  if (db.recurringRides.length === before) return res.status(404).json({ error: 'المشوار المتكرر غير موجود' });
+  saveDb(); res.json({ ok: true });
+});
+function baghdadParts(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Baghdad', weekday: 'short', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now);
+  const get = (t) => (parts.find((x) => x.type === t) || {}).value;
+  const days = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return {
+    day: days[get('weekday')], date: `${get('year')}-${get('month')}-${get('day')}`,
+    time: `${get('hour')}:${get('minute')}`,
+  };
+}
+function createRecurringRide(item, passenger) {
+  if (db.rides.some((r) => r.passengerId === passenger.id
+    && [...ACTIVE_STATUSES, 'awaiting_payment', 'scheduled'].includes(r.status))) return null;
+  const { distanceKm, durationMin } = validatedRouteMetrics(item.from, item.to, 0, 0);
+  const fare = calculateFare(db.pricing, { distanceKm, durationMin, category: item.category });
+  if (item.payment === 'wallet' && walletAvailable(passenger) < fare.total) {
+    notifyPush('passenger', passenger.id, { title: 'مشوارك المتكرر لم يبدأ', body: 'رصيد المحفظة لا يكفي، اختر النقد أو اشحن محفظتك', url: '/', tag: 'recurring-' + item.id });
+    return null;
+  }
+  const r = {
+    id: id('r'), passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
+    passengerFor: item.passengerFor || null, recurringId: item.id,
+    driverId: null, driverName: null, driver: null, from: item.from, to: item.to,
+    category: item.category, payment: item.payment, intercity: fare.intercity, coupon: null,
+    discount: 0, firstOrderDiscount: false, loyaltyPoints: 0, loyaltyDiscount: 0,
+    distanceKm: fare.distanceKm, durationMin: fare.durationMin, total: fare.total, fare,
+    commission: 0, status: 'searching', paymentId: null, paymentStatus: null,
+    scheduledAt: null, searchStartedAt: null, etaMin: null, rating: null, comment: '',
+    messages: [], triedDrivers: [], offeredTo: null, createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  db.rides.push(r); saveDb();
+  notifyPush('passenger', passenger.id, { title: 'بدأ مشوارك المتكرر', body: 'نبحث الآن عن أقرب سائق', url: '/', tag: 'ride-' + r.id });
+  startSearch(r, false);
+  return r;
+}
+function recurringTick() {
+  if (!dbReady) return;
+  const now = baghdadParts();
+  for (const item of db.recurringRides || []) {
+    if (!item.active || !item.days.includes(now.day) || item.time !== now.time) continue;
+    const key = `${now.date} ${now.time}`;
+    if (item.lastCreatedKey === key) continue;
+    const passenger = db.users.find((u) => u.id === item.passengerId && !u.banned);
+    if (!passenger) continue;
+    item.lastCreatedKey = key; item.updatedAt = Date.now(); saveDb();
+    createRecurringRide(item, passenger);
+  }
+}
+setInterval(recurringTick, Number(process.env.RECURRING_TICK_MS) || 30000).unref();
+app.post('/api/rides/:id/share', requireAuth(['passenger']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.id && x.passengerId === req.account.id);
+  if (!r) return res.status(404).json({ error: 'المشوار غير موجود' });
+  r.shareToken = crypto.randomBytes(24).toString('hex');
+  r.shareExpiresAt = Date.now() + 6 * 3600000;
+  saveDb();
+  const base = publicBaseUrl(req) || `${req.protocol}://${req.get('host')}`;
+  res.json({ ok: true, url: `${base}/share.html?token=${r.shareToken}`, expiresAt: r.shareExpiresAt });
+});
+app.delete('/api/rides/:id/share', requireAuth(['passenger']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.id && x.passengerId === req.account.id);
+  if (!r) return res.status(404).json({ error: 'المشوار غير موجود' });
+  r.shareToken = null; r.shareExpiresAt = null; saveDb();
+  res.json({ ok: true });
+});
+app.get('/api/public/ride-share/:token', (req, res) => {
+  const r = db.rides.find((x) => x.shareToken && x.shareToken === req.params.token);
+  if (!r || !r.shareExpiresAt || r.shareExpiresAt <= Date.now()) {
+    return res.status(404).json({ error: 'رابط مشاركة المشوار منتهٍ أو غير صحيح' });
+  }
+  const driver = r.driverId ? db.drivers.find((d) => d.id === r.driverId) : null;
+  res.json({
+    ok: true, status: r.status, stage: r.status, etaMin: rideEta(r),
+    destinationName: (r.to && r.to.name) || '', pickupName: (r.from && r.from.name) || '',
+    driverLocation: driver && driver.lat != null ? { lat: driver.lat, lng: driver.lng } : null,
+    driverFirstName: driver ? String(driver.name || '').split(' ')[0] : null,
+    car: driver ? driver.car : null, plate: driver ? driver.plate : null,
+    updatedAt: r.updatedAt || r.createdAt, expiresAt: r.shareExpiresAt,
+  });
+});
+app.post('/api/rides/:id/sos', requireAuth(['passenger']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.id && x.passengerId === req.account.id);
+  if (!r) return res.status(404).json({ error: 'المشوار غير موجود' });
+  const contact = req.account.emergencyContact;
+  if (!contact) return res.status(400).json({ error: 'أضف جهة اتصال طوارئ أولاً من حسابك' });
+  const b = req.body || {};
+  const lat = typeof b.lat === 'number' ? b.lat : (r.from && r.from.lat);
+  const lng = typeof b.lng === 'number' ? b.lng : (r.from && r.from.lng);
+  const loc = lat != null && lng != null ? `https://maps.google.com/?q=${lat},${lng}` : '';
+  const text = `طوارئ: أنا ${req.account.name} في مشوار وصلني وأحتاج مساعدة. موقعي: ${loc} حالة المشوار: ${r.status}`;
+  const ticket = {
+    id: id('t'), userId: req.account.id, role: 'passenger', name: req.account.name,
+    phone: req.account.phone, message: `تنبيه طوارئ من مشوار ${r.id}: ${text}`.slice(0, 1000),
+    status: 'open', urgent: true, createdAt: Date.now(),
+    messages: [{ from: 'passenger', text: `تنبيه طوارئ: ${text}`.slice(0, 1000), at: Date.now() }],
+  };
+  db.tickets.unshift(ticket); saveDb(); broadcastAdmin();
+  notifyAdmin('تنبيه طوارئ من زبون', `${req.account.name} — مشوار ${r.id}`, 'sos-' + r.id);
+  const intl = '964' + contact.phone.replace(/^0/, '');
+  res.json({
+    ok: true, contact,
+    whatsappUrl: `https://wa.me/${intl}?text=${encodeURIComponent(text)}`,
+    smsUrl: `sms:${contact.phone}?&body=${encodeURIComponent(text)}`,
+  });
+});
+const RATING_REASONS = {
+  ride: ['قيادة آمنة', 'نظافة السيارة', 'الالتزام بالوقت', 'تعامل لطيف', 'تأخر', 'قيادة غير مريحة', 'سيارة غير نظيفة', 'طلب مبلغاً إضافياً'],
+  order: ['طعم ممتاز', 'تغليف جيد', 'وصل ساخناً', 'تأخر الطلب', 'صنف ناقص', 'جودة ضعيفة', 'سعر غير مناسب'],
+};
+app.post('/api/me/ratings', requireAuth(['passenger']), (req, res) => {
+  const b = req.body || {};
+  const kind = b.kind === 'order' ? 'order' : 'ride';
+  const entity = kind === 'ride'
+    ? db.rides.find((x) => x.id === b.entityId && x.passengerId === req.account.id && x.status === 'completed')
+    : db.orders.find((x) => x.id === b.entityId && x.passengerId === req.account.id && x.status === 'delivered');
+  if (!entity) return res.status(404).json({ error: 'لا يمكن تقييم هذا المشوار/الطلب بعد' });
+  const stars = Math.min(5, Math.max(1, Math.round(Number(b.stars) || 0)));
+  if (!stars) return res.status(400).json({ error: 'اختر عدد النجوم' });
+  const reasons = (Array.isArray(b.reasons) ? b.reasons : [])
+    .filter((x) => RATING_REASONS[kind].includes(x)).slice(0, 6);
+  let rating = (db.ratings || []).find((x) => x.kind === kind && x.entityId === entity.id && x.passengerId === req.account.id);
+  const targetName = kind === 'ride' ? (entity.driverName || 'السائق') : (entity.sourceName || 'المطعم/المتجر');
+  if (!rating) {
+    rating = { id: id('rate'), kind, entityId: entity.id, passengerId: req.account.id, createdAt: Date.now(), adminReply: null, adminReplyAt: null };
+    db.ratings.push(rating);
+  }
+  Object.assign(rating, {
+    passengerName: req.account.name, targetName, stars, reasons,
+    comment: String(b.comment || '').slice(0, 500), updatedAt: Date.now(),
+  });
+  if (kind === 'ride') {
+    entity.rating = stars; entity.comment = rating.comment; entity.ratingReasons = reasons;
+    const d = db.drivers.find((x) => x.id === entity.driverId);
+    if (d) {
+      const rated = db.rides.filter((x) => x.driverId === d.id && x.rating);
+      d.ratingsCount = rated.length;
+      d.rating = rated.length ? Math.round((rated.reduce((s, x) => s + x.rating, 0) / rated.length) * 10) / 10 : null;
+      if (entity.driver) entity.driver.rating = d.rating;
+    }
+    pushRide(entity);
+  } else {
+    entity.rating = stars; entity.ratingComment = rating.comment; entity.ratingReasons = reasons;
+    pushOrder(entity);
+  }
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, rating });
+});
+app.get('/api/me/ratings', requireAuth(['passenger']), (req, res) => {
+  res.json({ ok: true, ratings: (db.ratings || []).filter((x) => x.passengerId === req.account.id)
+    .sort((a, b) => b.createdAt - a.createdAt) });
+});
+app.get('/api/admin/ratings', requireAuth(['admin']), (_req, res) => res.json({
+  ok: true, ratings: [...(db.ratings || [])].sort((a, b) => b.createdAt - a.createdAt).slice(0, 300),
+}));
+app.post('/api/admin/ratings/:id/reply', requireAuth(['admin']), (req, res) => {
+  const rating = (db.ratings || []).find((x) => x.id === req.params.id);
+  if (!rating) return res.status(404).json({ error: 'التقييم غير موجود' });
+  rating.adminReply = String((req.body || {}).reply || '').trim().slice(0, 1000) || null;
+  rating.adminReplyAt = rating.adminReply ? Date.now() : null;
+  saveDb(); broadcastAdmin();
+  emitTo('passenger', rating.passengerId, 'rating:reply', { rating });
+  res.json({ ok: true, rating });
+});
+app.post('/api/me/orders/:id/reorder-check', requireAuth(['passenger']), (req, res) => {
+  const o = db.orders.find((x) => x.id === req.params.id && x.passengerId === req.account.id);
+  if (!o) return res.status(404).json({ error: 'الطلب غير موجود' });
+  const source = o.type === 'restaurant'
+    ? db.restaurants.find((x) => x.id === o.sourceId) : db.stores.find((x) => x.id === o.sourceId);
+  if (!source || !sourceVisibleToCustomers(source)) return res.status(404).json({ error: 'المطعم/المتجر لم يعد متاحاً' });
+  const catalog = o.type === 'restaurant' ? source.menu : source.products;
+  const items = []; const unavailable = []; const priceChanges = [];
+  for (const line of o.items || []) {
+    const item = catalog.find((x) => x.id === line.itemId);
+    if (!item || item.available === false || (item.stock != null && item.stock <= 0)) {
+      unavailable.push({ itemId: line.itemId, name: line.name, qty: line.qty });
+      continue;
+    }
+    const priceChanged = item.price !== line.price;
+    if (priceChanged) priceChanges.push({ itemId: item.id, name: item.name, oldPrice: line.price, newPrice: item.price });
+    items.push({
+      itemId: item.id, name: item.name, price: item.price, oldPrice: line.price,
+      qty: Math.min(line.qty, item.stock != null ? item.stock : line.qty),
+      note: line.note || '', available: true, priceChanged,
+    });
+  }
+  res.json({ ok: true, sourceId: source.id, type: o.type, sourceName: source.name, items, unavailable, priceChanges });
+});
+app.get('/api/me/invoices', requireAuth(['passenger']), (req, res) => {
+  res.json({ ok: true, invoices: passengerInvoices(req.account.id) });
+});
+app.get('/api/me/invoices/:kind/:id', requireAuth(['passenger']), (req, res) => {
+  const kind = req.params.kind === 'order' ? 'order' : 'ride';
+  const e = kind === 'ride'
+    ? db.rides.find((x) => x.id === req.params.id && x.passengerId === req.account.id && x.status === 'completed')
+    : db.orders.find((x) => x.id === req.params.id && x.passengerId === req.account.id && x.status === 'delivered');
+  if (!e) return res.status(404).json({ error: 'الفاتورة غير موجودة' });
+  res.json({ ok: true, invoice: invoiceView(kind, e) });
+});
+app.get('/api/me/history.csv', requireAuth(['passenger']), (req, res) => {
+  const rows = [['invoice', 'kind', 'date', 'title', 'total_iqd', 'discount_iqd', 'payment', 'status']];
+  for (const inv of passengerInvoices(req.account.id)) {
+    rows.push([inv.number, inv.kind, new Date(inv.completedAt || inv.createdAt).toISOString(),
+      inv.title, inv.total, inv.discount, inv.payment, inv.status]);
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="wassalni-history.csv"');
+  res.send('\ufeff' + toCsv(rows));
+});
+function supportThreadView(userId) {
+  const tickets = db.tickets.filter((t) => t.userId === userId).sort((a, b) => a.createdAt - b.createdAt);
+  const messages = [];
+  for (const t of tickets) {
+    if (Array.isArray(t.messages) && t.messages.length) messages.push(...t.messages.map((m) => ({ ...m, ticketId: t.id })));
+    else {
+      if (t.message) messages.push({ from: t.role || 'passenger', text: t.message, at: t.createdAt, ticketId: t.id });
+      if (t.reply) messages.push({ from: 'admin', text: t.reply, at: t.updatedAt || t.createdAt, ticketId: t.id });
+    }
+  }
+  messages.sort((a, b) => a.at - b.at);
+  const latest = tickets[tickets.length - 1];
+  return { messages: messages.slice(-100), status: latest ? latest.status : 'open', ticketId: latest ? latest.id : null };
+}
+app.get('/api/me/support-thread', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
+  res.json({ ok: true, ...supportThreadView(req.account.id) });
+});
+app.post('/api/support/messages', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
+  const message = String((req.body || {}).message || '').trim().slice(0, 1000);
+  if (!message) return res.status(400).json({ error: 'اكتب رسالتك' });
+  let t = db.tickets.filter((x) => x.userId === req.account.id && x.status === 'open')
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (!t) {
+    t = {
+      id: id('t'), userId: req.account.id, role: req.session.kind,
+      name: req.account.name, phone: req.account.phone, message,
+      status: 'open', createdAt: Date.now(), messages: [],
+    };
+    db.tickets.unshift(t);
+  }
+  if (!Array.isArray(t.messages)) t.messages = [];
+  t.messages.push({ from: req.session.kind, text: message, at: Date.now() });
+  t.message = message; t.updatedAt = Date.now();
+  saveDb(); broadcastAdmin();
+  notifyAdmin('رسالة دعم جديدة', `${req.account.name}: ${message.slice(0, 100)}`, 'support-' + t.id);
+  res.json({ ok: true, ...supportThreadView(req.account.id) });
 });
 
 /* ---------- السائق ---------- */
@@ -2899,6 +3394,11 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   const firstDiscount = passengerFirstOrderEligible(passenger.id)
     ? firstOrderDiscountFor(total) : 0;
   if (firstDiscount > 0) total -= firstDiscount;
+  const passengerFor = cleanPassengerFor(b.passengerFor);
+  if (passengerFor && passengerFor.error) return res.status(400).json({ error: passengerFor.error });
+  const loyalty = loyaltyDiscount(passenger.id, total, b.loyaltyPoints);
+  if (loyalty.error) return res.status(400).json({ error: loyalty.error });
+  if (loyalty.discount > 0) total -= loyalty.discount;
   if (payment === 'wallet' && walletAvailable(passenger) < total) {
     return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي لقيمة هذا الطلب بعد حجز طلباتك/مشاويرك الجارية، اختر الدفع النقدي أو تواصل مع الإدارة' });
   }
@@ -2915,8 +3415,10 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     sourceAddress: source.address || '', sourceLat: source.lat != null ? source.lat : null,
     sourceLng: source.lng != null ? source.lng : null,
     passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
+    passengerFor: passengerFor || null,
     items, subtotal, deliveryFee, deliveryFeeBase, priceIncludesDelivery, total, payment,
-    discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
+    discount: firstDiscount + loyalty.discount, firstOrderDiscount: firstDiscount > 0,
+    loyaltyPoints: loyalty.points, loyaltyDiscount: loyalty.discount,
     deliveryAddress, deliveryLat, deliveryLng,
     note: String(b.note || '').slice(0, 300),
     status: payment === 'superqi' ? 'awaiting_payment' : 'pending_merchant', driverId: null, driverName: null,
@@ -2934,6 +3436,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   recordOrderStage(o, o.status, o.createdAt);
   refreshOrderEta(o);
   db.orders.push(o);
+  recordLoyaltyRedeem(passenger.id, 'order', o.id, loyalty.points, loyalty.discount);
   if (o.status === 'pending_merchant') armMerchantApproval(o);
   saveDb();
   if (payment === 'superqi') {
@@ -3879,7 +4382,14 @@ app.post('/api/admin/ticket', (req, res) => {
   const t = db.tickets.find((x) => x.id === b.ticketId);
   if (!t) return res.status(404).json({ error: 'التذكرة غير موجودة' });
   if (b.status) t.status = String(b.status).slice(0, 20);
-  if (b.reply != null) t.reply = String(b.reply).slice(0, 1000);
+  if (b.reply != null) {
+    t.reply = String(b.reply).slice(0, 1000);
+    if (!Array.isArray(t.messages)) t.messages = t.message ? [{ from: t.role || 'passenger', text: t.message, at: t.createdAt }] : [];
+    if (t.reply) t.messages.push({ from: 'admin', text: t.reply, at: Date.now() });
+    t.updatedAt = Date.now();
+    emitTo(t.role === 'driver' ? 'driver' : t.role === 'merchant' ? 'merchant' : 'passenger', t.userId, 'support:message', { ticket: t });
+    notifyPush(t.role === 'driver' ? 'driver' : t.role === 'merchant' ? 'merchant' : 'passenger', t.userId, { title: 'رد من دعم وصلني', body: t.reply.slice(0, 120), url: t.role === 'driver' ? '/driver.html' : t.role === 'merchant' ? '/merchant.html' : '/', tag: 'support-' + t.id });
+  }
   saveDb(); broadcastAdmin();
   res.json({ ok: true, ticket: t });
 });
@@ -3963,6 +4473,15 @@ app.post('/api/admin/ops-settings', async (req, res) => {
     err = err || applyNum('fraud', 'windowHours', 0.01, 720, 'فترة عدّ الإلغاءات (ساعة)');
     err = err || applyNum('fraud', 'suspendHours', 0.01, 720, 'مدة الإيقاف المؤقت (ساعة)');
     err = err || applyNum('fraud', 'farCompleteKm', 0, 50, 'حد الإكمال البعيد (كم، 0 = تعطيل)');
+  }
+  if (b.loyalty) {
+    if (b.loyalty.enabled !== undefined) next.loyalty.enabled = Boolean(b.loyalty.enabled);
+    if (b.loyalty.referralEnabled !== undefined) next.loyalty.referralEnabled = Boolean(b.loyalty.referralEnabled);
+    err = err || applyNum('loyalty', 'earnPer1000', 0, 100, 'نقاط كل 1000 دينار');
+    err = err || applyNum('loyalty', 'redeemValuePerPoint', 0, 1000, 'قيمة النقطة بالدينار');
+    err = err || applyNum('loyalty', 'minRedeemPoints', 0, 100000, 'الحد الأدنى لاستبدال النقاط', true);
+    err = err || applyNum('loyalty', 'maxDiscountPercent', 0, 90, 'أقصى خصم نقاط ٪');
+    err = err || applyNum('loyalty', 'referralRewardIqd', 0, 100000, 'مكافأة الدعوة بالدينار', true);
   }
   if (b.health) {
     err = err || applyNum('health', 'intervalMin', 0.05, 1440, 'فترة فحص الصحة (دقيقة)');
@@ -4340,7 +4859,8 @@ function broadcastNearby() {
 }
 
 function publicRide(r, viewer = { role: 'admin' }) {
-  const { triedDrivers, triedAt, offeredTo, pushStage, ...rest } = r;
+  const { triedDrivers, triedAt, offeredTo, pushStage, shareToken, shareExpiresAt, ...rest } = r;
+  rest.hasShareLink = Boolean(shareToken && shareExpiresAt && shareExpiresAt > Date.now());
   if (!(viewer.role === 'driver' && offeredTo === viewer.id)) {
     rest.offerExpiresAt = null; rest.offerTimeoutMs = null;
   }
@@ -4353,6 +4873,7 @@ function publicRide(r, viewer = { role: 'admin' }) {
     // هاتف الراكب لا يصل أي سائق قبل القبول، ولا يبقى بعد انتهاء المشوار
     rest.phone = null;
     rest.passengerPhone = null;
+    if (rest.passengerFor) rest.passengerFor = { name: rest.passengerFor.name, phone: null };
   } else {
     rest.passengerPhone = r.phone || null;
   }
@@ -4503,6 +5024,7 @@ function publicOrder(o, viewer = { role: 'admin' }) {
       // خصوصية: موقع الزبون الدقيق وهاتفه وعنوانه للمسند فقط وبعد قبوله، ويختفي بعد الإتمام/الإلغاء
       rest.deliveryLat = null; rest.deliveryLng = null;
       rest.phone = null; rest.note = '';
+      if (rest.passengerFor) rest.passengerFor = { name: rest.passengerFor.name, phone: null };
       rest.deliveryAddress = 'يظهر عنوان الزبون بعد قبول الطلب';
       rest.driverLastLocation = null;
       if (rest.driver && o.driverId !== viewer.id) rest.driver = null;
@@ -4662,6 +5184,7 @@ function setStatus(r, status) {
   if (status === 'completed') {
     completeRide(r);
     maybeDriverBonus(db.drivers.find((d) => d.id === r.driverId));
+    maybeReferralReward(r.passengerId);
   }
   saveDb(); pushRide(r); broadcastNearby();
   if (status === 'completed' || status === 'cancelled') { matchSearching(); matchReadyOrders(); }
@@ -4944,6 +5467,7 @@ function assignOrderToDriver(o, d) {
   return null;
 }
 function settleDeliveredOrder(o) {
+  setTimeout(() => maybeReferralReward(o.passengerId), 0).unref();
   const feeBase = o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee;
   o.commission = Math.round(feeBase * db.pricing.delivery.commission);
   o.driverEarning = feeBase - o.commission;
@@ -5298,6 +5822,15 @@ io.on('connection', (socket) => {
         fare.firstOrderDiscount = firstDiscount;
       }
     }
+    const passengerFor = cleanPassengerFor(p.passengerFor);
+    if (passengerFor && passengerFor.error) return reply({ ok: false, error: passengerFor.error });
+    const loyalty = loyaltyDiscount(passenger.id, fare.total, p.loyaltyPoints);
+    if (loyalty.error) return reply({ ok: false, error: loyalty.error });
+    if (loyalty.discount > 0) {
+      fare.total -= loyalty.discount;
+      fare.discount = (fare.discount || 0) + loyalty.discount;
+      fare.loyaltyDiscount = loyalty.discount;
+    }
     if (p.payment && !['cash', 'wallet', 'superqi'].includes(p.payment)) {
       return reply({ ok: false, error: 'طريقة الدفع هذه غير متاحة حالياً' });
     }
@@ -5311,11 +5844,13 @@ io.on('connection', (socket) => {
     const scheduledAt = p.scheduledAt ? new Date(p.scheduledAt).getTime() : null;
     const r = {
       id: id('r'), passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
+      passengerFor: passengerFor || null,
       driverId: null, driverName: null, driver: null,
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
-      discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
+      discount: firstDiscount + loyalty.discount, firstOrderDiscount: firstDiscount > 0,
+      loyaltyPoints: loyalty.points, loyaltyDiscount: loyalty.discount,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin,
       total: fare.total, fare, commission: 0,
       status: payment === 'superqi' ? 'awaiting_payment'
@@ -5326,6 +5861,7 @@ io.on('connection', (socket) => {
       createdAt: Date.now(), updatedAt: Date.now(),
     };
     db.rides.push(r);
+    recordLoyaltyRedeem(passenger.id, 'ride', r.id, loyalty.points, loyalty.discount);
     saveDb();
     if (payment === 'superqi') {
       try {

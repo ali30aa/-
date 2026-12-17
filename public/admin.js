@@ -10,12 +10,14 @@
     nearby: [], walletUser: null, section: 'overview', pricingDirty: false,
     entityCtx: null, entityMap: null, entityMarker: null, banCtx: null,
     report: null, opsDirty: false,
+    ratings: null, ratingsLoading: false, ratingsError: '', ratingsKindSig: '',
+    ratingDrafts: {}, ticketDrafts: {},
     selectedRestaurant: null, selectedStore: null, menuCache: {}, productsCache: {},
   };
   const TITLES = {
     overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
     passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'السوبر ماركت والمنتجات', merchants: 'حسابات التجار',
-    pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', reports: 'التقارير والتسويات', operations: 'التشغيل والنسخ والمراقبة', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
+    pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', reports: 'التقارير والتسويات', operations: 'التشغيل والنسخ والمراقبة', actions: 'سجل الإجراءات الإدارية', ratings: 'تقييمات الزبائن', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
   const pill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.statusLabel(status)}</span>`;
@@ -46,7 +48,8 @@
   function logout(callServer = true) {
     if (callServer && S.token) api('/api/auth/logout', { method: 'POST', token: S.token }).catch(() => {});
     session.clear('admin');
-    S.token = null; S.data = null;
+    S.token = null; S.data = null; S.ratings = null; S.ratingsError = '';
+    S.ratingDrafts = {}; S.ticketDrafts = {};
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     $('appView').classList.add('hidden');
     $('loginView').classList.remove('hidden');
@@ -74,6 +77,7 @@
       }
       S.data = data.overview || data;
       renderAll();
+      if (!S.ratings && !S.ratingsError) loadRatings();
     } catch (e) {
       if (e.status === 401 || e.status === 403) { toast('انتهت جلسة الإدارة، سجّل دخولك مجدداً'); logout(false); }
       else toast('تعذّر الاتصال الآن — جلستك محفوظة، أعد المحاولة بعد لحظات');
@@ -142,6 +146,7 @@
     if (S.section === 'reports') renderReports(); else renderSettlements();
     renderPayments();
     renderSms();
+    renderRatings();
     renderTickets();
   }
   function renderNavCounts() {
@@ -155,6 +160,7 @@
     set('navActiveOrders', (d.orders || []).filter((o) => T.ORDER_ACTIVE.includes(o.status)).length);
     set('navPendingDocs', pending);
     set('navOpenTickets', open);
+    set('navUnrepliedRatings', (S.ratings || []).filter((r) => !r.adminReply).length);
     set('navPendingMerchant', (d.orders || []).filter((o) => o.status === 'pending_merchant').length);
     set('navIncidents', (d.incidents || []).filter((x) => x.status === 'open').length);
     const openIncidents = (d.incidents || []).filter((x) => x.status === 'open');
@@ -521,25 +527,213 @@
     } catch (e) { toast(e.message); }
     finally { $('btnCreateCoupon').disabled = false; }
   }
+  /* ---------- تقييمات الزبائن ---------- */
+  const RATING_KIND_LABELS = {
+    driver: 'سائق', ride: 'مشوار', restaurant: 'مطعم', food: 'مطعم',
+    market: 'سوبر ماركت', store: 'متجر', merchant: 'تاجر',
+    order: 'طلب توصيل', delivery: 'توصيل',
+  };
+  const ratingKindLabel = (kind) => RATING_KIND_LABELS[kind] || kind || 'تقييم';
+  async function loadRatings(manual = false) {
+    if (!S.token || S.ratingsLoading) return;
+    S.ratingsLoading = true;
+    try {
+      const data = await api('/api/admin/ratings', { token: S.token });
+      S.ratings = Array.isArray(data.ratings) ? data.ratings : [];
+      S.ratingsError = '';
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) {
+        toast('انتهت جلسة الإدارة، سجّل دخولك مجدداً');
+        logout(false);
+        return;
+      }
+      S.ratingsError = e.message || 'تعذّر تحميل التقييمات الآن';
+      if (manual || S.section === 'ratings') toast(S.ratingsError);
+    } finally {
+      S.ratingsLoading = false;
+      renderRatings();
+      renderNavCounts();
+    }
+  }
+  function starsHtml(stars) {
+    const n = Math.max(0, Math.min(5, Math.round(Number(stars) || 0)));
+    return `<span class="adm-stars" role="img" aria-label="${fmtNum(n)} من ٥ نجوم">${
+      [1, 2, 3, 4, 5].map((i) => T.starIcon(i <= n, i <= n ? 'adm-star-on' : 'adm-star-off')).join('')
+    }<b class="num">${fmtNum(n)}/5</b></span>`;
+  }
+  function renderRatings() {
+    const listEl = $('ratingsList');
+    if (!listEl) return;
+    /* لا نعيد الرسم تحت يد الإدارة أثناء كتابة رد */
+    if (document.activeElement && listEl.contains(document.activeElement)
+      && document.activeElement.tagName === 'TEXTAREA') return;
+    listEl.querySelectorAll('[data-rating-reply]').forEach((el) => {
+      S.ratingDrafts[el.dataset.ratingReply] = el.value;
+    });
+    const all = S.ratings || [];
+    /* خيارات النوع من الأنواع الموجودة فعلاً في البيانات */
+    const kinds = [...new Set(all.map((r) => r.kind).filter(Boolean))];
+    const sig = kinds.join('|');
+    if (sig !== S.ratingsKindSig) {
+      S.ratingsKindSig = sig;
+      const sel = $('ratingsKindFilter');
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">كل الأنواع</option>' + kinds.map((k) =>
+        `<option value="${esc(k)}">${esc(ratingKindLabel(k))}</option>`).join('');
+      sel.value = kinds.includes(cur) ? cur : '';
+    }
+    const unreplied = all.filter((r) => !r.adminReply).length;
+    const low = all.filter((r) => (Number(r.stars) || 0) <= 2).length;
+    const avg = all.length
+      ? (all.reduce((s, r) => s + (Number(r.stars) || 0), 0) / all.length) : 0;
+    $('ratingsSummary').innerHTML = S.ratings ? `<div class="adm-summary">
+      <span class="badge">${icon('star')}الكل ${fmtNum(all.length)}</span>
+      <span class="badge badge-new">المتوسط ${avg.toLocaleString('ar-IQ-u-nu-latn', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+      <span class="badge ${unreplied ? 'badge-warn' : ''}">بلا رد ${fmtNum(unreplied)}</span>
+      <span class="badge ${low ? 'badge-danger' : ''}">منخفضة (نجمتان فأقل) ${fmtNum(low)}</span>
+    </div>` : '';
+    $('ratingsError').innerHTML = S.ratingsError && !S.ratings
+      ? `<div class="banner banner-danger">${icon('alert')}<div><b>تعذّر تحميل التقييمات</b>${esc(S.ratingsError)}
+          <br><button class="btn btn-outline btn-sm" type="button" id="btnRetryRatings">إعادة المحاولة</button></div></div>`
+      : '';
+    const retry = $('btnRetryRatings');
+    if (retry) retry.addEventListener('click', () => loadRatings(true));
+    if (!S.ratings) {
+      listEl.innerHTML = '';
+      $('ratingsEmpty').innerHTML = S.ratingsError ? ''
+        : T.emptyState('star', 'جارٍ تحميل التقييمات…', 'لحظة ونعرض تقييمات الزبائن الحقيقية.');
+      return;
+    }
+    const kindF = $('ratingsKindFilter').value;
+    const starsF = $('ratingsStarsFilter').value;
+    const replyF = $('ratingsReplyFilter').value;
+    const list = all.filter((r) => {
+      if (kindF && r.kind !== kindF) return false;
+      const n = Number(r.stars) || 0;
+      if (starsF === 'low' && n > 3) return false;
+      if (starsF && starsF !== 'low' && n !== Number(starsF)) return false;
+      if (replyF === 'unreplied' && r.adminReply) return false;
+      if (replyF === 'replied' && !r.adminReply) return false;
+      return true;
+    });
+    listEl.innerHTML = list.map((r) => {
+      const reasons = (Array.isArray(r.reasons) ? r.reasons : (r.reasons ? [r.reasons] : []))
+        .map((x) => (typeof x === 'string' ? x : (x.label || x.text || x.reason || '')))
+        .filter(Boolean);
+      const draft = S.ratingDrafts[r.id] ?? r.adminReply ?? '';
+      return `<div class="rating-card ${(Number(r.stars) || 0) <= 2 ? 'is-low' : ''}">
+        <div class="rating-head">
+          <span class="row-ic">${icon('star')}</span>
+          <span class="row-main">
+            <span class="row-title">${esc(r.passengerName || 'زبون')} ← ${esc(r.targetName || '—')}</span>
+            <br><span class="row-sub">${fmtDateTime(r.createdAt)}</span>
+          </span>
+          <span class="badge">${esc(ratingKindLabel(r.kind))}</span>
+          ${r.adminReply ? '<span class="badge">تم الرد</span>' : '<span class="badge badge-warn">بلا رد</span>'}
+          ${starsHtml(r.stars)}
+        </div>
+        ${reasons.length ? `<div class="reason-chips">${reasons.map((x) =>
+          `<span class="reason-chip">${esc(x)}</span>`).join('')}</div>` : ''}
+        ${r.comment ? `<p class="rating-comment">${esc(r.comment)}</p>`
+          : '<p class="rating-comment muted">بلا تعليق مكتوب.</p>'}
+        ${r.adminReply ? `<div class="adm-admin-reply"><b>رد الإدارة الظاهر للزبون</b>
+          ${esc(r.adminReply)}${r.adminReplyAt ? `<span class="row-sub">${fmtDateTime(r.adminReplyAt)}</span>` : ''}</div>` : ''}
+        <div class="adm-reply-row">
+          <textarea class="input" rows="2" maxlength="1000" data-rating-reply="${esc(r.id)}"
+            placeholder="اكتب رد الإدارة — سيظهر للزبون صاحب التقييم…" aria-label="رد الإدارة على التقييم">${esc(draft)}</textarea>
+          <button class="btn btn-primary btn-sm adm-reply-btn" type="button" data-rating-send="${esc(r.id)}">
+            ${icon('check')}${r.adminReply ? 'تحديث الرد' : 'إرسال الرد للزبون'}</button>
+        </div>
+      </div>`;
+    }).join('');
+    $('ratingsEmpty').innerHTML = list.length ? ''
+      : all.length
+        ? T.emptyState('search', 'لا تقييمات مطابقة', 'غيّر تصفية النجوم أو النوع أو الرد.')
+        : T.emptyState('star', 'لا تقييمات بعد', 'تقييمات الزبائن بعد المشاوير والطلبات ستظهر هنا فور وصولها.');
+    listEl.querySelectorAll('[data-rating-send]').forEach((el) => {
+      el.addEventListener('click', () => sendRatingReply(el));
+    });
+  }
+  async function sendRatingReply(btn) {
+    const id = btn.dataset.ratingSend;
+    const box = $('ratingsList').querySelector(`[data-rating-reply="${CSS.escape(id)}"]`);
+    const reply = (box ? box.value : '').trim();
+    if (!reply) { toast('اكتب الرد أولاً — سيظهر للزبون كما هو'); if (box) box.focus(); return; }
+    btn.disabled = true;
+    try {
+      await api(`/api/admin/ratings/${encodeURIComponent(id)}/reply`, {
+        method: 'POST', body: { reply }, token: S.token,
+      });
+      delete S.ratingDrafts[id];
+      if (box) box.blur();
+      toast('أُرسل الرد وسيظهر للزبون صاحب التقييم');
+      await loadRatings(true);
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; }
+  }
+
+  /* ---------- تذاكر الدعم: خيط محادثة ---------- */
+  function ticketMessages(t) {
+    if (Array.isArray(t.messages) && t.messages.length) {
+      return [...t.messages].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+    }
+    const msgs = [];
+    if (t.message) msgs.push({ from: 'passenger', text: t.message, at: t.createdAt });
+    const reply = t.adminReply || t.reply;
+    if (reply) msgs.push({ from: 'admin', text: reply, at: t.adminReplyAt || t.repliedAt });
+    return msgs;
+  }
   function renderTickets() {
     if (!S.data) return;
-    const list = S.data.tickets || [];
-    $('ticketsList').innerHTML = list.map((t) => `
-      <div class="list-row" style="cursor:default;align-items:flex-start">
-        <span class="row-ic">${icon('headset')}</span>
-        <span class="row-main">
-          <span class="row-title">${esc(t.name || 'راكب')}${t.phone ? ` <span class="muted num small">${esc(t.phone)}</span>` : ''}</span>
-          <br><span style="white-space:normal">${esc(t.message)}</span>
-          <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span>
-        </span>
-        <span class="row-end">${pill(t.status)}<br>
-          <button class="mini-act" type="button" data-ticket="${esc(t.id)}" data-status="${t.status === 'open' ? 'closed' : 'open'}" style="margin-top:8px">
+    const listEl = $('ticketsList');
+    if (document.activeElement && listEl.contains(document.activeElement)
+      && document.activeElement.tagName === 'TEXTAREA') return;
+    listEl.querySelectorAll('[data-ticket-reply]').forEach((el) => {
+      S.ticketDrafts[el.dataset.ticketReply] = el.value;
+    });
+    const f = $('ticketsFilter') ? $('ticketsFilter').value : '';
+    const lastAt = (t) => {
+      const msgs = ticketMessages(t);
+      return Date.parse(msgs.length ? msgs[msgs.length - 1].at : t.createdAt) || 0;
+    };
+    const all = [...(S.data.tickets || [])].sort((a, b) =>
+      ((a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1)) || (lastAt(b) - lastAt(a)));
+    const list = all.filter((t) => !f || t.status === f);
+    listEl.innerHTML = list.map((t) => {
+      const msgs = ticketMessages(t);
+      return `<div class="ticket-card">
+        <div class="rating-head">
+          <span class="row-ic">${icon('headset')}</span>
+          <span class="row-main">
+            <span class="row-title">${esc(t.name || 'راكب')}${t.phone ? ` <span class="muted num small">${esc(t.phone)}</span>` : ''}</span>
+            ${(t.subject || t.category) ? `<br><span class="row-sub">${esc(t.subject || t.category)}</span>` : ''}
+            <br><span class="row-sub">فُتحت ${fmtDateTime(t.createdAt)} • ${fmtNum(msgs.length)} ${msgs.length === 1 ? 'رسالة' : 'رسائل'}</span>
+          </span>
+          ${pill(t.status)}
+          <button class="mini-act" type="button" data-ticket="${esc(t.id)}" data-status="${t.status === 'open' ? 'closed' : 'open'}">
             ${icon(t.status === 'open' ? 'check' : 'refresh')}${t.status === 'open' ? 'إغلاق التذكرة' : 'إعادة فتح'}</button>
-        </span>
-      </div>`).join('');
+        </div>
+        <div class="ticket-thread">${msgs.length ? msgs.map((m) => `
+          <div class="msg ${m.from === 'admin' ? 'me' : 'them'}">
+            <span class="msg-from">${m.from === 'admin' ? 'إدارة وصلني' : esc(t.name || 'الزبون')}</span>
+            ${esc(m.text || '')}
+            ${m.at ? `<span class="msg-time">${fmtDateTime(m.at)}</span>` : ''}
+          </div>`).join('')
+          : '<p class="muted small">لا رسائل في هذه التذكرة بعد.</p>'}
+        </div>
+        <div class="adm-reply-row">
+          <textarea class="input" rows="2" maxlength="1000" data-ticket-reply="${esc(t.id)}"
+            placeholder="اكتب ردك للزبون داخل هذه المحادثة…" aria-label="رد الإدارة على التذكرة">${esc(S.ticketDrafts[t.id] || '')}</textarea>
+          <button class="btn btn-primary btn-sm adm-reply-btn" type="button" data-ticket-send="${esc(t.id)}">
+            ${icon('check')}إرسال الرد</button>
+        </div>
+      </div>`;
+    }).join('');
     $('ticketsEmpty').innerHTML = list.length ? ''
-      : T.emptyState('headset', 'لا تذاكر دعم', 'رسائل الركاب إلى الدعم ستظهر هنا فور وصولها.');
-    $('ticketsList').querySelectorAll('[data-ticket]').forEach((el) => {
+      : all.length
+        ? T.emptyState('search', 'لا تذاكر مطابقة', 'غيّر تصفية الحالة لعرض بقية التذاكر.')
+        : T.emptyState('headset', 'لا تذاكر دعم', 'رسائل الركاب إلى الدعم ستظهر هنا فور وصولها.');
+    listEl.querySelectorAll('[data-ticket]').forEach((el) => {
       el.addEventListener('click', async () => {
         try {
           await api('/api/admin/ticket', {
@@ -550,6 +744,34 @@
         } catch (e) { toast(e.message); }
       });
     });
+    listEl.querySelectorAll('[data-ticket-send]').forEach((el) => {
+      el.addEventListener('click', () => sendTicketReply(el));
+    });
+    listEl.querySelectorAll('[data-ticket-reply]').forEach((el) => {
+      el.addEventListener('keydown', (ev) => {
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+          const btn = listEl.querySelector(`[data-ticket-send="${CSS.escape(el.dataset.ticketReply)}"]`);
+          if (btn) sendTicketReply(btn);
+        }
+      });
+    });
+  }
+  async function sendTicketReply(btn) {
+    const ticketId = btn.dataset.ticketSend;
+    const box = $('ticketsList').querySelector(`[data-ticket-reply="${CSS.escape(ticketId)}"]`);
+    const reply = (box ? box.value : '').trim();
+    if (!reply) { toast('اكتب الرد أولاً'); if (box) box.focus(); return; }
+    btn.disabled = true;
+    try {
+      await api('/api/admin/ticket', {
+        method: 'POST', body: { ticketId, reply }, token: S.token,
+      });
+      delete S.ticketDrafts[ticketId];
+      if (box) { box.value = ''; box.blur(); }
+      toast('أُضيف ردك إلى محادثة الدعم وسيصل الزبون');
+      await loadOverview();
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; }
   }
 
   /* ---------- محفظة وتصدير ---------- */
@@ -1710,7 +1932,16 @@
       setVal('bonusRides', bonus.ridesRequired);
       setVal('bonusAmount', bonus.amount);
       setVal('bonusMaxDrivers', bonus.maxDrivers);
+      const loyalty = ops.loyalty || {};
+      setVal('loyaltyEnabled', String(Boolean(loyalty.enabled)));
+      setVal('loyaltyEarnPer1000', loyalty.earnPer1000);
+      setVal('loyaltyRedeemValue', loyalty.redeemValuePerPoint);
+      setVal('loyaltyMinRedeem', loyalty.minRedeemPoints);
+      setVal('loyaltyMaxDiscount', loyalty.maxDiscountPercent);
+      setVal('referralEnabled', String(Boolean(loyalty.referralEnabled)));
+      setVal('referralReward', loyalty.referralRewardIqd);
     }
+    renderLoyaltySummary();
     const rewards = d.marketingRewards || [];
     $('rewardsList').innerHTML = rewards.map((x) => `
       <div class="list-row" style="cursor:default">
@@ -1721,6 +1952,25 @@
       </div>`).join('');
     $('rewardsEmpty').innerHTML = rewards.length ? ''
       : T.emptyState('star', 'لا مكافآت مدفوعة بعد', 'مكافآت السائقين الأوائل ستُسجَّل هنا عند استحقاقها.');
+  }
+  function renderLoyaltySummary() {
+    const el = $('loyaltySummary');
+    if (!el) return;
+    const earn = Number($('loyaltyEarnPer1000').value) || 0;
+    const value = Number($('loyaltyRedeemValue').value) || 0;
+    const min = Number($('loyaltyMinRedeem').value) || 0;
+    const maxPct = Number($('loyaltyMaxDiscount').value) || 0;
+    const reward = Number($('referralReward').value) || 0;
+    const parts = [];
+    parts.push($('loyaltyEnabled').value === 'true'
+      ? `الولاء مفعّل: كل ١٠٠٠ د.ع تمنح ${fmtNum(earn)} نقطة، والنقطة تساوي ${fmt(value)} عند الاستبدال`
+        + `${min ? `، ولا استبدال قبل ${fmtNum(min)} نقطة` : ''}`
+        + `${maxPct ? `، وبحد أقصى ${fmtNum(maxPct)}٪ من قيمة الطلب` : ''}.`
+      : 'نقاط الولاء موقوفة حالياً ولا تظهر للزبائن.');
+    parts.push($('referralEnabled').value === 'true'
+      ? `دعوة صديق مفعّلة بمكافأة ${fmt(reward)}.`
+      : 'دعوة صديق موقوفة حالياً.');
+    el.textContent = parts.join(' ');
   }
   async function saveOpsSettings(body, successMsg) {
     try {
@@ -1747,6 +1997,7 @@
     }
     if (name === 'overview' && S.map) setTimeout(() => { S.map.invalidateSize(); renderMap(); }, 80);
     if (name === 'reports') loadReport();
+    if (name === 'ratings') loadRatings(true);
   }
 
   /* ---------- إضافة اللوحة إلى الشاشة الرئيسية (آيفون أولاً) ---------- */
@@ -1802,7 +2053,11 @@
     document.querySelectorAll('#adminNav [data-section]').forEach((el) => {
       el.addEventListener('click', () => switchSection(el.dataset.section));
     });
-    $('btnRefresh').addEventListener('click', loadOverview);
+    $('btnRefresh').addEventListener('click', () => { loadOverview(); loadRatings(true); });
+    $('btnRefreshRatings').addEventListener('click', () => loadRatings(true));
+    ['ratingsKindFilter', 'ratingsStarsFilter', 'ratingsReplyFilter']
+      .forEach((idv) => $(idv).addEventListener('change', renderRatings));
+    $('ticketsFilter').addEventListener('change', renderTickets);
     $('btnExportCsv').addEventListener('click', exportCsv);
     $('ridesSearch').addEventListener('input', renderRides);
     $('ridesFilter').addEventListener('change', renderRides);
@@ -1984,6 +2239,33 @@
         amount: Number($('bonusAmount').value) || 0,
         maxDrivers: Number($('bonusMaxDrivers').value) || 0,
       } } }, 'حُفظت مكافأة السائقين الأوائل');
+    });
+    $('loyaltyForm').addEventListener('input', renderLoyaltySummary);
+    $('loyaltyForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const loyalty = {
+        enabled: $('loyaltyEnabled').value === 'true',
+        earnPer1000: Number($('loyaltyEarnPer1000').value) || 0,
+        redeemValuePerPoint: Number($('loyaltyRedeemValue').value) || 0,
+        minRedeemPoints: Math.max(0, Math.round(Number($('loyaltyMinRedeem').value) || 0)),
+        maxDiscountPercent: Number($('loyaltyMaxDiscount').value) || 0,
+        referralEnabled: $('referralEnabled').value === 'true',
+        referralRewardIqd: Math.max(0, Math.round(Number($('referralReward').value) || 0)),
+      };
+      if (loyalty.earnPer1000 < 0 || loyalty.redeemValuePerPoint < 0
+        || loyalty.maxDiscountPercent < 0 || loyalty.maxDiscountPercent > 90) {
+        toast('راجع القيم: لا أرقام سالبة، وأقصى خصم بالنقاط بين ٠ و٩٠٪');
+        return;
+      }
+      if (loyalty.enabled && (!(loyalty.earnPer1000 > 0) || !(loyalty.redeemValuePerPoint > 0))) {
+        toast('لتفعيل الولاء أدخل نقاطاً لكل ١٠٠٠ د.ع وقيمة موجبة للنقطة');
+        return;
+      }
+      if (loyalty.referralEnabled && !(loyalty.referralRewardIqd > 0)) {
+        toast('لتفعيل دعوة صديق أدخل مبلغ مكافأة موجباً');
+        return;
+      }
+      saveOpsSettings({ loyalty }, 'حُفظت إعدادات نقاط الولاء ودعوة صديق');
     });
   }
   function init() {

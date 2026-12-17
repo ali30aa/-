@@ -19,6 +19,10 @@
     order: null, activeOrder: null, orderDriverLoc: null, orderChatUnread: 0, orderDismissedId: null, chatCtx: 'ride', sessionExpiresAt: null, superQiEnabled: false,
     otpRequired: false, otpChannel: 'sms', configLoaded: false, configError: false,
     sourcesLoaded: false, pendingCoupon: null,
+    plus: null, plusError: null, favTarget: 'to',
+    rideLoyaltyPoints: 0, orderLoyaltyPoints: 0,
+    rateReasons: new Set(), orderRate: { stars: 0, reasons: new Set() },
+    cartChanges: [], shareInfo: null, surgeAck: '', supportPoll: null, a11y: null,
   };
 
   const voiceCall = T.createVoiceCall({ getSocket: () => S.socket });
@@ -59,6 +63,8 @@
     renderHomeCart();
     renderWelcomeOffer();
     renderOffers();
+    renderHomePlus();
+    renderPushGuide();
     refreshWelcomeState();
     if (typeof closeHomeSearch === 'function') closeHomeSearch(true);
   }
@@ -382,6 +388,9 @@
     loadRecent();
     loadConfig();
     loadActiveOrder();
+    loadCustomerPlus();
+    renderPushGuide();
+    renderHomeCart();
     locateMe(false).then(async (p) => {
       if (!S.from) {
         const name = await T.reverseName(p.lat, p.lng);
@@ -542,6 +551,10 @@
     S.coupon = null; S.pendingCoupon = null; S.recent = []; S.favorites = [];
     S.deliveryPlace = null; S.nearby = []; S.driverLoc = null; S.orderDriverLoc = null;
     S.chatUnread = 0; S.orderChatUnread = 0; S.orderDismissedId = null;
+    S.plus = null; S.plusError = null; S.shareInfo = null; S.cartChanges = [];
+    S.rideLoyaltyPoints = 0; S.orderLoyaltyPoints = 0;
+    try { localStorage.removeItem('wassalni-cart-v1'); } catch {}
+    clearInterval(S.supportPoll);
     S.flags = { scheduled: false, intercity: false };
     ['activeRideSlot', 'activeOrderSlot', 'homeCartSlot', 'offersList',
       'recentList', 'searchRecentList', 'favChips', 'searchFavList',
@@ -790,6 +803,7 @@
     pickResolved = null;
     $('btnPickConfirm').disabled = true;
     $('pickAddr').textContent = 'جارٍ تحديد العنوان…';
+    renderPickFavRow();
     updatePickAddr(true);
   }
   function stopPicking() {
@@ -826,16 +840,24 @@
 
   /* ---------- المفضلة والسابق ---------- */
   function renderFavorites() {
-    const favs = S.favorites || [];
+    const favs = (S.favorites || []).map(normalizeFav);
+    S.favorites = favs;
     $('favSection').classList.toggle('hidden', !favs.length);
     $('searchFavSection').classList.toggle('hidden', !favs.length);
     $('favChips').innerHTML = favs.map((f, i) =>
-      `<button class="chip" type="button" data-fav="${i}">${icon(f.label === 'البيت' ? 'home' : f.label === 'العمل' ? 'briefcase' : 'heart')}<span>${esc(f.label || f.name)}</span></button>`).join('');
-    $('searchFavList').innerHTML = favs.map((f) => placeRow({ name: f.label ? `${f.label} — ${f.name}` : f.name, lat: f.lat, lng: f.lng }, 'heart')).join('');
+      `<button class="chip" type="button" data-fav="${i}">${icon(FAV_KINDS[favKind(f)].icon)}<span>${esc(favTitle(f))}</span></button>`).join('');
+    $('searchFavList').innerHTML = favs.map((f) => placeRow(
+      { name: `${favTitle(f)} — ${f.name}`, lat: f.lat, lng: f.lng }, FAV_KINDS[favKind(f)].icon)).join('');
     $('favChips').querySelectorAll('[data-fav]').forEach((el) => {
       el.addEventListener('click', () => { const f = favs[Number(el.dataset.fav)]; setTo({ name: f.name, lat: f.lat, lng: f.lng }); goOptions(); });
     });
-    bindPlaceRows($('searchFavList'), (p) => { setTo(p); goOptions(); });
+    bindPlaceRows($('searchFavList'), (place) => {
+      const f = favs.find((x) => x.lat === place.lat && x.lng === place.lng);
+      setTo(f ? { name: f.name, lat: f.lat, lng: f.lng } : place);
+      goOptions();
+    });
+    renderSearchQuickFav();
+    renderCheckoutFavChips();
   }
   async function loadRecent() {
     try {
@@ -922,6 +944,26 @@
     }
     renderQuotes();
   }
+  function renderSurgeBanner(q) {
+    const box = $('surgeBanner');
+    if (!box) return;
+    if (!q) { box.innerHTML = ''; return; }
+    const surge = Number(q.surge || 1);
+    const surgeAmount = q.surgeAmount ?? (q.breakdown && q.breakdown.surgeAmount) ?? 0;
+    const dur = q.durationMin ?? (S.routeInfo && S.routeInfo.durationMin);
+    const dist = q.distanceKm ?? (S.routeInfo && S.routeInfo.distanceKm);
+    if (surge > 1 || surgeAmount > 0) {
+      box.innerHTML = `<div class="banner banner-warn surge-banner">${icon('alert')}<div>
+        <b>تنبيه ذروة: الأسعار أعلى الآن (×${surge.toLocaleString('ar-IQ-u-nu-latn')})</b>
+        <span>تشمل أجرتك زيادة ذروة قدرها ${fmt(surgeAmount)} بسبب كثرة الطلب الآن. مدة المشوار المتوقعة نحو ${fmtNum(dur)} دقيقة لمسافة ${fmtKm(dist)}، والسعر المعروض ثابت وشامل الزيادة — يمكنك الطلب الآن أو الانتظار حتى تخف الذروة.</span>
+      </div></div>`;
+    } else {
+      box.innerHTML = `<div class="banner banner-info surge-banner">${icon('clock')}<div>
+        <b>مدة المشوار المتوقعة نحو ${fmtNum(dur)} دقيقة</b>
+        <span>لمسافة ${fmtKm(dist)}، ولا توجد زيادة ذروة على هذا السعر الآن.</span>
+      </div></div>`;
+    }
+  }
   function renderQuotes() {
     document.querySelectorAll('#catList .cat-card').forEach((el) => {
       const c = el.dataset.cat;
@@ -930,7 +972,11 @@
       el.querySelector('.amount').textContent = q ? fmt(q.total) : '—';
     });
     const q = S.quotes[S.category];
-    $('confirmPrice').textContent = q ? fmt(q.total) : '—';
+    const loyaltyPts = q ? validLoyaltyPoints('ride', q.total) : 0;
+    const loyaltyOff = loyaltyDiscount(loyaltyPts);
+    $('confirmPrice').textContent = q ? fmt(Math.max(0, q.total - loyaltyOff)) : '—';
+    renderSurgeBanner(q);
+    renderRideLoyalty();
     $('btnConfirmRide').textContent = S.flags.scheduled ? 'جدولة الرحلة' : 'اطلب الآن';
     const box = $('fareBreakdown');
     if (!q) { box.classList.add('hidden'); return; }
@@ -941,13 +987,14 @@
       ['أجرة الانطلاق', fmt(b.base)],
       b.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(b.distanceFare)] : null,
       b.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(b.timeFare)] : null,
-      b.surgeAmount ? [`زيادة وقت الذروة (×${Number(q.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})`, fmt(b.surgeAmount)] : null,
+      (q.surgeAmount ?? b.surgeAmount) ? [`زيادة وقت الذروة (×${Number(q.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})`, fmt(q.surgeAmount ?? b.surgeAmount)] : null,
       b.minAdjustment ? ['إكمال الحد الأدنى للأجرة', fmt(b.minAdjustment)] : null,
       b.discount ? [`خصم الكوبون ${S.coupon ? '(' + esc(S.coupon.code) + ')' : ''}`, '<span class="disc">−' + fmt(b.discount) + '</span>'] : null,
+      loyaltyPts ? [`خصم نقاط الولاء (${fmtNum(loyaltyPts)} نقطة)`, '<span class="disc">−' + fmt(loyaltyOff) + '</span>'] : null,
       b.roundingAdjustment ? ['تقريب الأجرة', (b.roundingAdjustment > 0 ? '+' : '−') + fmt(Math.abs(b.roundingAdjustment))] : null,
     ].filter(Boolean);
     box.innerHTML = lines.map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
-      + `<div class="fare-line total"><span>المجموع الثابت</span><b>${fmt(q.total)}</b></div>`
+      + `<div class="fare-line total"><span>المجموع الثابت</span><b>${fmt(Math.max(0, q.total - loyaltyOff))}</b></div>`
       + '<p class="small muted" style="margin-top:7px">هذا هو السعر النهائي قبل التأكيد — لا مفاجآت عند الوصول.</p>';
     updatePayState();
   }
@@ -963,7 +1010,8 @@
       + (S.user && S.user.walletReserved
         ? ` (محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير جارية)` : '');
     const q = S.quotes[S.category];
-    const insufficient = S.payment === 'wallet' && q && balance < q.total;
+    const payable = q ? Math.max(0, q.total - loyaltyDiscount(validLoyaltyPoints('ride', q.total))) : 0;
+    const insufficient = S.payment === 'wallet' && q && balance < payable;
     $('btnConfirmRide').disabled = !q || insufficient;
     if (insufficient) toast('رصيد المحفظة المتاح لا يكفي لهذه الرحلة — اختر الدفع نقداً');
   }
@@ -1009,6 +1057,17 @@
       scheduledAt = new Date(v).getTime();
       if (scheduledAt < Date.now() + 10 * 60000) { toast('اختر موعداً بعد ١٠ دقائق على الأقل من الآن'); return; }
     }
+    const passengerFor = getPassengerFor('ride');
+    if (passengerFor === undefined) return;
+    const quoteNow = S.quotes[S.category];
+    if (quoteNow && (Number(quoteNow.surge || 1) > 1 || (quoteNow.surgeAmount ?? 0) > 0)) {
+      const sig = [S.from && S.from.name, S.to && S.to.name, S.category, quoteNow.total].join('|');
+      if (S.surgeAck !== sig) {
+        const okSurge = confirm(`تنبيه ذروة: أجرتك تشمل زيادة ذروة قدرها ${fmt(quoteNow.surgeAmount ?? (quoteNow.breakdown && quoteNow.breakdown.surgeAmount) ?? 0)} (×${Number(quoteNow.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})، ومدة المشوار المتوقعة نحو ${fmtNum(quoteNow.durationMin ?? S.routeInfo.durationMin)} دقيقة. المجموع الثابت ${fmt(quoteNow.total)}. هل تطلب الآن؟`);
+        if (!okSurge) return;
+        S.surgeAck = sig;
+      }
+    }
     const btn = $('btnConfirmRide');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> جارٍ إرسال الطلب…';
@@ -1018,6 +1077,8 @@
       distanceKm: S.routeInfo.distanceKm, durationMin: S.routeInfo.durationMin,
       intercity: S.flags.intercity || S.routeInfo.distanceKm > 60,
       scheduledAt,
+      passengerFor,
+      loyaltyPoints: quoteNow ? validLoyaltyPoints('ride', quoteNow.total) : 0,
     };
     let settled = false;
     const timer = setTimeout(() => {
@@ -1128,6 +1189,9 @@
         if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
         else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
         $('trackRoute').innerHTML = rideSummaryHtml(ride, false);
+        $('trackPassengerNote').innerHTML = passengerNoteHtml(ride.passengerFor, 'ride');
+        if (S.shareInfo && S.shareInfo.rideId !== ride.id) S.shareInfo = null;
+        renderShareBox();
         $('btnCancelRide').classList.toggle('hidden', ride.status === 'in_progress');
         renderSteps(ride.status);
         if (prevStatus !== ride.status) {
@@ -1163,9 +1227,14 @@
           ['الفئة', T.CATEGORIES[ride.category]?.name || ride.category],
           ['المسافة', fmtKm(ride.distanceKm)],
           f.discount ? ['خصم الكوبون', '<span class="disc">−' + fmt(f.discount) + '</span>'] : null,
+          (ride.loyaltyDiscount || f.loyaltyDiscount) ? ['خصم نقاط الولاء', '<span class="disc">−' + fmt(ride.loyaltyDiscount || f.loyaltyDiscount) + '</span>'] : null,
+          ride.loyaltyPointsEarned ? ['نقاط ولاء كسبتها', fmtNum(ride.loyaltyPointsEarned) + ' نقطة'] : null,
+          ride.passengerFor && ride.passengerFor.name ? ['الراكب', esc(ride.passengerFor.name)] : null,
           ['الدفع', T.paymentLabel(ride.payment)],
         ].filter(Boolean).map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('');
-        S.rating = 0; renderRateStars();
+        S.rating = 0; S.rateReasons = new Set(); renderRateStars(); renderRateReasons();
+        $('rateReplySlot').innerHTML = '';
+        loadCustomerPlus(true);
         $('rateComment').value = '';
         showStage('stageDone');
         refreshMe(); loadRecent();
@@ -1190,6 +1259,9 @@
   }
   function resetToHome() {
     S.ride = null; S.chatUnread = 0; renderChatBadge();
+    S.shareInfo = null; renderShareBox();
+    $('btnSkipRate').textContent = 'تخطي';
+    $('btnSubmitRate').classList.remove('hidden');
     renderActiveRideBanner();
     clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
     showHome();
@@ -1201,7 +1273,7 @@
     $('rateStars').innerHTML = [1, 2, 3, 4, 5].map((n) =>
       `<button type="button" data-star="${n}" class="${n <= S.rating ? 'on' : ''}" aria-label="${n} نجوم">${starIcon(n <= S.rating)}</button>`).join('');
     $('rateStars').querySelectorAll('[data-star]').forEach((el) => {
-      el.addEventListener('click', () => { S.rating = Number(el.dataset.star); renderRateStars(); });
+      el.addEventListener('click', () => { S.rating = Number(el.dataset.star); renderRateStars(); renderRateReasons(); });
     });
   }
 
@@ -1253,14 +1325,23 @@
   /* ---------- مشاركة وطوارئ ---------- */
   async function shareRide() {
     if (!S.ride) return;
-    const r = S.ride; const d = r.driver || {};
-    const loc = S.driverLoc || r.to;
-    const text = `أنا في رحلة مع وصلني من ${r.from.name} إلى ${r.to.name}.`
-      + (d.name ? ` السائق: ${d.name}${d.car ? ' — ' + d.car : ''}${d.plate ? ' — لوحة ' + d.plate : ''}.` : '')
-      + ` الحالة: ${T.statusLabel(r.status)}. الموقع: https://www.google.com/maps?q=${loc.lat},${loc.lng}`;
-    const res = await T.shareText('رحلتي — وصلني', text);
-    if (res === 'copied') toast('نُسخت تفاصيل الرحلة، الصقها لمن تريد');
-    if (res === 'failed') toast('تعذّرت المشاركة على هذا الجهاز');
+    const btn = $('btnShareRide');
+    btn.disabled = true;
+    try {
+      const data = await api(`/api/rides/${encodeURIComponent(S.ride.id)}/share`,
+        { method: 'POST', token: S.token });
+      if (!data.url) throw new Error('تعذّر إنشاء رابط التتبع الحي الآن');
+      S.shareInfo = { rideId: S.ride.id, url: data.url, expiresAt: data.expiresAt || null };
+      renderShareBox();
+      $('shareLiveBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const res = await T.shareText('تتبع مشواري — وصلني',
+        `تابع مشواري لحظة بلحظة من هذا الرابط: ${data.url}`);
+      if (res === 'copied') toast('نُسخ رابط التتبع الحي، الصقه لمن تريد');
+      else if (res === 'shared') toast('شُورك رابط التتبع الحي');
+    } catch (e) {
+      toast(e.message + ' — يمكنك مشاركة تفاصيل المشوار نصياً بدلاً من ذلك', 6000);
+      shareRideText();
+    } finally { btn.disabled = false; }
   }
   async function sosShare() {
     try {
@@ -1486,15 +1567,21 @@
     },
   };
   async function saveFavorites(next) {
+    const clean = (next || []).map(normalizeFav)
+      .filter((f) => f.name && typeof f.lat === 'number' && typeof f.lng === 'number')
+      .slice(0, 20);
+    if ((next || []).length > 20) toast('الحد الأقصى 20 مكاناً محفوظاً', 5200);
     try {
-      const data = await api('/api/me/favorites', { method: 'PUT', body: { favorites: next }, token: S.token });
-      S.favorites = data.favorites || (data.user && data.user.favorites) || next;
+      const data = await api('/api/me/favorites', { method: 'PUT', body: { favorites: clean }, token: S.token });
+      S.favorites = (data.favorites || (data.user && data.user.favorites) || clean).map(normalizeFav);
+      if (S.plus) S.plus.favorites = S.favorites;
     } catch (e) {
-      toast(e.message);
-      return;
+      toast(e.message, 5200);
+      return false;
     }
     if (S.user) { S.user.favorites = S.favorites; saveSession(); }
     renderFavorites();
+    return true;
   }
 
   /* ---------- الخدمات: تكسي / مطاعم / سوبر ماركت / بين المحافظات ---------- */
@@ -1769,14 +1856,9 @@
       const items = entity.menu || entity.products || [];
       S.cart.source = { ...entity, items, type };
       S.cart.sourceName = entity.name || S.cart.sourceName;
-      let becameUnavailable = false;
-      for (const line of S.cart.items.values()) {
-        const fresh = items.find((i) => i.id === line.item.id);
-        line.unavailable = !fresh || !itemAvailable(fresh);
-        if (fresh) line.item.price = fresh.price;
-        if (line.unavailable) becameUnavailable = true;
-      }
-      if (becameUnavailable && currentStage === 'stageCheckout') {
+      checkCartAgainstItems(items);
+      persistCart();
+      if ([...S.cart.items.values()].some((l) => l.unavailable) && currentStage === 'stageCheckout') {
         toast('صنف في سلتك أصبح غير متوفر — احذفه للمتابعة', 5200);
       }
       if (currentStage === 'stageCheckout') renderCheckout();
@@ -1794,14 +1876,9 @@
       S.source = { ...entity, items, type };
       if (S.cart && S.cart.sourceId === S.source.id) {
         S.cart.source = S.source;
-        let becameUnavailable = false;
-        for (const line of S.cart.items.values()) {
-          const fresh = items.find((i) => i.id === line.item.id);
-          line.unavailable = !fresh || !itemAvailable(fresh);
-          if (fresh) line.item.price = fresh.price;
-          if (line.unavailable) becameUnavailable = true;
-        }
-        if (becameUnavailable && currentStage === 'stageCheckout') {
+        checkCartAgainstItems(items);
+        persistCart();
+        if ([...S.cart.items.values()].some((l) => l.unavailable) && currentStage === 'stageCheckout') {
           toast('صنف في سلتك أصبح غير متوفر — احذفه للمتابعة', 5200);
         }
       }
@@ -1833,6 +1910,11 @@
       const entity = data.restaurant || data.store || data;
       const items = entity.menu || entity.products || data.menu || data.products || [];
       S.source = { ...entity, items, type };
+      if (S.cart && S.cart.sourceId === S.source.id) {
+        S.cart.source = S.source;
+        checkCartAgainstItems(items);
+        persistCart();
+      }
       renderSource();
       if (opts.addItemId) {
         const item = items.find((i) => i.id === opts.addItemId);
@@ -1991,6 +2073,7 @@
       });
     }
     if (!cartCount()) S.cart = null;
+    persistCart();
     if (currentStage === 'stageSource') renderSourceItems();
     renderCartBar();
     renderSourcesCartBtn();
@@ -2049,6 +2132,9 @@
       return;
     }
     const src = cart.source;
+    ensurePassengerSlot('order');
+    renderCartChangeNote();
+    renderCheckoutFavChips();
     $('checkoutSub').textContent = `من ${cart.sourceName || ''} • ${T.orderTypeLabel(cart.type)}`;
     $('cartLines').innerHTML = [...cart.items.values()].map((l) => `
       <div class="cart-line ${l.unavailable ? 'unavailable-line' : ''}">
@@ -2072,12 +2158,13 @@
     $('cartLines').querySelectorAll('[data-note]').forEach((el) =>
       el.addEventListener('input', () => {
         const line = S.cart && S.cart.items.get(el.dataset.note);
-        if (line) line.note = el.value;
+        if (line) { line.note = el.value; persistCart(); }
       }));
     $('cartLines').querySelectorAll('[data-cremove]').forEach((el) =>
       el.addEventListener('click', () => {
         if (S.cart) S.cart.items.delete(el.dataset.cremove);
         if (!cartCount()) S.cart = null;
+        persistCart();
         renderCheckout(); renderCartBar(); renderSourcesCartBtn();
       }));
     $('cartLines').querySelectorAll('[data-cinc],[data-cdec]').forEach((el) =>
@@ -2104,7 +2191,15 @@
     const subtotal = cartSubtotal();
     const { fee, estimated, included } = deliveryFeeEstimate();
     const hasUnavailable = [...cart.items.values()].some((l) => l.unavailable);
-    const total = fee != null ? subtotal + fee : null;
+    const grossTotal = fee != null ? subtotal + fee : null;
+    const orderLoyaltyPts = grossTotal != null ? validLoyaltyPoints('order', grossTotal) : 0;
+    const orderLoyaltyOff = loyaltyDiscount(orderLoyaltyPts);
+    const total = grossTotal != null ? Math.max(0, grossTotal - orderLoyaltyOff) : null;
+    const loyaltySlot = $('orderLoyaltySlot');
+    if (loyaltySlot) {
+      loyaltySlot.innerHTML = grossTotal != null ? loyaltyBoxHtml('order', grossTotal) : '';
+      bindLoyaltyBox(loyaltySlot, 'order', grossTotal || 0, renderCheckout);
+    }
     const min = src.minOrder || 0;
     const belowMin = min && subtotal < min;
     const open = T.isOpenNow(src);
@@ -2112,6 +2207,7 @@
       ['مجموع الأصناف', fmt(subtotal)],
       [included ? 'رسم التوصيل (مشمول في أسعار المتجر)' : 'رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''),
         included ? 'مشمول — 0 د.ع إضافية' : fee != null ? fmt(fee) : 'جارٍ حسابه…'],
+      orderLoyaltyPts ? [`خصم نقاط الولاء (${fmtNum(orderLoyaltyPts)} نقطة)`, `<span class="disc">−${fmt(orderLoyaltyOff)}</span>`] : null,
       belowMin ? [`الحد الأدنى للطلب`, `<span class="disc">${fmt(min)} — ينقصك ${fmt(min - subtotal)}</span>`] : null,
       !open ? ['حالة المصدر', '<span class="disc">مغلق الآن</span>'] : null,
     ].filter(Boolean).map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
@@ -2135,6 +2231,8 @@
       loadConfig(true);
       return;
     }
+    const passengerFor = getPassengerFor('order');
+    if (passengerFor === undefined) return;
     const address = $('deliveryAddress').value.trim()
       || (S.deliveryPlace && S.deliveryPlace.name) || '';
     if (!address) { toast('اكتب عنوان التوصيل أو حدّد موقعك'); $('deliveryAddress').focus(); return; }
@@ -2152,6 +2250,9 @@
         deliveryAddress: address,
         payment: S.orderPayment,
         note: $('orderNote').value.trim() || undefined,
+        passengerFor,
+        loyaltyPoints: validLoyaltyPoints('order',
+          cartSubtotal() + (deliveryFeeEstimate().fee || 0)),
       };
       if (S.deliveryPlace && typeof S.deliveryPlace.lat === 'number') {
         body.deliveryLat = S.deliveryPlace.lat;
@@ -2160,6 +2261,10 @@
       const data = await api('/api/orders', { method: 'POST', body, token: S.token });
       const order = data.order || data;
       S.cart = null;
+      S.cartChanges = [];
+      S.orderLoyaltyPoints = 0;
+      persistCart();
+      loadCustomerPlus(true);
       renderCartBar(); renderSourcesCartBtn();
       toast(data.payment ? 'حوّلناك لإتمام الدفع بسوبر كي…' : 'وصل طلبك — تابع حالته هنا لحظة بلحظة');
       onOrderUpdate(order, true);
@@ -2395,6 +2500,9 @@
       <div class="oi"><span>مجموع الأصناف</span><b>${fmt(o.subtotal)}</b></div>
       <div class="oi"><span>رسم التوصيل</span><b>${o.priceIncludesDelivery ? 'مشمول في الأسعار' : fmt(o.deliveryFee)}</b></div>
       <div class="oi"><span><b>المجموع</b> • ${o.payment === 'superqi' ? 'سوبر كي' : o.payment === 'wallet' ? 'المحفظة' : 'نقداً عند الاستلام'}</span><b>${fmt(o.total)}</b></div>
+      ${o.passengerFor && o.passengerFor.name ? `<div class="oi"><span>المستلم: ${esc(o.passengerFor.name)}${o.passengerFor.phone ? ' • ' + esc(o.passengerFor.phone) : ''}</span></div>` : ''}
+      ${o.loyaltyDiscount ? `<div class="oi"><span>خصم نقاط الولاء</span><b>−${fmt(o.loyaltyDiscount)}</b></div>` : ''}
+      ${o.loyaltyPointsEarned ? `<div class="oi"><span>نقاط ولاء كسبتها</span><b>${fmtNum(o.loyaltyPointsEarned)} نقطة</b></div>` : ''}
       <div class="oi"><span>التوصيل إلى: ${esc(o.deliveryAddress || '—')}
         ${o.note ? `<span class="note">ملاحظة: ${esc(o.note)}</span>` : ''}</span></div>`;
     const call = $('btnCallOrderDriver');
@@ -2426,6 +2534,8 @@
       else if (pts.length === 1) S.map.flyTo(pts[0], 14);
     }
     updateOrderEta();
+    renderOrderRateSlot();
+    renderOrderPlusActions();
     orderRouteThrottle = 0;
     drawOrderRoute();
   }
@@ -2560,8 +2670,1631 @@
     else renderQuotes();
   }
 
+
+  /* ================= ميزات الزبون الإضافية (customer-plus) ================= */
+  const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const FAV_KINDS = {
+    home: { label: 'البيت', icon: 'home' },
+    work: { label: 'العمل', icon: 'briefcase' },
+    other: { label: 'مكان آخر', icon: 'heart' },
+  };
+  function favKind(f) {
+    if (f && FAV_KINDS[f.kind]) return f.kind;
+    if (f && f.label === 'البيت') return 'home';
+    if (f && f.label === 'العمل') return 'work';
+    return 'other';
+  }
+  function normalizeFav(f) {
+    const kind = favKind(f);
+    return {
+      kind,
+      label: (f && f.label) || (kind !== 'other' ? FAV_KINDS[kind].label : ''),
+      name: (f && f.name) || '',
+      lat: f && f.lat, lng: f && f.lng,
+    };
+  }
+  function favTitle(f) { return f.label || FAV_KINDS[favKind(f)].label; }
+
+  async function loadCustomerPlus(force = false) {
+    if (!S.token) return null;
+    if (S.plus && !force) return S.plus;
+    try {
+      const data = await api('/api/me/customer-plus', { token: S.token });
+      S.plus = data;
+      S.plusError = null;
+      if (Array.isArray(data.favorites)) {
+        S.favorites = data.favorites.map(normalizeFav);
+        if (S.user) { S.user.favorites = S.favorites; saveSession(); }
+      }
+      renderFavorites();
+      renderHomePlus();
+      renderRideLoyalty();
+      renderOrderLoyalty();
+      renderCheckoutFavChips();
+      if ($('sosModal').classList.contains('on')) renderSosEmergency();
+      return data;
+    } catch (e) {
+      S.plusError = e.message;
+      renderHomePlus();
+      return null;
+    }
+  }
+  function plusErrorHtml(retryAttr) {
+    return `<div class="card">${T.emptyState('alert', 'تعذّر تحميل بيانات حسابك الإضافية',
+      S.plusError || 'حاول مجدداً بعد قليل.')}
+      <button class="btn btn-ghost" type="button" ${retryAttr}>${icon('refresh')} حاول مجدداً</button></div>`;
+  }
+
+  /* ---------- الرئيسية: ولاء / متكرر / إشعارات ---------- */
+  function renderHomePlus() {
+    const slot = $('homePlusSlot');
+    if (!slot) return;
+    if (!S.plus) { slot.innerHTML = ''; return; }
+    const loy = S.plus.loyalty || {};
+    const rec = (S.plus.recurring || []).filter((r) => r.active !== false);
+    const cards = [];
+    if (loy.enabled) {
+      cards.push(`<button class="plus-home-card" type="button" data-plus-panel="loyalty">
+        ${icon('star')}<span><b>نقاط الولاء: ${fmtNum(loy.points || 0)} نقطة</b>
+        <span>قيمتها ${fmt(loy.pointsValueIqd || 0)} — استبدلها عند تأكيد مشوار أو طلب، وادعُ صديقاً</span></span>
+        <span class="chev">${icon('back')}</span></button>`);
+    }
+    if (rec.length) {
+      const r = rec[0];
+      cards.push(`<button class="plus-home-card" type="button" data-plus-panel="recurring">
+        ${icon('refresh')}<span><b>مشوار متكرر نشط: ${(r.days || []).map((d) => DAY_NAMES[d]).join('، ')} ${esc(r.time || '')}</b>
+        <span>${esc(shortAddress(r.from && r.from.name, 'نقطة الانطلاق'))} ← ${esc(shortAddress(r.to && r.to.name, 'الوجهة'))} — اضغط للإدارة</span></span>
+        <span class="chev">${icon('back')}</span></button>`);
+    }
+    slot.innerHTML = cards.join('');
+    slot.querySelectorAll('[data-plus-panel]').forEach((el) =>
+      el.addEventListener('click', () => openPanel(
+        el.dataset.plusPanel === 'loyalty' ? 'نقاط الولاء ودعوة صديق' : 'مشاويري المتكررة',
+        PANELS[el.dataset.plusPanel])));
+  }
+  async function renderPushGuide() {
+    const slot = $('pushGuideSlot');
+    if (!slot || !S.user) { if (slot) slot.innerHTML = ''; return; }
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    let state = 'default';
+    if (!T.pushSupported()) state = isIos && !standalone ? 'ios-install' : 'unsupported';
+    else if (Notification.permission === 'denied') state = 'denied';
+    else if (Notification.permission === 'granted') {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        state = (await reg.pushManager.getSubscription()) ? 'on' : 'default';
+      } catch { state = 'default'; }
+    }
+    if (state === 'on') { slot.innerHTML = ''; return; }
+    const body = {
+      'ios-install': 'على آيفون: افتح زر المشاركة في Safari واختر «إضافة إلى الشاشة الرئيسية»، ثم افتح وصلني من أيقونته واضغط زر التفعيل هنا. بدون هذه الخطوة لن تصلك إشعارات والتطبيق مغلق.',
+      unsupported: 'هذا المتصفح لا يدعم إشعارات الدفع، فلن تصلك تنبيهات والتطبيق مغلق. افتح وصلني من متصفح حديث أو ثبّته على الشاشة الرئيسية لتفعيلها.',
+      denied: 'الإشعارات محظورة لهذا التطبيق من إعدادات الهاتف/المتصفح. فعّلها من الإعدادات ثم ارجع واضغط زر التفعيل، وإلا قد يفوتك قبول السائق أو وصول الدلفري.',
+      default: 'فعّل الإشعارات ليصلك تنبيه قبول السائق ووصول الدلفري حتى والتطبيق مغلق. اضغط الزر ووافق على إذن الإشعارات.',
+    }[state];
+    slot.innerHTML = `<div class="push-guide" role="status">
+      ${icon('volume')}
+      <span><b>إشعارات الطلبات غير مفعّلة بعد</b><span>${body}</span></span>
+      ${state === 'default' ? `<button class="btn btn-yellow btn-sm" type="button" data-push-guide-btn>تفعيل الإشعارات</button>` : ''}
+    </div>`;
+    const btn = slot.querySelector('[data-push-guide-btn]');
+    if (btn) btn.addEventListener('click', () => {
+      $('btnPush').click();
+      setTimeout(renderPushGuide, 1800);
+    });
+  }
+
+  /* ---------- مفضلة: بيت/عمل/أخرى عند الانطلاق والمقصد والدبوس ---------- */
+  function renderSearchQuickFav() {
+    const box = $('searchQuickFav');
+    if (!box) return;
+    const favs = S.favorites || [];
+    if (!favs.length) {
+      box.innerHTML = `<button class="plus-inline-link" type="button" data-manage-fav>
+        ${icon('heart')} احفظ بيتك وعملك لتختارهما بلمسة واحدة</button>`;
+    } else {
+      box.innerHTML = `<div class="fav-target-row">
+          <span class="small muted">أماكني المحفوظة:</span>
+          <span class="seg-mini" role="group" aria-label="تطبيق المكان المحفوظ على">
+            <button type="button" data-fav-target="from" class="${S.favTarget === 'from' ? 'on' : ''}">للانطلاق</button>
+            <button type="button" data-fav-target="to" class="${S.favTarget === 'to' ? 'on' : ''}">للمقصد</button>
+          </span>
+          <button class="plus-inline-link" type="button" data-manage-fav>إدارة</button>
+        </div>
+        <div class="chips">${favs.map((f, i) => `
+          <button class="chip" type="button" data-quick-fav="${i}">${icon(FAV_KINDS[favKind(f)].icon)}<span>${esc(favTitle(f))}</span></button>`).join('')}
+        </div>`;
+    }
+    box.querySelectorAll('[data-fav-target]').forEach((el) =>
+      el.addEventListener('click', () => { S.favTarget = el.dataset.favTarget; renderSearchQuickFav(); }));
+    box.querySelectorAll('[data-quick-fav]').forEach((el) =>
+      el.addEventListener('click', () => {
+        const f = favs[Number(el.dataset.quickFav)];
+        const place = { name: f.name, lat: f.lat, lng: f.lng };
+        if (S.favTarget === 'from') { setFrom(place); $('inputTo').focus(); }
+        else { setTo(place); goOptions(); }
+      }));
+    const manage = box.querySelector('[data-manage-fav]');
+    if (manage) manage.addEventListener('click', () => openPanel('أماكني المفضلة', PANELS.favorites));
+  }
+  function renderPickFavRow() {
+    const row = $('pickFavRow');
+    if (!row) return;
+    const favs = S.favorites || [];
+    row.innerHTML = favs.length
+      ? `<span class="small muted">أو اختر مكاناً محفوظاً:</span>` + favs.map((f, i) =>
+        `<button class="mini-btn" type="button" data-pick-fav="${i}">${icon(FAV_KINDS[favKind(f)].icon)}${esc(favTitle(f))}</button>`).join('')
+      : '';
+    row.querySelectorAll('[data-pick-fav]').forEach((el) =>
+      el.addEventListener('click', () => {
+        const f = favs[Number(el.dataset.pickFav)];
+        const place = { name: f.name, lat: f.lat, lng: f.lng };
+        const field = S.picking; const flow = S.pickFlow;
+        stopPicking();
+        if (field === 'from') {
+          setFrom(place, false);
+          if (flow && !S.to) { startPicking('to', 'stageSearch', true); return; }
+          if (flow && S.to) { goOptions(); return; }
+          $('inputTo').focus();
+        } else if (field === 'delivery') {
+          S.deliveryPlace = place;
+          $('deliveryAddress').value = place.name;
+          renderCheckout();
+        } else { setTo(place); goOptions(); }
+      }));
+  }
+  async function savePinAsFavorite(kind) {
+    if (!S.map || !S.picking) return;
+    const c = S.map.getCenter();
+    let place = pickResolved;
+    if (!place || Math.abs(place.lat - c.lat) > 0.00001 || Math.abs(place.lng - c.lng) > 0.00001) {
+      place = { name: await T.reverseName(c.lat, c.lng), lat: c.lat, lng: c.lng };
+    }
+    const existing = (S.favorites || []).filter((f) => !(kind !== 'other' && favKind(f) === kind));
+    const next = [...existing, { kind, label: FAV_KINDS[kind].label, name: place.name, lat: place.lat, lng: place.lng }];
+    if (await saveFavorites(next)) toast(`حُفظت هذه النقطة: ${FAV_KINDS[kind].label}`);
+    renderPickFavRow();
+  }
+  function renderCheckoutFavChips() {
+    const box = $('checkoutFavChips');
+    if (!box) return;
+    const favs = S.favorites || [];
+    box.innerHTML = favs.map((f, i) =>
+      `<button class="chip" type="button" data-checkout-fav="${i}">${icon(FAV_KINDS[favKind(f)].icon)}<span>التوصيل إلى ${esc(favTitle(f))}</span></button>`).join('');
+    box.querySelectorAll('[data-checkout-fav]').forEach((el) =>
+      el.addEventListener('click', () => {
+        const f = favs[Number(el.dataset.checkoutFav)];
+        S.deliveryPlace = { name: f.name, lat: f.lat, lng: f.lng };
+        $('deliveryAddress').value = f.name;
+        renderCheckout();
+        toast(`حُدد عنوان التوصيل: ${favTitle(f)}`);
+      }));
+  }
+
+  /* ---------- طلب لشخص آخر ---------- */
+  function ensurePassengerSlot(kind) {
+    const slot = $(kind === 'ride' ? 'ridePassengerSlot' : 'orderPassengerSlot');
+    if (!slot || slot.dataset.built) return;
+    slot.dataset.built = '1';
+    slot.innerHTML = `<div class="plus-box">
+      <button class="plus-toggle" type="button" data-pf-toggle aria-expanded="false">
+        ${icon('users')}<span><b>${kind === 'ride' ? 'طلب المشوار لشخص آخر' : 'طلب التوصيل لشخص آخر'}</b>
+        <span>${kind === 'ride' ? 'سيظهر اسم الراكب ورقمه للسائق بدلاً منك' : 'سيظهر اسم المستلم ورقمه للدلفري بدلاً منك'}</span></span>
+        <span class="switch" aria-hidden="true"><i></i></span>
+      </button>
+      <div class="plus-fields hidden" data-pf-fields>
+        <div class="field"><label>${kind === 'ride' ? 'اسم الراكب' : 'اسم المستلم'}</label>
+          <input class="input" type="text" data-pf-name placeholder="مثال: أحمد محمد" autocomplete="off"></div>
+        <div class="field" style="margin:0"><label>${kind === 'ride' ? 'رقم هاتف الراكب' : 'رقم هاتف المستلم'}</label>
+          <input class="input ltr" type="tel" inputmode="tel" data-pf-phone placeholder="07xxxxxxxxx" autocomplete="off"></div>
+      </div>
+    </div>`;
+    const toggle = slot.querySelector('[data-pf-toggle]');
+    toggle.addEventListener('click', () => {
+      const on = slot.dataset.on !== '1';
+      slot.dataset.on = on ? '1' : '';
+      toggle.setAttribute('aria-expanded', String(on));
+      slot.querySelector('.switch').classList.toggle('on', on);
+      slot.querySelector('[data-pf-fields]').classList.toggle('hidden', !on);
+      if (on) slot.querySelector('[data-pf-name]').focus();
+    });
+  }
+  /* null = لنفسي، undefined = خطأ إدخال (رسالة ظهرت)، غير ذلك {name,phone} */
+  function getPassengerFor(kind) {
+    ensurePassengerSlot(kind);
+    const slot = $(kind === 'ride' ? 'ridePassengerSlot' : 'orderPassengerSlot');
+    if (!slot || slot.dataset.on !== '1') return null;
+    const name = slot.querySelector('[data-pf-name]').value.trim();
+    const phone = slot.querySelector('[data-pf-phone]').value.replace(/[\s-]/g, '');
+    if (name.length < 2) { toast('أدخل اسم الشخص الذي تطلب له'); slot.querySelector('[data-pf-name]').focus(); return undefined; }
+    if (!/^07\d{9}$/.test(phone)) {
+      toast('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً');
+      slot.querySelector('[data-pf-phone]').focus();
+      return undefined;
+    }
+    return { name, phone };
+  }
+  function passengerNoteHtml(pf, kind) {
+    if (!pf || !pf.name) return '';
+    return `<div class="banner banner-info" style="margin-bottom:12px">${icon('users')}<div>
+      <b>${kind === 'order' ? 'هذا الطلب لشخص آخر' : 'هذا المشوار لشخص آخر'}: ${esc(pf.name)}</b>
+      ${pf.phone ? `<span class="num">${esc(pf.phone)}</span>` : ''}</div></div>`;
+  }
+
+  /* ---------- مشوار متكرر من شاشة الخيارات ---------- */
+  function ensureRecurringSlot() {
+    const slot = $('rideRecurringSlot');
+    if (!slot || slot.dataset.built) return;
+    slot.dataset.built = '1';
+    slot.innerHTML = `<div class="plus-box">
+      <button class="plus-toggle" type="button" data-rec-toggle aria-expanded="false">
+        ${icon('refresh')}<span><b>تكرار هذا المشوار أسبوعياً</b>
+        <span>نفس الانطلاق والمقصد في أيام ووقت تختارهما — تديره لاحقاً من حسابك</span></span>
+        <span class="switch" aria-hidden="true"><i></i></span>
+      </button>
+      <div class="plus-fields hidden" data-rec-fields>
+        <p class="section-label" style="margin-top:0">${icon('calendar')} أيام التكرار</p>
+        <div class="chips" data-rec-days>${DAY_NAMES.map((d, i) =>
+          `<button class="chip" type="button" data-rec-day="${i}"><span>${d}</span></button>`).join('')}</div>
+        <div class="field" style="margin-top:12px"><label>وقت الانطلاق</label>
+          <input class="input ltr" type="time" data-rec-time></div>
+        <button class="btn btn-ghost" type="button" data-rec-save>${icon('check')} حفظ كمشوار متكرر</button>
+        <p class="small muted" style="margin-top:8px;line-height:1.7">الحفظ لا يطلب مشواراً الآن؛ يُنشأ الطلب تلقائياً في كل يوم ووقت اخترتهما ما دام المتكرر مفعّلاً.</p>
+      </div>
+    </div>`;
+    const toggle = slot.querySelector('[data-rec-toggle]');
+    toggle.addEventListener('click', () => {
+      const on = slot.dataset.on !== '1';
+      slot.dataset.on = on ? '1' : '';
+      toggle.setAttribute('aria-expanded', String(on));
+      slot.querySelector('.switch').classList.toggle('on', on);
+      slot.querySelector('[data-rec-fields]').classList.toggle('hidden', !on);
+    });
+    slot.querySelectorAll('[data-rec-day]').forEach((el) =>
+      el.addEventListener('click', () => el.classList.toggle('on')));
+    slot.querySelector('[data-rec-save]').addEventListener('click', saveRecurringFromOptions);
+  }
+  async function saveRecurringFromOptions() {
+    const slot = $('rideRecurringSlot');
+    if (!S.from || !S.to) { toast('حدّد نقطة الانطلاق والمقصد أولاً'); return; }
+    const days = [...slot.querySelectorAll('[data-rec-day].on')].map((el) => Number(el.dataset.recDay));
+    const time = slot.querySelector('[data-rec-time]').value;
+    if (!days.length) { toast('اختر يوماً واحداً على الأقل للتكرار'); return; }
+    if (!/^\d{2}:\d{2}$/.test(time)) { toast('اختر وقت انطلاق المشوار المتكرر'); return; }
+    const pf = getPassengerFor('ride');
+    if (pf === undefined) return;
+    const btn = slot.querySelector('[data-rec-save]');
+    btn.disabled = true;
+    try {
+      await api('/api/me/recurring', {
+        method: 'POST', token: S.token,
+        body: {
+          from: S.from, to: S.to, category: S.category, payment: S.payment,
+          days, time, passengerFor: pf, active: true,
+        },
+      });
+      toast('حُفظ مشوارك المتكرر — تديره من «مشاويري المتكررة» في حسابك', 5200);
+      loadCustomerPlus(true);
+    } catch (e) { toast(e.message, 5200); }
+    finally { btn.disabled = false; }
+  }
+
+  /* ---------- نقاط الولاء عند التأكيد ---------- */
+  function loyaltyInfo() { return (S.plus && S.plus.loyalty) || null; }
+  function loyaltyPerPoint(loy) {
+    if (!loy) return 0;
+    if (loy.redeemValuePerPoint > 0) return loy.redeemValuePerPoint;
+    if (loy.points > 0 && loy.pointsValueIqd > 0) return loy.pointsValueIqd / loy.points;
+    return 0;
+  }
+  function loyaltyMaxPoints(total) {
+    const loy = loyaltyInfo();
+    if (!loy || !loy.enabled || !(total > 0)) return 0;
+    const per = loyaltyPerPoint(loy);
+    if (!per) return 0;
+    const pct = typeof loy.maxDiscountPercent === 'number' ? loy.maxDiscountPercent : 100;
+    const maxByValue = Math.floor((total * pct / 100) / per);
+    return Math.max(0, Math.min(loy.points || 0, maxByValue));
+  }
+  function loyaltyDiscount(points) {
+    const loy = loyaltyInfo();
+    return Math.round((points || 0) * loyaltyPerPoint(loy));
+  }
+  function validLoyaltyPoints(kind, total) {
+    const loy = loyaltyInfo();
+    const chosen = kind === 'ride' ? S.rideLoyaltyPoints : S.orderLoyaltyPoints;
+    if (!loy || !loy.enabled || !chosen) return 0;
+    const max = loyaltyMaxPoints(total);
+    const pts = Math.min(chosen, max);
+    if (pts < (loy.minRedeemPoints || 0)) return 0;
+    return pts;
+  }
+  function loyaltyBoxHtml(kind, total) {
+    const loy = loyaltyInfo();
+    if (!loy || !loy.enabled) return '';
+    const points = loy.points || 0;
+    const min = loy.minRedeemPoints || 0;
+    const max = loyaltyMaxPoints(total);
+    const key = kind === 'ride' ? 'rideLoyaltyPoints' : 'orderLoyaltyPoints';
+    if (S[key] > max) S[key] = max;
+    if (!points || points < min || !max) {
+      return `<div class="plus-box loyalty-box">${icon('star')}
+        <span><b>نقاط الولاء: ${fmtNum(points)} نقطة</b>
+        <span>${points < min
+          ? `الاستبدال يبدأ من ${fmtNum(min)} نقطة — أكمل مشاويرك وطلباتك لتجمع المزيد`
+          : 'لا يمكن استبدال النقاط على هذا المبلغ حالياً'}</span></span></div>`;
+    }
+    const chosen = S[key] || 0;
+    return `<div class="plus-box loyalty-box">
+      <div class="loyalty-head">${icon('star')}
+        <span><b>استبدل نقاط الولاء</b>
+        <span>عندك ${fmtNum(points)} نقطة (قيمتها ${fmt(loy.pointsValueIqd || loyaltyDiscount(points))}) — الحد الأقصى هنا ${fmtNum(max)} نقطة</span></span>
+      </div>
+      <div class="loyalty-controls">
+        <input type="range" min="0" max="${max}" step="1" value="${chosen}" data-loyalty-range="${kind}"
+          aria-label="عدد نقاط الولاء المستبدلة">
+        <span class="loyalty-val" data-loyalty-val="${kind}">${chosen ? `${fmtNum(chosen)} نقطة = خصم ${fmt(loyaltyDiscount(chosen))}` : 'بدون استبدال'}</span>
+        <button class="mini-btn" type="button" data-loyalty-max="${kind}">الحد الأقصى</button>
+        <button class="mini-btn" type="button" data-loyalty-zero="${kind}">إلغاء</button>
+      </div>
+      <p class="small muted" style="line-height:1.7">الخصم النهائي يؤكده الخادم عند إنشاء ${kind === 'ride' ? 'المشوار' : 'الطلب'} ويظهر في فاتورتك.</p>
+    </div>`;
+  }
+  function bindLoyaltyBox(slot, kind, total, rerender) {
+    if (!slot) return;
+    const key = kind === 'ride' ? 'rideLoyaltyPoints' : 'orderLoyaltyPoints';
+    const range = slot.querySelector(`[data-loyalty-range="${kind}"]`);
+    if (range) {
+      range.addEventListener('input', () => {
+        S[key] = Number(range.value);
+        const val = slot.querySelector(`[data-loyalty-val="${kind}"]`);
+        if (val) val.textContent = S[key]
+          ? `${fmtNum(S[key])} نقطة = خصم ${fmt(loyaltyDiscount(S[key]))}` : 'بدون استبدال';
+      });
+      range.addEventListener('change', rerender);
+    }
+    const maxBtn = slot.querySelector(`[data-loyalty-max="${kind}"]`);
+    if (maxBtn) maxBtn.addEventListener('click', () => { S[key] = loyaltyMaxPoints(total); rerender(); });
+    const zeroBtn = slot.querySelector(`[data-loyalty-zero="${kind}"]`);
+    if (zeroBtn) zeroBtn.addEventListener('click', () => { S[key] = 0; rerender(); });
+  }
+  function renderRideLoyalty() {
+    const slot = $('rideLoyaltySlot');
+    if (!slot) return;
+    const q = S.quotes[S.category];
+    slot.innerHTML = q ? loyaltyBoxHtml('ride', q.total) : '';
+    bindLoyaltyBox(slot, 'ride', q ? q.total : 0, renderQuotes);
+  }
+  function renderOrderLoyalty() {
+    const slot = $('orderLoyaltySlot');
+    if (!slot || currentStage !== 'stageCheckout') return;
+    renderCheckout();
+  }
+
+  /* ---------- مشاركة رابط حي ---------- */
+  function renderShareBox() {
+    const box = $('shareLiveBox');
+    if (!box) return;
+    const info = S.shareInfo;
+    if (!info || !S.ride || info.rideId !== S.ride.id) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="share-live-box">
+      <b>${icon('share')} رابط تتبع حي لمشوارك</b>
+      <span class="small muted">من يفتح الرابط يرى حالة المشوار وموقع السائق والوصول المتوقع فقط — بلا حساب وبلا رقم هاتفك.${info.expiresAt ? ` ينتهي الرابط ${fmtDateTime(info.expiresAt)}.` : ''}</span>
+      <div class="share-live-row">
+        <input class="input ltr" type="text" readonly value="${esc(info.url)}" data-share-url aria-label="رابط التتبع الحي">
+        <button class="btn btn-ghost btn-sm" type="button" data-share-copy>${icon('copy')} نسخ</button>
+      </div>
+      <div class="share-live-row">
+        <button class="btn btn-primary btn-sm" type="button" data-share-send>${icon('send')} مشاركة الرابط</button>
+        <button class="btn btn-outline btn-sm" type="button" data-share-stop>إيقاف المشاركة</button>
+      </div>
+    </div>`;
+    box.querySelector('[data-share-copy]').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(info.url); toast('نُسخ رابط التتبع الحي'); }
+      catch { box.querySelector('[data-share-url]').select(); toast('انسخ الرابط يدوياً من الخانة'); }
+    });
+    box.querySelector('[data-share-send]').addEventListener('click', async () => {
+      const res = await T.shareText('تتبع مشواري — وصلني',
+        `تابع مشواري لحظة بلحظة من هذا الرابط: ${info.url}`);
+      if (res === 'copied') toast('نُسخ رابط التتبع الحي، الصقه لمن تريد');
+      if (res === 'failed') toast('تعذّرت المشاركة على هذا الجهاز — انسخ الرابط يدوياً');
+    });
+    box.querySelector('[data-share-stop]').addEventListener('click', async () => {
+      try {
+        await api(`/api/rides/${encodeURIComponent(info.rideId)}/share`,
+          { method: 'DELETE', token: S.token });
+        S.shareInfo = null;
+        renderShareBox();
+        toast('أُوقفت مشاركة رابط التتبع — لم يعد الرابط يعمل');
+      } catch (e) { toast(e.message); }
+    });
+  }
+  async function shareRideText() {
+    if (!S.ride) return;
+    const r = S.ride; const d = r.driver || {};
+    const loc = S.driverLoc || r.to;
+    const text = `أنا في رحلة مع وصلني من ${r.from.name} إلى ${r.to.name}.`
+      + (d.name ? ` السائق: ${d.name}${d.car ? ' — ' + d.car : ''}${d.plate ? ' — لوحة ' + d.plate : ''}.` : '')
+      + ` الحالة: ${T.statusLabel(r.status)}. الموقع: https://www.google.com/maps?q=${loc.lat},${loc.lng}`;
+    const res = await T.shareText('رحلتي — وصلني', text);
+    if (res === 'copied') toast('نُسخت تفاصيل الرحلة، الصقها لمن تريد');
+    if (res === 'failed') toast('تعذّرت المشاركة على هذا الجهاز');
+  }
+
+  /* ---------- طوارئ: جهة اتصال محفوظة ---------- */
+  function emergencyContact() {
+    return (S.plus && S.plus.emergencyContact) || null;
+  }
+  function renderSosEmergency() {
+    const box = $('sosEmergency');
+    if (!box) return;
+    const contact = emergencyContact();
+    if (contact && contact.phone) {
+      box.innerHTML = `<div class="sos-contact">
+        <b>${icon('shield')} جهة طوارئك المحفوظة: ${esc(contact.name || '')}</b>
+        <span class="num">${esc(contact.phone)}</span>
+        <button class="btn btn-danger" type="button" data-sos-alert>تنبيه جهة الطوارئ بموقعي الآن</button>
+        <div data-sos-result></div>
+      </div>`;
+      box.querySelector('[data-sos-alert]').addEventListener('click', sosAlertContact);
+      return;
+    }
+    box.innerHTML = `<div class="sos-contact">
+      <b>${icon('shield')} احفظ جهة طوارئ تثق بها</b>
+      <span class="small muted">عند الضغط على زر التنبيه نجهّز لك رسالة واتساب وSMS فيها موقعك الحالي لترسلها لها فوراً.</span>
+      <div class="field"><label>اسم جهة الطوارئ</label>
+        <input class="input" type="text" data-sos-name placeholder="مثال: أخي محمد" autocomplete="off"></div>
+      <div class="field"><label>رقم هاتفها</label>
+        <input class="input ltr" type="tel" inputmode="tel" data-sos-phone placeholder="07xxxxxxxxx" autocomplete="off"></div>
+      <button class="btn btn-primary" type="button" data-sos-save>حفظ جهة الطوارئ</button>
+    </div>`;
+    box.querySelector('[data-sos-save]').addEventListener('click', async () => {
+      const name = box.querySelector('[data-sos-name]').value.trim();
+      const phone = box.querySelector('[data-sos-phone]').value.replace(/[\s-]/g, '');
+      if (name.length < 2) { toast('أدخل اسم جهة الطوارئ'); return; }
+      if (!/^07\d{9}$/.test(phone)) { toast('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً'); return; }
+      try {
+        await api('/api/me/emergency-contact',
+          { method: 'PUT', token: S.token, body: { name, phone } });
+        toast('حُفظت جهة طوارئك');
+        await loadCustomerPlus(true);
+        renderSosEmergency();
+      } catch (e) { toast(e.message); }
+    });
+  }
+  async function sosAlertContact() {
+    const box = $('sosEmergency');
+    const result = box.querySelector('[data-sos-result]');
+    if (!S.ride) { toast('تنبيه جهة الطوارئ متاح أثناء مشوار جارٍ'); return; }
+    result.innerHTML = '<div class="searching-note"><span class="spinner"></span>جارٍ تحديد موقعك وتجهيز الرسالة…</div>';
+    try {
+      let loc = S.driverLoc || (S.ride.from && { lat: S.ride.from.lat, lng: S.ride.from.lng });
+      try { loc = await T.geolocate(); } catch { /* نستخدم موقع المشوار المعروف */ }
+      if (!loc) throw new Error('تعذّر تحديد موقعك الآن');
+      const data = await api(`/api/rides/${encodeURIComponent(S.ride.id)}/sos`, {
+        method: 'POST', token: S.token, body: { lat: loc.lat, lng: loc.lng },
+      });
+      result.innerHTML = `<p class="small" style="line-height:1.7;margin:10px 0">رسالتك جاهزة بموقعك الحالي${data.contact && data.contact.name ? ` إلى ${esc(data.contact.name)}` : ''} — اختر طريقة الإرسال:</p>
+        <div class="share-live-row">
+          ${data.whatsappUrl ? `<a class="btn btn-whatsapp btn-sm" href="${esc(data.whatsappUrl)}" target="_blank" rel="noopener">${icon('chat')} إرسال واتساب</a>` : ''}
+          ${data.smsUrl ? `<a class="btn btn-primary btn-sm" href="${esc(data.smsUrl)}">${icon('send')} إرسال SMS</a>` : ''}
+        </div>`;
+    } catch (e) {
+      result.innerHTML = '';
+      toast(e.message, 5500);
+    }
+  }
+
+  /* ---------- تقييم مفصل بأسباب ---------- */
+  const RIDE_REASONS = {
+    pos: ['قيادة آمنة', 'سيارة نظيفة', 'وصل في الموعد', 'تعامل راقٍ', 'عرف الطريق جيداً'],
+    neg: ['تأخر عن الموعد', 'قيادة متهورة', 'سيارة غير نظيفة', 'تعامل غير لائق', 'طريق أطول من اللازم'],
+  };
+  const ORDER_REASONS = {
+    pos: ['جودة ممتازة', 'تغليف جيد', 'توصيل سريع', 'تعامل راقٍ من الدلفري', 'الطلب كامل'],
+    neg: ['جودة ضعيفة', 'تغليف سيئ', 'تأخر التوصيل', 'نقص في الأصناف', 'وصل بارداً/تالفاً'],
+  };
+  function reasonChipsHtml(kind, stars, selected) {
+    if (!stars) return '<p class="small muted">اختر عدد النجوم لتظهر أسباب التقييم</p>';
+    const list = (kind === 'ride' ? RIDE_REASONS : ORDER_REASONS)[stars >= 4 ? 'pos' : 'neg'];
+    return list.map((r) =>
+      `<button class="chip ${selected.has(r) ? 'on' : ''}" type="button" data-reason="${esc(r)}"><span>${esc(r)}</span></button>`).join('');
+  }
+  function renderRateReasons() {
+    const box = $('rateReasons');
+    if (!box) return;
+    box.innerHTML = reasonChipsHtml('ride', S.rating, S.rateReasons);
+    box.querySelectorAll('[data-reason]').forEach((el) =>
+      el.addEventListener('click', () => {
+        const r = el.dataset.reason;
+        if (S.rateReasons.has(r)) S.rateReasons.delete(r); else S.rateReasons.add(r);
+        renderRateReasons();
+      }));
+  }
+  function existingRating(kind, entityId) {
+    const list = (S.plus && S.plus.ratings) || [];
+    return list.find((r) => r.kind === kind && String(r.entityId) === String(entityId)) || null;
+  }
+  function ratingSummaryHtml(r) {
+    if (!r) return '';
+    const reply = r.adminReply || r.reply || '';
+    return `<div class="rating-done">
+      <div>${[1, 2, 3, 4, 5].map((n) => starIcon(n <= r.stars, 'ic-star')).join('')}
+      <b>قيّمت ${fmtNum(r.stars)} من 5</b></div>
+      ${(r.reasons || []).length ? `<div class="chips" style="margin-top:8px">${r.reasons.map((x) =>
+        `<span class="chip on"><span>${esc(x)}</span></span>`).join('')}</div>` : ''}
+      ${r.comment ? `<p class="small muted" style="margin-top:8px">«${esc(r.comment)}»</p>` : ''}
+      ${reply ? `<span class="support-reply"><b>رد الإدارة:</b> ${esc(reply)}</span>`
+        : '<p class="small muted" style="margin-top:8px">وصل تقييمك إلى الإدارة — إن ردّت عليه سيظهر ردها هنا.</p>'}
+    </div>`;
+  }
+  async function submitRating(kind, entityId, stars, reasons, comment) {
+    const data = await api('/api/me/ratings', {
+      method: 'POST', token: S.token,
+      body: { kind, entityId, stars, reasons: [...reasons], comment: comment || undefined },
+    });
+    await loadCustomerPlus(true);
+    return data.rating || data;
+  }
+  function renderOrderRateSlot() {
+    const slot = $('orderRateSlot');
+    const o = S.order;
+    if (!slot || !o) return;
+    if (o.status !== 'delivered') { slot.innerHTML = ''; slot.dataset.for = ''; return; }
+    if (slot.dataset.for === String(o.id) && slot.innerHTML) return;
+    slot.dataset.for = String(o.id);
+    const done = existingRating('order', o.id);
+    if (done) {
+      slot.innerHTML = `<div class="card" style="margin-top:14px"><h3>تقييمك لهذا الطلب</h3>${ratingSummaryHtml(done)}</div>`;
+      return;
+    }
+    S.orderRate = { stars: 0, reasons: new Set() };
+    slot.innerHTML = `<div class="card" style="margin-top:14px">
+      <h3>كيف كان طلبك من ${esc(o.sourceName || 'المطعم/المتجر')}؟</h3>
+      <div class="rate-stars" data-order-stars role="radiogroup" aria-label="تقييم الطلب"></div>
+      <div class="reason-chips" data-order-reasons></div>
+      <div class="field" style="margin-top:10px">
+        <input class="input" type="text" data-order-rate-comment placeholder="تعليق اختياري عن الطلب" maxlength="300"></div>
+      <button class="btn btn-primary" type="button" data-order-rate-send>إرسال التقييم</button>
+      <div data-order-rate-reply></div>
+    </div>`;
+    const paint = () => {
+      slot.querySelector('[data-order-stars]').innerHTML = [1, 2, 3, 4, 5].map((n) =>
+        `<button type="button" data-ostar="${n}" class="${n <= S.orderRate.stars ? 'on' : ''}" aria-label="${n} نجوم">${starIcon(n <= S.orderRate.stars)}</button>`).join('');
+      slot.querySelectorAll('[data-ostar]').forEach((el) =>
+        el.addEventListener('click', () => { S.orderRate.stars = Number(el.dataset.ostar); paint(); }));
+      const rb = slot.querySelector('[data-order-reasons]');
+      rb.innerHTML = reasonChipsHtml('order', S.orderRate.stars, S.orderRate.reasons);
+      rb.querySelectorAll('[data-reason]').forEach((el) =>
+        el.addEventListener('click', () => {
+          const r = el.dataset.reason;
+          if (S.orderRate.reasons.has(r)) S.orderRate.reasons.delete(r); else S.orderRate.reasons.add(r);
+          paint();
+        }));
+    };
+    paint();
+    slot.querySelector('[data-order-rate-send]').addEventListener('click', async (ev) => {
+      if (!S.orderRate.stars) { toast('اختر عدد النجوم أولاً'); return; }
+      ev.currentTarget.disabled = true;
+      try {
+        const rating = await submitRating('order', o.id, S.orderRate.stars,
+          S.orderRate.reasons, slot.querySelector('[data-order-rate-comment]').value.trim());
+        toast('شكراً لتقييمك، يساعدنا نحسّن الخدمة');
+        slot.dataset.for = '';
+        if (rating && (rating.adminReply || rating.reply)) {
+          slot.querySelector('[data-order-rate-reply]').innerHTML = ratingSummaryHtml(rating);
+        } else renderOrderRateSlot();
+      } catch (e) { toast(e.message, 5200); ev.currentTarget.disabled = false; }
+    });
+  }
+  function renderOrderPlusActions() {
+    const slot = $('orderPlusActions');
+    const o = S.order;
+    if (!slot || !o) return;
+    const finished = ['delivered', 'cancelled'].includes(o.status);
+    slot.innerHTML = `<div class="share-live-row" style="margin-top:12px">
+      ${finished ? `<button class="btn btn-ghost btn-sm" type="button" data-reorder="${esc(o.id)}">${icon('refresh')} إعادة هذا الطلب</button>` : ''}
+      <button class="btn btn-outline btn-sm" type="button" data-invoice="order:${esc(o.id)}">${icon('doc')} فاتورة الطلب</button>
+    </div>`;
+    const re = slot.querySelector('[data-reorder]');
+    if (re) re.addEventListener('click', () => reorderCheck(o.id));
+    const inv = slot.querySelector('[data-invoice]');
+    if (inv) inv.addEventListener('click', () => viewInvoice('order', o.id));
+  }
+
+  /* ---------- إعادة طلب بضغطة ---------- */
+  async function reorderCheck(orderId) {
+    openPlusModal('إعادة الطلب', '<div class="searching-note"><span class="spinner"></span>جارٍ فحص توفر الأصناف وأسعارها الحالية…</div>');
+    try {
+      const data = await api(`/api/me/orders/${encodeURIComponent(orderId)}/reorder-check`,
+        { method: 'POST', token: S.token });
+      const items = data.items || [];
+      const unavailable = data.unavailable || items.filter((i) => i.available === false);
+      const changes = data.priceChanges || items.filter((i) => i.priceChanged);
+      const available = items.filter((i) => i.available !== false);
+      const total = available.reduce((sum, i) => sum + (i.price || 0) * (i.qty || 1), 0);
+      $('plusModalBody').innerHTML = `
+        <p class="small muted" style="line-height:1.7;margin-bottom:10px">طلبك السابق من <b>${esc(data.sourceName || '')}</b> بأسعار اليوم:</p>
+        ${items.map((i) => `<div class="fare-line">
+          <span>${fmtNum(i.qty || 1)} × ${esc(i.name)}
+            ${i.available === false ? '<span class="disc"> — غير متوفر الآن</span>' : ''}
+            ${i.priceChanged ? `<span class="disc"> — تغيّر السعر من ${fmt(i.oldPrice)} إلى ${fmt(i.price)}</span>` : ''}
+          </span><b>${i.available === false ? '—' : fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('')}
+        <div class="fare-line total"><span>مجموع المتوفر</span><b>${fmt(total)}</b></div>
+        ${unavailable.length ? `<p class="small" style="color:var(--danger);font-weight:700;margin-top:8px">${fmtNum(unavailable.length)} صنف غير متوفر لن يُضاف إلى السلة.</p>` : ''}
+        ${changes.length ? `<p class="small" style="color:var(--warn);font-weight:700;margin-top:8px">تغيّر سعر ${fmtNum(changes.length)} صنف منذ طلبك السابق — الأسعار أعلاه هي الحالية.</p>` : ''}
+        <button class="btn btn-yellow" type="button" data-reorder-add ${available.length ? '' : 'disabled'} style="margin-top:14px">
+          ${icon('basket')} إضافة المتوفر إلى السلة ومراجعة الطلب</button>`;
+      const addBtn = $('plusModalBody').querySelector('[data-reorder-add]');
+      if (addBtn) addBtn.addEventListener('click', async () => {
+        addBtn.disabled = true;
+        try {
+          const type = data.type === 'market' ? 'market' : 'restaurant';
+          const srcData = await api((type === 'restaurant' ? '/api/restaurants/' : '/api/stores/')
+            + encodeURIComponent(data.sourceId), { token: S.token });
+          const entity = srcData.restaurant || srcData.store || srcData;
+          const menu = entity.menu || entity.products || [];
+          const src = { ...entity, items: menu, type };
+          if (S.cart && S.cart.sourceId !== src.id && cartCount() > 0
+            && !confirm(`سلتك الحالية من «${S.cart.sourceName}». إعادة الطلب ستفرّغها. متابعة؟`)) {
+            addBtn.disabled = false; return;
+          }
+          S.cart = null;
+          let added = 0;
+          available.forEach((i) => {
+            const fresh = menu.find((m) => m.id === i.itemId);
+            if (fresh && itemAvailable(fresh)) { setCartQty(fresh, i.qty || 1, src); added += 1; }
+          });
+          if (!added) { toast('الأصناف لم تعد متوفرة الآن — جرّب لاحقاً', 5200); addBtn.disabled = false; return; }
+          closePlusModal();
+          closePanel();
+          S.source = src;
+          openCheckout();
+          toast('أُضيف طلبك السابق إلى السلة بأسعار اليوم — راجعه وأكّده');
+        } catch (e) { toast(e.message, 5200); addBtn.disabled = false; }
+      });
+    } catch (e) {
+      $('plusModalBody').innerHTML = T.emptyState('alert', 'تعذّر فحص إعادة الطلب', e.message);
+    }
+  }
+
+  /* ---------- فواتير وتصدير سجل ---------- */
+  function openPlusModal(title, html) {
+    $('plusModalTitle').textContent = title;
+    $('plusModalBody').innerHTML = html;
+    $('plusModal').classList.add('on');
+  }
+  function closePlusModal() { $('plusModal').classList.remove('on'); }
+  function invoiceKindLabel(kind) { return kind === 'ride' ? 'فاتورة مشوار' : 'فاتورة طلب توصيل'; }
+  function invoiceLines(inv) {
+    const lines = [];
+    const items = inv.items || inv.lines || [];
+    items.forEach((i) => lines.push([
+      `${fmtNum(i.qty || 1)} × ${i.name || i.label || 'صنف'}`,
+      fmt(i.amount ?? ((i.price || 0) * (i.qty || 1))),
+    ]));
+    if (inv.from || inv.to) {
+      lines.push(['من', (inv.from && inv.from.name) || '—']);
+      lines.push(['إلى', (inv.to && inv.to.name) || '—']);
+    }
+    if (inv.sourceName) lines.push(['المصدر', inv.sourceName]);
+    if (inv.subtotal != null) lines.push(['مجموع الأصناف', fmt(inv.subtotal)]);
+    if (inv.deliveryFee != null) lines.push(['رسم التوصيل', fmt(inv.deliveryFee)]);
+    if (inv.discount) lines.push(['الخصم', '−' + fmt(inv.discount)]);
+    if (inv.loyaltyDiscount) lines.push(['خصم نقاط الولاء', '−' + fmt(inv.loyaltyDiscount)]);
+    if (inv.loyaltyPoints) lines.push(['نقاط ولاء مستبدلة', fmtNum(inv.loyaltyPoints) + ' نقطة']);
+    if (inv.payment) lines.push(['طريقة الدفع', T.paymentLabel(inv.payment)]);
+    lines.push(['المجموع', fmt(inv.total)]);
+    return lines;
+  }
+  function invoiceText(inv) {
+    return [`وصلني — ${invoiceKindLabel(inv.kind)}`,
+      `رقم الفاتورة: ${inv.number || inv.id || '—'}`,
+      `التاريخ: ${fmtDateTime(inv.createdAt || inv.issuedAt || inv.at)}`,
+      ...invoiceLines(inv).map(([k, v]) => `${k}: ${String(v).replace(/<[^>]+>/g, '')}`),
+    ].join('\n');
+  }
+  async function viewInvoice(kind, id) {
+    openPlusModal(invoiceKindLabel(kind),
+      '<div class="searching-note"><span class="spinner"></span>جارٍ تحميل الفاتورة…</div>');
+    try {
+      const data = await api(`/api/me/invoices/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`,
+        { token: S.token });
+      const inv = { kind, ...(data.invoice || data) };
+      $('plusModalBody').innerHTML = `
+        <div class="fare-line"><span>رقم الفاتورة</span><b class="num">${esc(inv.number || inv.id || id)}</b></div>
+        <div class="fare-line"><span>التاريخ</span><b>${fmtDateTime(inv.createdAt || inv.issuedAt || inv.at)}</b></div>
+        ${invoiceLines(inv).map(([k, v]) =>
+          `<div class="fare-line ${k === 'المجموع' ? 'total' : ''}"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
+        <div class="share-live-row" style="margin-top:14px">
+          <button class="btn btn-ghost btn-sm" type="button" data-inv-download>${icon('download')} تنزيل الفاتورة</button>
+          <button class="btn btn-primary btn-sm" type="button" data-inv-share>${icon('share')} مشاركة الفاتورة</button>
+        </div>`;
+      $('plusModalBody').querySelector('[data-inv-download]').addEventListener('click', () => {
+        const blob = new Blob(['\ufeff' + invoiceText(inv)], { type: 'text/plain;charset=utf-8' });
+        downloadBlob(blob, `wassalni-invoice-${inv.number || inv.id || id}.txt`);
+        toast('نُزّلت الفاتورة على جهازك');
+      });
+      $('plusModalBody').querySelector('[data-inv-share]').addEventListener('click', async () => {
+        const res = await T.shareText(invoiceKindLabel(kind) + ' — وصلني', invoiceText(inv));
+        if (res === 'copied') toast('نُسخت الفاتورة، الصقها لمن تريد');
+        if (res === 'failed') toast('تعذّرت مشاركة الفاتورة على هذا الجهاز');
+      });
+    } catch (e) {
+      $('plusModalBody').innerHTML = T.emptyState('alert', 'تعذّر تحميل الفاتورة', e.message);
+    }
+  }
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  async function exportHistoryCsv(btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch('/api/me/history.csv', {
+        headers: S.token ? { Authorization: 'Bearer ' + S.token } : {},
+        credentials: 'same-origin',
+      });
+      if (!res.ok) throw new Error('تعذّر تصدير سجلّك الآن — حاول مجدداً بعد قليل');
+      downloadBlob(await res.blob(), 'wassalni-history.csv');
+      toast('نُزّل سجل مشاويرك وطلباتك ملف CSV');
+    } catch (e) { toast(e.message, 5200); }
+    finally { if (btn) btn.disabled = false; }
+  }
+  function invoicesCardHtml(invoices) {
+    if (!invoices || !invoices.length) {
+      return `<div class="card"><h3>فواتيري</h3>
+        ${T.emptyState('doc', 'لا فواتير بعد', 'فواتير مشاويرك وطلباتك المكتملة ستظهر هنا لعرضها وتنزيلها ومشاركتها.')}</div>`;
+    }
+    return `<div class="card"><h3>فواتيري</h3>${invoices.map((inv) => `
+      <button class="list-row" type="button" data-invoice-row="${esc(inv.kind)}:${esc(inv.id || inv.entityId)}">
+        <span class="row-ic">${icon(inv.kind === 'ride' ? 'car' : 'bag')}</span>
+        <span class="row-main"><span class="row-title">${invoiceKindLabel(inv.kind)}${inv.sourceName ? ' — ' + esc(inv.sourceName) : ''}</span>
+        <br><span class="row-sub">${fmtDateTime(inv.createdAt || inv.issuedAt || inv.at)}${inv.number ? ' • رقم ' + esc(inv.number) : ''}</span></span>
+        <span class="row-end"><b class="num">${fmt(inv.total)}</b></span>
+      </button>`).join('')}</div>`;
+  }
+  function bindInvoiceRows(root) {
+    root.querySelectorAll('[data-invoice-row]').forEach((el) =>
+      el.addEventListener('click', () => {
+        const [kind, id] = el.dataset.invoiceRow.split(':');
+        viewInvoice(kind, id);
+      }));
+  }
+
+  /* ---------- سلة محفوظة واستعادتها وفحص تغيّرها ---------- */
+  const CART_KEY = 'wassalni-cart-v1';
+  function persistCart() {
+    try {
+      if (!S.cart || !cartCount()) { localStorage.removeItem(CART_KEY); return; }
+      localStorage.setItem(CART_KEY, JSON.stringify({
+        type: S.cart.type, sourceId: S.cart.sourceId, sourceName: S.cart.sourceName,
+        items: [...S.cart.items.values()].map((l) => ({ item: l.item, qty: l.qty, note: l.note || '' })),
+        deliveryAddress: $('deliveryAddress') ? $('deliveryAddress').value : '',
+        deliveryPlace: S.deliveryPlace, savedAt: Date.now(),
+      }));
+    } catch { /* التخزين المحلي اختياري */ }
+  }
+  function restoreCart() {
+    try {
+      const raw = localStorage.getItem(CART_KEY);
+      if (!raw || S.cart) return;
+      const saved = JSON.parse(raw);
+      if (!saved || !saved.sourceId || !Array.isArray(saved.items) || !saved.items.length) return;
+      S.cart = {
+        type: saved.type, sourceId: saved.sourceId, sourceName: saved.sourceName,
+        source: { id: saved.sourceId, type: saved.type, name: saved.sourceName, items: [] },
+        items: new Map(saved.items.map((l) => [l.item.id,
+          { item: l.item, qty: l.qty, note: l.note || '', unavailable: false }])),
+      };
+      if (saved.deliveryPlace) S.deliveryPlace = saved.deliveryPlace;
+      if (saved.deliveryAddress && $('deliveryAddress')) $('deliveryAddress').value = saved.deliveryAddress;
+    } catch { /* سلة تالفة تُتجاهل */ }
+  }
+  /* يقارن السلة بالقائمة الحالية: يعيد تغيّرات السعر ويعلّم غير المتوفر */
+  function checkCartAgainstItems(items) {
+    const changes = [];
+    if (!S.cart) return changes;
+    for (const line of S.cart.items.values()) {
+      const fresh = items.find((i) => i.id === line.item.id);
+      line.unavailable = !fresh || !itemAvailable(fresh);
+      if (fresh && fresh.price !== line.item.price) {
+        changes.push({ name: line.item.name, oldPrice: line.item.price, newPrice: fresh.price });
+        line.item.price = fresh.price;
+      }
+    }
+    if (changes.length) {
+      S.cartChanges = changes;
+      toast('تغيّر سعر بعض أصناف سلتك منذ حفظها — راجع التنبيه في السلة', 6000);
+    }
+    return changes;
+  }
+  function renderCartChangeNote() {
+    const box = $('cartChangeNote');
+    if (!box) return;
+    const changes = S.cartChanges || [];
+    if (!changes.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="banner banner-warn" style="margin-bottom:12px">${icon('alert')}<div>
+      <b>تغيّرت أسعار في سلتك المحفوظة</b>
+      ${changes.map((c) => `<span>${esc(c.name)}: من ${fmt(c.oldPrice)} إلى ${fmt(c.newPrice)}</span>`).join('<br>')}
+      <span>المجموع أدناه محسوب بالأسعار الحالية.</span>
+      <button class="mini-act" type="button" data-cart-change-dismiss>فهمت</button></div></div>`;
+    box.querySelector('[data-cart-change-dismiss]').addEventListener('click', () => {
+      S.cartChanges = []; renderCartChangeNote();
+    });
+  }
+
+  /* ---------- بحث صوتي ---------- */
+  function attachVoice(btnId, inputId) {
+    const btn = $(btnId); const input = $(inputId);
+    if (!btn || !input) return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      btn.classList.add('voice-unsupported');
+      btn.addEventListener('click', () =>
+        toast('البحث الصوتي غير مدعوم في هذا المتصفح — اكتب بحثك بدلاً من ذلك', 5200));
+      return;
+    }
+    let rec = null;
+    btn.addEventListener('click', () => {
+      if (rec) { rec.stop(); return; }
+      rec = new SR();
+      rec.lang = (window.WassalniLang && window.WassalniLang.get() === 'en') ? 'en-US' : 'ar-IQ';
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      btn.classList.add('listening');
+      toast('استمع إليك الآن… تحدّث باسم المكان أو الصنف');
+      rec.onresult = (ev) => {
+        const text = [...ev.results].map((r) => r[0].transcript).join('').trim();
+        if (text) {
+          input.value = text;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.focus();
+        }
+      };
+      rec.onerror = (ev) => {
+        toast(ev.error === 'not-allowed'
+          ? 'لم يُسمح باستخدام الميكروفون — فعّله من إعدادات المتصفح أو اكتب بحثك'
+          : 'تعذّر البحث الصوتي الآن — اكتب بحثك بدلاً من ذلك', 5200);
+      };
+      rec.onend = () => { btn.classList.remove('listening'); rec = null; };
+      try { rec.start(); } catch { btn.classList.remove('listening'); rec = null; }
+    });
+  }
+
+  /* ---------- إعدادات الوصول: ليلي / خط أكبر / حركة / تباين ---------- */
+  const A11Y_KEY = 'wassalni-a11y';
+  function loadA11y() {
+    try { return { theme: 'light', font: 'normal', reduceMotion: false, contrast: false,
+      ...JSON.parse(localStorage.getItem(A11Y_KEY) || '{}') }; }
+    catch { return { theme: 'light', font: 'normal', reduceMotion: false, contrast: false }; }
+  }
+  function applyA11y() {
+    const a = S.a11y || loadA11y();
+    S.a11y = a;
+    const dark = a.theme === 'dark'
+      || (a.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.font = a.font || 'normal';
+    if (a.reduceMotion) document.documentElement.dataset.motion = 'reduce';
+    else delete document.documentElement.dataset.motion;
+    if (a.contrast) document.documentElement.dataset.contrast = 'high';
+    else delete document.documentElement.dataset.contrast;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#0a1512' : '#043f34');
+  }
+  function saveA11y(patch) {
+    S.a11y = { ...(S.a11y || loadA11y()), ...patch };
+    try { localStorage.setItem(A11Y_KEY, JSON.stringify(S.a11y)); } catch { /* تجاهل */ }
+    applyA11y();
+  }
+
+
+  /* ================= لوحات الحساب الموسعة ================= */
+  PANELS.account = function accountPanel(body) {
+    const u = S.user || {};
+    const loy = loyaltyInfo();
+    const contact = emergencyContact();
+    const ratings = (S.plus && S.plus.ratings) || [];
+    body.innerHTML = `<div class="card">
+        <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px">
+          <div class="avatar">${esc((u.name || 'ر').charAt(0))}</div>
+          <div><div class="bold" style="font-size:18px">${esc(u.name || 'راكب')}</div>
+          <div class="muted num">${esc(u.phone || '')}</div></div>
+        </div>
+        ${u.createdAt ? `<div class="fare-line"><span>عضو منذ</span><b>${T.fmtDate(u.createdAt)}</b></div>` : ''}
+        <div class="fare-line"><span>رصيد المحفظة</span><b>${fmt(u.wallet || 0)}</b></div>
+        <div class="fare-line"><span>أماكن مفضلة محفوظة</span><b>${fmtNum(S.favorites.length)}</b></div>
+        ${loy && loy.enabled ? `<div class="fare-line"><span>نقاط الولاء</span><b>${fmtNum(loy.points || 0)} نقطة (${fmt(loy.pointsValueIqd || 0)})</b></div>` : ''}
+        <div class="fare-line"><span>جهة الطوارئ</span><b>${contact ? esc(contact.name) + ' • ' + esc(contact.phone) : 'غير محفوظة بعد'}</b></div>
+      </div>
+      <div class="card"><h3>خدمات حسابك</h3>
+        ${[['loyalty', 'star', 'نقاط الولاء ودعوة صديق'], ['recurring', 'refresh', 'مشاويري المتكررة'],
+           ['invoices', 'doc', 'فواتيري وسجلّي'], ['favorites', 'heart', 'أماكني المفضلة'],
+           ['settings', 'sliders', 'الإعدادات والوصول والطوارئ'], ['support', 'headset', 'الدعم والأسئلة الشائعة']]
+          .map(([p, ic, label]) => `<button class="legal-link" type="button" data-go-panel="${p}" style="width:100%">
+            ${icon(ic)}<span>${label}</span><span class="chev">${icon('back')}</span></button>`).join('')}
+      </div>
+      ${ratings.length ? `<div class="card"><h3>تقييماتي وردود الإدارة</h3>
+        ${ratings.slice(0, 10).map((r) => `<div style="padding:10px 0;border-top:1px solid var(--line)">
+          <b>${r.kind === 'ride' ? 'مشوار' : 'طلب توصيل'}</b>
+          <span class="muted small"> • ${fmtDateTime(r.createdAt)}</span>
+          ${ratingSummaryHtml(r)}</div>`).join('')}</div>` : ''}
+      <div class="card"><h3>سلامتك أولاً</h3>
+        <p class="muted small" style="line-height:1.7">قبل الركوب تأكد من لوحة السيارة واسم السائق كما يظهران في التطبيق، وشارك رابط التتبع الحي مع من تثق به من زر «مشاركة» أثناء الرحلة، واحفظ جهة طوارئ من الإعدادات.</p>
+      </div>
+      <div data-support-slot></div>
+      ${T.changePasswordHtml()}
+      <button class="btn btn-danger" type="button" data-act="logout">${icon('logout')} تسجيل الخروج</button>`;
+    T.mountSupportContact(body.querySelector('[data-support-slot]'));
+    T.bindChangePassword(body, () => S.token);
+    body.querySelectorAll('[data-go-panel]').forEach((el) =>
+      el.addEventListener('click', () => {
+        const titles = { loyalty: 'نقاط الولاء ودعوة صديق', recurring: 'مشاويري المتكررة',
+          invoices: 'فواتيري وسجلّي', favorites: 'أماكني المفضلة',
+          settings: 'الإعدادات والوصول والطوارئ', support: 'الدعم' };
+        openPanel(titles[el.dataset.goPanel], PANELS[el.dataset.goPanel]);
+      }));
+    body.querySelector('[data-act="logout"]').addEventListener('click', () => { closePanel(); logout(); });
+    if (!S.plus) loadCustomerPlus().then(() => {
+      if (S.plus && $('panel').classList.contains('on') && $('panelTitle').textContent === 'حسابي') PANELS.account(body);
+    });
+  };
+
+  PANELS.orders = async function ordersPanel(body) {
+    try {
+      const [data] = await Promise.all([
+        api('/api/me/orders', { token: S.token }),
+        loadCustomerPlus(),
+      ]);
+      const orders = data.orders || [];
+      body.innerHTML = (orders.length
+        ? `<div class="card">${orders.map((o) => `
+          <div class="order-history-item">
+            <button class="list-row" type="button" data-order="${esc(o.id)}">
+              <span class="row-ic ${o.type === 'market' ? 'yellow' : ''}">${icon(o.type === 'market' ? 'store' : 'food')}</span>
+              <span class="row-main"><span class="row-title">${esc(o.sourceName || T.orderTypeLabel(o.type))}</span>
+              <br><span class="row-sub">${fmtDateTime(o.createdAt)} • ${fmtNum((o.items || []).reduce((s, i) => s + (i.qty || 1), 0))} صنف</span></span>
+              <span class="row-end"><b class="num">${fmt(o.total)}</b><br>
+              <span class="status-pill st-${esc(o.status)}"><i></i>${T.orderStatusLabel(o.status)}</span></span>
+            </button>
+            <div class="share-live-row">
+              ${['delivered', 'cancelled'].includes(o.status)
+                ? `<button class="btn btn-ghost btn-sm" type="button" data-reorder-row="${esc(o.id)}">${icon('refresh')} إعادة الطلب بضغطة</button>` : ''}
+              <button class="btn btn-outline btn-sm" type="button" data-invoice-row="order:${esc(o.id)}">${icon('doc')} الفاتورة</button>
+            </div>
+          </div>`).join('')}</div>
+          <p class="small muted">اضغط أي طلب لعرض تفاصيله وتتبعه إن كان جارياً.</p>`
+        : `<div class="card">${T.emptyState('bag', 'لا طلبات توصيل بعد', 'طلباتك من المطاعم والسوبر ماركت ستظهر هنا بحالتها ومجموعها.')}</div>`)
+        + invoicesCardHtml((S.plus && S.plus.invoices) || [])
+        + `<button class="btn btn-ghost" type="button" data-export-csv>${icon('download')} تصدير سجلّي كاملاً (CSV)</button>`;
+      body.querySelectorAll('[data-order]').forEach((el) =>
+        el.addEventListener('click', () => {
+          const o = orders.find((x) => x.id === el.dataset.order);
+          if (!o) return;
+          closePanel();
+          onOrderUpdate(o, true);
+        }));
+      body.querySelectorAll('[data-reorder-row]').forEach((el) =>
+        el.addEventListener('click', () => reorderCheck(el.dataset.reorderRow)));
+      bindInvoiceRows(body);
+      body.querySelector('[data-export-csv]').addEventListener('click', (ev) => exportHistoryCsv(ev.currentTarget));
+    } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل طلباتك', e.message)}</div>`; }
+  };
+
+  PANELS.history = async function historyPanel(body) {
+    try {
+      const [data] = await Promise.all([
+        api('/api/me/history', { token: S.token }),
+        loadCustomerPlus(),
+      ]);
+      const rides = data.rides || [];
+      body.innerHTML = (rides.length
+        ? `<div class="card">${rides.map((r) => `
+          <div class="order-history-item">${rideHistoryRow(r)}
+            <div class="share-live-row">
+              <button class="btn btn-outline btn-sm" type="button" data-invoice-row="ride:${esc(r.id)}">${icon('doc')} فاتورة المشوار</button>
+              ${r.to && typeof r.to.lat === 'number'
+                ? `<button class="btn btn-ghost btn-sm" type="button" data-again-ride="${esc(r.id)}">${icon('refresh')} اطلب هذا المشوار مجدداً</button>` : ''}
+            </div>
+          </div>`).join('')}</div>`
+        : `<div class="card">${T.emptyState('history', 'لا رحلات بعد', 'عندما تكمل أول مشوار معنا ستجده هنا بتفاصيله وسعره.')}</div>`)
+        + `<button class="btn btn-ghost" type="button" data-export-csv>${icon('download')} تصدير سجلّي كاملاً (CSV)</button>`;
+      bindInvoiceRows(body);
+      body.querySelectorAll('[data-again-ride]').forEach((el) =>
+        el.addEventListener('click', () => {
+          const r = rides.find((x) => x.id === el.dataset.againRide);
+          if (!r) return;
+          closePanel();
+          if (r.from && typeof r.from.lat === 'number') setFrom(r.from, false);
+          setTo(r.to);
+          goOptions();
+        }));
+      body.querySelector('[data-export-csv]').addEventListener('click', (ev) => exportHistoryCsv(ev.currentTarget));
+    } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل رحلاتك', e.message)}</div>`; }
+  };
+
+  PANELS.wallet = async function walletPanel(body) {
+    try {
+      const [me, tx] = await Promise.all([
+        api('/api/me', { token: S.token }).catch((e) => ({ __error: e })),
+        api('/api/me/transactions', { token: S.token }).catch((e) => ({ __error: e })),
+        loadCustomerPlus(),
+      ]);
+      if (me.__error && tx.__error) throw me.__error;
+      const user = me.user || me.passenger || me;
+      if (user && typeof user.wallet === 'number') applyUser({ ...S.user, ...user });
+      const list = tx.transactions || [];
+      const typeLabel = { topup: 'شحن محفظة', ride: 'أجرة رحلة', refund: 'استرداد', adjust: 'تعديل من الإدارة', bonus: 'مكافأة' };
+      const loy = loyaltyInfo();
+      body.innerHTML = `
+        <div class="wallet-hero">
+          <div class="lbl">${icon('wallet')} رصيد محفظتك</div>
+          <div class="amount">${fmt(S.user.wallet || 0)}</div>
+          ${S.user.walletReserved ? `<p class="note">منه محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير محفظة جارية — المتاح الآن ${fmt(S.user.walletAvailable ?? S.user.wallet ?? 0)}.</p>` : ''}
+          <p class="note">المحفظة تبدأ من صفر. الشحن يتم عبر إدارة وصلني، وسيُتاح الدفع بالبطاقة هنا عند تفعيل بوابة الدفع — لا توجد وسيلة شحن ذاتي حالياً.</p>
+        </div>
+        ${loy && loy.enabled ? `<button class="plus-home-card" type="button" data-go-loyalty>
+          ${icon('star')}<span><b>نقاط الولاء: ${fmtNum(loy.points || 0)} نقطة</b>
+          <span>قيمتها ${fmt(loy.pointsValueIqd || 0)} — اضغط لعرض السجل ودعوة صديق</span></span>
+          <span class="chev">${icon('back')}</span></button>` : ''}
+        <div class="card"><h3>سجل المعاملات</h3>
+        ${list.length ? list.map((t) => `
+          <div class="list-row" style="cursor:default">
+            <span class="row-ic ${Number(t.amount) >= 0 ? '' : 'yellow'}">${icon(Number(t.amount) >= 0 ? 'plus' : 'car')}</span>
+            <span class="row-main"><span class="row-title">${esc(t.reason || typeLabel[t.type] || 'معاملة')}</span>
+            <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span></span>
+            <span class="tx-amount ${Number(t.amount) >= 0 ? 'plus' : 'minus'}">${Number(t.amount) >= 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</span>
+          </div>`).join('')
+          : tx.__error
+            ? T.emptyState('alert', 'تعذّر تحميل سجل المعاملات', 'هذا لا يعني أنه فارغ — حاول مجدداً بعد قليل.')
+            : T.emptyState('wallet', 'لا معاملات بعد', 'أي شحن أو خصم أجرة من محفظتك سيظهر هنا فور حدوثه.')}
+        </div>`
+        + invoicesCardHtml((S.plus && S.plus.invoices) || [])
+        + `<button class="btn btn-ghost" type="button" data-export-csv>${icon('download')} تصدير سجلّي كاملاً (CSV)</button>`;
+      const go = body.querySelector('[data-go-loyalty]');
+      if (go) go.addEventListener('click', () => openPanel('نقاط الولاء ودعوة صديق', PANELS.loyalty));
+      bindInvoiceRows(body);
+      body.querySelector('[data-export-csv]').addEventListener('click', (ev) => exportHistoryCsv(ev.currentTarget));
+    } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل المحفظة', e.message)}</div>`; }
+  };
+
+  PANELS.favorites = function favoritesPanel(body) {
+    let kind = 'home';
+    const render = () => {
+      const favs = S.favorites || [];
+      body.innerHTML = `
+        <div class="card"><h3>أماكنك المحفوظة (${fmtNum(favs.length)} من 20)</h3>
+        <p class="muted small" style="line-height:1.7;margin-bottom:10px">تظهر عند اختيار الانطلاق والمقصد وعلى الدبوس، وتختارها بلمسة واحدة. البيت والعمل مكان واحد لكل منهما.</p>
+        ${favs.length ? favs.map((f, i) => `
+          <div class="fav-manage-row">
+            <span class="row-ic">${icon(FAV_KINDS[favKind(f)].icon)}</span>
+            <span class="row-main">
+              <span class="row-title">${esc(favTitle(f))}</span>
+              <br><span class="row-sub">${esc(f.name)}</span>
+              <span class="fav-manage-actions">
+                <button class="mini-btn" type="button" data-fav-from="${i}">اجعلها الانطلاق</button>
+                <button class="mini-btn" type="button" data-fav-to="${i}">اجعلها المقصد</button>
+                <button class="mini-btn" type="button" data-fav-rename="${i}">${icon('edit')} إعادة تسمية</button>
+              </span>
+            </span>
+            <button class="icon-btn danger" type="button" data-del="${i}" aria-label="حذف">${icon('trash')}</button>
+          </div>`).join('')
+          : T.emptyState('heart', 'لا أماكن مفضلة بعد', 'احفظ بيتك وعملك وأماكنك المتكررة لتطلب بلمسة واحدة.')}
+        </div>
+        <div class="card"><h3>إضافة مكان</h3>
+          <div class="chips" style="margin-bottom:12px">
+            ${Object.entries(FAV_KINDS).map(([k, v]) =>
+              `<button class="chip ${kind === k ? 'on' : ''}" type="button" data-fav-kind="${k}">${icon(v.icon)}<span>${v.label}</span></button>`).join('')}
+          </div>
+          <div class="field"><label>اسم مختصر (اختياري)</label>
+            <input class="input" type="text" data-fav-label placeholder="مثال: البيت، العمل، بيت الأهل"></div>
+          <div class="input-wrap"><span data-icon="search"></span>
+            <input class="input" type="text" data-fav-search placeholder="ابحث عن المكان…" autocomplete="off"></div>
+          <div data-fav-results></div>
+          <button class="btn btn-ghost" type="button" data-fav-gps style="margin-top:12px">${icon('target')} حفظ موقعي الحالي بهذا النوع</button>
+          ${(S.from || S.to) ? `<div class="share-live-row" style="margin-top:10px">
+            ${S.from ? `<button class="btn btn-outline btn-sm" type="button" data-fav-save-from>حفظ نقطة الانطلاق الحالية</button>` : ''}
+            ${S.to ? `<button class="btn btn-outline btn-sm" type="button" data-fav-save-to>حفظ المقصد الحالي</button>` : ''}
+          </div>` : ''}
+        </div>`;
+      T.hydrateIcons(body);
+      const addFav = async (place) => {
+        if ((S.favorites || []).length >= 20 && kind === 'other') {
+          toast('وصلت إلى الحد الأقصى: 20 مكاناً محفوظاً — احذف مكاناً أولاً', 5200); return;
+        }
+        const label = body.querySelector('[data-fav-label]').value.trim()
+          || FAV_KINDS[kind].label;
+        const kept = (S.favorites || []).filter((f) => !(kind !== 'other' && favKind(f) === kind));
+        if (await saveFavorites([...kept,
+          { kind, label, name: place.name, lat: place.lat, lng: place.lng }])) {
+          toast(`حُفظ المكان: ${label}`);
+          render();
+        }
+      };
+      body.querySelectorAll('[data-fav-kind]').forEach((el) =>
+        el.addEventListener('click', () => { kind = el.dataset.favKind; render(); }));
+      body.querySelectorAll('[data-del]').forEach((el) =>
+        el.addEventListener('click', async () => {
+          if (await saveFavorites(S.favorites.filter((_, i) => i !== Number(el.dataset.del)))) render();
+        }));
+      body.querySelectorAll('[data-fav-from]').forEach((el) =>
+        el.addEventListener('click', () => {
+          const f = S.favorites[Number(el.dataset.favFrom)];
+          closePanel(); setFrom({ name: f.name, lat: f.lat, lng: f.lng });
+          showStage('stageSearch'); $('inputTo').focus();
+        }));
+      body.querySelectorAll('[data-fav-to]').forEach((el) =>
+        el.addEventListener('click', () => {
+          const f = S.favorites[Number(el.dataset.favTo)];
+          closePanel(); setTo({ name: f.name, lat: f.lat, lng: f.lng }); goOptions();
+        }));
+      body.querySelectorAll('[data-fav-rename]').forEach((el) =>
+        el.addEventListener('click', async () => {
+          const i = Number(el.dataset.favRename);
+          const next = prompt('الاسم المختصر الجديد لهذا المكان:', favTitle(S.favorites[i]));
+          if (next == null || !next.trim()) return;
+          const favs2 = S.favorites.map((f, j) => (j === i ? { ...f, label: next.trim() } : f));
+          if (await saveFavorites(favs2)) render();
+        }));
+      body.querySelector('[data-fav-gps]').addEventListener('click', async () => {
+        try {
+          const p = await T.geolocate();
+          addFav({ name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng });
+        } catch (e) { toast(e.message); }
+      });
+      const saveFrom = body.querySelector('[data-fav-save-from]');
+      if (saveFrom) saveFrom.addEventListener('click', () => addFav(S.from));
+      const saveTo = body.querySelector('[data-fav-save-to]');
+      if (saveTo) saveTo.addEventListener('click', () => addFav(S.to));
+      let timer = null;
+      const search = body.querySelector('[data-fav-search]');
+      const results = body.querySelector('[data-fav-results]');
+      search.addEventListener('input', () => {
+        clearTimeout(timer);
+        const q = search.value.trim();
+        if (q.length < 2) { results.innerHTML = ''; return; }
+        results.innerHTML = '<div class="searching-note"><span class="spinner"></span>جارٍ البحث…</div>';
+        timer = setTimeout(async () => {
+          try {
+            const places = await T.searchPlaces(q, S.from);
+            results.innerHTML = places.length ? places.map((p) => placeRow(p)).join('')
+              : T.emptyState('search', 'ما لقينا نتائج', 'جرّب اسماً آخر.');
+            bindPlaceRows(results, (p) => addFav(p));
+          } catch { results.innerHTML = T.emptyState('alert', 'تعذّر البحث الآن', 'حاول مجدداً بعد قليل.'); }
+        }, 450);
+      });
+    };
+    render();
+    if (!S.plus) loadCustomerPlus().then(render);
+  };
+
+  PANELS.loyalty = async function loyaltyPanel(body) {
+    if (!S.plus) await loadCustomerPlus();
+    if (!S.plus) {
+      body.innerHTML = plusErrorHtml('data-plus-retry');
+      body.querySelector('[data-plus-retry]').addEventListener('click', () => PANELS.loyalty(body));
+      return;
+    }
+    const loy = S.plus.loyalty || {};
+    const ref = S.plus.referral || {};
+    const ledger = loy.ledger || [];
+    body.innerHTML = `
+      <div class="wallet-hero loyalty-hero">
+        <div class="lbl">${icon('star')} نقاط الولاء</div>
+        <div class="amount">${fmtNum(loy.points || 0)} نقطة</div>
+        <p class="note">${loy.enabled
+          ? `قيمتها ${fmt(loy.pointsValueIqd || 0)}. تكسب ${fmtNum(loy.earnPer1000 || 0)} نقطة عن كل 1,000 د.ع، وكل نقطة تساوي ${fmt(loyaltyPerPoint(loy))} عند الاستبدال. الاستبدال يبدأ من ${fmtNum(loy.minRedeemPoints || 0)} نقطة وبحد أقصى ${fmtNum(loy.maxDiscountPercent || 0)}٪ من قيمة المشوار أو الطلب، وتختار عدد النقاط عند تأكيد المشوار أو طلب التوصيل.`
+          : 'نقاط الولاء غير مفعّلة حالياً من الإدارة — عندما تُفعّل ستظهر نقاطك هنا وتستبدلها عند تأكيد مشوار أو طلب.'}</p>
+      </div>
+      <div class="card"><h3>${icon('users')} ادعُ صديقاً</h3>
+        ${ref.code ? `
+          <p class="muted small" style="line-height:1.8">شارك رمزك مع صديقك؛ عندما يكمل أول مشوار أو طلب بمكافأة الدعوة تحصل على ${fmt(ref.rewardIqd || 0)} حسب شروط الإدارة.</p>
+          <div class="referral-code-row">
+            <span class="referral-code num">${esc(ref.code)}</span>
+            <button class="btn btn-ghost btn-sm" type="button" data-ref-copy>${icon('copy')} نسخ الرمز</button>
+            <button class="btn btn-primary btn-sm" type="button" data-ref-share>${icon('share')} مشاركة الدعوة</button>
+          </div>
+          <div class="fare-line"><span>أصدقاء دعوتهم</span><b>${fmtNum(ref.invited || 0)}</b></div>
+          <div class="fare-line"><span>أكملوا أول طلب</span><b>${fmtNum(ref.completed || 0)}</b></div>`
+        : '<p class="muted small" style="line-height:1.8">رمز الدعوة غير متاح لحسابك حالياً.</p>'}
+        <div class="field" style="margin-top:14px"><label>عندك رمز دعوة من صديق؟</label>
+          <div class="coupon-row" style="margin:0">
+            <input class="input ltr" type="text" data-ref-input placeholder="رمز الدعوة" autocomplete="off">
+            <button class="btn btn-ghost btn-sm" type="button" data-ref-apply style="min-height:54px">تطبيق الرمز</button>
+          </div></div>
+        <p class="coupon-msg" data-ref-msg role="status"></p>
+      </div>
+      <div class="card"><h3>سجل النقاط</h3>
+      ${ledger.length ? ledger.map((t) => `
+        <div class="list-row" style="cursor:default">
+          <span class="row-ic ${Number(t.points) >= 0 ? '' : 'yellow'}">${icon('star')}</span>
+          <span class="row-main"><span class="row-title">${esc(t.reason || t.type || 'حركة نقاط')}</span>
+          <br><span class="row-sub">${fmtDateTime(t.createdAt || t.at)}</span></span>
+          <span class="tx-amount ${Number(t.points) >= 0 ? 'plus' : 'minus'}">${Number(t.points) >= 0 ? '+' : '−'}${fmtNum(Math.abs(t.points))} نقطة</span>
+        </div>`).join('')
+        : T.emptyState('star', 'لا حركات نقاط بعد', 'نقاط مشاويرك وطلباتك المكتملة واستبدالاتك ستظهر هنا.')}
+      </div>`;
+    const copy = body.querySelector('[data-ref-copy]');
+    if (copy) copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(ref.code); toast('نُسخ رمز دعوتك'); }
+      catch { toast('انسخ الرمز يدوياً: ' + ref.code, 6000); }
+    });
+    const share = body.querySelector('[data-ref-share]');
+    if (share) share.addEventListener('click', async () => {
+      const res = await T.shareText('دعوة وصلني',
+        `جرّب وصلني للمشاوير والتوصيل في العراق، واستخدم رمز دعوتي ${ref.code} عند إنشاء حسابك.`);
+      if (res === 'copied') toast('نُسخت دعوتك، الصقها لمن تريد');
+      if (res === 'failed') toast('تعذّرت المشاركة على هذا الجهاز');
+    });
+    body.querySelector('[data-ref-apply]').addEventListener('click', async (ev) => {
+      const code = body.querySelector('[data-ref-input]').value.trim();
+      const msg = body.querySelector('[data-ref-msg]');
+      if (!code) { toast('أدخل رمز الدعوة أولاً'); return; }
+      ev.currentTarget.disabled = true;
+      try {
+        await api('/api/me/referral/apply', { method: 'POST', token: S.token, body: { code } });
+        msg.textContent = 'طُبّق رمز الدعوة على حسابك بنجاح';
+        msg.className = 'coupon-msg on ok';
+        toast('طُبّق رمز الدعوة على حسابك');
+        loadCustomerPlus(true);
+      } catch (e) {
+        msg.textContent = e.message;
+        msg.className = 'coupon-msg on err';
+      } finally { ev.currentTarget.disabled = false; }
+    });
+  };
+
+  PANELS.recurring = async function recurringPanel(body) {
+    if (!S.plus) await loadCustomerPlus();
+    if (!S.plus) {
+      body.innerHTML = plusErrorHtml('data-plus-retry');
+      body.querySelector('[data-plus-retry]').addEventListener('click', () => PANELS.recurring(body));
+      return;
+    }
+    const places = [];
+    const seenPlace = new Set();
+    const addPlace = (label, place) => {
+      if (!place || typeof place.lat !== 'number') return;
+      const key = place.lat + ',' + place.lng + ',' + place.name;
+      if (seenPlace.has(key)) return;
+      seenPlace.add(key);
+      places.push({ label, place: { name: place.name, lat: place.lat, lng: place.lng } });
+    };
+    (S.favorites || []).forEach((f) => addPlace(favTitle(f) + ' — ' + f.name, f));
+    addPlace('نقطة الانطلاق الحالية — ' + (S.from && S.from.name), S.from);
+    addPlace('المقصد الحالي — ' + (S.to && S.to.name), S.to);
+    (S.recent || []).forEach((p) => addPlace(p.name, p));
+    let editId = null;
+    const render = () => {
+      const list = (S.plus && S.plus.recurring) || [];
+      body.innerHTML = `
+        <div class="card"><h3>مشاويري المتكررة</h3>
+        ${list.length ? list.map((r) => `
+          <div class="rec-row ${r.active === false ? 'off' : ''}">
+            <div class="rec-main">
+              <b>${(r.days || []).map((d) => DAY_NAMES[d]).join('، ')} • <span class="num">${esc(r.time || '')}</span></b>
+              <span>${esc(shortAddress(r.from && r.from.name, 'نقطة الانطلاق'))} ← ${esc(shortAddress(r.to && r.to.name, 'الوجهة'))}</span>
+              <span class="muted small">${T.CATEGORIES[r.category]?.name || esc(r.category || '')} • ${T.paymentLabel(r.payment)}${r.passengerFor && r.passengerFor.name ? ' • لشخص آخر: ' + esc(r.passengerFor.name) : ''} • ${r.active === false ? 'متوقف مؤقتاً' : 'مفعّل'}</span>
+            </div>
+            <div class="share-live-row">
+              <button class="btn btn-ghost btn-sm" type="button" data-rec-toggle-row="${esc(r.id)}">${r.active === false ? 'تفعيل' : 'إيقاف مؤقت'}</button>
+              <button class="btn btn-outline btn-sm" type="button" data-rec-edit="${esc(r.id)}">${icon('edit')} تعديل</button>
+              <button class="btn btn-outline btn-sm danger-text" type="button" data-rec-del="${esc(r.id)}">${icon('trash')} حذف</button>
+            </div>
+          </div>`).join('')
+          : T.emptyState('refresh', 'لا مشاوير متكررة بعد', 'أنشئ مشواراً يتكرر أسبوعياً — كالذهاب إلى العمل صباحاً — وسيُطلب تلقائياً في أيامه ووقته.')}
+        </div>
+        <div class="card"><h3>${editId ? 'تعديل المشوار المتكرر' : 'مشوار متكرر جديد'}</h3>
+        ${places.length >= 2 ? `
+          <div class="field"><label>من</label>
+            <select class="input" data-rec-from>${places.map((p, i) =>
+              `<option value="${i}">${esc(p.label)}</option>`).join('')}</select></div>
+          <div class="field"><label>إلى</label>
+            <select class="input" data-rec-to>${places.map((p, i) =>
+              `<option value="${i}" ${i === 1 ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></div>
+          <p class="section-label">${icon('calendar')} أيام التكرار</p>
+          <div class="chips" data-rec-days>${DAY_NAMES.map((d, i) =>
+            `<button class="chip" type="button" data-rec-day="${i}"><span>${d}</span></button>`).join('')}</div>
+          <div class="field" style="margin-top:12px"><label>وقت الانطلاق</label>
+            <input class="input ltr" type="time" data-rec-time></div>
+          <div class="field"><label>فئة الرحلة</label>
+            <select class="input" data-rec-cat>${T.TAXI_CATEGORIES.map((c) =>
+              `<option value="${c}">${T.CATEGORIES[c].name}</option>`).join('')}</select></div>
+          <div class="field"><label>طريقة الدفع</label>
+            <select class="input" data-rec-pay>
+              <option value="cash">نقداً</option><option value="wallet">المحفظة</option>
+            </select></div>
+          <div class="field"><label>لشخص آخر؟ الاسم (اختياري)</label>
+            <input class="input" type="text" data-rec-pf-name placeholder="اتركه فارغاً إن كان المشوار لك"></div>
+          <div class="field"><label>رقم هاتف الشخص الآخر (عند الحاجة)</label>
+            <input class="input ltr" type="tel" inputmode="tel" data-rec-pf-phone placeholder="07xxxxxxxxx"></div>
+          <button class="btn btn-primary" type="button" data-rec-save>${editId ? 'حفظ التعديلات' : 'إنشاء المشوار المتكرر'}</button>
+          ${editId ? '<button class="btn btn-outline" type="button" data-rec-cancel-edit style="margin-top:10px">إلغاء التعديل</button>' : ''}
+        ` : `<p class="muted small" style="line-height:1.8">لإنشاء مشوار متكرر احفظ مكانين على الأقل (بيتك وعملك مثلاً) من «أماكني المفضلة»، أو خطّط مشواراً من الرئيسية ثم فعّل «تكرار هذا المشوار أسبوعياً» في شاشة الخيارات.</p>
+          <button class="btn btn-ghost" type="button" data-go-fav>${icon('heart')} إدارة أماكني المفضلة</button>`}
+        </div>`;
+      const goFav = body.querySelector('[data-go-fav]');
+      if (goFav) goFav.addEventListener('click', () => openPanel('أماكني المفضلة', PANELS.favorites));
+      body.querySelectorAll('[data-rec-day]').forEach((el) =>
+        el.addEventListener('click', () => el.classList.toggle('on')));
+      body.querySelectorAll('[data-rec-toggle-row]').forEach((el) =>
+        el.addEventListener('click', async () => {
+          const r = list.find((x) => String(x.id) === el.dataset.recToggleRow);
+          if (!r) return;
+          try {
+            await api(`/api/me/recurring/${encodeURIComponent(r.id)}`, {
+              method: 'PUT', token: S.token, body: { ...r, active: r.active === false },
+            });
+            toast(r.active === false ? 'فُعّل المشوار المتكرر' : 'أُوقف المشوار المتكرر مؤقتاً');
+            await loadCustomerPlus(true); render();
+          } catch (e) { toast(e.message); }
+        }));
+      body.querySelectorAll('[data-rec-del]').forEach((el) =>
+        el.addEventListener('click', async () => {
+          if (!confirm('حذف هذا المشوار المتكرر نهائياً؟')) return;
+          try {
+            await api(`/api/me/recurring/${encodeURIComponent(el.dataset.recDel)}`,
+              { method: 'DELETE', token: S.token });
+            toast('حُذف المشوار المتكرر');
+            if (editId === el.dataset.recDel) editId = null;
+            await loadCustomerPlus(true); render();
+          } catch (e) { toast(e.message); }
+        }));
+      body.querySelectorAll('[data-rec-edit]').forEach((el) =>
+        el.addEventListener('click', () => {
+          const r = list.find((x) => String(x.id) === el.dataset.recEdit);
+          if (!r) return;
+          editId = String(r.id);
+          addPlace(r.from && r.from.name, r.from);
+          addPlace(r.to && r.to.name, r.to);
+          render();
+          const fromIdx = places.findIndex((p) => r.from && p.place.lat === r.from.lat && p.place.lng === r.from.lng);
+          const toIdx = places.findIndex((p) => r.to && p.place.lat === r.to.lat && p.place.lng === r.to.lng);
+          if (fromIdx >= 0) body.querySelector('[data-rec-from]').value = String(fromIdx);
+          if (toIdx >= 0) body.querySelector('[data-rec-to]').value = String(toIdx);
+          body.querySelectorAll('[data-rec-day]').forEach((d) =>
+            d.classList.toggle('on', (r.days || []).includes(Number(d.dataset.recDay))));
+          body.querySelector('[data-rec-time]').value = r.time || '';
+          body.querySelector('[data-rec-cat]').value = r.category || 'economy';
+          body.querySelector('[data-rec-pay]').value = r.payment === 'wallet' ? 'wallet' : 'cash';
+          if (r.passengerFor) {
+            body.querySelector('[data-rec-pf-name]').value = r.passengerFor.name || '';
+            body.querySelector('[data-rec-pf-phone]').value = r.passengerFor.phone || '';
+          }
+          body.scrollTop = body.scrollHeight;
+        }));
+      const cancelEdit = body.querySelector('[data-rec-cancel-edit]');
+      if (cancelEdit) cancelEdit.addEventListener('click', () => { editId = null; render(); });
+      const save = body.querySelector('[data-rec-save]');
+      if (save) save.addEventListener('click', async () => {
+        const from = places[Number(body.querySelector('[data-rec-from]').value)].place;
+        const to = places[Number(body.querySelector('[data-rec-to]').value)].place;
+        if (from.lat === to.lat && from.lng === to.lng) { toast('اختر نقطة انطلاق ومقصداً مختلفين'); return; }
+        const days = [...body.querySelectorAll('[data-rec-day].on')].map((el) => Number(el.dataset.recDay));
+        const time = body.querySelector('[data-rec-time]').value;
+        if (!days.length) { toast('اختر يوماً واحداً على الأقل للتكرار'); return; }
+        if (!/^\d{2}:\d{2}$/.test(time)) { toast('اختر وقت انطلاق المشوار المتكرر'); return; }
+        const pfName = body.querySelector('[data-rec-pf-name]').value.trim();
+        const pfPhone = body.querySelector('[data-rec-pf-phone]').value.replace(/[\s-]/g, '');
+        let passengerFor = null;
+        if (pfName || pfPhone) {
+          if (pfName.length < 2 || !/^07\d{9}$/.test(pfPhone)) {
+            toast('لطلب المشوار لشخص آخر أدخل اسمه ورقم هاتف عراقي صحيح يبدأ بـ 07');
+            return;
+          }
+          passengerFor = { name: pfName, phone: pfPhone };
+        }
+        save.disabled = true;
+        try {
+          const payload = {
+            from, to, days, time, passengerFor, active: true,
+            category: body.querySelector('[data-rec-cat]').value,
+            payment: body.querySelector('[data-rec-pay]').value,
+          };
+          if (editId) {
+            await api(`/api/me/recurring/${encodeURIComponent(editId)}`,
+              { method: 'PUT', token: S.token, body: payload });
+            toast('حُفظت تعديلات المشوار المتكرر');
+          } else {
+            await api('/api/me/recurring', { method: 'POST', token: S.token, body: payload });
+            toast('أُنشئ مشوارك المتكرر — سيُطلب تلقائياً في أيامه ووقته', 5200);
+          }
+          editId = null;
+          await loadCustomerPlus(true);
+          render();
+        } catch (e) { toast(e.message, 5200); save.disabled = false; }
+      });
+    };
+    render();
+  };
+
+  PANELS.invoices = async function invoicesPanel(body) {
+    body.innerHTML = T.skeleton(3);
+    let invoices = (S.plus && S.plus.invoices) || null;
+    try {
+      const data = await api('/api/me/invoices', { token: S.token });
+      invoices = data.invoices || data.items || invoices || [];
+    } catch (e) {
+      if (!invoices) {
+        body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل فواتيرك', e.message)}</div>`;
+        return;
+      }
+    }
+    body.innerHTML = invoicesCardHtml(invoices)
+      + `<div class="card"><h3>تصدير سجلّي</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">نزّل سجل مشاويرك وطلباتك كاملاً ملف CSV تفتحه في Excel أو تشاركه مع محاسبك.</p>
+        <button class="btn btn-ghost" type="button" data-export-csv>${icon('download')} تصدير السجل (CSV)</button></div>`;
+    bindInvoiceRows(body);
+    body.querySelector('[data-export-csv]').addEventListener('click', (ev) => exportHistoryCsv(ev.currentTarget));
+  };
+
+  PANELS.settings = function settingsPanel(body) {
+    const a = S.a11y || loadA11y();
+    const contact = emergencyContact();
+    const seg = (attr, options, current) => `<div class="seg-row">${options.map(([v, label]) =>
+      `<button class="chip ${current === v ? 'on' : ''}" type="button" data-${attr}="${v}"><span>${label}</span></button>`).join('')}</div>`;
+    body.innerHTML = `
+      <div class="card"><h3>${icon('sliders')} المظهر والوصول</h3>
+        <p class="section-label">الوضع الليلي</p>
+        ${seg('a11y-theme', [['light', 'فاتح'], ['dark', 'ليلي'], ['auto', 'حسب الجهاز']], a.theme)}
+        <p class="section-label" style="margin-top:14px">حجم الخط</p>
+        ${seg('a11y-font', [['normal', 'عادي'], ['large', 'كبير'], ['xlarge', 'أكبر']], a.font)}
+        <div class="plus-box" style="margin-top:14px">
+          <button class="plus-toggle" type="button" data-a11y-motion aria-expanded="${Boolean(a.reduceMotion)}">
+            ${icon('gauge')}<span><b>تقليل الحركة</b><span>يوقف الحركات والانتقالات في الواجهة</span></span>
+            <span class="switch ${a.reduceMotion ? 'on' : ''}"><i></i></span></button>
+          <button class="plus-toggle" type="button" data-a11y-contrast aria-expanded="${Boolean(a.contrast)}">
+            ${icon('info')}<span><b>تباين أعلى</b><span>نصوص وحدود أوضح للقراءة</span></span>
+            <span class="switch ${a.contrast ? 'on' : ''}"><i></i></span></button>
+        </div>
+        <p class="small muted" style="line-height:1.7">تُحفظ هذه الإعدادات على هذا الجهاز وتُطبق فوراً في كل فتحات التطبيق.</p>
+      </div>
+      <div class="card"><h3>${icon('volume')} إشعارات الطلبات</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">الإشعارات تنبّهك بقبول السائق ووصول الدلفري حتى والتطبيق مغلق. على آيفون يجب إضافة التطبيق إلى الشاشة الرئيسية أولاً من زر المشاركة في Safari، ثم فتحه من أيقونته والتفعيل من هنا.</p>
+        <button class="btn btn-primary" type="button" data-settings-push>تفعيل / فحص الإشعارات</button>
+      </div>
+      <div class="card"><h3>${icon('shield')} جهة الطوارئ</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">${contact
+          ? `المحفوظة حالياً: <b>${esc(contact.name)}</b> • <span class="num">${esc(contact.phone)}</span>. من زر «طوارئ» أثناء المشوار تجهّز لها رسالة واتساب وSMS بموقعك.`
+          : 'احفظ شخصاً تثق به؛ من زر «طوارئ» أثناء المشوار تجهّز له رسالة واتساب وSMS بموقعك الحالي لترسلها فوراً.'}</p>
+        <div class="field"><label>اسم جهة الطوارئ</label>
+          <input class="input" type="text" data-em-name value="${esc(contact ? contact.name : '')}" placeholder="مثال: أخي محمد"></div>
+        <div class="field"><label>رقم هاتفها</label>
+          <input class="input ltr" type="tel" inputmode="tel" data-em-phone value="${esc(contact ? contact.phone : '')}" placeholder="07xxxxxxxxx"></div>
+        <button class="btn btn-primary" type="button" data-em-save>حفظ جهة الطوارئ</button>
+      </div>
+      <div class="card"><h3>${icon('globe')} اللغة / Language</h3>
+        <button class="btn btn-ghost" type="button" data-settings-lang>تغيير اللغة</button>
+      </div>`;
+    body.querySelectorAll('[data-a11y-theme]').forEach((el) =>
+      el.addEventListener('click', () => { saveA11y({ theme: el.dataset.a11yTheme }); PANELS.settings(body); }));
+    body.querySelectorAll('[data-a11y-font]').forEach((el) =>
+      el.addEventListener('click', () => { saveA11y({ font: el.dataset.a11yFont }); PANELS.settings(body); }));
+    body.querySelector('[data-a11y-motion]').addEventListener('click', () => {
+      saveA11y({ reduceMotion: !(S.a11y && S.a11y.reduceMotion) }); PANELS.settings(body);
+    });
+    body.querySelector('[data-a11y-contrast]').addEventListener('click', () => {
+      saveA11y({ contrast: !(S.a11y && S.a11y.contrast) }); PANELS.settings(body);
+    });
+    body.querySelector('[data-settings-push]').addEventListener('click', () => {
+      $('btnPush').click();
+      setTimeout(renderPushGuide, 1800);
+    });
+    body.querySelector('[data-em-save]').addEventListener('click', async (ev) => {
+      const name = body.querySelector('[data-em-name]').value.trim();
+      const phone = body.querySelector('[data-em-phone]').value.replace(/[\s-]/g, '');
+      if (name.length < 2) { toast('أدخل اسم جهة الطوارئ'); return; }
+      if (!/^07\d{9}$/.test(phone)) { toast('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً'); return; }
+      ev.currentTarget.disabled = true;
+      try {
+        await api('/api/me/emergency-contact', { method: 'PUT', token: S.token, body: { name, phone } });
+        toast('حُفظت جهة طوارئك');
+        await loadCustomerPlus(true);
+        PANELS.settings(body);
+      } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
+    });
+    body.querySelector('[data-settings-lang]').addEventListener('click', () => {
+      if (window.WassalniLang) window.WassalniLang.showGate();
+    });
+    if (!S.plus) loadCustomerPlus().then(() => {
+      if (S.plus && $('panel').classList.contains('on')
+        && $('panelTitle').textContent === 'الإعدادات والوصول والطوارئ') PANELS.settings(body);
+    });
+  };
+
+  const SUPPORT_FAQ = [
+    ['كيف يُحسب سعر المشوار؟', 'السعر ثابت ويظهر كاملاً قبل التأكيد حسب المسافة والوقت والفئة، وإن وُجدت زيادة ذروة تظهر لك صراحة قبل الطلب. تدفع ما رأيته عند التأكيد.'],
+    ['كيف ألغي مشواراً أو طلباً؟', 'من شاشة التتبع اضغط «إلغاء الرحلة» أو «إلغاء الطلب». إلغاء طلب التوصيل متاح قبل إسناد الدلفري، وقد تُطبق سياسة الإلغاء والاسترداد المنشورة في التطبيق.'],
+    ['كيف أشارك مشواري مع أهلي؟', 'أثناء المشوار اضغط «مشاركة» ليُنشأ رابط تتبع حي يفتحه من تثق به بلا حساب، يرى فيه حالة المشوار وموقع السائق فقط، ويمكنك إيقاف الرابط في أي وقت.'],
+    ['كيف تعمل نقاط الولاء ودعوة صديق؟', 'تكسب نقاطاً عن مشاويرك وطلباتك المكتملة إن فعّلتها الإدارة، وتستبدلها خصماً عند تأكيد مشوار أو طلب. رمز دعوتك وسجل نقاطك في «نقاط الولاء ودعوة صديق» بحسابك.'],
+    ['لماذا لا تصلني إشعارات والتطبيق مغلق؟', 'فعّل الإشعارات من القائمة أو الإعدادات ووافق على الإذن. على آيفون أضف التطبيق إلى الشاشة الرئيسية أولاً ثم افتحه من أيقونته وفعّلها.'],
+    ['كيف أطلب لشخص آخر أو أكرر مشواري؟', 'في شاشة خيارات المشوار أو سلة الطلب فعّل «طلب لشخص آخر» وأدخل اسمه ورقمه. وللتكرار الأسبوعي فعّل «تكرار هذا المشوار» واختر الأيام والوقت، وتديره من «مشاويري المتكررة».'],
+    ['أين أجد فاتورتي؟', 'من «فواتيري وسجلّي» في حسابك، أو زر الفاتورة بجانب أي مشوار أو طلب سابق، ويمكنك تنزيلها ومشاركتها وتصدير سجلّك كاملاً CSV.'],
+  ];
+  PANELS.support = function supportPanel(body) {
+    clearInterval(S.supportPoll);
+    body.innerHTML = `<div data-support-slot></div>
+      <div class="card"><h3>${icon('chat')} محادثة فورية مع الدعم</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:10px">اكتب رسالتك وسيرد عليك فريق وصلني هنا. أو راسلنا واتساب على <b class="num">07800546064</b> إن كان الأمر عاجلاً.</p>
+        <div class="support-thread" data-support-thread>${T.skeleton(2)}</div>
+        <form data-support-form class="chat-input-row" style="position:static;padding:10px 0 0">
+          <input class="input" type="text" data-support-input placeholder="اكتب رسالتك لفريق الدعم…" maxlength="1000" autocomplete="off">
+          <button class="chat-send" type="submit" aria-label="إرسال">${icon('send')}</button>
+        </form>
+      </div>
+      <div class="card"><h3>${icon('info')} أسئلة شائعة</h3>
+        ${SUPPORT_FAQ.map(([q, a]) => `<details class="faq-item"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}
+      </div>`;
+    T.mountSupportContact(body.querySelector('[data-support-slot]'));
+    const threadBox = body.querySelector('[data-support-thread]');
+    const paintThread = (messages, status) => {
+      if (!threadBox.isConnected) return;
+      threadBox.innerHTML = messages && messages.length
+        ? messages.map((m) => `<div class="msg ${m.from === 'passenger' ? 'me' : 'them'}">
+            ${esc(m.text)}<span class="msg-time">${fmtTime(m.at)}</span></div>`).join('')
+          + (status ? `<p class="small muted" style="text-align:center;margin-top:8px">حالة المحادثة: ${esc(T.statusLabel(status))}</p>` : '')
+        : T.emptyState('headset', 'لا رسائل بعد', 'ابدأ المحادثة برسالتك الأولى وسيرد عليك فريق الدعم هنا.');
+      threadBox.scrollTop = threadBox.scrollHeight;
+    };
+    const loadThread = async () => {
+      try {
+        const data = await api('/api/me/support-thread', { token: S.token });
+        paintThread(data.messages || [], data.status);
+      } catch (e) {
+        if (threadBox.isConnected && !threadBox.querySelector('.msg')) {
+          threadBox.innerHTML = T.emptyState('alert', 'تعذّر تحميل محادثة الدعم',
+            e.message + ' — يمكنك مراسلتنا واتساب على 07800546064.');
+        }
+      }
+    };
+    loadThread();
+    S.supportPoll = setInterval(() => {
+      if (!$('panel').classList.contains('on') || !threadBox.isConnected) {
+        clearInterval(S.supportPoll); return;
+      }
+      loadThread();
+    }, 15000);
+    body.querySelector('[data-support-form]').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const input = body.querySelector('[data-support-input]');
+      const message = input.value.trim();
+      if (!message) { toast('اكتب رسالتك أولاً'); return; }
+      const btn = ev.currentTarget.querySelector('[type="submit"]');
+      btn.disabled = true;
+      try {
+        await api('/api/support/messages', { method: 'POST', token: S.token, body: { message } });
+        input.value = '';
+        toast('وصلت رسالتك إلى فريق الدعم');
+        await loadThread();
+      } catch (e) { toast(e.message, 5200); }
+      finally { btn.disabled = false; }
+    });
+  };
+
   /* ---------- الربط والبدء ---------- */
   function bind() {
+    applyA11y();
+    restoreCart();
+    ensurePassengerSlot('ride');
+    ensurePassengerSlot('order');
+    ensureRecurringSlot();
+    renderRateReasons();
+    attachVoice('btnHomeVoice', 'homeSearchInput');
+    attachVoice('btnFromVoice', 'inputFrom');
+    attachVoice('btnToVoice', 'inputTo');
+    attachVoice('btnSourcesVoice', 'sourcesSearch');
+    attachVoice('btnSourceVoice', 'sourceSearch');
+    document.querySelectorAll('[data-pick-save]').forEach((el) =>
+      el.addEventListener('click', () => savePinAsFavorite(el.dataset.pickSave)));
+    $('btnPlusModalClose').addEventListener('click', closePlusModal);
+    $('plusModal').addEventListener('click', (e) => { if (e.target === $('plusModal')) closePlusModal(); });
+    window.matchMedia('(prefers-color-scheme: dark)')
+      .addEventListener('change', () => { if (S.a11y && S.a11y.theme === 'auto') applyA11y(); });
     if (window.WassalniLang) window.WassalniLang.init();
     $('tabLogin').addEventListener('click', () => switchTab(true));
     $('tabRegister').addEventListener('click', () => switchTab(false));
@@ -2597,11 +4330,11 @@
     $('btnLogout').addEventListener('click', () => logout());
     document.querySelectorAll('[data-panel]').forEach((el) => {
       el.addEventListener('click', () => {
-        const titles = { account: 'حسابي', history: 'رحلاتي', orders: 'طلباتي (توصيل)', wallet: 'محفظتي ومعاملاتي', favorites: 'أماكني المفضلة', support: 'الدعم' };
+        const titles = { account: 'حسابي', history: 'رحلاتي', orders: 'طلباتي (توصيل)', wallet: 'محفظتي ومعاملاتي', favorites: 'أماكني المفضلة', loyalty: 'نقاط الولاء ودعوة صديق', recurring: 'مشاويري المتكررة', invoices: 'فواتيري وسجلّي', settings: 'الإعدادات والوصول والطوارئ', support: 'الدعم' };
         openPanel(titles[el.dataset.panel], PANELS[el.dataset.panel]);
       });
     });
-    $('btnPanelClose').addEventListener('click', closePanel);
+    $('btnPanelClose').addEventListener('click', () => { clearInterval(S.supportPoll); closePanel(); });
     $('btnGps').addEventListener('click', async () => {
       try {
         const p = await locateMe(true);
@@ -2802,37 +4535,32 @@
     $('btnChatClose').addEventListener('click', () => $('chatPanel').classList.remove('on'));
     $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInput').value); });
     $('btnShareRide').addEventListener('click', shareRide);
-    $('btnSos').addEventListener('click', () => $('sosModal').classList.add('on'));
+    $('btnSos').addEventListener('click', () => {
+      $('sosModal').classList.add('on');
+      renderSosEmergency();
+      if (!S.plus) loadCustomerPlus().then(renderSosEmergency);
+    });
     $('btnSosClose').addEventListener('click', () => $('sosModal').classList.remove('on'));
     $('sosModal').addEventListener('click', (e) => { if (e.target === $('sosModal')) $('sosModal').classList.remove('on'); });
     $('sosShareLoc').addEventListener('click', sosShare);
     $('sosCopyLoc').addEventListener('click', sosCopy);
-    $('btnSubmitRate').addEventListener('click', () => {
+    $('btnSubmitRate').addEventListener('click', async () => {
       if (!S.rating) { toast('اختر عدد النجوم أولاً'); return; }
-      if (!S.socket || !S.socket.connected || !S.ride) {
-        toast('الاتصال مقطوع الآن — تقييمك لم يُرسل، حاول عند عودة الاتصال', 5500);
-        return;
-      }
+      if (!S.ride) { toast('لا مشوار مكتمل لتقييمه الآن'); return; }
       const btn = $('btnSubmitRate');
       btn.disabled = true;
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true; btn.disabled = false;
-        toast('تأخر رد الخادم — تقييمك لم يُؤكد بعد، حاول مجدداً', 5500);
-      }, 8000);
-      S.socket.emit('ride:rate',
-        { rideId: S.ride.id, stars: S.rating, comment: $('rateComment').value.trim() },
-        (ack) => {
-          if (settled) return;
-          settled = true; clearTimeout(timer); btn.disabled = false;
-          if (!ack || ack.ok === false) {
-            toast((ack && ack.error) || 'تعذّر حفظ تقييمك — حاول مجدداً', 5500);
-            return;
-          }
-          toast('شكراً لتقييمك، يساعدنا نحسّن الخدمة');
-          resetToHome();
-        });
+      try {
+        const rating = await submitRating('ride', S.ride.id, S.rating,
+          S.rateReasons, $('rateComment').value.trim());
+        toast('شكراً لتقييمك، يساعدنا نحسّن الخدمة');
+        if (rating && (rating.adminReply || rating.reply)) {
+          $('rateReplySlot').innerHTML = ratingSummaryHtml(rating);
+          $('btnSkipRate').textContent = 'تمام';
+          btn.classList.add('hidden');
+        } else resetToHome();
+      } catch (e) {
+        toast(e.message || 'تعذّر حفظ تقييمك — حاول مجدداً', 5500);
+      } finally { btn.disabled = false; }
     });
     $('btnSkipRate').addEventListener('click', resetToHome);
     T.bindInstallGuide({

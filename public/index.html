@@ -11,6 +11,12 @@
 <link rel="icon" type="image/png" href="/icons/icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
+<script>try{var a=JSON.parse(localStorage.getItem('wassalni-a11y')||'{}');
+var dark=a.theme==='dark'||(a.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+document.documentElement.dataset.theme=dark?'dark':'light';
+document.documentElement.dataset.font=a.font||'normal';
+if(a.reduceMotion)document.documentElement.dataset.motion='reduce';
+if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</script>
 </head>
 <body class="map-hidden">
 <div id="bootSplash" class="boot-splash" aria-hidden="true">
@@ -43,6 +49,13 @@
 <div id="pickBar" class="pick-bar hidden">
   <p class="pick-title" id="pickTitle">اختر النقطة على الخريطة</p>
   <p class="pick-addr" id="pickAddr">حرّك الخريطة حتى يستقر الدبوس على المكان المطلوب</p>
+  <div id="pickFavRow" class="pick-fav-row"></div>
+  <div class="pick-save-row">
+    <span class="small muted">احفظ هذه النقطة:</span>
+    <button class="mini-btn" type="button" data-pick-save="home"><span data-icon="home"></span>البيت</button>
+    <button class="mini-btn" type="button" data-pick-save="work"><span data-icon="briefcase"></span>العمل</button>
+    <button class="mini-btn" type="button" data-pick-save="other"><span data-icon="heart"></span>مكان آخر</button>
+  </div>
   <div class="pick-actions">
     <button id="btnPickCancel" class="btn btn-ghost">إلغاء</button>
     <button id="btnPickConfirm" class="btn btn-primary">تأكيد النقطة</button>
@@ -70,6 +83,7 @@
         <span data-icon="search"></span>
         <input id="homeSearchInput" type="search" autocomplete="off"
           placeholder="ابحث عن منتج، مطعم، أو وجهة" aria-label="بحث شامل">
+        <button id="btnHomeVoice" class="voice-btn" type="button" aria-label="بحث صوتي"><span data-icon="mic"></span></button>
         <button id="btnHomeSearchClear" class="home-search-clear hidden" type="button" aria-label="مسح البحث"><span data-icon="x"></span></button>
       </div>
       <div id="homeSearchResults" class="home-search-results hidden" role="listbox" aria-label="نتائج البحث"></div>
@@ -94,6 +108,8 @@
       </button>
     </div>
 
+    <div id="pushGuideSlot"></div>
+    <div id="homePlusSlot"></div>
     <div id="welcomeOfferSlot"></div>
     <div id="activeRideSlot"></div>
     <div id="activeOrderSlot"></div>
@@ -228,16 +244,19 @@
       <div class="rf">
         <span class="rf-dot from"></span>
         <input id="inputFrom" type="text" placeholder="نقطة الانطلاق" autocomplete="off">
+        <button id="btnFromVoice" class="voice-btn voice-btn-sm" type="button" aria-label="بحث صوتي عن نقطة الانطلاق"><span data-icon="mic"></span></button>
         <button id="btnFromGps" class="mini-btn" type="button"><span data-icon="target"></span>موقعي</button>
         <button id="btnPickFrom" class="mini-btn" type="button"><span data-icon="pin"></span>الخريطة</button>
       </div>
       <div class="rf">
         <span class="rf-dot to"></span>
         <input id="inputTo" type="text" placeholder="إلى أين؟ ابحث عن مكان أو حي" autocomplete="off">
+        <button id="btnToVoice" class="voice-btn voice-btn-sm" type="button" aria-label="بحث صوتي عن الوجهة"><span data-icon="mic"></span></button>
         <button id="btnPickTo" class="mini-btn" type="button"><span data-icon="pin"></span>الخريطة</button>
       </div>
       <button id="btnSwap" class="swap-btn" aria-label="تبديل النقطتين" type="button"><span data-icon="swap"></span></button>
     </div>
+    <div id="searchQuickFav"></div>
     <div id="searchResults"></div>
     <div id="searchFavSection" class="hidden">
       <p class="section-label"><span data-icon="heart"></span>أماكني المفضلة</p>
@@ -256,6 +275,7 @@
       <div class="grow"><h2 id="optTitle">اختر فئة الرحلة</h2><p class="sub" id="optSub">السعر ثابت — تدفع ما تراه هنا</p></div>
     </div>
     <div id="optRouteSummary" class="route-summary"></div>
+    <div id="surgeBanner"></div>
     <div id="catList" class="cat-list"></div>
     <div class="flag-row" id="flagRow">
       <button id="flagScheduled" class="chip" type="button"><span data-icon="calendar"></span><span>مجدولة</span></button>
@@ -280,6 +300,9 @@
         <span><span class="pay-name">سوبر كي</span><br><span class="pay-sub">ادفع الآن عبر بوابة QiCard</span></span>
       </button>
     </div>
+    <div id="ridePassengerSlot"></div>
+    <div id="rideRecurringSlot"></div>
+    <div id="rideLoyaltySlot"></div>
     <div class="coupon-row">
       <div class="input-wrap"><span data-icon="ticket"></span>
         <input id="couponInput" class="input" type="text" placeholder="عندك رمز خصم؟ أدخله هنا" autocomplete="off">
@@ -354,6 +377,8 @@
       <button id="btnShareRide" class="action-btn" type="button"><span data-icon="share"></span>مشاركة</button>
       <button id="btnSos" class="action-btn sos" type="button"><span data-icon="shield"></span>طوارئ</button>
     </div>
+    <div id="trackPassengerNote"></div>
+    <div id="shareLiveBox"></div>
     <div id="trackRoute" class="ride-mini" style="margin:4px 0 13px"></div>
     <button id="btnCancelRide" class="btn btn-danger" type="button">إلغاء الرحلة</button>
   </section>
@@ -372,6 +397,8 @@
       </div>
       <p class="bold">كيف كانت رحلتك مع <span id="doneDriverName">السائق</span>؟</p>
       <div class="rate-stars" id="rateStars" role="radiogroup" aria-label="تقييم الرحلة"></div>
+      <div id="rateReasons" class="reason-chips"></div>
+      <div id="rateReplySlot"></div>
       <div class="field" style="text-align:start">
         <input id="rateComment" class="input" type="text" placeholder="تعليق اختياري عن الرحلة" maxlength="300">
       </div>
@@ -389,6 +416,7 @@
     </div>
     <div class="input-wrap src-search"><span data-icon="search"></span>
       <input id="sourcesSearch" class="input" type="search" placeholder="ابحث بالاسم أو الصنف…" autocomplete="off">
+      <button id="btnSourcesVoice" class="voice-btn voice-in-field" type="button" aria-label="بحث صوتي في المطاعم والمتاجر"><span data-icon="mic"></span></button>
     </div>
     <div id="sourcesCats" class="filter-chips"></div>
     <div id="sourcesList"></div>
@@ -404,6 +432,7 @@
     <div id="sourceInfo"></div>
     <div class="input-wrap src-search"><span data-icon="search"></span>
       <input id="sourceSearch" class="input" type="search" placeholder="ابحث في القائمة…" autocomplete="off">
+      <button id="btnSourceVoice" class="voice-btn voice-in-field" type="button" aria-label="بحث صوتي في القائمة"><span data-icon="mic"></span></button>
     </div>
     <div id="sourceCats" class="filter-chips"></div>
     <div id="sourceItems"></div>
@@ -420,8 +449,10 @@
       <button id="btnCheckoutBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
       <div class="grow"><h2>سلة الطلب</h2><p class="sub" id="checkoutSub"></p></div>
     </div>
+    <div id="cartChangeNote"></div>
     <div id="cartLines"></div>
     <p class="section-label" style="margin-top:16px"><span data-icon="pin"></span>عنوان التوصيل</p>
+    <div id="checkoutFavChips" class="chips" style="margin-bottom:10px"></div>
     <div class="addr-actions">
       <button id="btnAddrGps" class="btn btn-ghost" type="button"><span data-icon="target"></span>موقعي الحالي</button>
       <button id="btnAddrPick" class="btn btn-ghost" type="button"><span data-icon="map"></span>اختر على الخريطة</button>
@@ -451,6 +482,8 @@
         <span><span class="pay-name">سوبر كي</span><br><span class="pay-sub">ادفع الآن عبر بوابة QiCard</span></span>
       </button>
     </div>
+    <div id="orderPassengerSlot"></div>
+    <div id="orderLoyaltySlot"></div>
     <div id="orderTotals" class="fare-box"></div>
     <div class="confirm-bar" style="margin-top:13px">
       <div class="confirm-price"><div class="lbl">المجموع</div><div class="val" id="orderConfirmTotal">—</div></div>
@@ -482,6 +515,8 @@
       <button id="btnShareOrder" class="action-btn" type="button"><span data-icon="share"></span>مشاركة الحالة</button>
       <button id="btnOrderHome" class="action-btn" type="button"><span data-icon="home"></span>الرئيسية</button>
     </div>
+    <div id="orderRateSlot"></div>
+    <div id="orderPlusActions"></div>
     <button id="btnPayOrderNow" class="btn btn-primary hidden" type="button" style="margin-top:12px">إتمام الدفع بسوبر كي</button>
     <button id="btnCancelOrder" class="btn btn-danger hidden" type="button" style="margin-top:12px">إلغاء الطلب</button>
   </section>
@@ -502,6 +537,10 @@
     <button class="drawer-item" data-panel="orders" type="button"><span data-icon="bag"></span>طلباتي (توصيل)<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="wallet" type="button"><span data-icon="wallet"></span>محفظتي ومعاملاتي<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="favorites" type="button"><span data-icon="heart"></span>أماكني المفضلة<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="loyalty" type="button"><span data-icon="star"></span>نقاط الولاء ودعوة صديق<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="recurring" type="button"><span data-icon="refresh"></span>مشاويري المتكررة<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="invoices" type="button"><span data-icon="doc"></span>فواتيري وسجلّي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="settings" type="button"><span data-icon="sliders"></span>الإعدادات والوصول والطوارئ<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="support" type="button"><span data-icon="headset"></span>الدعم<span class="chev" data-icon="back"></span></button>
     <a class="drawer-item" data-support-whatsapp href="https://wa.me/9647800546064" target="_blank" rel="noopener"><span data-icon="chat"></span>واتساب الدعم&nbsp;<b class="num" data-support-whatsapp-number>07800546064</b><span class="chev" data-icon="back"></span></a>
     <button id="btnPush" class="drawer-item" type="button"><span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات</span><span class="chev" data-icon="back"></span></button>
@@ -549,6 +588,7 @@
     <div class="sheet-handle"></div>
     <h2>الطوارئ والسلامة</h2>
     <p class="sub">إذا كنت في خطر اتصل فوراً، أو شارك موقعك الحالي مع من تثق به.</p>
+    <div id="sosEmergency"></div>
     <div class="sos-actions">
       <a class="sos-call" href="tel:104"><span data-icon="phone"></span>الشرطة<span class="num">104</span></a>
       <a class="sos-call" href="tel:122"><span data-icon="phone"></span>الإسعاف<span class="num">122</span></a>
@@ -557,6 +597,15 @@
       <button id="sosCopyLoc" class="btn btn-ghost" type="button"><span data-icon="copy"></span>نسخ إحداثيات موقعي</button>
       <button id="btnSosClose" class="btn btn-outline" type="button">إغلاق</button>
     </div>
+  </div>
+</div>
+
+<div id="plusModal" class="modal-wrap" role="dialog" aria-label="تفاصيل">
+  <div class="modal">
+    <div class="sheet-handle"></div>
+    <h2 id="plusModalTitle">—</h2>
+    <div id="plusModalBody"></div>
+    <button id="btnPlusModalClose" class="btn btn-outline" type="button" style="margin-top:14px">إغلاق</button>
   </div>
 </div>
 
