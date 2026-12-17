@@ -309,12 +309,12 @@
       const suspended = Boolean(d.suspended || d.status === 'suspended');
       const bike = d.vehicleType === 'motorbike';
       return `<tr class="${d.banned ? 'banned-row' : ''}">
-        <td><span class="cell-main">${esc(d.name || '—')}</span> ${bannedBadge(d)}
+        <td><span style="display:inline-flex;vertical-align:middle;margin-inline-end:8px">${T.driverAvatarHtml(d)}</span><span class="cell-main">${esc(d.name || '—')}</span> ${bannedBadge(d)}
           <br><span class="cell-sub num">${esc(d.phone || '')}</span>
           ${d.city ? `<br><span class="cell-sub">${esc(d.city)}</span>` : ''}</td>
         <td><span class="vehicle-badge">${icon(bike ? 'bike' : 'car')}${T.vehicleLabel(d)}</span>
           <br>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}
-          <br><span class="cell-sub num">${esc(d.plate || '')}</span></td>
+          <br>${T.plateHtml(d.plate, d.vehicleType) || '<span class="cell-sub" style="color:var(--danger,#c0392b)">لوحة ناقصة</span>'}</td>
         <td>${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}</td>
         <td>${T.ratingText(d.rating)}</td>
         <td>${pill(docStatus)}
@@ -607,7 +607,8 @@
     $('btnEntitySave').textContent = saveLabel;
     $('entityFields').innerHTML = fields.map((f) => {
       const v = values[f.key];
-      if (f.type === 'image') return T.imageFieldHtml(f.key, f.label, v || '');
+      if (f.type === 'image') return T.imageFieldHtml(f.key, f.label + (f.required ? ' *' : ''), v || '');
+      if (f.type === 'plate') return T.plateFieldsHtml('adminDriver', v || '');
       if (f.type === 'checks') {
         const chosen = new Set((v || []).map((x) => x.type + ':' + x.id));
         return `<div class="field span-2"><label>${esc(f.label)}</label>
@@ -634,6 +635,7 @@
           placeholder="${esc(f.placeholder || '')}" value="${esc(v ?? '')}" autocomplete="off"></div>`;
     }).join('');
     T.bindImageFields($('entityFields'), () => S.token);
+    T.bindPlateFields($('entityFields'));
     $('entityMapWrap').classList.toggle('hidden', !mapPicker);
     $('entityModal').classList.add('on');
     if (mapPicker && typeof L === 'undefined') {
@@ -681,6 +683,17 @@
       if (f.type === 'checks') {
         values[f.key] = [...$('entityFields').querySelectorAll(`[data-ef-check="${f.key}"]:checked`)]
           .map((el) => { const [type, id] = el.value.split(':'); return { type, id }; });
+        continue;
+      }
+      if (f.type === 'plate') {
+        const parts = T.readPlateFields($('entityFields'));
+        if (!T.validPlateParts(parts)) {
+          const err = $('entityFormError');
+          err.textContent = 'أدخل رقم لوحة عراقية صحيحاً: المحافظة ثم حرف لاتيني واحد ثم رقم من 1 إلى 5 أرقام';
+          err.classList.add('on'); return;
+        }
+        Object.assign(values, parts);
+        values[f.key] = `${parts.plateGovernorate} ${parts.plateLetter} ${parts.plateNumber}`;
         continue;
       }
       const el = $('entityFields').querySelector(`[data-ef="${f.key}"]`);
@@ -778,7 +791,8 @@
         },
         { key: 'car', label: 'المركبة (الموديل)', required: true, placeholder: 'مثال: هيونداي إلنترا / هوندا CG' },
         { key: 'color', label: 'اللون', placeholder: 'مثال: أبيض' },
-        { key: 'plate', label: 'رقم اللوحة', required: true, placeholder: 'مثال: بغداد 48213' },
+        { key: 'photoUrl', label: 'الصورة الشخصية للسائق', type: 'image', required: true },
+        { key: 'plate', label: 'رقم اللوحة العراقية', type: 'plate', required: true },
         { key: 'licenseNumber', label: 'رقم إجازة السوق', ltr: true },
         { key: 'licenseExpiry', label: 'تاريخ انتهاء إجازة السوق', type: 'date' },
         { key: 'registrationNumber', label: 'رقم سنوية المركبة', ltr: true },

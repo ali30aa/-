@@ -191,14 +191,14 @@
     $('driverGreeting').textContent = first ? `أهلاً ${first}` : 'أهلاً بك';
     $('ratingBadge').innerHTML = T.ratingText(driver.rating);
     $('dDrawerName').textContent = driver.name || 'سائق';
-    $('dDrawerAvatar').textContent = (driver.name || 'س').trim().charAt(0);
-    $('dDrawerCar').textContent = [T.vehicleLabel(driver), driver.car, driver.color, driver.plate].filter(Boolean).join(' • ');
+    $('dDrawerAvatar').outerHTML = T.driverAvatarHtml(driver).replace('class="avatar', 'id="dDrawerAvatar" class="avatar');
+    $('dDrawerCar').innerHTML = `${esc([T.vehicleLabel(driver), driver.car, driver.color].filter(Boolean).join(' • '))} ${T.plateHtml(driver.plate, driver.vehicleType)}`;
     const bike = driver.vehicleType === 'motorbike';
     $('jobsTodayLabel').textContent = bike ? 'طلبات اليوم' : 'رحلات اليوم';
     $('vehicleCard').innerHTML = `<div class="vehicle-strip">
       <span class="vc-ic">${icon(bike ? 'bike' : 'car')}</span>
       <span class="vehicle-strip-main"><b>${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</b>
-      <span>${esc([driver.plate, driver.city].filter(Boolean).join(' • '))}</span></span>
+      <span>${T.plateHtml(driver.plate, driver.vehicleType)} ${esc(driver.city || '')}</span></span>
       <span class="vehicle-badge">${bike ? 'دلفري' : esc(T.CATEGORIES[driver.category]?.name || T.vehicleLabel(driver))}</span>
     </div>`;
     renderDocsBanner();
@@ -251,7 +251,14 @@
     if (!box || !S.driver) return;
     const blockers = (S.driver.receiveBlockers || []).filter((b) => !b.startsWith('غير متصل'));
     const busy = blockers.some((b) => b.includes('مشغول'));
-    if (S.online && blockers.length && !busy) {
+    const profile = blockers.filter((b) => b.includes('الصورة الشخصية') || b.includes('رقم اللوحة'));
+    if (profile.length) {
+      box.innerHTML = `<div class="banner banner-danger">${icon('alert')}<div>
+        <b>أكمل صورتك ورقم لوحتك لاستلام الطلبات</b> ${esc(profile.join(' • '))}
+        <br><button class="btn btn-danger btn-sm" type="button" data-profile-open>إضافة الصورة وتصحيح اللوحة</button></div></div>`;
+      const pb = box.querySelector('[data-profile-open]');
+      if (pb) pb.addEventListener('click', () => openPanel('مستنداتي', PANELS.documents));
+    } else if (S.online && blockers.length && !busy) {
       box.innerHTML = `<div class="banner banner-danger">${icon('alert')}<div>
         <b>لن تصلك طلبات الآن</b> ${esc(blockers.join(' • '))}</div></div>`;
     } else if (S.online && S.driver.locationStale) {
@@ -343,6 +350,10 @@
     }
     if (!isLogin && !$('dRegName').value.trim()) { showFormError('dRegError', 'أدخل اسمك'); return; }
     if (!isLogin && password.length < 6) { showFormError('dRegError', 'كلمة السر قصيرة، يجب أن تكون 6 أحرف على الأقل'); return; }
+    const regPlate = !isLogin ? T.readPlateFields($('formRegisterD')) : null;
+    const regPhoto = !isLogin ? T.readDriverPhoto($('formRegisterD')) : {};
+    if (!isLogin && !regPhoto.photoDataUrl) { showFormError('dRegError', 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو'); return; }
+    if (!isLogin && !T.validPlateParts(regPlate)) { showFormError('dRegError', 'أدخل رقم لوحة عراقية صحيحاً: المحافظة ثم حرف لاتيني واحد ثم رقم من 1 إلى 5 أرقام، مثال: 11 A 12345'); return; }
     if (!isLogin && S.otpRequired && regOtp.hasCodeFor(phone)
       && !/^\d{6}$/.test(regOtp.payload().otpCode)) {
       showFormError('dRegError', 'أدخل كود التحقق من ٦ أرقام الذي وصلك');
@@ -363,7 +374,7 @@
           role: 'driver', name: $('dRegName').value.trim(), phone, password,
           vehicleType: $('dRegVehicleType').value,
           car: $('dRegCar').value.trim(), color: $('dRegColor').value.trim(),
-          city: $('dRegCity').value.trim(), plate: $('dRegPlate').value.trim(),
+          city: $('dRegCity').value.trim(), ...regPlate, ...regPhoto,
           category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegCategory').value,
           ...(regOtp.hasCodeFor(phone) ? regOtp.payload() : {}),
         };
@@ -1152,6 +1163,12 @@
             : `<div class="banner banner-warn">${icon('doc')}<div><b>بانتظار أرقام مستنداتك</b>أدخل الرقمين أسفل ثم انتظر اعتماد الإدارة لتبدأ العمل.</div></div>`,
         }[status];
         body.innerHTML = `${statusHtml}
+          <div class="card"><h3>الصورة الشخصية ورقم اللوحة العراقية</h3>
+            <p class="small muted" style="line-height:1.7;margin-bottom:10px">كلاهما إلزامي لاستلام الطلبات، وتظهر صورتك ولوحتك للزبون.</p>
+            ${T.driverPhotoFieldHtml(S.driver.photoUrl || '')}
+            ${T.plateFieldsHtml('driverProfile', S.driver.plate || '')}
+            <button class="btn btn-primary" type="button" data-profile-send style="margin-top:12px">${icon('check')} حفظ الصورة واللوحة</button>
+          </div>
           <div class="card"><h3>أرقام المستندات</h3>
             <div class="field"><label>رقم إجازة السوق</label>
               <div class="input-wrap"><span data-icon="doc"></span>
@@ -1171,6 +1188,18 @@
             <p class="small muted" style="margin-top:11px;line-height:1.7">تستخدم الإدارة هذه الأرقام للتحقق من أهليتك للقيادة معنا فقط.</p>
           </div>`;
         T.hydrateIcons(body);
+        T.bindDriverPhotoField(body); T.bindPlateFields(body);
+        body.querySelector('[data-profile-send]').addEventListener('click', async (ev) => {
+          const plate = T.readPlateFields(body); const photo = T.readDriverPhoto(body);
+          if (!T.validPlateParts(plate)) { toast('أدخل رقم لوحة عراقية صحيحاً: المحافظة ثم حرف ثم رقم'); return; }
+          if (!photo.photoDataUrl && !photo.photoUrl) { toast('الصورة الشخصية إلزامية — اختر صورة من الاستوديو'); return; }
+          ev.currentTarget.disabled = true;
+          try {
+            const data = await api('/api/driver/profile-media', { method: 'POST', body: { ...plate, ...photo }, token: S.token });
+            applyDriver({ ...S.driver, ...data.driver }); saveSession();
+            toast('حُفظت صورتك ورقم لوحتك'); render();
+          } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
+        });
         body.querySelector('[data-docs-send]').addEventListener('click', async (ev) => {
           const licenseNumber = body.querySelector('[data-license]').value.trim();
           const registrationNumber = body.querySelector('[data-registration]').value.trim();
@@ -1202,14 +1231,14 @@
       const status = T.docStatus(d);
       body.innerHTML = `<div class="card">
         <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px">
-          <div class="avatar">${esc((d.name || 'س').charAt(0))}</div>
+          ${T.driverAvatarHtml(d)}
           <div><div class="bold" style="font-size:18px">${esc(d.name || 'سائق')}</div>
           <div class="muted num">${esc(d.phone || '')}</div></div>
           <span style="margin-inline-start:auto">${T.ratingText(d.rating)}</span>
         </div>
         <div class="fare-line"><span>نوع المركبة</span><span class="vehicle-badge">${icon(d.vehicleType === 'motorbike' ? 'bike' : 'car')}${T.vehicleLabel(d)}</span></div>
         <div class="fare-line"><span>المركبة</span><b>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}</b></div>
-        <div class="fare-line"><span>رقم اللوحة</span><b class="num">${esc(d.plate || '—')}</b></div>
+        <div class="fare-line"><span>رقم اللوحة</span>${T.plateHtml(d.plate, d.vehicleType) || '<b>—</b>'}</div>
         ${d.city ? `<div class="fare-line"><span>المدينة</span><b>${esc(d.city)}</b></div>` : ''}
         <div class="fare-line"><span>الفئة</span><b>${T.CATEGORIES[d.category]?.name || d.category || '—'}</b></div>
         <div class="fare-line"><span>حالة المستندات</span><span class="status-pill st-${status}"><i></i>${T.statusLabel(status)}</span></div>
@@ -1237,6 +1266,9 @@
     $('tabLoginD').addEventListener('click', () => switchTab(true));
     $('tabRegisterD').addEventListener('click', () => switchTab(false));
     $('formLoginD').addEventListener('submit', (e) => authSubmit('login', e));
+    $('dRegPhotoSlot').innerHTML = T.driverPhotoFieldHtml('');
+    $('dRegPlateSlot').innerHTML = T.plateFieldsHtml('register', '');
+    T.bindDriverPhotoField($('formRegisterD')); T.bindPlateFields($('formRegisterD'));
     $('formRegisterD').addEventListener('submit', (e) => authSubmit('register', e));
     $('btnForgotD').addEventListener('click', openReset);
     $('btnDResetBack').addEventListener('click', () => switchTab(true));

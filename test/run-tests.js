@@ -47,8 +47,19 @@ async function stopServer(child) {
   await Promise.race([new Promise((r) => child.once('exit', r)), sleep(3000)]);
   if (child.exitCode === null) child.kill('SIGKILL');
 }
+const TEST_PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==';
 function api(port) {
   return async (method, p, body, token) => {
+    if (body && ((p === '/api/admin/drivers' && method === 'POST')
+      || (p === '/api/auth/register' && body.role === 'driver'))) {
+      body = { ...body };
+      if (!body.photoDataUrl && !body.photoUrl) { if (p === '/api/admin/drivers') body.photoUrl = '/uploads/img-test-driver.jpg'; else body.photoDataUrl = TEST_PHOTO; }
+      if (!/^\d{2} [A-Z] \d{1,5}$/.test(String(body.plate || '')) && !body.plateGovernorate) {
+        body.plateGovernorate = '11'; body.plateLetter = 'A';
+        body.plateNumber = String(body.plate || '').replace(/\D/g, '').slice(0, 5) || '12345';
+        delete body.plate;
+      }
+    }
     const r = await fetch(`http://127.0.0.1:${port}${p}`, {
       method,
       headers: {
@@ -731,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v25 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v25') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v26') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2226,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v25'));
+      && swJs21.includes('taxi-iraq-v26'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2625,11 +2636,11 @@ async function main() {
     const adminJsOps = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
     const driverJsOps = fs.readFileSync(path.join(__dirname, '..', 'public', 'driver.js'), 'utf8');
     const swOps = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-    check('تشغيل: أقسام تقارير وتشغيل وتسويق في اللوحة وبانر مستندات للسائق وكاش SW أصبح v25',
+    check('تشغيل: أقسام تقارير وتشغيل وتسويق في اللوحة وبانر مستندات للسائق وكاش SW أصبح v26',
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v25'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v26'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3034,8 +3045,8 @@ async function main() {
       && appJsF.includes('firstOrderEligible === true')
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
-    check('SW v25: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v25')
+    check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
+      swF.includes('taxi-iraq-v26')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3044,6 +3055,31 @@ async function main() {
       && readmeF.includes('ADMIN_PASS') && readmeF.includes('Neon')
       && readmeF.includes('سوبر كي') && readmeF.includes('Google Play')
       && readmeF.includes('Firebase') && readmeF.includes('دومين خاص'));
+
+    /* v26: دبوس مركزي + صورة/لوحة إلزاميتان + لغة أول فتح */
+    const i18nJsF = readPubF('i18n.js');
+    const driverHtml26 = readPubF('driver.html');
+    const adminJs26 = readPubF('admin.js');
+    check('v26: الدبوس يظهر فور فتح التكسي وينتقل من الانطلاق إلى المقصد ثم الفئات',
+      appJsF.includes("startPicking('from', 'stageSearch', true)")
+      && appJsF.includes("startPicking('to', 'stageSearch', true)")
+      && appJsF.includes('pin-lifted') && appJsF.includes('تأكيد نقطة الانطلاق')
+      && appJsF.includes('تأكيد المقصد') && appJsF.includes('data-edit-pin'));
+    check('v26: صورة السائق واللوحة العراقية إلزاميتان في التسجيل والإدارة والواجهات',
+      driverHtml26.includes('dRegPhotoSlot') && driverHtml26.includes('dRegPlateSlot')
+      && driverJsF.includes('الصورة الشخصية إلزامية') && driverJsF.includes('/api/driver/profile-media')
+      && adminJs26.includes("key: 'photoUrl'") && adminJs26.includes("type: 'plate'")
+      && commonJsF.includes('iq-plate') && commonJsF.includes('PLATE_GOVERNORATES')
+      && appJsF.includes('driverAvatarHtml') && appJsF.includes('plateHtml'));
+    check('v26: بوابة لغة أول فتح محفوظة ولا تُسأل مجدداً مع زر تغيير لاحق',
+      indexHtmlF.includes('id="langGate"') && indexHtmlF.includes('data-lang="ar"')
+      && indexHtmlF.includes('data-lang="en"') && indexHtmlF.includes('id="btnLanguage"')
+      && i18nJsF.includes("localStorage.getItem(KEY)") && i18nJsF.includes("localStorage.setItem(KEY,next)")
+      && i18nJsF.includes("document.documentElement.dir=next==='en'?'ltr':'rtl'")
+      && i18nJsF.includes('MutationObserver') && swF.includes("'/i18n.js'"));
+    check('v26: ترجمة إنجليزية لأقسام الزبون الرئيسة مع بقاء أسماء المصادر كما هي',
+      ['Restaurant delivery','Confirm pickup point','Your driver is on the way to you','My wallet & transactions','Cash on delivery','Emergency & safety']
+        .every((t) => i18nJsF.includes(t)) && i18nJsF.includes('.src-name'));
     check('لا تحقق تيليجرام في الواجهة الجديدة إطلاقاً',
       ![termsHtml, cancelHtml, privacyHtmlF, legalJsF, indexHtmlF, driverHtmlF, merchantHtmlF]
         .some((h) => /telegram|تيليجرام/i.test(h)));

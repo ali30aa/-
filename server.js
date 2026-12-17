@@ -322,6 +322,8 @@ function normalizeDb(db) {
     if (d.fraudSuspendedUntil === undefined) d.fraudSuspendedUntil = null;
     if (d.fraudSuspendReason === undefined) d.fraudSuspendReason = null;
     if (d.earlyBonusPaidAt === undefined) d.earlyBonusPaidAt = null;
+    if (d.photoUrl === undefined) d.photoUrl = null;
+    const _pp = parseIraqiPlate(d.plate); if (_pp) d.plate = _pp.plate;
   }
   for (const r of db.rides) {
     r.offeredTo = null;
@@ -728,6 +730,53 @@ function driverEarnings(driverId) {
     daily,
   };
 }
+
+/* ---------- لوحة مركبة عراقية: رمز محافظة 11-29 + حرف + حتى 5 أرقام ---------- */
+const PLATE_GOVERNORATES = {11:'بغداد',12:'نينوى',13:'ميسان',14:'البصرة',15:'الأنبار',16:'القادسية',17:'المثنى',18:'بابل',19:'كربلاء',20:'ديالى',21:'السليمانية',22:'أربيل',23:'حلبجة',24:'دهوك',25:'كركوك',26:'صلاح الدين',27:'ذي قار',28:'النجف',29:'واسط'};
+const PLATE_GOV_BY_NAME = Object.fromEntries(Object.entries(PLATE_GOVERNORATES).flatMap(([c,n])=>[[n,c],[n.replace('ة','ه'),c]]));
+PLATE_GOV_BY_NAME['الموصل']='12'; PLATE_GOV_BY_NAME['الديوانية']='16'; PLATE_GOV_BY_NAME['السماوة']='17';
+PLATE_GOV_BY_NAME['الحلة']='18'; PLATE_GOV_BY_NAME['الناصرية']='27'; PLATE_GOV_BY_NAME['الكوت']='29'; PLATE_GOV_BY_NAME['الرمادي']='15'; PLATE_GOV_BY_NAME['العمارة']='13'; PLATE_GOV_BY_NAME['تكريت']='26'; PLATE_GOV_BY_NAME['بعقوبة']='20';
+function normDigits(v){return String(v||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));}
+function parseIraqiPlate(input){
+  let gov='',letter='',number='';
+  if(input&&typeof input==='object'){
+    gov=normDigits(input.plateGovernorate||input.governorate||'').trim();
+    if(PLATE_GOV_BY_NAME[gov])gov=PLATE_GOV_BY_NAME[gov];
+    letter=String(input.plateLetter||input.letter||'').trim().toUpperCase();
+    number=normDigits(input.plateNumber||input.number||'').replace(/\D/g,'');
+    if(!gov&&!letter&&!number&&input.plate)return parseIraqiPlate(input.plate);
+  }else{
+    const raw=normDigits(input).trim().toUpperCase().replace(/[ـ\-_\/]/g,' ');
+    let m=raw.match(/^(\d{2})\s*([A-Z])\s*(\d{1,5})$/);
+    if(m){gov=m[1];letter=m[2];number=m[3];}
+    else{
+      m=raw.match(/^(.+?)\s+([A-Z])\s*(\d{1,5})$/);
+      if(m&&PLATE_GOV_BY_NAME[m[1].trim()]){gov=PLATE_GOV_BY_NAME[m[1].trim()];letter=m[2];number=m[3];}
+    }
+  }
+  if(!PLATE_GOVERNORATES[gov]||!/^[A-Z]$/.test(letter)||!/^\d{1,5}$/.test(number)||/^0+$/.test(number))return null;
+  number=String(parseInt(number,10));
+  return {governorate:gov,governorateName:PLATE_GOVERNORATES[gov],letter,number,plate:`${gov} ${letter} ${number}`};
+}
+const PLATE_ERROR='أدخل رقم لوحة عراقية صحيحاً: اختر المحافظة ثم حرفاً لاتينياً واحداً ثم رقماً من 1 إلى 5 أرقام، مثال: 11 A 12345 (بغداد)';
+function driverProfileBlockers(d){
+  const b=[];
+  if(!d.photoUrl)b.push('الصورة الشخصية إلزامية — أضف صورتك لاستلام الطلبات');
+  if(!parseIraqiPlate(d.plate))b.push('رقم اللوحة العراقية غير مكتمل أو غير صحيح — صحّحه لاستلام الطلبات');
+  return b;
+}
+async function savePhotoDataUrl(dataUrl){
+  const m=String(dataUrl||'').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
+  if(!m)return{error:'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو'};
+  const buf=Buffer.from(m[2].replace(/\s/g,''),'base64');
+  if(!buf.length||buf.length>MAX_IMAGE_BYTES)return{error:'الصورة كبيرة أو غير صالحة، جرّب صورة أخرى'};
+  const kind=IMAGE_TYPES.find(t=>t.mime===m[1]);
+  if(!kind||!kind.test(buf))return{error:'هذا الملف ليس صورة صالحة، اختر صورة من الاستوديو'};
+  const name='img-'+Date.now().toString(36)+'-'+crypto.randomBytes(8).toString('hex')+'.'+kind.ext;
+  await storage.saveUpload(name,kind.mime,buf);
+  return{url:'/uploads/'+name};
+}
+
 /* جاهزية السائق لاستقبال الطلبات وأسباب المنع — تُعرض له وللإدارة بدل الصمت */
 function driverReadiness(d) {
   const blockers = [];
@@ -735,6 +784,7 @@ function driverReadiness(d) {
   if (d.suspended) blockers.push('موقوف من الإدارة');
   if (fraudSuspended(d)) blockers.push(fraudSuspendMsg(d));
   if (!d.documents || d.documents.status !== 'approved') blockers.push('المستندات غير معتمدة');
+  for (const b of driverProfileBlockers(d)) blockers.push(b);
   for (const w of expiredDocs(d)) blockers.push(docBlockerText(w));
   if (d.status !== 'online') blockers.push('غير متصل — اضغط «ابدأ العمل»');
   if (driverBusy(d)) blockers.push('مشغول بمشوار أو طلب نشط');
@@ -758,7 +808,7 @@ function driverView(d) {
   const e = driverEarnings(d.id);
   const readiness = driverReadiness(d);
   return {
-    id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, category: d.category,
+    id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, plateParts: parseIraqiPlate(d.plate), photoUrl: d.photoUrl || null, category: d.category,
     vehicleType: d.vehicleType || 'car', color: d.color || '', city: d.city || '',
     phoneVerified: Boolean(d.phoneVerifiedAt),
     createdByAdmin: Boolean(d.createdByAdmin),
@@ -1756,7 +1806,7 @@ const IMAGE_TYPES = [
   { mime: 'image/png', ext: 'png', test: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
   { mime: 'image/webp', ext: 'webp', test: (b) => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' },
 ];
-app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['admin', 'merchant']), async (req, res) => {
+app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['admin', 'merchant', 'driver']), async (req, res) => {
   const dataUrl = String((req.body || {}).dataUrl || '');
   const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
   if (!m) return res.status(400).json({ error: 'اختر صورة صالحة من الاستوديو (JPG أو PNG أو WebP)' });
@@ -1792,7 +1842,7 @@ app.get('/uploads/:name', async (req, res) => {
     res.status(500).json({ error: 'تعذّر قراءة الصورة: ' + e.message });
   }
 });
-app.use(express.json({ limit: '256kb' }));
+app.use(express.json({ limit: '1mb' }));
 
 try {
   const ICONS = require('./icons-data');
@@ -2214,6 +2264,12 @@ app.post('/api/auth/register', async (req, res) => {
   if (account && account.passHash) {
     return res.status(400).json({ error: 'هذا الرقم مسجل مسبقاً، سجّل الدخول بدلاً من إنشاء حساب' });
   }
+  let driverPlate = null;
+  if (role === 'driver') {
+    driverPlate = parseIraqiPlate(b);
+    if (!driverPlate) return res.status(400).json({ error: PLATE_ERROR });
+    if (!b.photoDataUrl && !b.photoUrl) return res.status(400).json({ error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' });
+  }
   // OTP إلزامي فقط عند تفعيله وضبط المزود؛ فشله لا ينشئ أي حساب
   let phoneVerifiedAt = null;
   if (otpRequired()) {
@@ -2229,6 +2285,15 @@ app.post('/api/auth/register', async (req, res) => {
     }
     phoneVerifiedAt = Date.now();
   }
+  let driverPhotoUrl = null;
+  if (role === 'driver') {
+    if (b.photoDataUrl) {
+      const saved = await savePhotoDataUrl(b.photoDataUrl);
+      if (saved.error) return res.status(400).json({ error: saved.error });
+      driverPhotoUrl = saved.url;
+    } else if (/^\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)$/.test(String(b.photoUrl))) driverPhotoUrl = b.photoUrl;
+    else return res.status(400).json({ error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' });
+  }
   const { salt, passHash } = hashPassword(password);
   if (account) {
     // حساب حقيقي من النسخة القديمة بلا كلمة سر: تعيينها الآن يكمل الحساب
@@ -2236,7 +2301,7 @@ app.post('/api/auth/register', async (req, res) => {
     if (phoneVerifiedAt) account.phoneVerifiedAt = phoneVerifiedAt;
     if (role === 'driver') {
       if (b.car) account.car = String(b.car).slice(0, 60);
-      if (b.plate) account.plate = String(b.plate).slice(0, 20);
+      account.plate = driverPlate.plate; account.photoUrl = driverPhotoUrl;
       if (CATEGORIES.includes(b.category)) account.category = b.category;
       if (VEHICLE_TYPES.includes(b.vehicleType)) account.vehicleType = b.vehicleType;
       if (b.color) account.color = String(b.color).slice(0, 30);
@@ -2253,7 +2318,7 @@ app.post('/api/auth/register', async (req, res) => {
     const vehicleType = VEHICLE_TYPES.includes(b.vehicleType) ? b.vehicleType : 'car';
     account = {
       id: id('d'), name, phone, salt, passHash, phoneVerifiedAt,
-      car: String(b.car || '').slice(0, 60), plate: String(b.plate || '').slice(0, 20),
+      car: String(b.car || '').slice(0, 60), plate: driverPlate.plate, photoUrl: driverPhotoUrl,
       color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
       vehicleType, createdByAdmin: false,
       category: vehicleType === 'motorbike' ? 'delivery' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
@@ -2499,6 +2564,25 @@ app.get('/api/driver/report', requireAuth(['driver']), (req, res) => {
     ok: true, period: range.period, from: range.from, to: range.to,
     statement: driverStatement(req.account.id, range), settlements,
   });
+});
+app.post('/api/driver/profile-media', requireAuth(['driver']), async (req, res) => {
+  const d = req.account; const b = req.body || {};
+  if (b.plate !== undefined || b.plateGovernorate !== undefined) {
+    const pp = parseIraqiPlate(b);
+    if (!pp) return res.status(400).json({ error: PLATE_ERROR });
+    d.plate = pp.plate;
+  }
+  if (b.photoDataUrl) {
+    const saved = await savePhotoDataUrl(b.photoDataUrl);
+    if (saved.error) return res.status(400).json({ error: saved.error });
+    d.photoUrl = saved.url;
+  } else if (b.photoUrl) {
+    if (!/^\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)$/.test(String(b.photoUrl))) return res.status(400).json({ error: 'الصورة الشخصية غير صالحة' });
+    d.photoUrl = b.photoUrl;
+  }
+  saveDb(); broadcastAdmin(); broadcastNearby();
+  emitTo('driver', d.id, 'driver:account', { driver: driverView(d) });
+  res.json({ ok: true, driver: driverView(d) });
 });
 app.post('/api/driver/documents', requireAuth(['driver']), (req, res) => {
   const b = req.body || {};
@@ -3311,7 +3395,7 @@ app.post('/api/admin/driver-status', (req, res) => {
   if (!d) return res.status(404).json({ error: 'السائق غير موجود' });
   if (action === 'suspend') { d.suspended = true; d.status = 'offline'; }
   else if (action === 'activate') { d.suspended = false; }
-  else if (action === 'approve-docs') { d.documents.status = 'approved'; }
+  else if (action === 'approve-docs') { const pb=driverProfileBlockers(d); if(pb.length) return res.status(400).json({error:'لا يمكن اعتماد السائق قبل إكمال: '+pb.join('؛ ')}); d.documents.status = 'approved'; }
   else if (action === 'reject-docs') { d.documents.status = 'rejected'; d.status = 'offline'; }
   else return res.status(400).json({ error: 'إجراء غير معروف' });
   saveDb(); broadcastAdmin(); broadcastNearby();
@@ -3346,7 +3430,16 @@ function parseDriverBody(b, existing) {
     if (!CATEGORIES.includes(b.category) && b.category !== 'delivery') return { error: 'فئة المركبة غير صالحة' };
     out.category = b.category;
   }
-  for (const [field, max] of [['car', 60], ['color', 30], ['plate', 20], ['city', 40],
+  if (isNew || b.plate !== undefined || b.plateGovernorate !== undefined) {
+    const pp = parseIraqiPlate(b);
+    if (!pp) return { error: PLATE_ERROR };
+    out.plate = pp.plate;
+  }
+  if (b.photoUrl !== undefined) {
+    if (!/^\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)$/.test(String(b.photoUrl || ''))) return { error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' };
+    out.photoUrl = b.photoUrl;
+  } else if (isNew) return { error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' };
+  for (const [field, max] of [['car', 60], ['color', 30], ['city', 40],
     ['licenseNumber', 30], ['registrationNumber', 30]]) {
     if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
   }
@@ -3368,7 +3461,7 @@ app.post('/api/admin/drivers', (req, res) => {
   const vehicleType = f.vehicleType || 'car';
   const d = {
     id: id('d'), name: f.name, phone: f.phone, salt, passHash,
-    car: f.car || '', color: f.color || '', plate: f.plate || '', city: f.city || '',
+    car: f.car || '', color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '',
     vehicleType, createdByAdmin: true,
     category: vehicleType === 'motorbike' ? 'delivery' : (f.category || 'economy'),
     rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
@@ -3392,7 +3485,7 @@ app.put('/api/admin/drivers/:id', (req, res) => {
   const parsed = parseDriverBody(req.body || {}, d);
   if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
   const f = parsed.fields;
-  for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'color', 'plate', 'city']) {
+  for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'color', 'plate', 'photoUrl', 'city']) {
     if (f[field] !== undefined) d[field] = f[field];
   }
   if (d.vehicleType === 'motorbike') d.category = 'delivery';
@@ -4388,7 +4481,7 @@ function publicOrder(o, viewer = { role: 'admin' }) {
   const driverLoc = orderDriverPoint(o);
   rest.driver = d ? {
     id: d.id, name: d.name, phone: d.phone, vehicleType: d.vehicleType || 'car',
-    car: d.car, color: d.color || '', plate: d.plate,
+    car: d.car, color: d.color || '', plate: d.plate, photoUrl: d.photoUrl || null,
     rating: d.rating != null ? d.rating : null,
     lat: driverLoc ? driverLoc.lat : null, lng: driverLoc ? driverLoc.lng : null,
   } : null;
@@ -4627,6 +4720,7 @@ function dispatchReport(entity, kind) {
     if (fraudSuspended(d)) { bump('موقوف مؤقتاً (إلغاءات متكررة)'); continue; }
     if (!d.documents || d.documents.status !== 'approved') { bump('مستندات غير معتمدة'); continue; }
     if (expiredDocs(d).length) { bump('مستندات منتهية'); continue; }
+    if (driverProfileBlockers(d).length) { bump('صورة/لوحة عراقية ناقصة'); continue; }
     if (d.status !== 'online') { bump('غير متصل'); continue; }
     if (kind === 'ride' && (d.vehicleType || 'car') !== 'car') { bump('دراجة (دلفري فقط)'); continue; }
     if (kind === 'order' && (d.vehicleType || 'car') !== 'motorbike') { bump('سيارة (المشاوير فقط)'); continue; }
@@ -4649,7 +4743,7 @@ function eligibleDrivers(r) {
   const pickupLimitKm = r.intercity || r.distanceKm > 60 ? 75 : 30;
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
-      && !fraudSuspended(d) && !expiredDocs(d).length
+      && !fraudSuspended(d) && !expiredDocs(d).length && !driverProfileBlockers(d).length
       && (d.vehicleType || 'car') === wantedVehicle
       && (CATEGORY_RANK[d.category] || 1) >= (CATEGORY_RANK[r.category] || 1)
       && d.documents && d.documents.status === 'approved'
@@ -4745,7 +4839,7 @@ function matchSearching() {
 function eligibleOrderDrivers(o) {
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
-      && !fraudSuspended(d) && !expiredDocs(d).length
+      && !fraudSuspended(d) && !expiredDocs(d).length && !driverProfileBlockers(d).length
       && (d.vehicleType || 'car') === 'motorbike' // الدلفري لسائقي الدراجات فقط
       && d.documents && d.documents.status === 'approved'
       && driverReachable(d)
@@ -4836,6 +4930,7 @@ function assignOrderToDriver(o, d) {
   if (d.suspended) return 'هذا السائق موقوف ولا يمكن إسناد طلب إليه';
   if (fraudSuspended(d)) return 'هذا السائق موقوف مؤقتاً بسبب إلغاءات متكررة';
   if (!d.documents || d.documents.status !== 'approved') return 'وثائق هذا السائق غير معتمدة';
+  const pb = driverProfileBlockers(d); if (pb.length) return pb.join('؛ ');
   const expired = expiredDocs(d);
   if (expired.length) return docBlockerText(expired[0]);
   clearTimer(orderOfferTimers, o.id);
@@ -5082,6 +5177,8 @@ io.on('connection', (socket) => {
     if (d.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
     if (d.suspended) return reply({ ok: false, error: 'حسابك موقوف من الإدارة، تواصل مع الدعم' });
     if (fraudSuspended(d)) return reply({ ok: false, error: fraudSuspendMsg(d), status: 403 });
+    const profileBlockers = driverProfileBlockers(d);
+    if (profileBlockers.length) return reply({ ok: false, error: profileBlockers.join('؛ ') });
     const expiredOnline = expiredDocs(d);
     if (expiredOnline.length) return reply({ ok: false, error: docBlockerText(expiredOnline[0]) });
     if (!d.documents || d.documents.status !== 'approved') {
@@ -5261,7 +5358,7 @@ io.on('connection', (socket) => {
     r.driverId = d.id; r.driverName = d.name;
     r.driver = {
       id: d.id, name: d.name, rating: d.rating != null ? d.rating : null,
-      car: d.car, color: d.color || '', plate: d.plate, phone: d.phone,
+      car: d.car, color: d.color || '', plate: d.plate, photoUrl: d.photoUrl || null, phone: d.phone,
       vehicleType: d.vehicleType || 'car', lat: d.lat, lng: d.lng,
     };
     setStatus(r, 'accepted');

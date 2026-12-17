@@ -6,13 +6,14 @@ window.Taxi = (() => {
   const fmt = (n) => new Intl.NumberFormat('ar-IQ-u-nu-latn').format(Math.round(Number(n) || 0)) + ' د.ع';
   const fmtNum = (n) => new Intl.NumberFormat('ar-IQ-u-nu-latn').format(Math.round(Number(n) || 0));
   const fmtKm = (n) => (Math.round((Number(n) || 0) * 10) / 10).toLocaleString('ar-IQ-u-nu-latn') + ' كم';
-  const fmtDate = (t) => t ? new Date(t).toLocaleDateString('ar-IQ-u-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
-  const fmtTime = (t) => t ? new Date(t).toLocaleTimeString('ar-IQ-u-nu-latn', { hour: 'numeric', minute: '2-digit' }) : '—';
+  const fmtDate = (t) => t ? new Date(t).toLocaleDateString((()=>{try{return localStorage.getItem('wassalni-lang')==='en'?'en-GB':'ar-IQ-u-nu-latn';}catch{return 'ar-IQ-u-nu-latn';}})(), { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const fmtTime = (t) => t ? new Date(t).toLocaleTimeString((()=>{try{return localStorage.getItem('wassalni-lang')==='en'?'en-GB':'ar-IQ-u-nu-latn';}catch{return 'ar-IQ-u-nu-latn';}})(), { hour: 'numeric', minute: '2-digit' }) : '—';
   const fmtDateTime = (t) => t ? fmtDate(t) + ' • ' + fmtTime(t) : '—';
 
   /* ---------- أيقونات SVG مرسومة (خطوط نظيفة، بلا إيموجي) ---------- */
   const P = {
     menu: '<path d="M4 7h16M4 12h16M4 17h10"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/>',
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     back: '<path d="M9 5l7 7-7 7"/>',
     chevD: '<path d="M5 9l7 7 7-7"/>',
@@ -628,7 +629,7 @@ window.Taxi = (() => {
 
   /* بحث أماكن Nominatim داخل العراق */
   async function searchPlaces(q, near) {
-    let url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=7&countrycodes=iq&accept-language=ar&q=${encodeURIComponent(q)}`;
+    let url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=7&countrycodes=iq&accept-language=${(()=>{try{return localStorage.getItem('wassalni-lang')==='en'?'en':'ar';}catch{return 'ar';}})()}&q=${encodeURIComponent(q)}`;
     if (near) url += `&viewbox=${near.lng - 0.35},${near.lat + 0.3},${near.lng + 0.35},${near.lat - 0.3}`;
     const res = await fetch(url, { headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error('تعذّر البحث الآن');
@@ -644,7 +645,7 @@ window.Taxi = (() => {
   }
   async function reverseName(lat, lng) {
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=ar&lat=${lat}&lon=${lng}`);
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=${(()=>{try{return localStorage.getItem('wassalni-lang')==='en'?'en':'ar';}catch{return 'ar';}})()}&lat=${lat}&lon=${lng}`);
       const d = await res.json();
       if (d.display_name) return d.display_name.split(',').slice(0, 3).map((s) => s.trim()).join('، ');
     } catch { /* رجوع صامت */ }
@@ -1545,6 +1546,104 @@ window.Taxi = (() => {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 
+  /* ---------- لوحة عراقية وصورة سائق ---------- */
+  const PLATE_GOVERNORATES = {11:'بغداد',12:'نينوى',13:'ميسان',14:'البصرة',15:'الأنبار',16:'القادسية',17:'المثنى',18:'بابل',19:'كربلاء',20:'ديالى',21:'السليمانية',22:'أربيل',23:'حلبجة',24:'دهوك',25:'كركوك',26:'صلاح الدين',27:'ذي قار',28:'النجف',29:'واسط'};
+  function parsePlate(v){
+    const raw=String(v||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim().toUpperCase();
+    const m=raw.match(/^(\d{2})\s*([A-Z])\s*(\d{1,5})$/);
+    if(!m||!PLATE_GOVERNORATES[m[1]])return null;
+    return {governorate:m[1],governorateName:PLATE_GOVERNORATES[m[1]],letter:m[2],number:String(parseInt(m[3],10))};
+  }
+  function plateHtml(plate,vehicleType){
+    const p=parsePlate(plate);
+    if(!p)return plate?`<span class="plate num">${esc(plate)}</span>`:'';
+    const kr=['21','22','23','24'].includes(p.governorate)?'<small>KR</small>':'';
+    return `<span class="iq-plate ${vehicleType==='motorbike'?'iq-plate-bike':'iq-plate-taxi'}" dir="ltr" title="لوحة ${esc(p.governorateName)}" aria-label="رقم اللوحة ${esc(p.governorate)} ${esc(p.letter)} ${esc(p.number)} محافظة ${esc(p.governorateName)}"><span class="iq-plate-strip"><b>IRQ</b>${kr}<i>🇮🇶</i></span><span class="iq-plate-main"><small>${esc(p.governorateName)}</small><b>${esc(p.governorate)} ${esc(p.letter)} ${esc(p.number)}</b></span></span>`;
+  }
+  function driverAvatarHtml(driver,cls=''){
+    const name=(driver&&driver.name)||'س';
+    if(driver&&driver.photoUrl)return `<span class="avatar avatar-photo ${cls}"><img src="${esc(driver.photoUrl)}" alt="صورة ${esc(name)}" loading="lazy" onerror="this.remove()"></span>`;
+    return `<span class="avatar ${cls}">${esc(name.trim().charAt(0)||'س')}</span>`;
+  }
+  function plateFieldsHtml(prefix,value){
+    const p=parsePlate(value)||{governorate:'11',letter:'',number:''};
+    const opts=Object.entries(PLATE_GOVERNORATES).map(([c,n])=>`<option value="${c}" ${p.governorate===c?'selected':''}>${c} — ${n}</option>`).join('');
+    return `<div class="field span-2 plate-fields" data-plate-fields="${esc(prefix)}">
+      <label>رقم اللوحة العراقية *</label>
+      <div class="plate-input-row">
+        <select class="input" data-plate-gov aria-label="محافظة اللوحة">${opts}</select>
+        <input class="input ltr plate-letter" data-plate-letter maxlength="1" placeholder="A" value="${esc(p.letter)}" aria-label="حرف اللوحة" autocomplete="off">
+        <input class="input ltr plate-number" data-plate-number inputmode="numeric" maxlength="5" placeholder="12345" value="${esc(p.number)}" aria-label="رقم اللوحة" autocomplete="off">
+      </div>
+      <div class="plate-preview" data-plate-preview>${plateHtml(value)||'<span class="small muted">مثال: 11 A 12345 — بغداد</span>'}</div>
+      <span class="small muted">اختر المحافظة ثم حرفاً لاتينياً واحداً ثم الرقم كما في لوحتك تماماً.</span>
+    </div>`;
+  }
+  function readPlateFields(root){
+    const wrap=root.querySelector('[data-plate-fields]'); if(!wrap)return {};
+    return {plateGovernorate:wrap.querySelector('[data-plate-gov]').value,
+      plateLetter:wrap.querySelector('[data-plate-letter]').value.trim().toUpperCase(),
+      plateNumber:wrap.querySelector('[data-plate-number]').value.replace(/\D/g,'')};
+  }
+  function validPlateParts(x){return Boolean(x&&PLATE_GOVERNORATES[x.plateGovernorate]&&/^[A-Z]$/.test(x.plateLetter||'')&&/^\d{1,5}$/.test(x.plateNumber||'')&&!/^0+$/.test(x.plateNumber));}
+  function bindPlateFields(root){
+    root.querySelectorAll('[data-plate-fields]').forEach((wrap)=>{
+      const upd=()=>{const x=readPlateFields(wrap.parentNode||wrap);
+        const pv=wrap.querySelector('[data-plate-preview]');
+        pv.innerHTML=validPlateParts(x)?plateHtml(`${x.plateGovernorate} ${x.plateLetter} ${x.plateNumber}`):'<span class="small muted">مثال: 11 A 12345 — بغداد</span>';};
+      wrap.querySelectorAll('select,input').forEach(el=>el.addEventListener('input',upd));
+    });
+  }
+  function cropSquareDataUrl(file,size=512){
+    return new Promise((resolve,reject)=>{
+      const url=URL.createObjectURL(file); const img=new Image();
+      img.onload=()=>{try{
+        const side=Math.min(img.naturalWidth,img.naturalHeight);
+        const canvas=document.createElement('canvas');canvas.width=size;canvas.height=size;
+        const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,size,size);
+        ctx.drawImage(img,(img.naturalWidth-side)/2,(img.naturalHeight-side)/2,side,side,0,0,size,size);
+        URL.revokeObjectURL(url);resolve(canvas.toDataURL('image/jpeg',0.82));
+      }catch(e){URL.revokeObjectURL(url);reject(new Error('تعذّرت معالجة الصورة، جرّب صورة أخرى'));}};
+      img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('تعذّرت قراءة الصورة، جرّب صورة JPG أو PNG'));};
+      img.src=url;
+    });
+  }
+  function driverPhotoFieldHtml(value){
+    return `<div class="field span-2 image-field" data-driver-photo-field>
+      <label>الصورة الشخصية للسائق *</label>
+      <div class="image-picker">
+        <span class="image-preview driver-photo-preview">${value?`<img src="${esc(value)}" alt="" data-photo-preview>`:`<span class="image-preview-empty" data-photo-empty>${icon('user')}</span><img alt="" data-photo-preview class="hidden">`}</span>
+        <span class="image-picker-actions">
+          <label class="btn btn-primary btn-sm image-pick-btn">${icon('image')} اختيار صورة من الاستوديو
+            <input type="file" accept="image/*" data-photo-file class="hidden"></label>
+          <span class="small muted" data-photo-note>صورة وجه واضحة — تُقصّ مربعة وتُضغط تلقائياً، وتظهر للزبون</span>
+        </span>
+      </div>
+      <input type="hidden" data-photo-data value="">
+      <input type="hidden" data-photo-url value="${esc(value||'')}">
+    </div>`;
+  }
+  function bindDriverPhotoField(root){
+    root.querySelectorAll('[data-driver-photo-field]').forEach((wrap)=>{
+      const fileEl=wrap.querySelector('[data-photo-file]'),preview=wrap.querySelector('[data-photo-preview]'),
+        empty=wrap.querySelector('[data-photo-empty]'),note=wrap.querySelector('[data-photo-note]'),
+        dataEl=wrap.querySelector('[data-photo-data]'),urlEl=wrap.querySelector('[data-photo-url]');
+      fileEl.addEventListener('change',async()=>{
+        const file=fileEl.files&&fileEl.files[0];fileEl.value='';if(!file)return;
+        note.textContent='جارٍ قصّ الصورة وضغطها…';
+        try{const dataUrl=await cropSquareDataUrl(file);dataEl.value=dataUrl;urlEl.value='';
+          preview.src=dataUrl;preview.classList.remove('hidden');if(empty)empty.classList.add('hidden');
+          note.textContent='الصورة جاهزة وستُحفظ مع الحساب';}
+        catch(e){note.textContent=e.message;toast(e.message);}
+      });
+    });
+  }
+  function readDriverPhoto(root){
+    const wrap=root.querySelector('[data-driver-photo-field]');if(!wrap)return{};
+    return {photoDataUrl:wrap.querySelector('[data-photo-data]').value||undefined,
+      photoUrl:wrap.querySelector('[data-photo-url]').value||undefined};
+  }
+
   return {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
@@ -1555,6 +1654,6 @@ window.Taxi = (() => {
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
     hydrateSupportLinks, legalLinksHtml, supportContactHtml, mountSupportContact,
-    createOtpController, otpChannelLabel, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported,
+    createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported,
   };
 })();

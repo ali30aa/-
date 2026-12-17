@@ -10,7 +10,7 @@
     from: null, to: null, routeInfo: null, category: 'economy', payment: 'cash',
     coupon: null, flags: { scheduled: false, intercity: false },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
-    picking: null, pickReturn: 'stageSearch', activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
+    picking: null, pickReturn: 'stageSearch', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
     markers: {}, smooth: {}, nearbySmooth: new Map(), nearbyLayer: null, searchTimer: null, installPrompt: null, doneRideId: null,
     /* الخدمات والتوصيل */
     service: 'taxi', config: null,
@@ -172,8 +172,11 @@
       return;
     }
     S.nearbyLayer = L.layerGroup().addTo(S.map);
-    S.map.on('move', () => {
-      if (S.picking) updatePickAddr();
+    S.map.on('movestart', () => { if (S.picking) $('centerPin').classList.add('pin-lifted'); });
+    S.map.on('move', () => { if (S.picking) updatePickAddr(); });
+    S.map.on('moveend', () => {
+      $('centerPin').classList.remove('pin-lifted');
+      if (S.picking) updatePickAddr(true);
     });
   }
   function setMarker(key, latlng, ic, label) {
@@ -767,17 +770,21 @@
   let pickAddrTimer = null;
   let pickSeq = 0;
   let pickResolved = null;
-  function startPicking(field, returnStage = 'stageSearch') {
+  function startPicking(field, returnStage = 'stageSearch', flow = false) {
     if (!S.map) { toast('الخريطة غير متاحة الآن — تحقق من اتصالك وحدّث الصفحة', 5500); return; }
     S.picking = field;
     S.pickReturn = returnStage;
+    S.pickFlow = flow;
     document.body.classList.remove('map-hidden');
     if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
     $('centerPin').classList.remove('hidden');
     $('pickBar').classList.remove('hidden');
     $('sheet').classList.add('hidden');
-    $('pickTitle').textContent = field === 'from' ? 'حدّد نقطة الانطلاق'
-      : field === 'delivery' ? 'حدّد عنوان التوصيل' : 'حدّد وجهتك';
+    $('pickTitle').textContent = field === 'from' ? 'حدّد نقطة الانطلاق بالدبوس'
+      : field === 'delivery' ? 'حدّد عنوان التوصيل بالدبوس' : 'حدّد المقصد بالدبوس';
+    $('btnPickConfirm').textContent = field === 'from' ? 'تأكيد نقطة الانطلاق'
+      : field === 'delivery' ? 'تأكيد عنوان التوصيل' : 'تأكيد المقصد';
+    $('btnPickCancel').textContent = flow ? 'بحث أو مفضلة بدلاً من الدبوس' : 'إلغاء';
     const target = field === 'from' ? S.from : field === 'delivery' ? S.deliveryPlace : S.to;
     if (target && typeof target.lat === 'number' && S.map) S.map.flyTo([target.lat, target.lng], 15);
     pickResolved = null;
@@ -811,6 +818,7 @@
       }
       pickResolved = { name, lat: c.lat, lng: c.lng };
       $('pickAddr').textContent = name;
+      $('pickAddr').classList.add('pick-addr-live');
       $('btnPickConfirm').disabled = false;
     };
     if (now) run(); else pickAddrTimer = setTimeout(run, 500);
@@ -875,7 +883,8 @@
       ? 'مسافة طويلة — تُحسب بتسعيرة بين المحافظات، والسعر ثابت'
       : 'السعر ثابت — تدفع ما تراه هنا';
     $('flagRow').classList.remove('hidden');
-    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • مسافة تقريبية' : ''}<br><span class="muted">${esc(S.from.name)} ← ${esc(S.to.name)}</span></span>`;
+    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • مسافة تقريبية' : ''}<br><span class="muted">${esc(S.from.name)} ← ${esc(S.to.name)}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق بالدبوس</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد بالدبوس</button></span>`;
+    $('optRouteSummary').querySelectorAll('[data-edit-pin]').forEach((el) => el.addEventListener('click', () => startPicking(el.dataset.editPin, 'stageOptions', true)));
     $('catList').innerHTML = quoteCategories().map((c) => `
       <button class="cat-card ${S.category === c ? 'on' : ''}" type="button" data-cat="${c}">
         <span class="check-badge">${icon('check')}المختارة</span>
@@ -1105,7 +1114,7 @@
           accepted: 'قبل سائق رحلتك', arriving: 'سائقك في الطريق إليك',
           arrived: 'سائقك وصل', in_progress: 'رحلتك جارية، طريق السلامة',
         }[ride.status];
-        $('driverAvatar').textContent = (d.name || ride.driverName || 'س').trim().charAt(0);
+        $('driverAvatar').outerHTML = T.driverAvatarHtml({ name: d.name || ride.driverName, photoUrl: d.photoUrl }).replace('class="avatar', 'id="driverAvatar" class="avatar');
         $('driverName').textContent = d.name || ride.driverName || 'السائق';
         $('driverRating').innerHTML = T.ratingText(d.rating);
         $('driverCar').textContent = [
@@ -1113,7 +1122,7 @@
           d.car || T.CATEGORIES[ride.category]?.name,
           d.color,
         ].filter(Boolean).join(' • ');
-        $('driverPlate').textContent = d.plate || '—';
+        $('driverPlate').outerHTML = `<span id="driverPlate">${T.plateHtml(d.plate, d.vehicleType) || '—'}</span>`;
         $('trackFare').textContent = fmt(ride.total);
         const call = $('btnCallDriver');
         if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
@@ -1639,7 +1648,8 @@
     if (!T.TAXI_CATEGORIES.includes(S.category)) S.category = 'economy';
     setFlag('intercity', svc === 'intercity');
     showStage('stageSearch');
-    setTimeout(() => $('inputTo').focus(), 300);
+    // الدبوس المركزي يظهر فوراً: حرّك الخريطة تحته لتحديد الانطلاق ثم المقصد
+    setTimeout(() => { if (currentStage === 'stageSearch' && !S.picking) startPicking('from', 'stageSearch', true); }, 80);
   }
 
   const sourceNouns = {
@@ -2361,11 +2371,11 @@
     const hasDriver = Boolean(o.driverId || d.name || o.driverName);
     $('orderDriverSlot').innerHTML = hasDriver ? `
       <div class="driver-card">
-        <div class="avatar">${esc((d.name || o.driverName || 'د').trim().charAt(0))}</div>
+        ${T.driverAvatarHtml({ name: d.name || o.driverName, photoUrl: d.photoUrl })}
         <div class="driver-info">
           <div class="driver-name"><span>${esc(d.name || o.driverName || 'الدلفري')}</span>${T.ratingText(d.rating)}</div>
           <div class="driver-car">${esc([d.vehicleType ? T.vehicleLabel(d) : 'دراجة نارية', d.car, d.color].filter(Boolean).join(' • '))}</div>
-          ${d.plate ? `<span class="plate num">${esc(d.plate)}</span>` : ''}
+          ${T.plateHtml(d.plate, d.vehicleType)}
         </div>
         <div class="confirm-price"><div class="lbl">المجموع</div><div class="val">${fmt(o.total)}</div></div>
       </div>` : `
@@ -2552,6 +2562,7 @@
 
   /* ---------- الربط والبدء ---------- */
   function bind() {
+    if (window.WassalniLang) window.WassalniLang.init();
     $('tabLogin').addEventListener('click', () => switchTab(true));
     $('tabRegister').addEventListener('click', () => switchTab(false));
     $('formLogin').addEventListener('submit', (e) => authSubmit('login', e));
@@ -2699,8 +2710,8 @@
         $('inputTo').focus();
       } catch (e) { toast(e.message); }
     });
-    $('btnPickFrom').addEventListener('click', () => startPicking('from'));
-    $('btnPickTo').addEventListener('click', () => startPicking('to'));
+    $('btnPickFrom').addEventListener('click', () => startPicking('from', 'stageSearch', true));
+    $('btnPickTo').addEventListener('click', () => startPicking('to', 'stageSearch', true));
     $('btnPickCancel').addEventListener('click', stopPicking);
     $('btnPickConfirm').addEventListener('click', async () => {
       if (!S.map) return;
@@ -2714,8 +2725,14 @@
         place = { name, lat: c.lat, lng: c.lng };
       }
       const field = S.picking;
+      const flow = S.pickFlow;
       stopPicking();
-      if (field === 'from') { setFrom(place, false); $('inputTo').focus(); }
+      if (field === 'from') {
+        setFrom(place, false);
+        if (flow && !S.to) { startPicking('to', 'stageSearch', true); return; }
+        if (flow && S.to) { goOptions(); return; }
+        $('inputTo').focus();
+      }
       else if (field === 'delivery') {
         S.deliveryPlace = place;
         $('deliveryAddress').value = place.name;

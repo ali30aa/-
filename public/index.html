@@ -20,6 +20,15 @@
   <p>لحظة… نستعيد جلستك</p>
 </div>
 
+<div id="langGate" class="lang-gate hidden" role="dialog" aria-label="اختر اللغة / Choose language">
+  <div class="lang-card">
+    <div class="auth-logo"><span data-icon="brand"></span></div>
+    <h2>اختر لغتك</h2><p class="sub">Choose your language</p>
+    <button class="btn btn-primary lang-choice" type="button" data-lang="ar">العربية</button>
+    <button class="btn btn-yellow lang-choice" type="button" data-lang="en" dir="ltr">English</button>
+  </div>
+</div>
+
 <div id="map" class="map-full" aria-label="خريطة"></div>
 
 <header class="topbar">
@@ -501,6 +510,7 @@
     <a class="drawer-item" href="/terms.html"><span data-icon="doc"></span>شروط الاستخدام<span class="chev" data-icon="back"></span></a>
     <a class="drawer-item" href="/cancellation.html"><span data-icon="refresh"></span>سياسة الإلغاء والاسترداد<span class="chev" data-icon="back"></span></a>
     <a class="drawer-item" href="/privacy.html"><span data-icon="shield"></span>سياسة الخصوصية<span class="chev" data-icon="back"></span></a>
+    <button id="btnLanguage" class="drawer-item" type="button"><span data-icon="globe"></span>اللغة / Language<span class="chev" data-icon="back"></span></button>
     <button id="btnLogout" class="drawer-item danger" type="button"><span data-icon="logout"></span>تسجيل الخروج</button>
   </nav>
   <div class="drawer-foot">وصلني — مشاوير وتوصيل داخل العراق</div>
@@ -555,6 +565,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common.js"></script>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
