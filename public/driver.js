@@ -586,23 +586,28 @@
     return (S.ride && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(S.ride.status))
       || (S.order && T.ORDER_ACTIVE.includes(S.order.status));
   }
-  function startOfferCountdown() {
+  function startOfferCountdown(offer) {
     $('offerModal').classList.add('on');
     const muteBtn = $('btnRingMute');
     if (muteBtn) muteBtn.querySelector('span:last-child').textContent = 'كتم النغمة مؤقتاً';
     const note = $('offerAudioNote');
     if (note) note.classList.toggle('hidden', !offerRing.blocked);
     offerRing.start();
-    let left = 20;
+    // المهلة من الخادم: 20 ثانية والتطبيق مفتوح، و45 إن وصل العرض
+    // بإشعار والتطبيق مغلق — والعد من وقت انتهاء العرض الحقيقي حتى
+    // يرى السائق الوقت المتبقي الصحيح عند فتحه من الإشعار.
+    const totalMs = (offer && offer.offerTimeoutMs) || 20000;
+    const expiresAt = (offer && offer.offerExpiresAt) || (Date.now() + totalMs);
     const ring = $('offerRing'); const fg = $('offerRingFg');
     const CIRC = 150.8;
     const tick = () => {
+      const remainMs = expiresAt - Date.now();
+      const left = Math.max(0, Math.ceil(remainMs / 1000));
       $('offerSeconds').textContent = fmtNum(left);
-      fg.style.strokeDashoffset = String(CIRC * (1 - left / 20));
+      fg.style.strokeDashoffset = String(CIRC * (1 - Math.max(0, Math.min(1, remainMs / totalMs))));
       ring.classList.toggle('urgent', left <= 5);
-      if (left <= 0) { hideOffer(); toast('انتهت مهلة قبول الطلب'); return; }
-      left -= 1;
-      S.offerTimer = setTimeout(tick, 1000);
+      if (remainMs <= 0) { hideOffer(); toast('انتهت مهلة قبول الطلب'); return; }
+      S.offerTimer = setTimeout(tick, 250);
     };
     clearTimeout(S.offerTimer);
     tick();
@@ -641,7 +646,7 @@
     $('offerMeta').textContent = bits.join(' • ');
     setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon(), 'الراكب بانتظارك');
     setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
-    startOfferCountdown();
+    startOfferCountdown(ride);
   }
   function showOrderOffer(order) {
     if (busyNow()) return;
@@ -679,7 +684,7 @@
       setMarker('source', [order.sourceLat, order.sourceLng], T.sourceMapIcon(order.type), order.sourceName || 'المصدر');
     }
     clearMarker('delivery'); // موقع الزبون لا يظهر قبل القبول
-    startOfferCountdown();
+    startOfferCountdown(order);
   }
   function hideOffer() {
     offerRing.stop();

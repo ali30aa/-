@@ -731,7 +731,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v21', swJs.includes('taxi-iraq-v21'));
+    check('كاش Service Worker أصبح v22', swJs.includes('taxi-iraq-v22'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2219,6 +2219,14 @@ async function main() {
       && merchantHtml21.includes('Firebase') && commonJs21.includes('لا تستقبلها أيضاً وتحتاج Firebase'));
     check('v21: لا عبارة عدم وجود سائق متصل في واجهة الزبون',
       !appJs21.includes('لا يوجد سائق متصل') && !indexHtml21.includes('لا يوجد سائق متصل'));
+    const serverJs22 = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    check('v22: مهلة عرض 45 ثانية للمغلق و20 للمفتوح في المشاوير والتوصيل والعد من الانتهاء الحقيقي',
+      serverJs22.includes("OFFER_TIMEOUT_CLOSED_MS) || 45000")
+      && serverJs22.includes("OFFER_TIMEOUT_MS) || 20000")
+      && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
+      && serverJs22.includes('offerExpiresAt')
+      && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
+      && swJs21.includes('taxi-iraq-v22'));
 
     const tmp21 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v21-'));
     const port21 = 3900 + Math.floor(Math.random() * 300);
@@ -2257,7 +2265,7 @@ async function main() {
       };
 
       srv21 = startServer(port21, path.join(tmp21, 'db.json'),
-        { NODE_TLS_REJECT_UNAUTHORIZED: '0', OFFER_TIMEOUT_MS: '15000', SEARCH_TIMEOUT_MS: '4000' });
+        { NODE_TLS_REJECT_UNAUTHORIZED: '0', OFFER_TIMEOUT_MS: '2000', OFFER_TIMEOUT_CLOSED_MS: '9000', SEARCH_TIMEOUT_MS: '12000' });
       const req21 = api(port21);
       await waitHealth(port21);
       const admin21 = await req21('POST', '/api/admin/login',
@@ -2320,6 +2328,14 @@ async function main() {
       check('v21: السائق المغلق لا يظهر سيارة وهمية على خريطة الزبون',
         Array.isArray(nearbyClosed) && nearbyClosed.length === 0);
       dSock21 = await connect(port21, dTok21); sockets21.push(dSock21);
+      const reopenOfferWait = waitEvent(dSock21, 'ride:offer',
+        (d) => d.ride.id === ride21Req.ride.id, 5000);
+      await emitAck(dSock21, 'register', { token: dTok21 });
+      const reopenOffer = await reopenOfferWait;
+      const remain22 = reopenOffer.ride.offerExpiresAt - Date.now();
+      check('v22: عرض السائق المغلق بمهلة ممتدة ووقت متبقٍ صحيح عند الفتح من الإشعار',
+        reopenOffer.ride.offerTimeoutMs === 9000 && remain22 > 4000 && remain22 <= 9000);
+      await sleep(2600); // أطول من مهلة التطبيق المفتوح في هذا الاختبار (2000)
       const accept21 = await emitAck(dSock21, 'ride:accept', { rideId: ride21Req.ride.id });
       check('v21: السائق يقبل بعد فتح الإشعار وهاتف الراكب يظهر بعد القبول',
         accept21.ok === true && accept21.ride.phone === '07712121212');
@@ -2362,7 +2378,7 @@ async function main() {
 
       // فئة اقتصادية لا تأخذ بلس
       const plusNoDriver = waitEvent(pSock21, 'ride:update',
-        (d) => d.ride.status === 'no_driver', 9000);
+        (d) => d.ride.status === 'no_driver', 15000);
       const plusReq = await emitAck(pSock21, 'ride:request',
         { from: FROM, to: TO, category: 'plus', payment: 'cash' });
       await plusNoDriver;

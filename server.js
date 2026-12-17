@@ -31,7 +31,8 @@ const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'db.json');
 const ADMIN_USER = process.env.ADMIN_USER || 'admin';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'admin123';
-const OFFER_TIMEOUT_MS = Number(process.env.OFFER_TIMEOUT_MS) || 20000; // عرض الرحلة على سائق
+const OFFER_TIMEOUT_MS = Number(process.env.OFFER_TIMEOUT_MS) || 20000; // عرض على سائق التطبيق مفتوح عنده
+const OFFER_TIMEOUT_CLOSED_MS = Number(process.env.OFFER_TIMEOUT_CLOSED_MS) || 45000; // عرض على سائق أغلق التطبيق ويصله إشعار دفع
 const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS) || 180000; // مهلة البحث عن سائق
 const SESSION_TTL_MS = { passenger: 180 * 86400000, driver: 180 * 86400000, merchant: 180 * 86400000, admin: 30 * 86400000 };
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(path.dirname(DB_PATH), 'uploads');
@@ -3141,6 +3142,9 @@ function broadcastNearby() {
 
 function publicRide(r, viewer = { role: 'admin' }) {
   const { triedDrivers, offeredTo, pushStage, ...rest } = r;
+  if (!(viewer.role === 'driver' && offeredTo === viewer.id)) {
+    rest.offerExpiresAt = null; rest.offerTimeoutMs = null;
+  }
   // ETA يُحسب طازجاً من موقع السائق الحالي إن لم يُحدَّث ببيانات مسار
   if (rest.etaMin == null) rest.etaMin = rideEta(r);
   const assignedDriver = viewer.role === 'driver' && r.driverId === viewer.id
@@ -3271,6 +3275,9 @@ function setOrderStatus(o, status, note) {
 }
 function publicOrder(o, viewer = { role: 'admin' }) {
   const { triedDrivers, offeredTo, stockRestored, pushStage, pushNotifiedMerchant, ...rest } = o;
+  if (!(viewer.role === 'driver' && offeredTo === viewer.id)) {
+    rest.offerExpiresAt = null; rest.offerTimeoutMs = null;
+  }
   const d = o.driverId ? db.drivers.find((x) => x.id === o.driverId) : null;
   const driverLoc = orderDriverPoint(o);
   rest.driver = d ? {
@@ -3469,6 +3476,23 @@ function driverReachable(d) {
     && typeof d.lastSeenAt === 'number'
     && Date.now() - d.lastSeenAt < 12 * 3600000;
 }
+/* مهلة العرض: 20 ثانية والتطبيق مفتوح (سوكت حي)، و45 ثانية إن كان
+   مغلقاً ويعتمد على إشعار الدفع حتى يفتح من الإشعار ويجد العرض حياً. */
+function offerTimeoutFor(d) {
+  return socketsOf('driver', d.id).length > 0 ? OFFER_TIMEOUT_MS : OFFER_TIMEOUT_CLOSED_MS;
+}
+function stampOffer(entity, d) {
+  const timeoutMs = offerTimeoutFor(d);
+  entity.offeredTo = d.id;
+  entity.offerTimeoutMs = timeoutMs;
+  entity.offerExpiresAt = Date.now() + timeoutMs;
+  return timeoutMs;
+}
+function clearOffer(entity) {
+  entity.offeredTo = null;
+  entity.offerTimeoutMs = null;
+  entity.offerExpiresAt = null;
+}
 const CATEGORY_RANK = { economy: 1, super: 2, plus: 3 };
 function eligibleDrivers(r) {
   // مشاوير الأفراد لسيارات التكسي فقط؛ الدراجات للدلفري فقط
@@ -3499,7 +3523,7 @@ function offerNext(r) {
   const candidates = eligibleDrivers(r);
   if (!candidates.length) { r.offeredTo = null; saveDb(); return; }
   const d = candidates[0];
-  r.offeredTo = d.id;
+  const timeoutMs = stampOffer(r, d);
   saveDb();
   notifyPush('driver', d.id, {
     title: 'طلب مشوار تكسي جديد',
@@ -3518,10 +3542,10 @@ function offerNext(r) {
     offerTimers.delete(r.id);
     if (r.status === 'searching' && r.offeredTo === d.id) {
       r.triedDrivers.push(d.id); // لم يرد خلال المهلة: التالي
-      r.offeredTo = null;
+      clearOffer(r);
       offerNext(r);
     }
-  }, OFFER_TIMEOUT_MS));
+  }, timeoutMs));
 }
 function expireSearch(r) {
   if (r.status !== 'searching') return;
@@ -3579,7 +3603,7 @@ function offerNextOrder(o) {
   const candidates = eligibleOrderDrivers(o);
   if (!candidates.length) { o.offeredTo = null; saveDb(); return; }
   const d = candidates[0];
-  o.offeredTo = d.id;
+  const timeoutMs = stampOffer(o, d);
   saveDb();
   notifyPush('driver', d.id, {
     title: 'طلب توصيل جديد',
@@ -3592,10 +3616,10 @@ function offerNextOrder(o) {
     orderOfferTimers.delete(o.id);
     if (o.status === 'ready' && o.offeredTo === d.id) {
       o.triedDrivers.push(d.id); // لم يرد خلال المهلة: التالي
-      o.offeredTo = null;
+      clearOffer(o);
       offerNextOrder(o);
     }
-  }, OFFER_TIMEOUT_MS));
+  }, timeoutMs));
 }
 function matchReadyOrders() {
   for (const o of db.orders) {
