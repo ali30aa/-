@@ -12,14 +12,25 @@ header{background:#043f34;color:#fff;border-radius:18px;padding:22px;margin-bott
 h1{margin:0 0 6px;font-size:26px} h2{font-size:19px;margin:26px 0 6px;color:#043f34}
 p,li{font-size:16px} .muted{opacity:.85;font-size:14px}
 a{color:#0a6b57} .card{background:#fff;border-radius:14px;padding:6px 20px 16px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+.legal-nav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.legal-nav a{background:#fff;border:1.5px solid #d8e6df;border-radius:999px;padding:6px 14px;text-decoration:none;font-weight:700;font-size:14px}
+.legal-nav a[aria-current]{background:#043f34;color:#fff;border-color:#043f34}
+.wa-btn{display:inline-flex;align-items:center;gap:9px;background:linear-gradient(135deg,#25d366,#128c4a);color:#fff;
+text-decoration:none;font-weight:800;border-radius:14px;padding:12px 20px;margin:6px 0;box-shadow:0 8px 20px rgba(18,140,74,.3)}
+.num{direction:ltr;unicode-bidi:embed}
 </style>
 </head>
 <body>
 <main>
 <header>
 <h1>سياسة الخصوصية — وصلني</h1>
-<p class="muted">مشاوير وتوصيل مطاعم وسوبر ماركت في العراق. آخر تحديث: 17 كانون الأول 2026.</p>
+<p class="muted">مشاوير وتوصيل مطاعم وسوبر ماركت في العراق. آخر تحديث: 18 كانون الأول 2026.</p>
 </header>
+<nav class="legal-nav" aria-label="الصفحات القانونية">
+<a href="/terms.html">شروط الاستخدام</a>
+<a href="/cancellation.html">سياسة الإلغاء والاسترداد</a>
+<a href="/privacy.html" aria-current="page">سياسة الخصوصية</a>
+</nav>
 <div class="card">
 <h2>ما البيانات التي نجمعها؟</h2>
 <ul>
@@ -55,12 +66,17 @@ a{color:#0a6b57} .card{background:#fff;border-radius:14px;padding:6px 20px 16px;
 <p>الخدمة موجّهة للبالغين القادرين على التعاقد على مشوار أو طلب توصيل، ولا نجمع بيانات أطفال عن قصد.</p>
 
 <h2>التواصل</h2>
-<p>لأي سؤال عن الخصوصية أو طلب حذف بيانات، راسلنا عبر قسم الدعم داخل تطبيق وصلني، أو عبر البريد: <a href="mailto:muse-ali30aa@muse.ai">muse-ali30aa@muse.ai</a></p>
+<p>لأي سؤال عن الخصوصية أو طلب حذف بيانات، راسلنا واتساب على رقم الدعم:</p>
+<p><a class="wa-btn" data-support-whatsapp href="https://wa.me/9647800546064" target="_blank" rel="noopener">واتساب الدعم <span class="num" data-support-whatsapp-number>07800546064</span></a></p>
+<p>أو عبر قسم الدعم داخل تطبيق وصلني، أو عبر البريد: <a class="num" data-temp-privacy-email href="mailto:muse-ali30aa@muse.ai">muse-ali30aa@muse.ai</a></p>
+<p data-email-wrap hidden>بريد الدعم: <a class="num" data-support-email href="#"></a></p>
+<p data-email-wrap hidden>بريد الخصوصية: <a class="num" data-privacy-email href="#"></a></p>
 
 <h2>تعديلات هذه السياسة</h2>
 <p>قد نحدّث هذه السياسة عند إضافة مزايا جديدة، وسننشر النسخة المحدّثة على هذه الصفحة مع تاريخ التحديث.</p>
 </div>
 <p style="text-align:center"><a href="/">العودة إلى تطبيق وصلني</a></p>
 </main>
+<script src="/legal.js"></script>
 </body>
 </html>

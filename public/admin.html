@@ -79,6 +79,8 @@
       <button type="button" data-section="payments"><span data-icon="card"></span><span class="lbl">الدفع وسوبر كي</span></button>
       <button type="button" data-section="sms"><span data-icon="shield"></span><span class="lbl">رسائل التحقق OTP</span></button>
       <button type="button" data-section="coupons"><span data-icon="ticket"></span><span class="lbl">العروض الترويجية</span></button>
+      <button type="button" data-section="reports"><span data-icon="chart"></span><span class="lbl">التقارير والتسويات</span></button>
+      <button type="button" data-section="operations"><span data-icon="shield"></span><span class="lbl">التشغيل والنسخ والمراقبة</span><span class="nav-count hidden" id="navIncidents"></span></button>
       <button type="button" data-section="actions"><span data-icon="list"></span><span class="lbl">سجل الإجراءات</span></button>
       <button type="button" data-section="tickets"><span data-icon="headset"></span><span class="lbl">تذاكر الدعم</span><span class="nav-count hidden" id="navOpenTickets"></span></button>
     </nav>
@@ -109,6 +111,7 @@
           <h3>إيرادات آخر سبعة أيام</h3>
           <div id="chartDaily"></div>
           <div id="overviewTicketsNote" style="margin-top:14px"></div>
+          <div id="overviewOpsNote" style="margin-top:10px"></div>
         </div>
       </div>
       <div class="card">
@@ -473,6 +476,201 @@
         <h3>العروض الحالية</h3>
         <div id="couponsList"></div>
         <div id="couponsEmpty"></div>
+      </div>
+      <div class="card">
+        <h3>كوبون أول طلب (تسويق الإطلاق)</h3>
+        <p class="muted small" style="margin-bottom:14px;line-height:1.8">
+          عند التفعيل يُطبق الخصم تلقائياً على أول مشوار أو طلب توصيل للزبون دون
+          إدخال رمز، وتتحمّله المنصة (لا ينقص مستحق التاجر أو السائق). لا يجتمع
+          مع رمز كوبون يُدخله الزبون، وإلغاء الطلب الأول لا يستهلكه.
+        </p>
+        <form id="firstOrderForm">
+          <div class="pricing-grid">
+            <div class="field"><label for="foEnabled">التفعيل</label>
+              <select id="foEnabled" class="input"><option value="false">موقوف</option><option value="true">مفعّل</option></select></div>
+            <div class="field"><label for="foType">نوع الخصم</label>
+              <select id="foType" class="input"><option value="percent">نسبة مئوية</option><option value="amount">مبلغ ثابت</option></select></div>
+            <div class="field"><label for="foPercent">النسبة ٪</label>
+              <input id="foPercent" class="input num" type="number" min="0" max="90" step="1"></div>
+            <div class="field"><label for="foAmount">المبلغ (د.ع)</label>
+              <input id="foAmount" class="input num" type="number" min="0" step="250"></div>
+            <div class="field"><label for="foMaxDiscount">الحد الأقصى للخصم (0 = بلا حد)</label>
+              <input id="foMaxDiscount" class="input num" type="number" min="0" step="250"></div>
+            <div class="field"><label for="foValidFrom">يبدأ من (اختياري)</label>
+              <input id="foValidFrom" class="input" type="date"></div>
+            <div class="field"><label for="foValidUntil">ينتهي في (اختياري)</label>
+              <input id="foValidUntil" class="input" type="date"></div>
+          </div>
+          <button class="btn btn-primary" type="submit" style="max-width:340px">حفظ كوبون أول طلب</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>مكافأة السائقين الأوائل</h3>
+        <p class="muted small" style="margin-bottom:14px;line-height:1.8">
+          عند التفعيل تُضاف المكافأة مرة واحدة لمحفظة كل سائق يكمل عدد المشاوير
+          والطلبات المضبوط، مع سجل أدناه. أقصى عدد سائقين صفر يعني بلا حد.
+        </p>
+        <form id="driverBonusForm">
+          <div class="pricing-grid">
+            <div class="field"><label for="bonusEnabled">التفعيل</label>
+              <select id="bonusEnabled" class="input"><option value="false">موقوفة</option><option value="true">مفعّلة</option></select></div>
+            <div class="field"><label for="bonusRides">بعد إكمال كم مشوار/طلب</label>
+              <input id="bonusRides" class="input num" type="number" min="1" step="1"></div>
+            <div class="field"><label for="bonusAmount">مبلغ المكافأة (د.ع)</label>
+              <input id="bonusAmount" class="input num" type="number" min="0" step="250"></div>
+            <div class="field"><label for="bonusMaxDrivers">أقصى عدد سائقين (0 = بلا حد)</label>
+              <input id="bonusMaxDrivers" class="input num" type="number" min="0" step="1"></div>
+          </div>
+          <button class="btn btn-primary" type="submit" style="max-width:340px">حفظ مكافأة السائقين الأوائل</button>
+        </form>
+        <h4 style="margin:18px 0 10px">سجل المكافآت المدفوعة</h4>
+        <div id="rewardsList"></div>
+        <div id="rewardsEmpty"></div>
+      </div>
+    </section>
+
+    <!-- التقارير والتسويات -->
+    <section id="secReports" class="admin-sec">
+      <div class="card">
+        <h3>تقرير الأرباح</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          أرقام حقيقية من المشاوير المكتملة والطلبات المسلّمة فقط، بتوقيت بغداد.
+          مستحق السائق القابل للصرف هو رصيد محفظته، ومستحق التاجر هو قيمة أصناف
+          طلباته المسلّمة ناقص التسويات المدفوعة المسجلة.
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+          <div class="field" style="margin:0;min-width:180px"><label for="reportPeriod">الفترة</label>
+            <select id="reportPeriod" class="input">
+              <option value="day">اليوم</option>
+              <option value="week">آخر ٧ أيام</option>
+            </select></div>
+          <button id="btnReportCsvDaily" class="btn btn-outline btn-sm" type="button" style="min-height:50px">تصدير اليومي CSV</button>
+          <button id="btnReportCsvDrivers" class="btn btn-outline btn-sm" type="button" style="min-height:50px">تصدير السائقين CSV</button>
+          <button id="btnReportCsvMerchants" class="btn btn-outline btn-sm" type="button" style="min-height:50px">تصدير التجار CSV</button>
+        </div>
+        <div id="reportTotals" style="margin-top:16px"></div>
+        <div id="reportDaily" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <h3>مستحقات السائقين وتسوياتهم</h3>
+        <div id="reportDrivers"></div>
+        <div id="reportDriversEmpty"></div>
+      </div>
+      <div class="card">
+        <h3>مستحقات التجار وتسوياتهم</h3>
+        <div id="reportMerchants"></div>
+        <div id="reportMerchantsEmpty"></div>
+      </div>
+      <div class="card">
+        <h3>سجل التسويات المدفوعة</h3>
+        <div id="settlementsList"></div>
+        <div id="settlementsEmpty"></div>
+      </div>
+    </section>
+
+    <!-- التشغيل: نسخ احتياطي وصحة واحتيال وإعدادات عامة -->
+    <section id="secOperations" class="admin-sec">
+      <div class="card">
+        <h3>صحة النظام والحوادث</h3>
+        <div id="healthStatus"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+          <button id="btnHealthCheck" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:22px">فحص صحة فوري</button>
+          <button id="btnAdminPush" class="btn btn-outline btn-sm" type="button" style="min-height:50px;padding-inline:22px">تفعيل إشعارات الأعطال على هذا الجهاز</button>
+        </div>
+        <div id="incidentsList" style="margin-top:14px"></div>
+        <div id="incidentsEmpty"></div>
+        <form id="healthSettingsForm" style="margin-top:16px">
+          <div class="pricing-grid">
+            <div class="field"><label for="healthIntervalMin">فترة فحص الصحة (دقيقة)</label>
+              <input id="healthIntervalMin" class="input num" type="number" min="0.05" max="1440" step="any"></div>
+            <div class="field"><label for="healthSearchingThreshold">تنبيه عند مشاوير باحثة بلا سائق (0 = تعطيل)</label>
+              <input id="healthSearchingThreshold" class="input num" type="number" min="0" max="1000" step="1"></div>
+            <div class="field"><label for="healthReadyThreshold">تنبيه عند طلبات جاهزة بلا دلفري (0 = تعطيل)</label>
+              <input id="healthReadyThreshold" class="input num" type="number" min="0" max="1000" step="1"></div>
+          </div>
+          <button class="btn btn-primary" type="submit" style="max-width:340px">حفظ إعدادات المراقبة</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>النسخ الاحتياطي</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          لقطات كاملة من حالة قاعدة البيانات تُحفظ داخلها نفسها (تعمل مع PostgreSQL
+          وملف JSON). الاستعادة تستبدل كل البيانات الحالية وتُحفظ قبلها نسخة
+          «قبل الاستعادة» تلقائياً. ملف التنزيل يحتوي بيانات حساسة (حسابات وإعدادات)
+          فاحفظه بمكان آمن ولا تشاركه.
+        </p>
+        <form id="backupSettingsForm">
+          <div class="pricing-grid">
+            <div class="field"><label for="backupEnabled">النسخ الدوري التلقائي</label>
+              <select id="backupEnabled" class="input"><option value="true">مفعّل</option><option value="false">موقوف</option></select></div>
+            <div class="field"><label for="backupIntervalHours">كل كم ساعة</label>
+              <input id="backupIntervalHours" class="input num" type="number" min="0.001" max="720" step="any"></div>
+            <div class="field"><label for="backupKeep">عدد النسخ المحفوظة</label>
+              <input id="backupKeep" class="input num" type="number" min="1" max="50" step="1"></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" type="submit" style="min-height:50px;padding-inline:22px">حفظ إعدادات النسخ</button>
+            <button id="btnBackupNow" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:22px">نسخ احتياطي فوري الآن</button>
+          </div>
+        </form>
+        <div id="backupsList" style="margin-top:16px"></div>
+        <div id="backupsEmpty"></div>
+      </div>
+
+      <div class="card">
+        <h3>منع الاحتيال</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          إلغاءات متكررة: تنبيه قبل بلوغ الحد ثم إيقاف مؤقت. وإكمال مشوار أو توصيل
+          بعيداً عن الوجهة أكثر من الحد يُسجَّل هنا للمراجعة دون منع الإكمال.
+          حدّ صفر يعطّل ذلك البند.
+        </p>
+        <form id="fraudSettingsForm">
+          <div class="pricing-grid">
+            <div class="field"><label for="fraudPassengerMax">حد إلغاء الزبون خلال الفترة</label>
+              <input id="fraudPassengerMax" class="input num" type="number" min="0" max="100" step="1"></div>
+            <div class="field"><label for="fraudDriverMax">حد إلغاء السائق خلال الفترة</label>
+              <input id="fraudDriverMax" class="input num" type="number" min="0" max="100" step="1"></div>
+            <div class="field"><label for="fraudWindowHours">فترة العدّ (ساعة)</label>
+              <input id="fraudWindowHours" class="input num" type="number" min="0.01" max="720" step="any"></div>
+            <div class="field"><label for="fraudSuspendHours">مدة الإيقاف المؤقت (ساعة)</label>
+              <input id="fraudSuspendHours" class="input num" type="number" min="0.01" max="720" step="any"></div>
+            <div class="field"><label for="fraudFarKm">حد الإكمال البعيد عن الوجهة (كم)</label>
+              <input id="fraudFarKm" class="input num" type="number" min="0" max="50" step="any"></div>
+          </div>
+          <button class="btn btn-primary" type="submit" style="max-width:340px">حفظ إعدادات منع الاحتيال</button>
+        </form>
+        <h4 style="margin:18px 0 10px">سجل أحداث الاحتيال</h4>
+        <div id="fraudList"></div>
+        <div id="fraudEmpty"></div>
+      </div>
+
+      <div class="card">
+        <h3>تنبيهات انتهاء مستندات السائقين</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          تنبيه للسائق والإدارة قبل انتهاء الإجازة أو السنوية بـ ٧ و٣ و١ يوم،
+          ويتوقف استلام الطلبات بعد الانتهاء حتى يُجدَّد التاريخ من تعديل السائق.
+        </p>
+        <div id="docAlertsList"></div>
+        <div id="docAlertsEmpty"></div>
+      </div>
+
+      <div class="card">
+        <h3>الإعدادات العامة والدعم</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          تظهر هذه البيانات للزبائن والسائقين في واجهاتهم عبر الإعدادات العامة.
+        </p>
+        <form id="generalSettingsForm">
+          <div class="pricing-grid">
+            <div class="field"><label for="supportWhatsapp">رقم واتساب الدعم</label>
+              <input id="supportWhatsapp" class="input ltr" type="tel" inputmode="tel" placeholder="07xxxxxxxxx"></div>
+            <div class="field"><label for="supportEmail">بريد الدعم</label>
+              <input id="supportEmail" class="input ltr" type="email" dir="ltr" placeholder="support@example.com"></div>
+            <div class="field"><label for="privacyEmail">بريد الخصوصية</label>
+              <input id="privacyEmail" class="input ltr" type="email" dir="ltr" placeholder="privacy@example.com"></div>
+          </div>
+          <button class="btn btn-primary" type="submit" style="max-width:340px">حفظ الإعدادات العامة</button>
+        </form>
       </div>
     </section>
 

@@ -779,6 +779,93 @@ window.Taxi = (() => {
     });
   }
 
+  /* ---------- دعم واتساب والروابط القانونية (زبون/سائق/تاجر) ----------
+   * الرقم الافتراضي 07800546064، ويحلّ محله رقم الإدارة من
+   * GET /api/public-settings فور وصوله. الرابط دائماً بصيغة دولية
+   * https://wa.me/9647xxxxxxxx بينما يظهر الرقم محلياً 07xxxxxxxxx. */
+  const DEFAULT_SUPPORT_WHATSAPP = '07800546064';
+  function whatsappParts(raw) {
+    let digits = String(raw || '').replace(/\D/g, '');
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    if (!digits) digits = DEFAULT_SUPPORT_WHATSAPP;
+    let intl = digits;
+    if (digits.startsWith('0')) intl = '964' + digits.slice(1);
+    const local = intl.startsWith('964') && intl.length === 13
+      ? '0' + intl.slice(3) : digits;
+    return { local, url: 'https://wa.me/' + intl };
+  }
+  function normalizePublicSettings(raw) {
+    const s = raw && typeof raw === 'object' ? raw : {};
+    const wa = whatsappParts(s.supportWhatsapp);
+    return {
+      supportWhatsapp: wa.local,
+      whatsappUrl: wa.url,
+      supportEmail: String(s.supportEmail || '').trim(),
+      privacyEmail: String(s.privacyEmail || '').trim(),
+    };
+  }
+  let publicSettingsCache = null;
+  let publicSettingsAt = 0;
+  let publicSettingsPromise = null;
+  async function loadPublicSettings(force = false) {
+    if (publicSettingsCache && !force && Date.now() - publicSettingsAt < 60000) {
+      return publicSettingsCache;
+    }
+    if (publicSettingsPromise && !force) return publicSettingsPromise;
+    publicSettingsPromise = api('/api/public-settings')
+      .then((data) => {
+        publicSettingsCache = normalizePublicSettings(data.settings || data);
+        publicSettingsAt = Date.now();
+        return publicSettingsCache;
+      })
+      .catch(() => normalizePublicSettings(null)) // الافتراضي يبقى ظاهراً عند انقطاع الشبكة
+      .finally(() => { publicSettingsPromise = null; });
+    return publicSettingsPromise;
+  }
+  /* تحديث أي روابط واتساب ثابتة في الصفحة (القوائم الجانبية) بالرقم المضبوط */
+  function hydrateSupportLinks(root = document) {
+    return loadPublicSettings().then((s) => {
+      root.querySelectorAll('[data-support-whatsapp]').forEach((a) => {
+        a.href = s.whatsappUrl;
+        a.target = '_blank';
+        a.rel = 'noopener';
+      });
+      root.querySelectorAll('[data-support-whatsapp-number]').forEach((el) => {
+        el.textContent = s.supportWhatsapp;
+      });
+      return s;
+    });
+  }
+  function legalLinksHtml() {
+    return `<div class="card legal-links-card"><h3>${icon('doc')} الشروط والسياسات</h3>
+      <a class="legal-link" href="/terms.html">${icon('doc')}<span>شروط الاستخدام</span><span class="chev">${icon('back')}</span></a>
+      <a class="legal-link" href="/cancellation.html">${icon('refresh')}<span>سياسة الإلغاء والاسترداد</span><span class="chev">${icon('back')}</span></a>
+      <a class="legal-link" href="/privacy.html">${icon('shield')}<span>سياسة الخصوصية</span><span class="chev">${icon('back')}</span></a>
+    </div>`;
+  }
+  /* بطاقة تواصل الدعم: زر واتساب ظاهر بالرقم، وبريد الدعم/الخصوصية إن ضُبطا */
+  function supportContactHtml(settings, { legal = true } = {}) {
+    const s = normalizePublicSettings(settings);
+    return `<div class="card support-contact-card"><h3>${icon('headset')} دعم وصلني</h3>
+      <p class="muted small" style="line-height:1.8;margin-bottom:12px">راسلنا واتساب لأي استفسار عن مشوار أو طلب أو حسابك، وسنرد عليك من رقم الدعم الرسمي.</p>
+      <a class="btn btn-whatsapp" data-support-whatsapp href="${esc(s.whatsappUrl)}" target="_blank" rel="noopener">
+        ${icon('chat')}<span>واتساب الدعم</span><b class="num" data-support-whatsapp-number>${esc(s.supportWhatsapp)}</b></a>
+      ${s.supportEmail ? `<p class="support-email-line">بريد الدعم:
+        <a href="mailto:${esc(s.supportEmail)}"><b class="num">${esc(s.supportEmail)}</b></a></p>` : ''}
+      ${s.privacyEmail ? `<p class="support-email-line">بريد الخصوصية:
+        <a href="mailto:${esc(s.privacyEmail)}"><b class="num">${esc(s.privacyEmail)}</b></a></p>` : ''}
+    </div>${legal ? legalLinksHtml() : ''}`;
+  }
+  /* يرسم البطاقة فوراً بالافتراضي ثم يحدّثها بإعدادات الإدارة عند وصولها */
+  function mountSupportContact(el, opts) {
+    if (!el) return Promise.resolve(null);
+    el.innerHTML = supportContactHtml(publicSettingsCache, opts);
+    return loadPublicSettings().then((s) => {
+      if (el.isConnected) el.innerHTML = supportContactHtml(s, opts);
+      return s;
+    });
+  }
+
   /* ---------- صورة من الاستوديو: تصغير وضغط على الجهاز ثم رفع ---------- */
   function compressImageFile(file, maxDim = 1200, quality = 0.82) {
     return new Promise((resolve, reject) => {
@@ -1450,6 +1537,10 @@ window.Taxi = (() => {
     refresh();
   }
 
+  /* روابط واتساب الثابتة في القوائم تُحدَّث برقم الإدارة المضبوط */
+  if (typeof document.querySelector === 'function'
+    && document.querySelector('[data-support-whatsapp]')) hydrateSupportLinks();
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
@@ -1462,6 +1553,8 @@ window.Taxi = (() => {
     haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
+    DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
+    hydrateSupportLinks, legalLinksHtml, supportContactHtml, mountSupportContact,
     createOtpController, otpChannelLabel, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported,
   };
 })();

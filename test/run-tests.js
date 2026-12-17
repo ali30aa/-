@@ -731,7 +731,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v24', swJs.includes('taxi-iraq-v24'));
+    check('كاش Service Worker أصبح v25 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v25') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2226,7 +2226,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v24'));
+      && swJs21.includes('taxi-iraq-v25'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2616,6 +2616,437 @@ async function main() {
       if (srv24) await stopServer(srv24);
       fs.rmSync(tmp24, { recursive: true, force: true });
     }
+  }
+
+
+  /* ---------- تشغيل المنصة: نسخ، مستندات، احتيال، صحة، تقارير، تسويق، إعدادات ---------- */
+  {
+    const adminHtmlOps = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.html'), 'utf8');
+    const adminJsOps = fs.readFileSync(path.join(__dirname, '..', 'public', 'admin.js'), 'utf8');
+    const driverJsOps = fs.readFileSync(path.join(__dirname, '..', 'public', 'driver.js'), 'utf8');
+    const swOps = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
+    check('تشغيل: أقسام تقارير وتشغيل وتسويق في اللوحة وبانر مستندات للسائق وكاش SW أصبح v25',
+      adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
+      && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
+      && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v25'));
+    const baghdadDatePlus = (days) => {
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date());
+      const [y, m, d] = today.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+    };
+    const tmpOps = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-ops-'));
+    const portOps = 4500 + Math.floor(Math.random() * 300);
+    let srvOps = null; const socketsOps = [];
+    try {
+      srvOps = startServer(portOps, path.join(tmpOps, 'db.json'),
+        { OPS_TICK_MS: '400', SEARCH_TIMEOUT_MS: '60000', OFFER_TIMEOUT_MS: '8000' });
+      const reqOps = api(portOps);
+      await waitHealth(portOps);
+
+      // إعدادات عامة: افتراضي واتساب الدعم وتحديث من الإدارة
+      const pub0 = await reqOps('GET', '/api/public-settings');
+      check('إعدادات عامة: واتساب الدعم الافتراضي معروض للواجهات',
+        pub0.json.settings.supportWhatsapp === '07800546064'
+        && pub0.json.settings.whatsappUrl.includes('9647800546064'));
+      const aTokOps = (await reqOps('POST', '/api/admin/login',
+        { username: 'boss', password: 'boss-pass-1' })).json.token;
+      const badEmail = await reqOps('POST', '/api/admin/settings',
+        { supportEmail: 'ليس-بريداً' }, aTokOps);
+      const setOk = await reqOps('POST', '/api/admin/settings', {
+        supportWhatsapp: '07800546064', supportEmail: 'support@wassalni.example',
+        privacyEmail: 'privacy@wassalni.example',
+      }, aTokOps);
+      const pub1 = await reqOps('GET', '/api/public-settings');
+      const cfgOps = await reqOps('GET', '/api/config');
+      check('إعدادات عامة: حفظ واتساب وبريد الدعم/الخصوصية ورفض بريد غير صالح وظهورها في config',
+        badEmail.status === 400 && setOk.status === 200
+        && pub1.json.settings.supportEmail === 'support@wassalni.example'
+        && pub1.json.settings.privacyEmail === 'privacy@wassalni.example'
+        && cfgOps.json.settings.supportWhatsapp === '07800546064'
+        && cfgOps.json.marketing.firstOrder.enabled === false);
+      const settingsNoAuth = await reqOps('POST', '/api/admin/settings', { supportWhatsapp: '07700000000' });
+      check('إعدادات عامة: التعديل محمي بمصادقة أدمن', settingsNoAuth.status === 401);
+
+      // ضبط التشغيل: احتيال وصحة ونسخ
+      const badOps = await reqOps('POST', '/api/admin/ops-settings',
+        { backup: { keep: 0 } }, aTokOps);
+      const opsSet = await reqOps('POST', '/api/admin/ops-settings', {
+        backup: { enabled: true, intervalHours: 24, keep: 3 },
+        fraud: { passengerCancelMax: 2, driverCancelMax: 2, windowHours: 24, suspendHours: 1, farCompleteKm: 1 },
+        health: { intervalMin: 0.05, searchingThreshold: 2, readyThreshold: 2 },
+      }, aTokOps);
+      check('إعدادات تشغيل: ضبط حدود الاحتيال والصحة والنسخ ورفض قيم خارج النطاق',
+        badOps.status === 400 && opsSet.status === 200
+        && opsSet.json.opsSettings.fraud.passengerCancelMax === 2
+        && opsSet.json.opsSettings.backup.keep === 3);
+      const badMarketing = await reqOps('POST', '/api/admin/ops-settings',
+        { marketing: { firstOrder: { enabled: true, type: 'percent', percent: 0 } } }, aTokOps);
+      check('تسويق: لا تفعيل لكوبون أول طلب بلا خصم موجب', badMarketing.status === 400);
+
+      // نسخ احتياطي: تلقائي عند الإقلاع + فوري + تنزيل + استعادة بتأكيد + تقليم
+      await sleep(700);
+      const backups1 = await reqOps('GET', '/api/admin/backups', undefined, aTokOps);
+      check('نسخ احتياطي: نسخة دورية تلقائية موجودة وقائمة بلا محتوى الحالة',
+        backups1.json.backups.some((b) => b.kind === 'auto')
+        && backups1.json.backups.every((b) => !('doc' in b) && b.checksum && b.sizeBytes > 0));
+      const manual = await reqOps('POST', '/api/admin/backups',
+        { note: 'نسخة اختبار قبل زبون مؤقت' }, aTokOps);
+      const manualId = manual.json.backup.id;
+      const dl = await fetch(`http://127.0.0.1:${portOps}/api/admin/backups/${manualId}/download`,
+        { headers: { Authorization: 'Bearer ' + aTokOps } });
+      const dlJson = await dl.json();
+      check('نسخ احتياطي: نسخ فوري وتنزيل ملف فيه لقطة الحالة كاملة',
+        manual.status === 200 && dl.status === 200 && dlJson.id === manualId
+        && dlJson.doc && Array.isArray(dlJson.doc.rides) && Array.isArray(dlJson.doc.users));
+      const tempPass = await reqOps('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون مؤقت للاستعادة', phone: '07715550001', password: 'secret1' });
+      const restoreNoConfirm = await reqOps('POST', `/api/admin/backups/${manualId}/restore`,
+        { confirm: true }, aTokOps);
+      const restoreOk = await reqOps('POST', `/api/admin/backups/${manualId}/restore`,
+        { confirm: 'RESTORE' }, aTokOps);
+      const tempMe = await reqOps('GET', '/api/me', undefined, tempPass.json.token);
+      const backups2 = await reqOps('GET', '/api/admin/backups', undefined, aTokOps);
+      check('نسخ احتياطي: الاستعادة تتطلب تأكيداً صريحاً وتستبدل البيانات وتبقي جلسة الأدمن ونسخة قبل الاستعادة',
+        restoreNoConfirm.status === 400 && restoreOk.status === 200
+        && tempMe.status === 401
+        && backups2.json.backups.some((b) => b.kind === 'pre-restore'));
+      for (let i = 0; i < 4; i++) {
+        await reqOps('POST', '/api/admin/backups', { note: 'تقليم ' + i }, aTokOps);
+      }
+      const backups3 = await reqOps('GET', '/api/admin/backups', undefined, aTokOps);
+      check('نسخ احتياطي: الاحتفاظ بعدد النسخ المضبوط فقط (تقليم الأقدم)',
+        backups3.json.backups.length === 3);
+
+      // مستندات السائقين: قرب انتهاء وتنبيه، ومنتهية تمنع الاستلام
+      const drvA = await reqOps('POST', '/api/admin/drivers', {
+        name: 'سائق تشغيل', phone: '07815550001', password: 'driver1',
+        vehicleType: 'car', category: 'economy', car: 'النترا', color: 'أبيض', plate: '11111',
+        licenseNumber: 'LIC-A', licenseExpiry: baghdadDatePlus(3),
+        registrationNumber: 'REG-A', registrationExpiry: baghdadDatePlus(30),
+      }, aTokOps);
+      const drvB = await reqOps('POST', '/api/admin/drivers', {
+        name: 'سائق منتهي المستندات', phone: '07815550002', password: 'driver1',
+        vehicleType: 'car', category: 'economy', car: 'سيراتو', color: 'أسود', plate: '22222',
+        licenseNumber: 'LIC-B', licenseExpiry: baghdadDatePlus(-1),
+        registrationNumber: 'REG-B', registrationExpiry: baghdadDatePlus(30),
+      }, aTokOps);
+      const badExpiry = await reqOps('PUT', `/api/admin/drivers/${drvA.json.driver.id}`,
+        { licenseExpiry: '2026-02-30' }, aTokOps);
+      check('مستندات: تواريخ الانتهاء تُحفظ عند إنشاء السائق وتاريخ غير حقيقي يُرفض',
+        drvA.json.driver.documents.licenseExpiry === baghdadDatePlus(3)
+        && drvA.json.driver.documentWarnings.some((w) => w.doc === 'license' && w.daysLeft === 3)
+        && badExpiry.status === 400);
+      const dTokA = (await reqOps('POST', '/api/auth/login',
+        { role: 'driver', phone: '07815550001', password: 'driver1' })).json.token;
+      const dTokB = (await reqOps('POST', '/api/auth/login',
+        { role: 'driver', phone: '07815550002', password: 'driver1' })).json.token;
+      await sleep(900); // نبضة تشغيل تولّد تنبيه ٣ أيام
+      const docAlerts = await reqOps('GET', '/api/admin/doc-alerts', undefined, aTokOps);
+      check('مستندات: تنبيه قبل الانتهاء بـ ٣ أيام يصل الإدارة مرة واحدة دون تكرار',
+        docAlerts.json.docAlerts.filter((a) => a.driverId === drvA.json.driver.id
+          && a.threshold === 3).length === 1
+        && docAlerts.json.expiring.some((x) => x.driverId === drvB.json.driver.id && x.expired));
+      const meB = await reqOps('GET', '/api/me', undefined, dTokB);
+      const sockB = await connect(portOps, dTokB); socketsOps.push(sockB);
+      const onlineB = await emitAck(sockB, 'driver:online', { lat: 33.312, lng: 44.385 });
+      check('مستندات: المنتهية تمنع الاتصال والاستلام بسبب واضح في receiveBlockers',
+        meB.json.driver.canReceive === false
+        && meB.json.driver.receiveBlockers.some((b) => b.includes('انتهت إجازة السوق'))
+        && onlineB.ok === false && onlineB.error.includes('انتهت إجازة السوق'));
+
+      // تسويق: كوبون أول طلب + مكافأة سائقين أوائل + إكمال بعيد
+      await reqOps('POST', '/api/admin/ops-settings', {
+        marketing: {
+          firstOrder: { enabled: true, type: 'percent', percent: 50, maxDiscount: 1000 },
+          driverBonus: { enabled: true, ridesRequired: 1, amount: 5000, maxDrivers: 0 },
+        },
+      }, aTokOps);
+      const sockA = await connect(portOps, dTokA); socketsOps.push(sockA);
+      await emitAck(sockA, 'driver:online', { lat: 33.312, lng: 44.385 });
+      const pass1 = await reqOps('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون أول طلب', phone: '07715550002', password: 'secret1' });
+      const meP1 = await reqOps('GET', '/api/me', undefined, pass1.json.token);
+      const sockP1 = await connect(portOps, pass1.json.token); socketsOps.push(sockP1);
+      const offer1Wait = waitEvent(sockA, 'ride:offer', null, 8000);
+      const ride1 = await emitAck(sockP1, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      await offer1Wait;
+      check('تسويق: كوبون أول مشوار يُطبق تلقائياً بحد أقصى عند التفعيل فقط',
+        meP1.json.user.firstOrderEligible === true
+        && ride1.ok === true && ride1.ride.discount === 1000
+        && ride1.ride.firstOrderDiscount === true);
+      await emitAck(sockA, 'ride:accept', { rideId: ride1.ride.id });
+      for (const status of ['arriving', 'arrived', 'in_progress', 'completed']) {
+        await emitAck(sockA, 'ride:status', { rideId: ride1.ride.id, status });
+      }
+      const meA1 = await reqOps('GET', '/api/me', undefined, dTokA);
+      const fraud1 = await reqOps('GET', '/api/admin/fraud-events', undefined, aTokOps);
+      const ovOps1 = await reqOps('GET', '/api/admin/overview', undefined, aTokOps);
+      check('تسويق واحتيال: مكافأة السائقين الأوائل أُضيفت لمحفظته مرة واحدة والإكمال البعيد سُجّل',
+        meA1.json.driver.wallet === 5000
+        && ovOps1.json.marketingRewards.length === 1
+        && fraud1.json.fraudEvents.some((e) => e.type === 'far_completion'
+          && e.entityId === ride1.ride.id && e.distanceKm > 1));
+      const offer2Wait = waitEvent(sockA, 'ride:offer', null, 8000);
+      const ride2 = await emitAck(sockP1, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      await offer2Wait;
+      await emitAck(sockA, 'ride:accept', { rideId: ride2.ride.id });
+      for (const status of ['arriving', 'arrived', 'in_progress', 'completed']) {
+        await emitAck(sockA, 'ride:status', { rideId: ride2.ride.id, status });
+      }
+      const meA2 = await reqOps('GET', '/api/me', undefined, dTokA);
+      check('تسويق: لا خصم أول طلب ثانية بعد إكمال الأول ولا مكافأة سائق مكررة',
+        ride2.ride.discount === 0 && !ride2.ride.firstOrderDiscount
+        && meA2.json.driver.wallet === 5000);
+
+      // تقارير وتسوية سائق
+      const report1 = await reqOps('GET', '/api/admin/reports?period=day', undefined, aTokOps);
+      const drvStmt = report1.json.report.drivers.find((d) => d.driverId === drvA.json.driver.id);
+      check('تقارير: تقرير يومي من البيانات الحقيقية وكشف مستحقات سائق',
+        report1.json.report.totals.rides === 2
+        && report1.json.report.totals.discounts === 1000
+        && report1.json.report.totals.platformRevenue > 0
+        && drvStmt && drvStmt.rides === 2 && drvStmt.outstanding === 5000
+        && drvStmt.netEarnings > 0);
+      const overSettle = await reqOps('POST', '/api/admin/settlements',
+        { targetType: 'driver', targetId: drvA.json.driver.id, amount: 999999, note: 'زائد' }, aTokOps);
+      const settleDriver = await reqOps('POST', '/api/admin/settlements',
+        { targetType: 'driver', targetId: drvA.json.driver.id, amount: 2000, note: 'نقداً من المكتب', paidAt: Date.now() }, aTokOps);
+      const meA3 = await reqOps('GET', '/api/me', undefined, dTokA);
+      const driverReport = await reqOps('GET', '/api/driver/report?period=week', undefined, dTokA);
+      const csvRes = await fetch(`http://127.0.0.1:${portOps}/api/admin/reports.csv?period=day&type=drivers`,
+        { headers: { Authorization: 'Bearer ' + aTokOps } });
+      const csvText = await csvRes.text();
+      check('تسويات: تسوية سائق مدفوعة بتاريخ وملاحظة تخصم من محفظته ورفض ما فوق المستحق وتصدير CSV',
+        overSettle.status === 400 && settleDriver.status === 200
+        && settleDriver.json.settlement.note === 'نقداً من المكتب'
+        && meA3.json.driver.wallet === 3000
+        && driverReport.json.statement.outstanding === 3000
+        && driverReport.json.settlements.length === 1
+        && csvRes.status === 200 && csvText.includes('سائق تشغيل'));
+
+      // تاجر: أول طلب توصيل بخصم، تسليم، كشف وتسوية
+      const restOps = await reqOps('POST', '/api/admin/restaurants', {
+        name: 'مطعم تشغيل', address: 'الكرادة', lat: 33.31, lng: 44.39,
+        deliveryFee: 2000, minOrder: 0,
+      }, aTokOps);
+      const restOpsId = restOps.json.restaurant.id;
+      const dishOps = await reqOps('POST', `/api/admin/restaurants/${restOpsId}/menu`,
+        { name: 'طبق تشغيل', price: 10000, category: 'مشويات' }, aTokOps);
+      const dishOpsId = (dishOps.json.restaurant.menu || []).slice(-1)[0].id;
+      const merchantOps = await reqOps('POST', '/api/admin/merchants', {
+        name: 'تاجر تشغيل', phone: '07815550003', password: 'merchant1',
+        sourceRefs: [{ type: 'restaurant', id: restOpsId }],
+      }, aTokOps);
+      const mTokOps = (await reqOps('POST', '/api/auth/login',
+        { role: 'merchant', phone: '07815550003', password: 'merchant1' })).json.token;
+      await reqOps('POST', '/api/admin/drivers', {
+        name: 'دلفري تشغيل', phone: '07815550004', password: 'driver1',
+        vehicleType: 'motorbike', category: 'delivery', car: 'دراجة', color: 'أحمر', plate: '33333',
+      }, aTokOps);
+      const bikeTok = (await reqOps('POST', '/api/auth/login',
+        { role: 'driver', phone: '07815550004', password: 'driver1' })).json.token;
+      const sockBike = await connect(portOps, bikeTok); socketsOps.push(sockBike);
+      await emitAck(sockBike, 'driver:online', { lat: 33.31, lng: 44.39 });
+      const pass2 = await reqOps('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون أول توصيل', phone: '07715550003', password: 'secret1' });
+      const orderOps = await reqOps('POST', '/api/orders', {
+        type: 'restaurant', sourceId: restOpsId,
+        items: [{ itemId: dishOpsId, qty: 1 }],
+        deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'cash',
+      }, pass2.json.token);
+      check('تسويق: كوبون أول طلب يخصم من إجمالي التوصيل دون نقصان قيمة أصناف التاجر',
+        orderOps.status === 200 && orderOps.json.order.discount === 1000
+        && orderOps.json.order.subtotal === 10000 && orderOps.json.order.total === 11000);
+      await reqOps('POST', `/api/admin/orders/${orderOps.json.order.id}/status`,
+        { status: 'preparing' }, aTokOps);
+      const orderOfferWait = waitEvent(sockBike, 'order:offer',
+        (d) => d.order.id === orderOps.json.order.id, 8000);
+      await reqOps('POST', `/api/admin/orders/${orderOps.json.order.id}/status`,
+        { status: 'ready' }, aTokOps);
+      await orderOfferWait;
+      await emitAck(sockBike, 'order:accept', { orderId: orderOps.json.order.id });
+      for (const status of ['at_source', 'picked_up', 'on_the_way', 'at_customer', 'delivered']) {
+        await emitAck(sockBike, 'order:status', { orderId: orderOps.json.order.id, status });
+      }
+      const merchantReport1 = await reqOps('GET', '/api/merchant/report?period=day', undefined, mTokOps);
+      const settleMerchant = await reqOps('POST', '/api/admin/settlements',
+        { targetType: 'merchant', targetId: merchantOps.json.merchant.id, amount: 4000, note: 'تحويل', paidAt: Date.now() }, aTokOps);
+      const merchantReport2 = await reqOps('GET', '/api/merchant/report?period=day', undefined, mTokOps);
+      check('تقارير وتسويات: كشف تاجر بمبيعات حقيقية وتسوية مدفوعة تنقص المتبقي',
+        merchantReport1.json.statement.sales === 10000
+        && merchantReport1.json.statement.outstanding === 10000
+        && settleMerchant.status === 200
+        && merchantReport2.json.statement.outstanding === 6000
+        && merchantReport2.json.settlements.length === 1);
+
+      // احتيال زبون: تنبيه ثم إيقاف مؤقت ثم رفع يدوي
+      const pass3 = await reqOps('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون إلغاءات', phone: '07715550004', password: 'secret1' });
+      const sockP3 = await connect(portOps, pass3.json.token); socketsOps.push(sockP3);
+      for (let i = 0; i < 2; i++) {
+        const rr = await emitAck(sockP3, 'ride:request',
+          { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+        await emitAck(sockP3, 'ride:cancel', { rideId: rr.ride.id });
+      }
+      const blockedRide = await emitAck(sockP3, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      const fraud2 = await reqOps('GET', '/api/admin/fraud-events', undefined, aTokOps);
+      check('احتيال: إلغاءات زبون متكررة تنبيه ثم إيقاف مؤقت يمنع الطلب ويُسجَّل',
+        blockedRide.ok === false && blockedRide.error.includes('موقوف مؤقتاً')
+        && fraud2.json.fraudEvents.some((e) => e.accountId === pass3.json.user.id && e.action === 'warning')
+        && fraud2.json.fraudEvents.some((e) => e.accountId === pass3.json.user.id && e.action === 'suspended'));
+      await reqOps('POST', '/api/admin/fraud/clear-suspension',
+        { role: 'passenger', accountId: pass3.json.user.id }, aTokOps);
+      const afterClear = await emitAck(sockP3, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      check('احتيال: رفع الإدارة الإيقاف المؤقت يعيد قدرة الزبون على الطلب',
+        afterClear.ok === true);
+      await emitAck(sockP3, 'ride:cancel', { rideId: afterClear.ride.id });
+      await reqOps('POST', '/api/admin/fraud/clear-suspension',
+        { role: 'passenger', accountId: pass3.json.user.id }, aTokOps);
+
+      // احتيال سائق: إلغاء بعد القبول مرتين
+      const pass4 = await reqOps('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون إلغاء سائق', phone: '07715550005', password: 'secret1' });
+      const sockP4 = await connect(portOps, pass4.json.token); socketsOps.push(sockP4);
+      for (let i = 0; i < 2; i++) {
+        const offerWait = waitEvent(sockA, 'ride:offer', null, 8000);
+        const rr = await emitAck(sockP4, 'ride:request',
+          { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+        await offerWait;
+        await emitAck(sockA, 'ride:accept', { rideId: rr.ride.id });
+        await emitAck(sockA, 'ride:cancel', { rideId: rr.ride.id });
+        await sleep(300);
+        await emitAck(sockP4, 'ride:cancel', { rideId: rr.ride.id });
+      }
+      const meASuspended = await reqOps('GET', '/api/me', undefined, dTokA);
+      const onlineSuspended = await emitAck(sockA, 'driver:online', { lat: 33.312, lng: 44.385 });
+      check('احتيال: إلغاء سائق متكرر بعد القبول يوقفه مؤقتاً ويمنع اتصاله بسبب واضح',
+        Boolean(meASuspended.json.driver.fraudSuspendedUntil)
+        && meASuspended.json.driver.receiveBlockers.some((b) => b.includes('موقوف مؤقتاً'))
+        && onlineSuspended.ok === false);
+      await reqOps('POST', '/api/admin/fraud/clear-suspension',
+        { role: 'driver', accountId: drvA.json.driver.id }, aTokOps);
+      const onlineAgain = await emitAck(sockA, 'driver:online', { lat: 33.312, lng: 44.385 });
+      check('احتيال: رفع إيقاف السائق يعيد اتصاله', onlineAgain.ok === true);
+
+      // مراقبة صحة: تراكم باحث فوق الحد حادثة ثم انتهاؤها، واشتراك دفع أدمن
+      const pass5 = await reqOps('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون تراكم ١', phone: '07715550006', password: 'secret1' });
+      const pass6 = await reqOps('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون تراكم ٢', phone: '07715550007', password: 'secret1' });
+      const sockP5 = await connect(portOps, pass5.json.token); socketsOps.push(sockP5);
+      const sockP6 = await connect(portOps, pass6.json.token); socketsOps.push(sockP6);
+      const backlog1 = await emitAck(sockP5, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      const backlog2 = await emitAck(sockP6, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      const healthCheck1 = await reqOps('POST', '/api/admin/health/check', {}, aTokOps);
+      check('مراقبة: فحص صحة يرصد تراكم مشاوير باحثة فوق الحد ويسجل حادثة مفتوحة',
+        healthCheck1.json.health.dbOk === true
+        && healthCheck1.json.health.searching >= 2
+        && healthCheck1.json.incidents.some((x) => x.type === 'searching_backlog' && x.status === 'open'));
+      await emitAck(sockP5, 'ride:cancel', { rideId: backlog1.ride.id });
+      await emitAck(sockP6, 'ride:cancel', { rideId: backlog2.ride.id });
+      const healthCheck2 = await reqOps('POST', '/api/admin/health/check', {}, aTokOps);
+      check('مراقبة: الحادثة تُغلق تلقائياً عند زوال التراكم',
+        healthCheck2.json.incidents.some((x) => x.type === 'searching_backlog' && x.status === 'resolved')
+        && healthCheck2.json.health.openIncidents === 0);
+      const adminPush = await reqOps('POST', '/api/push/subscribe', {
+        subscription: {
+          endpoint: 'https://127.0.0.1:9/wassalni-admin-test',
+          keys: { p256dh: 'test-p256dh', auth: 'test-auth' },
+        },
+      }, aTokOps);
+      const health3 = await reqOps('GET', '/api/admin/health', undefined, aTokOps);
+      check('مراقبة: اشتراك إشعارات دفع للأدمن مقبول لتنبيهات الأعطال',
+        adminPush.status === 200 && health3.json.health.adminPushEnabled === true);
+    } finally {
+      socketsOps.forEach((s) => { try { s.close(); } catch { /* مغلق */ } });
+      if (srvOps) await stopServer(srvOps);
+      fs.rmSync(tmpOps, { recursive: true, force: true });
+    }
+  }
+
+  /* ---------- واجهة الإطلاق: واتساب، صفحات قانونية، عرض ترحيبي، أدلة ---------- */
+  {
+    const readRoot = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    const readPubF = (f) => readRoot(path.join('public', f));
+    const indexHtmlF = readPubF('index.html');
+    const driverHtmlF = readPubF('driver.html');
+    const merchantHtmlF = readPubF('merchant.html');
+    const appJsF = readPubF('app.js');
+    const driverJsF = readPubF('driver.js');
+    const merchantJsF = readPubF('merchant.js');
+    const commonJsF = readPubF('common.js');
+    const termsHtml = readPubF('terms.html');
+    const cancelHtml = readPubF('cancellation.html');
+    const privacyHtmlF = readPubF('privacy.html');
+    const legalJsF = readPubF('legal.js');
+    const swF = readPubF('sw.js');
+    const readmeF = readRoot('README.md');
+    const WA = 'https://wa.me/9647800546064';
+    check('واتساب الدعم ظاهر برقمه في تطبيقات الزبون والسائق والتاجر',
+      [indexHtmlF, driverHtmlF, merchantHtmlF].every((h) =>
+        h.includes(WA) && h.includes('07800546064') && h.includes('data-support-whatsapp')));
+    check('أدوات الدعم المشتركة: افتراضي 07800546064 ورابط دولي وتحديث من public-settings',
+      commonJsF.includes("DEFAULT_SUPPORT_WHATSAPP = '07800546064'")
+      && commonJsF.includes("'https://wa.me/' + intl")
+      && commonJsF.includes("api('/api/public-settings')")
+      && commonJsF.includes('mountSupportContact') && commonJsF.includes('legalLinksHtml'));
+    check('بطاقة دعم وروابط قانونية في حساب الزبون والسائق والتاجر ولوحة دعم الزبون',
+      appJsF.includes('mountSupportContact') && appJsF.includes('supportContactHtml(settings)')
+      && driverJsF.includes('mountSupportContact')
+      && merchantJsF.includes("mountSupportContact($('merchantSupport'))")
+      && merchantHtmlF.includes('id="merchantSupport"'));
+    check('شروط الاستخدام مرتبطة من التسجيل/الدخول في التطبيقات الثلاثة مع الإلغاء والخصوصية',
+      [indexHtmlF, driverHtmlF, merchantHtmlF].every((h) =>
+        h.includes('/terms.html') && h.includes('/cancellation.html') && h.includes('/privacy.html')));
+    check('صفحة الشروط مطابقة للمنصة: مشاوير، موافقة تاجر، دفع، مستندات، واتساب',
+      termsHtml.includes('الدراجات النارية للدلفري فقط')
+      && termsHtml.includes('قبل موافقة المطعم أو المتجر')
+      && termsHtml.includes('سوبر كي') && termsHtml.includes('إجازة السوق')
+      && termsHtml.includes('لا يظهر للزبائن') && termsHtml.includes(WA)
+      && termsHtml.includes('07800546064') && termsHtml.includes('/legal.js'));
+    check('صفحة الإلغاء والاسترداد: حدود إلغاء، محفظة محجوزة، استرداد سوبر كي، حدود تكرار',
+      cancelHtml.includes('لا توجد حالياً رسوم إلغاء')
+      && cancelHtml.includes('قبل بدء تحضيره')
+      && cancelHtml.includes('يُحرَّر الحجز')
+      && cancelHtml.includes('استرداد كامل المبلغ')
+      && cancelHtml.includes('10 إلغاءات للزبون و8 للسائق')
+      && cancelHtml.includes(WA) && cancelHtml.includes('/legal.js'));
+    check('الخصوصية: واتساب ظاهر وبريد الإدارة يحل محل المؤقت برمجياً',
+      privacyHtmlF.includes(WA) && privacyHtmlF.includes('07800546064')
+      && privacyHtmlF.includes('data-temp-privacy-email')
+      && privacyHtmlF.includes('muse-ali30aa@muse.ai')
+      && privacyHtmlF.includes('/legal.js')
+      && legalJsF.includes("fetch('/api/public-settings'")
+      && legalJsF.includes('data-temp-privacy-email')
+      && legalJsF.includes('privacyEmail || supportEmail'));
+    check('عرض ترحيبي من config الحقيقي وللمستحق فقط ويختفي لغيره',
+      indexHtmlF.includes('id="welcomeOfferSlot"')
+      && appJsF.includes('config.marketing.firstOrder')
+      && appJsF.includes('firstOrderEligible === true')
+      && appJsF.includes('renderWelcomeOffer')
+      && appJsF.includes('عرض ترحيبي'));
+    check('SW v25: صفحات قانونية في الهيكل وبدائل تنقل لها',
+      swF.includes('taxi-iraq-v25')
+      && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
+        .every((p) => swF.includes(`'${p}'`))
+      && swF.includes('knownPages'));
+    check('أدلة صاحب الحساب في README بلا ادعاء إنجاز',
+      readmeF.includes('خطوات على صاحب الحساب (لم تُنجز بعد')
+      && readmeF.includes('ADMIN_PASS') && readmeF.includes('Neon')
+      && readmeF.includes('سوبر كي') && readmeF.includes('Google Play')
+      && readmeF.includes('Firebase') && readmeF.includes('دومين خاص'));
+    check('لا تحقق تيليجرام في الواجهة الجديدة إطلاقاً',
+      ![termsHtml, cancelHtml, privacyHtmlF, legalJsF, indexHtmlF, driverHtmlF, merchantHtmlF]
+        .some((h) => /telegram|تيليجرام/i.test(h)));
   }
 
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);

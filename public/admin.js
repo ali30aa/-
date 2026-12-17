@@ -9,12 +9,13 @@
     token: null, data: null, socket: null, map: null, mapLayer: null,
     nearby: [], walletUser: null, section: 'overview', pricingDirty: false,
     entityCtx: null, entityMap: null, entityMarker: null, banCtx: null,
+    report: null, opsDirty: false,
     selectedRestaurant: null, selectedStore: null, menuCache: {}, productsCache: {},
   };
   const TITLES = {
     overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
     passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'السوبر ماركت والمنتجات', merchants: 'حسابات التجار',
-    pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
+    pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', reports: 'التقارير والتسويات', operations: 'التشغيل والنسخ والمراقبة', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
   const pill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.statusLabel(status)}</span>`;
@@ -92,6 +93,10 @@
       if (payload && payload.overview) { S.data = payload.overview; renderAll(); }
       else loadOverview();
     });
+    S.socket.on('admin:alert', (payload) => {
+      if (payload && payload.body) toast(`${payload.title || 'تنبيه تشغيل'}: ${payload.body}`, 7000);
+      loadOverview();
+    });
     T.onBanned(S.socket, logout);
     let orderReloadTimer = null;
     S.socket.on('order:update', () => {
@@ -133,6 +138,8 @@
     renderActions();
     if (!S.pricingDirty) renderPricing();
     renderCoupons();
+    renderOperations();
+    if (S.section === 'reports') renderReports(); else renderSettlements();
     renderPayments();
     renderSms();
     renderTickets();
@@ -149,6 +156,16 @@
     set('navPendingDocs', pending);
     set('navOpenTickets', open);
     set('navPendingMerchant', (d.orders || []).filter((o) => o.status === 'pending_merchant').length);
+    set('navIncidents', (d.incidents || []).filter((x) => x.status === 'open').length);
+    const openIncidents = (d.incidents || []).filter((x) => x.status === 'open');
+    const expiringDocs = (d.drivers || []).flatMap((x) => (x.documentWarnings || [])
+      .filter((w) => w.expired || w.daysLeft <= 7));
+    $('overviewOpsNote').innerHTML = openIncidents.length || expiringDocs.length
+      ? `<div class="banner banner-danger" style="margin:0">${icon('alert')}<div>
+          ${openIncidents.length ? `<b>${fmtNum(openIncidents.length)} حادثة تشغيل مفتوحة</b> ${esc(openIncidents[0].message)}<br>` : ''}
+          ${expiringDocs.length ? `<b>${fmtNum(expiringDocs.length)} مستند سائق منتهٍ أو ينتهي خلال أسبوع</b> راجع قسم التشغيل والنسخ والمراقبة.` : ''}
+          </div></div>`
+      : `<div class="banner banner-info" style="margin:0">${icon('shield')}<div><b>التشغيل سليم</b>لا حوادث مفتوحة ولا مستندات سائقين منتهية أو قريبة الانتهاء.</div></div>`;
     $('overviewTicketsNote').innerHTML = open
       ? `<div class="banner banner-warn" style="margin:0">${icon('headset')}<div><b>${fmtNum(open)} ${open === 1 ? 'تذكرة دعم مفتوحة' : 'تذاكر دعم مفتوحة'}</b>راجعها من قسم تذاكر الدعم.</div></div>`
       : `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>لا تذاكر دعم مفتوحة</b>كل رسائل الركاب معالجة حالياً.</div></div>`;
@@ -301,8 +318,9 @@
         <td>${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}</td>
         <td>${T.ratingText(d.rating)}</td>
         <td>${pill(docStatus)}
-          <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || d.licenseNumber || 'لم تُرسل')}</span>
-          <br><span class="cell-sub num">سنوية: ${esc(docs.registrationNumber || d.registrationNumber || 'لم تُرسل')}</span></td>
+          <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || d.licenseNumber || 'لم تُرسل')}${docs.licenseExpiry ? ` • تنتهي ${esc(docs.licenseExpiry)}` : ''}</span>
+          <br><span class="cell-sub num">سنوية: ${esc(docs.registrationNumber || d.registrationNumber || 'لم تُرسل')}${docs.registrationExpiry ? ` • تنتهي ${esc(docs.registrationExpiry)}` : ''}</span>
+          ${(d.documentWarnings || []).filter((w) => w.expired || w.daysLeft <= 7).map((w) => `<br><span class="cell-sub" style="color:var(--danger,#c0392b)">${w.expired ? `انتهت ${esc(w.label)}` : `${esc(w.label)} تنتهي بعد ${fmtNum(w.daysLeft)} يوم`}</span>`).join('')}</td>
         <td>${d.banned ? pill('banned') : suspended ? pill('suspended') : pill(d.status || 'offline')}
           <br><span class="cell-sub">${d.canReceive ? 'قابل لاستقبال الطلبات'
             : esc((d.receiveBlockers || []).join(' • ') || 'غير قابل لاستقبال الطلبات')}</span></td>
@@ -762,13 +780,17 @@
         { key: 'color', label: 'اللون', placeholder: 'مثال: أبيض' },
         { key: 'plate', label: 'رقم اللوحة', required: true, placeholder: 'مثال: بغداد 48213' },
         { key: 'licenseNumber', label: 'رقم إجازة السوق', ltr: true },
+        { key: 'licenseExpiry', label: 'تاريخ انتهاء إجازة السوق', type: 'date' },
         { key: 'registrationNumber', label: 'رقم سنوية المركبة', ltr: true },
+        { key: 'registrationExpiry', label: 'تاريخ انتهاء سنوية المركبة', type: 'date' },
         { key: 'city', label: 'المدينة', placeholder: 'مثال: بغداد' },
       ],
       values: edit ? {
         ...driver,
         licenseNumber: docs.licenseNumber || driver.licenseNumber || '',
+        licenseExpiry: docs.licenseExpiry || '',
         registrationNumber: docs.registrationNumber || driver.registrationNumber || '',
+        registrationExpiry: docs.registrationExpiry || '',
         password: '',
       } : { vehicleType: 'car', category: 'economy' },
       onSave: async (v) => {
@@ -1384,6 +1406,317 @@
   }
 
   /* ---------- تنقل وربط ---------- */
+
+  /* ---------- التقارير والتسويات ---------- */
+  async function loadReport() {
+    try {
+      const period = $('reportPeriod').value || 'day';
+      const data = await api(`/api/admin/reports?period=${encodeURIComponent(period)}`, { token: S.token });
+      S.report = data.report;
+      renderReports();
+    } catch (e) { toast(e.message); }
+  }
+  function renderReports() {
+    const r = S.report;
+    if (!r) {
+      $('reportTotals').innerHTML = '<p class="muted small">جارٍ تحميل التقرير…</p>';
+      return;
+    }
+    const t = r.totals || {};
+    const cards = [
+      ['مشاوير مكتملة', fmtNum(t.rides || 0)], ['إيراد المشاوير', fmt(t.rideRevenue || 0)],
+      ['عمولة المشاوير', fmt(t.rideCommission || 0)], ['طلبات مسلّمة', fmtNum(t.orders || 0)],
+      ['مبيعات التجار', fmt(t.orderSales || 0)], ['عمولة التوصيل', fmt(t.orderCommission || 0)],
+      ['إيراد المنصة (عمولات)', fmt(t.platformRevenue || 0)],
+      ['خصومات أول طلب/كوبونات', fmt(t.discounts || 0)],
+      ['مستحقات سائقين غير مصروفة', fmt(t.driverOutstanding || 0)],
+      ['مستحقات تجار غير مسددة', fmt(t.merchantOutstanding || 0)],
+      ['تسويات مدفوعة بالفترة', fmt(t.settlementsInPeriod || 0)],
+    ];
+    $('reportTotals').innerHTML = `<div class="kpi-grid">${cards.map(([lbl, val]) => `
+      <div class="kpi"><div class="kpi-val">${val}</div><div class="kpi-lbl">${esc(lbl)}</div></div>`).join('')}</div>`;
+    $('reportDaily').innerHTML = `<div class="table-wrap"><table class="tbl">
+      <thead><tr><th>اليوم</th><th>مشاوير</th><th>إيراد مشاوير</th><th>عمولة مشاوير</th><th>طلبات</th><th>مبيعات</th><th>عمولة توصيل</th></tr></thead>
+      <tbody>${(r.daily || []).map((d) => `<tr><td class="num">${esc(d.date)}</td>
+        <td class="num">${fmtNum(d.rides)}</td><td class="num">${fmt(d.rideRevenue)}</td>
+        <td class="num">${fmt(d.rideCommission)}</td><td class="num">${fmtNum(d.orders)}</td>
+        <td class="num">${fmt(d.orderSales)}</td><td class="num">${fmt(d.orderCommission)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+    const drivers = r.drivers || [];
+    $('reportDrivers').innerHTML = drivers.length ? `<div class="table-wrap"><table class="tbl">
+      <thead><tr><th>السائق</th><th>مشاوير/طلبات</th><th>صافي أرباح الفترة</th><th>نقدي بيده</th><th>أُودع محفظته</th><th>رصيد المحفظة</th><th>المستحق للصرف</th><th>تسويات مدفوعة</th><th>إجراء</th></tr></thead>
+      <tbody>${drivers.map((d) => `<tr>
+        <td><span class="cell-main">${esc(d.name)}</span><br><span class="cell-sub num">${esc(d.phone || '')}</span></td>
+        <td class="num">${fmtNum(d.rides)} / ${fmtNum(d.orders)}</td>
+        <td class="num"><b>${fmt(d.netEarnings)}</b></td>
+        <td class="num">${fmt(d.cashNet)}</td><td class="num">${fmt(d.creditedToWallet)}</td>
+        <td class="num">${fmt(d.walletBalance)}</td><td class="num"><b>${fmt(d.outstanding)}</b></td>
+        <td class="num">${fmt(d.settlementsPaidTotal)}</td>
+        <td>${d.outstanding > 0
+          ? `<button class="mini-act yellow" type="button" data-settle-driver="${esc(d.driverId)}" data-name="${esc(d.name)}" data-outstanding="${d.outstanding}">${icon('cash')}تسوية مدفوعة</button>`
+          : '<span class="cell-sub">لا مستحق</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : '';
+    $('reportDriversEmpty').innerHTML = drivers.length ? ''
+      : T.emptyState('wheel', 'لا سائقون بعد', 'كشوف مستحقات السائقين ستظهر هنا من أرباحهم الحقيقية.');
+    const merchants = r.merchants || [];
+    $('reportMerchants').innerHTML = merchants.length ? `<div class="table-wrap"><table class="tbl">
+      <thead><tr><th>التاجر</th><th>طلبات الفترة</th><th>مبيعات الفترة</th><th>إجمالي المستحق تاريخياً</th><th>تسويات مدفوعة</th><th>المتبقي</th><th>إجراء</th></tr></thead>
+      <tbody>${merchants.map((m) => `<tr>
+        <td><span class="cell-main">${esc(m.name)}</span><br><span class="cell-sub num">${esc(m.phone || '')}</span>
+          ${(m.sources || []).length ? `<br><span class="cell-sub">${esc(m.sources.join(' • '))}</span>` : ''}</td>
+        <td class="num">${fmtNum(m.orders)}</td><td class="num"><b>${fmt(m.sales)}</b></td>
+        <td class="num">${fmt(m.receivableTotal)}</td><td class="num">${fmt(m.settlementsPaidTotal)}</td>
+        <td class="num"><b>${fmt(m.outstanding)}</b></td>
+        <td>${m.outstanding > 0
+          ? `<button class="mini-act yellow" type="button" data-settle-merchant="${esc(m.merchantId)}" data-name="${esc(m.name)}" data-outstanding="${m.outstanding}">${icon('cash')}تسوية مدفوعة</button>`
+          : '<span class="cell-sub">لا مستحق</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : '';
+    $('reportMerchantsEmpty').innerHTML = merchants.length ? ''
+      : T.emptyState('briefcase', 'لا تجار بعد', 'كشوف مستحقات التجار ستظهر هنا من مبيعاتهم الحقيقية.');
+    document.querySelectorAll('[data-settle-driver],[data-settle-merchant]').forEach((el) => {
+      el.addEventListener('click', () => settlePrompt(el));
+    });
+    renderSettlements();
+  }
+  function renderSettlements() {
+    if (!S.data) return;
+    const list = S.data.settlements || [];
+    $('settlementsList').innerHTML = list.map((x) => `
+      <div class="list-row" style="cursor:default">
+        <span class="row-ic">${icon('cash')}</span>
+        <span class="row-main"><span class="row-title">${esc(x.targetName || '')} — ${x.targetType === 'driver' ? 'سائق' : 'تاجر'}</span>
+        <br><span class="row-sub">${fmtDateTime(x.paidAt)}${x.note ? ' • ' + esc(x.note) : ''}</span></span>
+        <span class="row-end"><b>${fmt(x.amount)}</b></span>
+      </div>`).join('');
+    $('settlementsEmpty').innerHTML = list.length ? ''
+      : T.emptyState('cash', 'لا تسويات مدفوعة بعد', 'سجّل أول تسوية من جداول المستحقات أعلاه عند الدفع الفعلي.');
+  }
+  async function settlePrompt(el) {
+    const targetType = el.dataset.settleDriver ? 'driver' : 'merchant';
+    const targetId = el.dataset.settleDriver || el.dataset.settleMerchant;
+    const outstanding = Number(el.dataset.outstanding) || 0;
+    const amountRaw = prompt(`تسوية مدفوعة لـ«${el.dataset.name}» — المستحق ${fmt(outstanding)}\nأدخل المبلغ المدفوع فعلاً (د.ع):`, String(outstanding));
+    if (amountRaw === null) return;
+    const amount = Math.round(Number(amountRaw));
+    if (!(amount > 0)) { toast('أدخل مبلغاً موجباً'); return; }
+    const note = prompt('ملاحظة التسوية (اختيارية، مثال: تحويل زين كاش / نقداً من المكتب):', '') || '';
+    if (!confirm(`تأكيد تسجيل تسوية مدفوعة بمبلغ ${fmt(amount)} لـ«${el.dataset.name}»؟${targetType === 'driver' ? '\nسيُخصم المبلغ من محفظة السائق ويظهر في معاملاته.' : ''}`)) return;
+    try {
+      await api('/api/admin/settlements', {
+        method: 'POST', token: S.token,
+        body: { targetType, targetId, amount, note, paidAt: Date.now() },
+      });
+      toast('سُجّلت التسوية المدفوعة');
+      await loadOverview();
+      loadReport();
+    } catch (e) { toast(e.message); }
+  }
+  async function downloadAuthed(path, filename) {
+    const res = await fetch(path, { headers: { Authorization: 'Bearer ' + S.token } });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'تعذّر التنزيل');
+    }
+    const blob = await res.blob();
+    const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: filename });
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  /* ---------- التشغيل: صحة ونسخ واحتيال وإعدادات ---------- */
+  function renderOperations() {
+    if (!S.data) return;
+    const d = S.data;
+    const h = d.health || {};
+    const ops = d.opsSettings || {};
+    $('healthStatus').innerHTML = `
+      <div class="banner ${h.dbOk === false ? 'banner-danger' : 'banner-info'}" style="margin:0">
+        ${icon(h.dbOk === false ? 'alert' : 'check')}<div>
+        <b>${h.dbOk === false ? 'قاعدة البيانات متعذرة أو فشل آخر حفظ' : 'قاعدة البيانات تعمل'}</b>
+        الحفظ: ${h.storage === 'postgres' ? 'PostgreSQL دائمة' : 'ملف JSON محلي (تطوير)'} •
+        آخر فحص: ${h.lastCheckAt ? fmtDateTime(h.lastCheckAt) : 'لم يُفحص بعد'} •
+        مشاوير باحثة الآن: ${fmtNum(h.searching || 0)} • طلبات جاهزة بلا دلفري: ${fmtNum(h.readyWaiting || 0)} •
+        حوادث مفتوحة: ${fmtNum(h.openIncidents || 0)} •
+        إشعارات دفع للأدمن: ${h.adminPushEnabled ? 'مفعّلة على جهاز' : 'غير مفعّلة بعد'}
+        ${h.lastError ? `<br><span class="num">${esc(h.lastError)}</span>` : ''}
+        </div></div>`;
+    const incidents = d.incidents || [];
+    $('incidentsList').innerHTML = incidents.map((x) => `
+      <div class="list-row" style="cursor:default;align-items:flex-start">
+        <span class="row-ic">${icon(x.status === 'open' ? 'alert' : 'check')}</span>
+        <span class="row-main"><span class="row-title">${esc(x.message)}</span>
+        <br><span class="row-sub">${fmtDateTime(x.createdAt)} • ${x.status === 'open' ? 'مفتوحة' : 'انتهت ' + fmtDateTime(x.resolvedAt)}${x.count > 1 ? ` • تكررت ${fmtNum(x.count)} مرات` : ''}</span></span>
+        <span class="row-end">${x.status === 'open'
+          ? `<button class="mini-act" type="button" data-incident-resolve="${esc(x.id)}">${icon('check')}إغلاق يدوي</button>`
+          : '<span class="badge">منتهية</span>'}</span>
+      </div>`).join('');
+    $('incidentsEmpty').innerHTML = incidents.length ? ''
+      : T.emptyState('shield', 'لا حوادث تشغيل', 'أعطال قاعدة البيانات وتراكم الطلبات بلا سائقين ستظهر هنا فور رصدها.');
+    $('incidentsList').querySelectorAll('[data-incident-resolve]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        try {
+          await api(`/api/admin/incidents/${encodeURIComponent(el.dataset.incidentResolve)}/resolve`,
+            { method: 'POST', token: S.token, body: {} });
+          toast('أُغلقت الحادثة');
+          loadOverview();
+        } catch (e) { toast(e.message); }
+      });
+    });
+
+    const backups = d.backups || [];
+    const kindLabel = { auto: 'تلقائية', manual: 'فورية', 'pre-restore': 'قبل استعادة' };
+    $('backupsList').innerHTML = backups.map((b) => `
+      <div class="list-row" style="cursor:default;align-items:flex-start">
+        <span class="row-ic">${icon('doc')}</span>
+        <span class="row-main"><span class="row-title">نسخة ${kindLabel[b.kind] || esc(b.kind)} — ${fmtDateTime(b.createdAt)}</span>
+        <br><span class="row-sub">${esc(b.note || '')} • الحجم ${fmtNum(Math.round((b.sizeBytes || 0) / 1024))} ك.ب •
+          زبائن ${fmtNum(b.counts?.users || 0)} • سائقون ${fmtNum(b.counts?.drivers || 0)} •
+          مشاوير ${fmtNum(b.counts?.rides || 0)} • طلبات ${fmtNum(b.counts?.orders || 0)}</span></span>
+        <span class="row-end" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          <button class="mini-act" type="button" data-backup-download="${esc(b.id)}">${icon('download')}تنزيل</button>
+          <button class="mini-act warn" type="button" data-backup-restore="${esc(b.id)}" data-when="${esc(fmtDateTime(b.createdAt))}">${icon('refresh')}استعادة</button>
+          <button class="mini-act danger" type="button" data-backup-delete="${esc(b.id)}">${icon('trash')}حذف</button>
+        </span>
+      </div>`).join('');
+    $('backupsEmpty').innerHTML = backups.length ? ''
+      : T.emptyState('doc', 'لا نسخ احتياطية بعد', 'اضغط «نسخ احتياطي فوري الآن» أو فعّل النسخ الدوري التلقائي.');
+    $('backupsList').querySelectorAll('[data-backup-download]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        try {
+          await downloadAuthed(`/api/admin/backups/${encodeURIComponent(el.dataset.backupDownload)}/download`,
+            'wassalni-backup.json');
+          toast('نُزّلت النسخة الاحتياطية — احفظها بمكان آمن');
+        } catch (e) { if (!e || e.name !== 'AbortError') toast(e.message); }
+      });
+    });
+    $('backupsList').querySelectorAll('[data-backup-delete]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        if (!confirm('حذف هذه النسخة الاحتياطية نهائياً؟')) return;
+        try {
+          await api(`/api/admin/backups/${encodeURIComponent(el.dataset.backupDelete)}`,
+            { method: 'DELETE', token: S.token });
+          toast('حُذفت النسخة');
+          loadOverview();
+        } catch (e) { toast(e.message); }
+      });
+    });
+    $('backupsList').querySelectorAll('[data-backup-restore]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        if (!confirm(`استعادة نسخة ${el.dataset.when}؟\nستُستبدل كل البيانات الحالية ببيانات تلك النسخة، وستُحفظ نسخة «قبل الاستعادة» تلقائياً.`)) return;
+        const typed = prompt('تأكيد صريح: اكتب RESTORE ثم اضغط موافق لتنفيذ الاستعادة:');
+        if (typed !== 'RESTORE') { toast('أُلغيت الاستعادة — لم يُكتب التأكيد الصحيح'); return; }
+        try {
+          await api(`/api/admin/backups/${encodeURIComponent(el.dataset.backupRestore)}/restore`,
+            { method: 'POST', token: S.token, body: { confirm: 'RESTORE' } });
+          toast('استُعيدت النسخة الاحتياطية بنجاح');
+          loadOverview();
+        } catch (e) { toast(e.message); }
+      });
+    });
+
+    const suspendedIds = new Set([
+      ...(d.drivers || []).filter((x) => x.fraudSuspendedUntil).map((x) => x.id),
+      ...(d.passengers || []).filter((x) => x.fraudSuspendedUntil).map((x) => x.id),
+    ]);
+    const fraud = d.fraudEvents || [];
+    const fraudLabel = {
+      repeated_cancellation: 'إلغاءات متكررة', far_completion: 'إكمال بعيد عن الوجهة',
+      suspension_cleared: 'رفع إيقاف',
+    };
+    $('fraudList').innerHTML = fraud.map((x) => `
+      <div class="list-row" style="cursor:default;align-items:flex-start">
+        <span class="row-ic">${icon('alert')}</span>
+        <span class="row-main"><span class="row-title">${esc(fraudLabel[x.type] || x.type)} — ${esc(x.accountName || '')} (${x.role === 'driver' ? 'سائق' : 'زبون'})</span>
+        <br><span style="white-space:normal">${esc(x.details || '')}</span>
+        <br><span class="row-sub">${fmtDateTime(x.createdAt)} • ${x.action === 'suspended' ? 'أُوقف مؤقتاً' : x.action === 'warning' ? 'تنبيه' : x.action === 'cleared' ? 'رُفع الإيقاف' : 'سُجّل للمراجعة'}</span></span>
+        <span class="row-end">${suspendedIds.has(x.accountId)
+          ? `<button class="mini-act" type="button" data-fraud-clear="${esc(x.accountId)}" data-role="${esc(x.role)}">${icon('check')}رفع الإيقاف</button>`
+          : ''}</span>
+      </div>`).join('');
+    $('fraudEmpty').innerHTML = fraud.length ? ''
+      : T.emptyState('shield', 'لا أحداث احتيال', 'الإلغاءات المتكررة والإكمال البعيد عن الوجهة سيُسجَّلان هنا.');
+    $('fraudList').querySelectorAll('[data-fraud-clear]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        if (!confirm('رفع الإيقاف المؤقت عن هذا الحساب الآن؟')) return;
+        try {
+          await api('/api/admin/fraud/clear-suspension', {
+            method: 'POST', token: S.token,
+            body: { role: el.dataset.role, accountId: el.dataset.fraudClear },
+          });
+          toast('رُفع الإيقاف المؤقت');
+          loadOverview();
+        } catch (e) { toast(e.message); }
+      });
+    });
+
+    const alerts = d.docAlerts || [];
+    $('docAlertsList').innerHTML = alerts.map((a) => `
+      <div class="list-row" style="cursor:default;align-items:flex-start">
+        <span class="row-ic">${icon('doc')}</span>
+        <span class="row-main"><span class="row-title">${esc(a.driverName || 'سائق')} — ${esc(a.label || '')}</span>
+        <br><span style="white-space:normal">${esc(a.message || '')}</span>
+        <br><span class="row-sub">${fmtDateTime(a.createdAt)}</span></span>
+      </div>`).join('');
+    $('docAlertsEmpty').innerHTML = alerts.length ? ''
+      : T.emptyState('doc', 'لا تنبيهات مستندات', 'ستظهر هنا تنبيهات قرب انتهاء إجازات وسنويات السائقين.');
+
+    if (!S.opsDirty) {
+      const setVal = (idv, v) => { const el = $(idv); if (el && document.activeElement !== el) el.value = v ?? ''; };
+      setVal('healthIntervalMin', ops.health?.intervalMin);
+      setVal('healthSearchingThreshold', ops.health?.searchingThreshold);
+      setVal('healthReadyThreshold', ops.health?.readyThreshold);
+      setVal('backupEnabled', String(Boolean(ops.backup?.enabled)));
+      setVal('backupIntervalHours', ops.backup?.intervalHours);
+      setVal('backupKeep', ops.backup?.keep);
+      setVal('fraudPassengerMax', ops.fraud?.passengerCancelMax);
+      setVal('fraudDriverMax', ops.fraud?.driverCancelMax);
+      setVal('fraudWindowHours', ops.fraud?.windowHours);
+      setVal('fraudSuspendHours', ops.fraud?.suspendHours);
+      setVal('fraudFarKm', ops.fraud?.farCompleteKm);
+      setVal('supportWhatsapp', d.settings?.supportWhatsapp);
+      setVal('supportEmail', d.settings?.supportEmail);
+      setVal('privacyEmail', d.settings?.privacyEmail);
+      const fo = ops.marketing?.firstOrder || {};
+      setVal('foEnabled', String(Boolean(fo.enabled)));
+      setVal('foType', fo.type || 'percent');
+      setVal('foPercent', fo.percent);
+      setVal('foAmount', fo.amount);
+      setVal('foMaxDiscount', fo.maxDiscount);
+      setVal('foValidFrom', fo.validFrom ? new Date(fo.validFrom).toISOString().slice(0, 10) : '');
+      setVal('foValidUntil', fo.validUntil ? new Date(fo.validUntil).toISOString().slice(0, 10) : '');
+      const bonus = ops.marketing?.driverBonus || {};
+      setVal('bonusEnabled', String(Boolean(bonus.enabled)));
+      setVal('bonusRides', bonus.ridesRequired);
+      setVal('bonusAmount', bonus.amount);
+      setVal('bonusMaxDrivers', bonus.maxDrivers);
+    }
+    const rewards = d.marketingRewards || [];
+    $('rewardsList').innerHTML = rewards.map((x) => `
+      <div class="list-row" style="cursor:default">
+        <span class="row-ic">${icon('star')}</span>
+        <span class="row-main"><span class="row-title">${esc(x.driverName || 'سائق')}</span>
+        <br><span class="row-sub">${fmtDateTime(x.createdAt)} • بعد ${fmtNum(x.jobsAtAward || x.ridesRequired || 0)} مشاوير/طلبات</span></span>
+        <span class="row-end"><b>${fmt(x.amount)}</b></span>
+      </div>`).join('');
+    $('rewardsEmpty').innerHTML = rewards.length ? ''
+      : T.emptyState('star', 'لا مكافآت مدفوعة بعد', 'مكافآت السائقين الأوائل ستُسجَّل هنا عند استحقاقها.');
+  }
+  async function saveOpsSettings(body, successMsg) {
+    try {
+      await api('/api/admin/ops-settings', { method: 'POST', token: S.token, body });
+      S.opsDirty = false;
+      toast(successMsg);
+      loadOverview();
+    } catch (e) { toast(e.message); }
+  }
+
   function switchSection(name) {
     S.section = name;
     document.querySelectorAll('#adminNav [data-section]').forEach((el) => {
@@ -1399,6 +1732,7 @@
       document.querySelector('.admin-main').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     if (name === 'overview' && S.map) setTimeout(() => { S.map.invalidateSize(); renderMap(); }, 80);
+    if (name === 'reports') loadReport();
   }
 
   /* ---------- إضافة اللوحة إلى الشاشة الرئيسية (آيفون أولاً) ---------- */
@@ -1538,6 +1872,105 @@
       if (e.target === $('walletModal')) $('walletModal').classList.remove('on');
     });
     $('btnWalletConfirm').addEventListener('click', confirmWalletAdjust);
+    /* التقارير والتشغيل */
+    $('reportPeriod').addEventListener('change', loadReport);
+    const csvBtn = (idv, type, filename) => $(idv).addEventListener('click', async () => {
+      try {
+        await downloadAuthed(`/api/admin/reports.csv?period=${encodeURIComponent($('reportPeriod').value)}&type=${type}`, filename);
+        toast('نُزّل ملف التقرير');
+      } catch (e) { if (!e || e.name !== 'AbortError') toast(e.message); }
+    });
+    csvBtn('btnReportCsvDaily', 'daily', 'wassalni-daily-report.csv');
+    csvBtn('btnReportCsvDrivers', 'drivers', 'wassalni-drivers-report.csv');
+    csvBtn('btnReportCsvMerchants', 'merchants', 'wassalni-merchants-report.csv');
+    document.querySelectorAll('#secOperations form, #firstOrderForm, #driverBonusForm')
+      .forEach((form) => form.addEventListener('input', () => { S.opsDirty = true; }));
+    $('healthSettingsForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveOpsSettings({ health: {
+        intervalMin: Number($('healthIntervalMin').value),
+        searchingThreshold: Number($('healthSearchingThreshold').value),
+        readyThreshold: Number($('healthReadyThreshold').value),
+      } }, 'حُفظت إعدادات المراقبة');
+    });
+    $('btnHealthCheck').addEventListener('click', async () => {
+      try {
+        await api('/api/admin/health/check', { method: 'POST', token: S.token, body: {} });
+        toast('اكتمل فحص الصحة');
+        loadOverview();
+      } catch (e) { toast(e.message); }
+    });
+    $('btnAdminPush').addEventListener('click', async () => {
+      try {
+        await T.enablePush(() => S.token);
+        toast('فُعّلت إشعارات الأعطال على هذا الجهاز');
+        loadOverview();
+      } catch (e) { toast(e.message); }
+    });
+    $('backupSettingsForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveOpsSettings({ backup: {
+        enabled: $('backupEnabled').value === 'true',
+        intervalHours: Number($('backupIntervalHours').value),
+        keep: Number($('backupKeep').value),
+      } }, 'حُفظت إعدادات النسخ الاحتياطي');
+    });
+    $('btnBackupNow').addEventListener('click', async () => {
+      $('btnBackupNow').disabled = true;
+      try {
+        await api('/api/admin/backups', { method: 'POST', token: S.token, body: { note: 'نسخ فوري من لوحة التحكم' } });
+        toast('أُنشئت نسخة احتياطية فورية');
+        loadOverview();
+      } catch (e) { toast(e.message); }
+      finally { $('btnBackupNow').disabled = false; }
+    });
+    $('fraudSettingsForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveOpsSettings({ fraud: {
+        passengerCancelMax: Number($('fraudPassengerMax').value),
+        driverCancelMax: Number($('fraudDriverMax').value),
+        windowHours: Number($('fraudWindowHours').value),
+        suspendHours: Number($('fraudSuspendHours').value),
+        farCompleteKm: Number($('fraudFarKm').value),
+      } }, 'حُفظت إعدادات منع الاحتيال');
+    });
+    $('generalSettingsForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        await api('/api/admin/settings', {
+          method: 'POST', token: S.token,
+          body: {
+            supportWhatsapp: $('supportWhatsapp').value.trim(),
+            supportEmail: $('supportEmail').value.trim(),
+            privacyEmail: $('privacyEmail').value.trim(),
+          },
+        });
+        S.opsDirty = false;
+        toast('حُفظت الإعدادات العامة وستظهر في الواجهات');
+        loadOverview();
+      } catch (e) { toast(e.message); }
+    });
+    $('firstOrderForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveOpsSettings({ marketing: { firstOrder: {
+        enabled: $('foEnabled').value === 'true',
+        type: $('foType').value,
+        percent: Number($('foPercent').value) || 0,
+        amount: Number($('foAmount').value) || 0,
+        maxDiscount: Number($('foMaxDiscount').value) || 0,
+        validFrom: $('foValidFrom').value || null,
+        validUntil: $('foValidUntil').value ? $('foValidUntil').value + 'T23:59:59' : null,
+      } } }, 'حُفظ كوبون أول طلب');
+    });
+    $('driverBonusForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      saveOpsSettings({ marketing: { driverBonus: {
+        enabled: $('bonusEnabled').value === 'true',
+        ridesRequired: Number($('bonusRides').value),
+        amount: Number($('bonusAmount').value) || 0,
+        maxDrivers: Number($('bonusMaxDrivers').value) || 0,
+      } } }, 'حُفظت مكافأة السائقين الأوائل');
+    });
   }
   function init() {
     bind();

@@ -105,6 +105,9 @@ class PgStorage {
 
   async flush() { await this.writeChain; }
 
+  /** فحص صحة الاتصال بقاعدة البيانات (لمراقبة الأعطال). */
+  async ping() { await this.pool.query('SELECT 1'); return true; }
+
   async saveUpload(name, mime, buf) {
     await this.pool.query(
       `INSERT INTO wassalni_uploads (name, mime, data_base64) VALUES ($1, $2, $3)
@@ -153,6 +156,13 @@ class JsonStorage {
   }
 
   async flush() { /* الحفظ متزامن */ }
+
+  /** فحص صحة: مجلد ملف الحالة قابل للكتابة. */
+  async ping() {
+    fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
+    fs.accessSync(path.dirname(this.dbPath), fs.constants.W_OK);
+    return true;
+  }
 
   async saveUpload(name, mime, buf) {
     fs.mkdirSync(this.uploadDir, { recursive: true });

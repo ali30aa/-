@@ -85,6 +85,7 @@
       </button>
     </div>
 
+    <div id="welcomeOfferSlot"></div>
     <div id="activeRideSlot"></div>
     <div id="activeOrderSlot"></div>
     <div id="homeCartSlot"></div>
@@ -203,7 +204,7 @@
         <button id="btnRegOtpResend" class="btn btn-ghost btn-sm otp-resend" type="button">إعادة إرسال الكود</button>
       </div>
       <button id="btnRegister" class="btn btn-primary" type="submit">إنشاء الحساب</button>
-      <p class="small muted" style="text-align:center;margin-top:12px">بإنشاء الحساب أنت توافق على استخدام رقم هاتفك للتواصل بخصوص رحلاتك.</p>
+      <p class="small muted auth-legal-note" style="text-align:center;margin-top:12px">بإنشاء الحساب أنت توافق على <a href="/terms.html">شروط الاستخدام</a> و<a href="/cancellation.html">سياسة الإلغاء والاسترداد</a> و<a href="/privacy.html">سياسة الخصوصية</a>، وعلى استخدام رقم هاتفك للتواصل بخصوص رحلاتك وطلباتك.</p>
     </form>
     <p class="small muted" style="text-align:center;margin-top:16px">هل أنت سائق؟ <a href="/driver.html" class="bold">افتح تطبيق السائق</a></p>
   </section>
@@ -493,9 +494,12 @@
     <button class="drawer-item" data-panel="wallet" type="button"><span data-icon="wallet"></span>محفظتي ومعاملاتي<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="favorites" type="button"><span data-icon="heart"></span>أماكني المفضلة<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="support" type="button"><span data-icon="headset"></span>الدعم<span class="chev" data-icon="back"></span></button>
+    <a class="drawer-item" data-support-whatsapp href="https://wa.me/9647800546064" target="_blank" rel="noopener"><span data-icon="chat"></span>واتساب الدعم&nbsp;<b class="num" data-support-whatsapp-number>07800546064</b><span class="chev" data-icon="back"></span></a>
     <button id="btnPush" class="drawer-item" type="button"><span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات</span><span class="chev" data-icon="back"></span></button>
     <button id="btnInstall" class="drawer-item hidden" type="button"><span data-icon="install"></span>تثبيت التطبيق على الهاتف<span class="chev" data-icon="back"></span></button>
     <a class="drawer-item" href="/driver.html"><span data-icon="wheel"></span>تطبيق السائق<span class="chev" data-icon="back"></span></a>
+    <a class="drawer-item" href="/terms.html"><span data-icon="doc"></span>شروط الاستخدام<span class="chev" data-icon="back"></span></a>
+    <a class="drawer-item" href="/cancellation.html"><span data-icon="refresh"></span>سياسة الإلغاء والاسترداد<span class="chev" data-icon="back"></span></a>
     <a class="drawer-item" href="/privacy.html"><span data-icon="shield"></span>سياسة الخصوصية<span class="chev" data-icon="back"></span></a>
     <button id="btnLogout" class="drawer-item danger" type="button"><span data-icon="logout"></span>تسجيل الخروج</button>
   </nav>

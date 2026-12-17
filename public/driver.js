@@ -210,6 +210,20 @@
     const status = T.docStatus(S.driver);
     const docs = docsOf();
     const hasNumbers = Boolean(docs.licenseNumber || docs.registrationNumber);
+    const warnings = (S.driver.documentWarnings || []).filter((w) => w.expired || w.daysLeft <= 7);
+    if (warnings.length) {
+      const expired = warnings.some((w) => w.expired);
+      box.innerHTML = `<div class="banner ${expired ? 'banner-danger' : 'banner-warn'}">${icon('alert')}<div>
+        <b>${expired ? 'انتهت مستنداتك وتوقف استلام الطلبات' : 'مستنداتك قاربت الانتهاء'}</b>
+        ${warnings.map((w) => w.expired
+          ? `انتهت ${esc(w.label)} بتاريخ ${esc(w.expiry)} — جدّدها وحدّث تاريخ الانتهاء لدى الإدارة لاستئناف استلام الطلبات.`
+          : `${esc(w.label)} تنتهي بتاريخ ${esc(w.expiry)} (بعد ${w.daysLeft} ${w.daysLeft === 1 ? 'يوم' : 'أيام'}) — جدّدها قبل الانتهاء.`).join('<br>')}
+        <br><button class="btn ${expired ? 'btn-danger' : 'btn-ghost'} btn-sm" type="button" data-docs-open>عرض مستنداتي</button></div></div>`;
+      const wbtn = box.querySelector('[data-docs-open]');
+      if (wbtn) wbtn.addEventListener('click', () => openPanel('مستنداتي', PANELS.documents));
+      requestAnimationFrame(updateSheetHeight);
+      return;
+    }
     if (status === 'approved') { box.innerHTML = ''; return; }
     if (status === 'rejected') {
       box.innerHTML = `<div class="banner banner-danger">${icon('alert')}<div>
@@ -584,6 +598,20 @@
     S.socket.on('disconnect', () => { S.socketConnected = false; renderOnline(); });
     T.onBanned(S.socket, logout);
     S.socket.on('call:signal', (p) => voiceCall.handleSignal(p));
+    S.socket.on('driver:doc-alert', (p) => {
+      if (p && p.driver) applyDriver({ ...S.driver, ...p.driver });
+      if (p && p.message) toast(p.message, 8000);
+      renderDocsBanner(); renderReadiness();
+    });
+    S.socket.on('account:fraud-warning', (p) => { if (p && p.message) toast(p.message, 8000); });
+    S.socket.on('account:fraud-suspended', (p) => {
+      S.online = false; S.onlineIntent = false;
+      if (p && p.error) toast(p.error, 9000);
+      renderOnline(); refreshMe();
+    });
+    S.socket.on('driver:account', (p) => {
+      if (p && p.driver) { applyDriver({ ...S.driver, ...p.driver }); renderDocsBanner(); renderReadiness(); }
+    });
     S.socket.on('ride:offer', ({ ride }) => { if (ride) showOffer(ride); });
     S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
     S.socket.on('order:offer', (payload) => {
@@ -1128,9 +1156,14 @@
             <div class="field"><label>رقم إجازة السوق</label>
               <div class="input-wrap"><span data-icon="doc"></span>
               <input class="input ltr" type="text" data-license placeholder="رقم الإجازة" value="${esc(docs.licenseNumber || '')}"></div></div>
+            <div class="field"><label>تاريخ انتهاء إجازة السوق</label>
+              <input class="input" type="date" data-license-expiry value="${esc(docs.licenseExpiry || '')}"></div>
             <div class="field"><label>رقم سنوية السيارة</label>
               <div class="input-wrap"><span data-icon="car"></span>
               <input class="input ltr" type="text" data-registration placeholder="رقم السنوية" value="${esc(docs.registrationNumber || '')}"></div></div>
+            <div class="field"><label>تاريخ انتهاء سنوية السيارة</label>
+              <input class="input" type="date" data-registration-expiry value="${esc(docs.registrationExpiry || '')}"></div>
+            ${(S.driver.documentWarnings || []).map((w) => `<p class="small" style="margin:8px 0;line-height:1.7;color:${w.expired || w.daysLeft <= 7 ? 'var(--danger,#c0392b)' : 'inherit'}">${w.expired ? `انتهت ${esc(w.label)} بتاريخ ${esc(w.expiry)} — لن تصلك طلبات حتى تجدّدها وتحدّث التاريخ.` : `${esc(w.label)} تنتهي بتاريخ ${esc(w.expiry)} (بعد ${w.daysLeft} يوم).`}</p>`).join('')}
             <div class="fare-line"><span>حالة الاعتماد</span>
               <span class="status-pill st-${status}"><i></i>${T.statusLabel(status)}</span></div>
             <button class="btn btn-primary" type="button" data-docs-send style="margin-top:14px">
@@ -1141,11 +1174,13 @@
         body.querySelector('[data-docs-send]').addEventListener('click', async (ev) => {
           const licenseNumber = body.querySelector('[data-license]').value.trim();
           const registrationNumber = body.querySelector('[data-registration]').value.trim();
+          const licenseExpiry = body.querySelector('[data-license-expiry]').value || null;
+          const registrationExpiry = body.querySelector('[data-registration-expiry]').value || null;
           if (!licenseNumber || !registrationNumber) { toast('أدخل رقمي الإجازة والسنوية معاً'); return; }
           ev.currentTarget.disabled = true;
           try {
             const data = await api('/api/driver/documents', {
-              method: 'POST', body: { licenseNumber, registrationNumber }, token: S.token,
+              method: 'POST', body: { licenseNumber, registrationNumber, licenseExpiry, registrationExpiry }, token: S.token,
             });
             const driver = data.driver || data.user;
             if (driver) applyDriver({ ...S.driver, ...driver });
@@ -1181,8 +1216,10 @@
         <div class="fare-line"><span>حالة الاتصال</span><b>${S.online ? 'متصل' : 'غير متصل'}</b></div>
         ${d.createdAt ? `<div class="fare-line"><span>انضممت في</span><b>${T.fmtDate(d.createdAt)}</b></div>` : ''}
       </div>
+      <div data-support-slot></div>
       ${T.changePasswordHtml()}
       <button class="btn btn-danger" type="button" data-act="logout">${icon('logout')} تسجيل الخروج</button>`;
+      T.mountSupportContact(body.querySelector('[data-support-slot]'));
       T.bindChangePassword(body, () => S.token);
       body.querySelector('[data-act="logout"]').addEventListener('click', () => { closePanel(); logout(); });
     },

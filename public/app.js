@@ -57,7 +57,9 @@
     renderActiveRideBanner();
     renderActiveOrderBanner();
     renderHomeCart();
+    renderWelcomeOffer();
     renderOffers();
+    refreshWelcomeState();
     if (typeof closeHomeSearch === 'function') closeHomeSearch(true);
   }
   function renderHomeCart() {
@@ -126,6 +128,38 @@
         toast(`سيُطبق رمز ${el.dataset.offer} على مشوارك هذا بدل أي رمز سابق`);
         selectService('taxi');
       }));
+  }
+
+  /* عرض ترحيبي: يظهر فقط إن فعّلت الإدارة كوبون أول طلب (config.marketing)
+   * وكان هذا الحساب مستحقاً فعلاً (user.firstOrderEligible من الخادم).
+   * بعد أول مشوار/طلب مكتمل أو أثناء طلب أول نشط يختفي تلقائياً. */
+  function renderWelcomeOffer() {
+    const slot = $('welcomeOfferSlot');
+    if (!slot) return;
+    const fo = S.config && S.config.marketing && S.config.marketing.firstOrder;
+    const eligible = Boolean(S.user && S.user.firstOrderEligible === true);
+    if (!fo || fo.enabled !== true || !eligible) { slot.innerHTML = ''; return; }
+    const value = fo.type === 'amount'
+      ? `خصم ${fmt(fo.amount || 0)}`
+      : `خصم ${fmtNum(fo.percent || 0)}٪`;
+    const cap = fo.type !== 'amount' && fo.maxDiscount > 0
+      ? ` بحد أقصى ${fmt(fo.maxDiscount)}` : '';
+    const until = fo.validUntil
+      ? ` صالح حتى ${T.fmtDate(fo.validUntil)}.` : '';
+    slot.innerHTML = `<div class="welcome-offer" role="status">
+      ${icon('ticket')}
+      <span><b>عرض ترحيبي: ${esc(value)}${esc(cap)} على أول مشوار أو طلب توصيل</b>
+      <span>يُطبق تلقائياً عند تأكيد أول طلب — بلا رمز، ولا يجتمع مع رمز خصم مدخل.${esc(until)}</span></span>
+      <span class="welcome-badge">أول طلب</span>
+    </div>`;
+  }
+  let welcomeRefreshAt = 0;
+  /* تحديث دوري هادئ عند فتح الرئيسية حتى يظهر/يختفي العرض مع تغيّر الإدارة أو الاستحقاق */
+  function refreshWelcomeState() {
+    if (!S.user || Date.now() - welcomeRefreshAt < 20000) return;
+    welcomeRefreshAt = Date.now();
+    loadConfig(true);
+    refreshMe();
   }
 
   /* ---------- خريطة وعلامات ---------- */
@@ -324,6 +358,7 @@
     $('walletBalanceNote').textContent = 'المتاح: ' + fmt(
       typeof user.walletAvailable === 'number' ? user.walletAvailable : (user.wallet || 0));
     renderFavorites();
+    renderWelcomeOffer();
   }
   async function refreshMe() {
     try {
@@ -599,6 +634,8 @@
       followVehicle(S.driverLoc);
     });
     S.socket.on('call:signal', (p) => voiceCall.handleSignal(p));
+    S.socket.on('account:fraud-warning', (p) => { if (p && p.message) toast(p.message, 8000); });
+    S.socket.on('account:fraud-suspended', (p) => { if (p && p.error) toast(p.error, 9000); });
     S.socket.on('wallet:update', (p) => {
       if (p && typeof p.wallet === 'number' && S.user) {
         S.user.wallet = p.wallet;
@@ -1268,8 +1305,10 @@
       <div class="card"><h3>سلامتك أولاً</h3>
         <p class="muted small" style="line-height:1.7">قبل الركوب تأكد من لوحة السيارة واسم السائق كما يظهران في التطبيق، وشارك تفاصيل رحلتك مع من تثق به من زر «مشاركة» أثناء الرحلة.</p>
       </div>
+      <div data-support-slot></div>
       ${T.changePasswordHtml()}
       <button class="btn btn-danger" type="button" data-act="logout">${icon('logout')} تسجيل الخروج</button>`;
+      T.mountSupportContact(body.querySelector('[data-support-slot]'));
       T.bindChangePassword(body, () => S.token);
       body.querySelector('[data-act="logout"]').addEventListener('click', () => { closePanel(); logout(); });
     },
@@ -1400,7 +1439,8 @@
     },
     async support(body) {
       const render = async () => {
-        body.innerHTML = `
+        const settings = await T.loadPublicSettings();
+        body.innerHTML = T.supportContactHtml(settings) + `
           <div class="card"><h3>راسل فريق الدعم</h3>
             <p class="muted small" style="margin-bottom:12px;line-height:1.7">اكتب مشكلتك أو استفسارك وسيرد عليك فريق وصلني. تظهر حالة رسائلك أسفل هذه الصفحة.</p>
             <div class="field"><textarea class="input" data-support-msg placeholder="اكتب رسالتك هنا…" maxlength="1000"></textarea></div>
@@ -1463,11 +1503,13 @@
       updateOtpUi();
       updatePayState();
       if (currentStage === 'stageCheckout') renderCheckout();
+      renderWelcomeOffer();
       renderOffers();
       return true;
     } catch {
       S.configError = true;
       updateOtpUi();
+      renderWelcomeOffer();
       renderOffers();
       if (currentStage === 'stageCheckout') renderCheckout();
       clearTimeout(configRetryTimer);

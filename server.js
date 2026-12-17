@@ -130,6 +130,49 @@ function defaultSmsSettings() {
     senderId: '', baseUrl: 'https://api.bulksmsiraq.com/api',
   };
 }
+function defaultGeneralSettings() {
+  return { supportWhatsapp: '07800546064', supportEmail: '', privacyEmail: '' };
+}
+/* إعدادات التشغيل: نسخ احتياطي، منع احتيال، مراقبة صحة، تسويق إطلاق.
+   كلها قابلة للضبط من لوحة التحكم ومحفوظة داخل حالة قاعدة البيانات. */
+function defaultOpsSettings() {
+  return {
+    backup: { enabled: true, intervalHours: 24, keep: 7, lastAutoAt: null, lastBackupAt: null },
+    fraud: {
+      passengerCancelMax: 10, driverCancelMax: 8, windowHours: 24,
+      suspendHours: 24, farCompleteKm: 1.5,
+    },
+    health: {
+      intervalMin: 5, searchingThreshold: 5, readyThreshold: 5,
+      lastCheckAt: null, dbOk: null, lastError: null, searching: 0, readyWaiting: 0,
+    },
+    marketing: {
+      firstOrder: {
+        enabled: false, type: 'percent', percent: 0, amount: 0, maxDiscount: 0,
+        validFrom: null, validUntil: null,
+      },
+      driverBonus: { enabled: false, ridesRequired: 10, amount: 0, maxDrivers: 0 },
+    },
+  };
+}
+function mergeOpsSettings(saved) {
+  const def = defaultOpsSettings();
+  const src = saved && typeof saved === 'object' ? saved : {};
+  const out = clone(def);
+  for (const section of ['backup', 'fraud', 'health']) {
+    if (src[section] && typeof src[section] === 'object') {
+      out[section] = { ...def[section], ...src[section] };
+    }
+  }
+  const m = src.marketing && typeof src.marketing === 'object' ? src.marketing : {};
+  if (m.firstOrder && typeof m.firstOrder === 'object') {
+    out.marketing.firstOrder = { ...def.marketing.firstOrder, ...m.firstOrder };
+  }
+  if (m.driverBonus && typeof m.driverBonus === 'object') {
+    out.marketing.driverBonus = { ...def.marketing.driverBonus, ...m.driverBonus };
+  }
+  return out;
+}
 function emptyDb() {
   return {
     users: [], drivers: [], rides: [], coupons: [], tickets: [], transactions: [],
@@ -137,6 +180,9 @@ function emptyDb() {
     merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
     smsSettings: defaultSmsSettings(), pushSubscriptions: [], pushSettings: {},
+    settings: defaultGeneralSettings(), opsSettings: defaultOpsSettings(),
+    backups: [], fraudEvents: [], incidents: [], settlements: [],
+    marketingRewards: [], docAlerts: [], cancelLog: [],
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -210,9 +256,13 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions']) {
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions',
+    'backups', 'fraudEvents', 'incidents', 'settlements', 'marketingRewards', 'docAlerts', 'cancelLog']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
+  db.settings = { ...defaultGeneralSettings(),
+    ...(db.settings && typeof db.settings === 'object' ? db.settings : {}) };
+  db.opsSettings = mergeOpsSettings(db.opsSettings);
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
   // جلسات قديمة بلا انتهاء: تُمنح عمراً طويلاً من إنشائها بدل إخراج أصحابها فجأة
   for (const [t, sess] of Object.entries(db.sessions)) {
@@ -250,6 +300,8 @@ function normalizeDb(db) {
     if (u.bannedBy === undefined) u.bannedBy = null;
     u.favorites = Array.isArray(u.favorites) ? u.favorites : [];
     u.wallet = Number(u.wallet) || 0;
+    if (u.fraudSuspendedUntil === undefined) u.fraudSuspendedUntil = null;
+    if (u.fraudSuspendReason === undefined) u.fraudSuspendReason = null;
   }
   // لا اتصال بعد إعادة التشغيل: كل السائقين غير متصلين حتى يتصلوا فعلياً
   for (const d of db.drivers) {
@@ -265,11 +317,21 @@ function normalizeDb(db) {
     if (!d.documents || typeof d.documents !== 'object') {
       d.documents = { licenseNumber: '', registrationNumber: '', status: 'pending' };
     }
+    if (d.documents.licenseExpiry === undefined) d.documents.licenseExpiry = null;
+    if (d.documents.registrationExpiry === undefined) d.documents.registrationExpiry = null;
+    if (d.fraudSuspendedUntil === undefined) d.fraudSuspendedUntil = null;
+    if (d.fraudSuspendReason === undefined) d.fraudSuspendReason = null;
+    if (d.earlyBonusPaidAt === undefined) d.earlyBonusPaidAt = null;
   }
   for (const r of db.rides) {
     r.offeredTo = null;
     r.messages = Array.isArray(r.messages) ? r.messages : [];
     r.triedDrivers = Array.isArray(r.triedDrivers) ? r.triedDrivers : [];
+    if (r.completedAt === undefined) {
+      r.completedAt = r.status === 'completed' ? (r.updatedAt || r.createdAt || null) : null;
+    }
+    if (r.discount === undefined) r.discount = 0;
+    if (r.firstOrderDiscount === undefined) r.firstOrderDiscount = false;
   }
   for (const rest of db.restaurants) rest.menu = Array.isArray(rest.menu) ? rest.menu : [];
   for (const store of db.stores) store.products = Array.isArray(store.products) ? store.products : [];
@@ -288,6 +350,8 @@ function normalizeDb(db) {
     o.messages = Array.isArray(o.messages) ? o.messages : [];
     o.triedDrivers = Array.isArray(o.triedDrivers) ? o.triedDrivers : [];
     o.items = Array.isArray(o.items) ? o.items : [];
+    if (o.discount === undefined) o.discount = 0;
+    if (o.firstOrderDiscount === undefined) o.firstOrderDiscount = false;
     if (o.status === 'new') o.status = 'pending_merchant'; // طلبات قبل حسابات التجار تنتظر الموافقة
     if (o.merchantStatus === undefined) {
       o.merchantStatus = o.status === 'pending_merchant' ? 'pending'
@@ -392,17 +456,26 @@ async function initDb() {
 }
 
 let saveTimer = null;
+let lastPersistError = null; // آخر فشل حفظ — تقرأه مراقبة الصحة
 /** حفظ مؤجل قصير يجمع التعديلات المتتالية في كتابة واحدة. */
 function saveDb() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    storage.save(db).catch((e) => console.error('db save failed', e.message));
+    storage.save(db)
+      .then(() => { lastPersistError = null; })
+      .catch((e) => { lastPersistError = e; console.error('db save failed', e.message); });
   }, 60);
 }
 /** حفظ فوري مؤكد — للحسابات والجلسات حتى لا تضيع مع نشر مفاجئ. */
 async function persistNow() {
   clearTimeout(saveTimer);
-  await storage.save(db);
+  try {
+    await storage.save(db);
+    lastPersistError = null;
+  } catch (e) {
+    lastPersistError = e;
+    throw e;
+  }
 }
 async function shutdown(signal) {
   try { clearTimeout(saveTimer); await storage.save(db); await storage.flush(); }
@@ -620,6 +693,8 @@ function passengerView(u) {
     phoneVerified: Boolean(u.phoneVerifiedAt),
     favorites: u.favorites || [], banned: Boolean(u.banned),
     banReason: u.banReason != null ? u.banReason : null, createdAt: u.createdAt,
+    fraudSuspendedUntil: fraudSuspended(u) ? u.fraudSuspendedUntil : null,
+    firstOrderEligible: passengerFirstOrderEligible(u.id),
   };
 }
 function driverEarnings(driverId) {
@@ -658,7 +733,9 @@ function driverReadiness(d) {
   const blockers = [];
   if (d.banned) blockers.push('محظور من الإدارة');
   if (d.suspended) blockers.push('موقوف من الإدارة');
+  if (fraudSuspended(d)) blockers.push(fraudSuspendMsg(d));
   if (!d.documents || d.documents.status !== 'approved') blockers.push('المستندات غير معتمدة');
+  for (const w of expiredDocs(d)) blockers.push(docBlockerText(w));
   if (d.status !== 'online') blockers.push('غير متصل — اضغط «ابدأ العمل»');
   if (driverBusy(d)) blockers.push('مشغول بمشوار أو طلب نشط');
   const socketOpen = typeof socketsOf === 'function' && socketsOf('driver', d.id).length > 0;
@@ -693,6 +770,9 @@ function driverView(d) {
     canReceive: readiness.canReceive, receiveBlockers: readiness.blockers,
     socketOpen: readiness.socketOpen, pushEnabled: readiness.pushEnabled,
     locationAt: readiness.locationAt, locationStale: readiness.locationStale,
+    documentWarnings: documentWarnings(d),
+    fraudSuspendedUntil: fraudSuspended(d) ? d.fraudSuspendedUntil : null,
+    earlyBonusPaidAt: d.earlyBonusPaidAt || null,
   };
 }
 function merchantSourceRefs(m) {
@@ -726,6 +806,14 @@ function merchantView(m) {
     banned: Boolean(m.banned), banReason: m.banReason != null ? m.banReason : null,
     sources: merchantSourceRefs(m), sourceRefs: m.sourceRefs || [],
     sales: merchantSales(m.id), createdAt: m.createdAt,
+    statement: (() => {
+      const st = merchantStatement(m.id, reportRange('day'));
+      return {
+        receivableTotal: st.receivableTotal,
+        settlementsPaidTotal: st.settlementsPaidTotal,
+        outstanding: st.outstanding,
+      };
+    })(),
   };
 }
 function merchantsOfSource(type, sourceId) {
@@ -763,6 +851,577 @@ function walletAvailable(passenger, except = {}) {
   if (!passenger) return 0;
   return (Number(passenger.wallet) || 0) - walletReserved(passenger.id, except);
 }
+
+/* ---------- تشغيل المنصة: مستندات، احتيال، تسويق، تقارير، صحة، نسخ ----------
+ * كل الحالة داخل مستند قاعدة البيانات نفسه (PostgreSQL أو JSON)،
+ * فتعمل الميزات بالوضعين دون جداول أو ملفات إضافية. النسخ الاحتياطية
+ * لقطات من الحالة محفوظة داخلها (بلا النسخ نفسها حتى لا تتضخم بلا حد). */
+function baghdadDateStr(ts = Date.now()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date(ts));
+}
+function dateStrDays(s) {
+  const [y, m, d] = String(s).split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / 86400000;
+}
+/** تاريخ YYYY-MM-DD صالح أو null للفارغ أو undefined لغير الصالح. */
+function parseDateField(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const s = String(v).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return undefined;
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return undefined;
+  return s;
+}
+function d0Expiry(driver, field) {
+  return driver && driver.documents ? (driver.documents[field] || null) : null;
+}
+function daysUntilDate(expiry) {
+  if (!expiry) return null;
+  return dateStrDays(expiry) - dateStrDays(baghdadDateStr());
+}
+/** بداية يوم بغداد (UTC+3 بلا توقيت صيفي) بالملي ثانية. */
+function baghdadDayStart(ts = Date.now()) {
+  const [y, m, d] = baghdadDateStr(ts).split('-').map(Number);
+  return Date.UTC(y, m - 1, d) - 3 * 3600000;
+}
+
+/* ----- مستندات السائق: انتهاء الإجازة والسنوية ----- */
+const DOC_FIELDS = [
+  ['license', 'إجازة السوق', 'licenseExpiry'],
+  ['registration', 'سنوية المركبة', 'registrationExpiry'],
+];
+function documentWarnings(d) {
+  const out = [];
+  for (const [key, label, field] of DOC_FIELDS) {
+    const expiry = d && d.documents ? d.documents[field] : null;
+    if (!expiry) continue;
+    const daysLeft = daysUntilDate(expiry);
+    if (daysLeft == null || Number.isNaN(daysLeft)) continue;
+    out.push({ doc: key, label, expiry, daysLeft, expired: daysLeft < 0 });
+  }
+  return out;
+}
+function expiredDocs(d) { return documentWarnings(d).filter((w) => w.expired); }
+function docBlockerText(w) {
+  return `انتهت ${w.label} بتاريخ ${w.expiry} — جدّدها وحدّث تاريخ الانتهاء لدى الإدارة لاستئناف استلام الطلبات`;
+}
+/** تنبيهات قبل الانتهاء بـ 7 و3 و1 يوم وعند الانتهاء — للسائق دفعاً وسوكت، وللإدارة في اللوحة. */
+function checkDocumentExpiryAlerts() {
+  let changed = false;
+  for (const d of db.drivers) {
+    for (const w of documentWarnings(d)) {
+      const threshold = w.expired ? 0 : ([7, 3, 1].includes(w.daysLeft) ? w.daysLeft : null);
+      if (threshold == null) continue;
+      if (db.docAlerts.some((a) => a.driverId === d.id && a.doc === w.doc
+        && a.expiry === w.expiry && a.threshold === threshold)) continue;
+      const message = w.expired ? docBlockerText(w)
+        : `${w.label} تنتهي بتاريخ ${w.expiry} (بعد ${w.daysLeft} ${w.daysLeft === 1 ? 'يوم' : 'أيام'}) — جدّدها قبل الانتهاء حتى لا يتوقف استلام الطلبات`;
+      db.docAlerts.push({
+        id: id('da'), driverId: d.id, driverName: d.name, doc: w.doc, label: w.label,
+        expiry: w.expiry, daysLeft: w.daysLeft, threshold, message, createdAt: Date.now(),
+      });
+      notifyPush('driver', d.id, {
+        title: w.expired ? 'انتهت مستنداتك وتوقف استلام الطلبات' : 'تنبيه: مستنداتك قاربت الانتهاء',
+        body: message, url: '/driver.html', tag: `doc-${d.id}-${w.doc}-${threshold}`,
+      });
+      emitTo('driver', d.id, 'driver:doc-alert', { message, warning: w, driver: driverView(d) });
+      changed = true;
+    }
+  }
+  if (db.docAlerts.length > 500) db.docAlerts = db.docAlerts.slice(-500);
+  if (changed) { saveDb(); broadcastAdmin(); }
+  return changed;
+}
+
+/* ----- منع الاحتيال: إلغاءات متكررة وإكمال بعيد عن الوجهة ----- */
+function fraudSuspended(account) {
+  return Boolean(account && account.fraudSuspendedUntil && account.fraudSuspendedUntil > Date.now());
+}
+function fraudSuspendMsg(account) {
+  const until = new Date(account.fraudSuspendedUntil)
+    .toLocaleString('ar-IQ', { timeZone: 'Asia/Baghdad' });
+  return `حسابك موقوف مؤقتاً بسبب إلغاءات متكررة حتى ${until} — تواصل مع الدعم إن كان ذلك خطأ`;
+}
+function recordFraudEvent(ev) {
+  const e = { id: id('fr'), createdAt: Date.now(), ...ev };
+  db.fraudEvents.push(e);
+  if (db.fraudEvents.length > 1000) db.fraudEvents = db.fraudEvents.slice(-1000);
+  return e;
+}
+/**
+ * تسجيل إلغاء من زبون/سائق: تنبيه عند الاقتراب من الحد (قبل الأخير)،
+ * وإيقاف مؤقت عند بلوغه — العدد والفترة ومدة الإيقاف من إعدادات الإدارة.
+ * حدّ = 0 يعني تعطيل الإيقاف لهذا الدور (يبقى التسجيل في السجل).
+ */
+function recordCancellation(role, account, kind, entityId) {
+  const now = Date.now();
+  db.cancelLog.push({ id: id('cx'), role, accountId: account.id, kind, entityId, at: now });
+  db.cancelLog = db.cancelLog.filter((c) => now - c.at < 90 * 86400000).slice(-2000);
+  const f = db.opsSettings.fraud;
+  const max = role === 'driver' ? f.driverCancelMax : f.passengerCancelMax;
+  const windowMs = f.windowHours * 3600000;
+  const count = db.cancelLog.filter((c) => c.role === role && c.accountId === account.id
+    && now - c.at < windowMs).length;
+  const pushRole = role === 'driver' ? 'driver' : 'passenger';
+  const url = role === 'driver' ? '/driver.html' : '/';
+  if (max > 0 && count >= max && !fraudSuspended(account)) {
+    account.fraudSuspendedUntil = now + f.suspendHours * 3600000;
+    account.fraudSuspendReason = `إلغاءات متكررة: ${count} خلال ${f.windowHours} ساعة`;
+    recordFraudEvent({
+      type: 'repeated_cancellation', role, accountId: account.id, accountName: account.name,
+      entityKind: kind, entityId, count, windowHours: f.windowHours, action: 'suspended',
+      suspendedUntil: account.fraudSuspendedUntil, details: account.fraudSuspendReason,
+    });
+    if (role === 'driver') {
+      account.status = 'offline';
+      advanceOffersFrom(account.id); // العروض المعلقة عنده تنتقل لغيره فوراً
+    }
+    notifyPush(pushRole, account.id, {
+      title: 'إيقاف مؤقت للحساب', body: fraudSuspendMsg(account), url, tag: 'fraud-suspend',
+    });
+    emitTo(pushRole, account.id, 'account:fraud-suspended',
+      { error: fraudSuspendMsg(account), fraudSuspendedUntil: account.fraudSuspendedUntil });
+    saveDb(); broadcastAdmin(); broadcastNearby();
+    return { action: 'suspended', count };
+  }
+  if (max > 1 && count === max - 1) {
+    const details = `تنبيه: ${count} إلغاءات خلال ${f.windowHours} ساعة — إلغاء آخر واحد يوقف الحساب مؤقتاً ${f.suspendHours} ساعة`;
+    recordFraudEvent({
+      type: 'repeated_cancellation', role, accountId: account.id, accountName: account.name,
+      entityKind: kind, entityId, count, windowHours: f.windowHours,
+      action: 'warning', details,
+    });
+    notifyPush(pushRole, account.id, {
+      title: 'تنبيه إلغاءات متكررة', body: details, url, tag: 'fraud-warning',
+    });
+    emitTo(pushRole, account.id, 'account:fraud-warning', { message: details, count });
+    saveDb(); broadcastAdmin();
+    return { action: 'warning', count };
+  }
+  saveDb();
+  return { action: 'recorded', count };
+}
+/** إكمال مشوار/توصيل بعيداً عن الوجهة يُسجَّل حدث احتيال ولا يُمنع الإكمال. */
+function checkFarCompletion(kind, entity, driver) {
+  const limit = Number(db.opsSettings.fraud.farCompleteKm);
+  if (!(limit > 0) || !driver) return null;
+  const dest = kind === 'ride' ? entity.to
+    : (entity.deliveryLat != null ? { lat: entity.deliveryLat, lng: entity.deliveryLng } : null);
+  const loc = driver.lat != null && driver.lng != null ? driver
+    : (entity.driver && entity.driver.lat != null ? entity.driver : null);
+  if (!dest || dest.lat == null || dest.lng == null || !loc) return null;
+  const dist = haversineKm(loc, dest);
+  if (dist <= limit) return null;
+  const distanceKm = Math.round(dist * 100) / 100;
+  const e = recordFraudEvent({
+    type: 'far_completion', role: 'driver', accountId: driver.id, accountName: driver.name,
+    entityKind: kind, entityId: entity.id, distanceKm, limitKm: limit, action: 'recorded',
+    details: `أُكمل ${kind === 'ride' ? 'المشوار' : 'التوصيل'} على بعد ${distanceKm} كم من الوجهة (الحد المضبوط ${limit} كم)`,
+  });
+  saveDb(); broadcastAdmin();
+  return e;
+}
+
+/* ----- تسويق الإطلاق: كوبون أول طلب ومكافأة سائقين أوائل ----- */
+function firstOrderActive(now = Date.now()) {
+  const c = db.opsSettings.marketing.firstOrder;
+  if (!c.enabled) return false;
+  if (c.validFrom && now < c.validFrom) return false;
+  if (c.validUntil && now > c.validUntil) return false;
+  return c.type === 'amount' ? c.amount > 0 : c.percent > 0;
+}
+function firstOrderPublicView() {
+  const c = db.opsSettings.marketing.firstOrder;
+  if (!firstOrderActive()) return { enabled: false };
+  return {
+    enabled: true, type: c.type, percent: c.percent, amount: c.amount,
+    maxDiscount: c.maxDiscount, validUntil: c.validUntil,
+  };
+}
+/** أول مشوار/طلب فعلي: لا مكتمل سابق ولا خصم أول طلب على طلب نشط آخر. */
+function passengerFirstOrderEligible(passengerId) {
+  if (!firstOrderActive()) return false;
+  if (db.rides.some((r) => r.passengerId === passengerId && r.status === 'completed')) return false;
+  if (db.orders.some((o) => o.passengerId === passengerId && o.status === 'delivered')) return false;
+  const activeRide = ['scheduled', 'searching', 'accepted', 'arriving', 'arrived', 'in_progress', 'awaiting_payment'];
+  const activeOrder = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing',
+    'ready', 'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'];
+  if (db.rides.some((r) => r.passengerId === passengerId && r.firstOrderDiscount
+    && activeRide.includes(r.status))) return false;
+  if (db.orders.some((o) => o.passengerId === passengerId && o.firstOrderDiscount
+    && activeOrder.includes(o.status))) return false;
+  return true;
+}
+function firstOrderDiscountFor(total) {
+  const c = db.opsSettings.marketing.firstOrder;
+  let d = c.type === 'amount' ? Math.round(c.amount) : Math.round(total * c.percent / 100);
+  if (c.maxDiscount > 0) d = Math.min(d, Math.round(c.maxDiscount));
+  return Math.max(0, Math.min(d, total));
+}
+/** مكافأة السائقين الأوائل: مرة واحدة لكل سائق بعد عدد مشاوير/طلبات مضبوط. */
+function maybeDriverBonus(driver) {
+  const cfg = db.opsSettings.marketing.driverBonus;
+  if (!cfg.enabled || !(cfg.amount > 0) || !(cfg.ridesRequired > 0)
+    || !driver || driver.earlyBonusPaidAt) return null;
+  if (cfg.maxDrivers > 0 && db.marketingRewards.length >= cfg.maxDrivers) return null;
+  const jobs = db.rides.filter((r) => r.driverId === driver.id && r.status === 'completed').length
+    + db.orders.filter((o) => o.driverId === driver.id && o.status === 'delivered').length;
+  if (jobs < cfg.ridesRequired) return null;
+  const amount = Math.round(cfg.amount);
+  driver.wallet = (driver.wallet || 0) + amount;
+  driver.earlyBonusPaidAt = Date.now();
+  const reward = {
+    id: id('rw'), driverId: driver.id, driverName: driver.name, amount,
+    ridesRequired: cfg.ridesRequired, jobsAtAward: jobs, createdAt: Date.now(),
+  };
+  db.marketingRewards.push(reward);
+  const tx = recordTx(driver.id, amount, driver.wallet, 'early_driver_bonus',
+    `مكافأة سائقين أوائل بعد إكمال ${cfg.ridesRequired} مشاوير/طلبات`);
+  emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
+  notifyPush('driver', driver.id, {
+    title: 'مكافأة سائقين أوائل', body: `أُضيفت ${amount} د.ع إلى محفظتك`,
+    url: '/driver.html', tag: 'early-bonus',
+  });
+  saveDb(); broadcastAdmin();
+  return reward;
+}
+
+/* ----- تقارير وتسويات من البيانات الحقيقية ----- */
+const rideDoneAt = (r) => r.completedAt || r.updatedAt || r.createdAt;
+const orderDoneAt = (o) => o.deliveredAt || o.updatedAt || o.createdAt;
+function reportRange(period, fromRaw, toRaw) {
+  const today = baghdadDayStart();
+  if (period === 'week') return { period: 'week', from: today - 6 * 86400000, to: today + 86400000 };
+  if (period === 'custom') {
+    const from = parseDateField(fromRaw);
+    const to = parseDateField(toRaw);
+    if (from && to && dateStrDays(to) >= dateStrDays(from)) {
+      const [fy, fm, fd] = from.split('-').map(Number);
+      const [ty, tm, td] = to.split('-').map(Number);
+      return {
+        period: 'custom',
+        from: Date.UTC(fy, fm - 1, fd) - 3 * 3600000,
+        to: Date.UTC(ty, tm - 1, td) - 3 * 3600000 + 86400000,
+      };
+    }
+  }
+  return { period: 'day', from: today, to: today + 86400000 };
+}
+const inRange = (at, range) => at >= range.from && at < range.to;
+function rideCommissionOf(r) {
+  return r.commission || Math.round(r.total * db.pricing.commission);
+}
+function orderCommissionOf(o) {
+  const feeBase = o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee;
+  return o.commission != null ? o.commission
+    : Math.round(feeBase * db.pricing.delivery.commission);
+}
+function orderEarningOf(o) {
+  const feeBase = o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee;
+  return o.driverEarning != null ? o.driverEarning : feeBase - orderCommissionOf(o);
+}
+/**
+ * كشف سائق: أرباح الفترة، وما قُبض نقداً بيده، وما أُودع محفظته،
+ * والمستحق القابل للصرف الآن = رصيد المحفظة (التسوية تخصم منه).
+ */
+function driverStatement(driverId, range) {
+  const d = db.drivers.find((x) => x.id === driverId);
+  const rides = db.rides.filter((r) => r.driverId === driverId && r.status === 'completed'
+    && inRange(rideDoneAt(r), range));
+  const orders = db.orders.filter((o) => o.driverId === driverId && o.status === 'delivered'
+    && inRange(orderDoneAt(o), range));
+  const rideGross = rides.reduce((s, r) => s + r.total, 0);
+  const rideCommission = rides.reduce((s, r) => s + rideCommissionOf(r), 0);
+  const orderEarning = orders.reduce((s, o) => s + orderEarningOf(o), 0);
+  const orderCommission = orders.reduce((s, o) => s + orderCommissionOf(o), 0);
+  const cashNet = rides.filter((r) => r.payment === 'cash')
+    .reduce((s, r) => s + r.total - rideCommissionOf(r), 0)
+    + orders.filter((o) => o.payment === 'cash' && !o.priceIncludesDelivery)
+      .reduce((s, o) => s + orderEarningOf(o), 0);
+  const creditedToWallet = rides.filter((r) => r.payment !== 'cash')
+    .reduce((s, r) => s + r.total - rideCommissionOf(r), 0)
+    + orders.filter((o) => o.payment !== 'cash' || o.priceIncludesDelivery)
+      .reduce((s, o) => s + orderEarningOf(o), 0);
+  const cashCommissionOwed = rides.filter((r) => r.payment === 'cash')
+    .reduce((s, r) => s + rideCommissionOf(r), 0)
+    + orders.filter((o) => o.payment === 'cash' && !o.priceIncludesDelivery)
+      .reduce((s, o) => s + orderCommissionOf(o), 0);
+  const settlements = db.settlements.filter((x) => x.targetType === 'driver' && x.targetId === driverId);
+  return {
+    driverId, name: d ? d.name : 'سائق محذوف', phone: d ? d.phone : '',
+    vehicleType: d ? (d.vehicleType || 'car') : null,
+    rides: rides.length, orders: orders.length, jobs: rides.length + orders.length,
+    rideGross, rideCommission, orderEarning, orderCommission,
+    netEarnings: (rideGross - rideCommission) + orderEarning,
+    cashNet, creditedToWallet, cashCommissionOwed,
+    walletBalance: d ? (d.wallet || 0) : 0,
+    outstanding: d ? Math.max(0, d.wallet || 0) : 0,
+    settlementsPaidTotal: settlements.reduce((s, x) => s + x.amount, 0),
+    settlementsInPeriod: settlements.filter((x) => inRange(x.paidAt, range))
+      .reduce((s, x) => s + x.amount, 0),
+    earlyBonusPaidAt: d ? (d.earlyBonusPaidAt || null) : null,
+  };
+}
+/**
+ * كشف تاجر: مبيعات الفترة (قيمة الأصناف)، والمستحق الكلي =
+ * قيمة أصناف كل الطلبات المسلّمة ناقص التسويات المدفوعة المسجلة.
+ */
+function merchantStatement(merchantId, range) {
+  const m = db.merchants.find((x) => x.id === merchantId);
+  const refs = new Set((m ? m.sourceRefs : []).map((r) => r.type + ':' + r.id));
+  const mine = db.orders.filter((o) => refs.has(o.type + ':' + o.sourceId) && o.status === 'delivered');
+  const inPeriod = mine.filter((o) => inRange(orderDoneAt(o), range));
+  const settlements = db.settlements.filter((x) => x.targetType === 'merchant' && x.targetId === merchantId);
+  const receivableTotal = mine.reduce((s, o) => s + o.subtotal, 0);
+  const settlementsPaidTotal = settlements.reduce((s, x) => s + x.amount, 0);
+  return {
+    merchantId, name: m ? m.name : 'تاجر محذوف', phone: m ? m.phone : '',
+    sources: m ? merchantSourceRefs(m).map((r) => r.name) : [],
+    orders: inPeriod.length,
+    sales: inPeriod.reduce((s, o) => s + o.subtotal, 0),
+    deliveryFees: inPeriod.reduce((s, o) => s + (o.deliveryFee || 0), 0),
+    discounts: inPeriod.reduce((s, o) => s + (o.discount || 0), 0),
+    cashSales: inPeriod.filter((o) => o.payment === 'cash').reduce((s, o) => s + o.subtotal, 0),
+    electronicSales: inPeriod.filter((o) => o.payment !== 'cash').reduce((s, o) => s + o.subtotal, 0),
+    receivableTotal, settlementsPaidTotal,
+    settlementsInPeriod: settlements.filter((x) => inRange(x.paidAt, range))
+      .reduce((s, x) => s + x.amount, 0),
+    outstanding: receivableTotal - settlementsPaidTotal,
+  };
+}
+function buildReport(range) {
+  const rides = db.rides.filter((r) => r.status === 'completed' && inRange(rideDoneAt(r), range));
+  const orders = db.orders.filter((o) => o.status === 'delivered' && inRange(orderDoneAt(o), range));
+  const rideRevenue = rides.reduce((s, r) => s + r.total, 0);
+  const rideCommission = rides.reduce((s, r) => s + rideCommissionOf(r), 0);
+  const orderSales = orders.reduce((s, o) => s + o.subtotal, 0);
+  const orderDeliveryFees = orders.reduce((s, o) => s + (o.deliveryFee || 0), 0);
+  const orderCommission = orders.reduce((s, o) => s + orderCommissionOf(o), 0);
+  const discounts = rides.reduce((s, r) => s + (r.discount || 0), 0)
+    + orders.reduce((s, o) => s + (o.discount || 0), 0);
+  const daily = [];
+  const dayCount = Math.min(62, Math.max(1, Math.round((range.to - range.from) / 86400000)));
+  for (let i = 0; i < dayCount; i++) {
+    const from = range.from + i * 86400000;
+    const dayRange = { from, to: from + 86400000 };
+    const dr = rides.filter((r) => inRange(rideDoneAt(r), dayRange));
+    const dor = orders.filter((o) => inRange(orderDoneAt(o), dayRange));
+    daily.push({
+      date: baghdadDateStr(from + 3 * 3600000),
+      rides: dr.length, rideRevenue: dr.reduce((s, r) => s + r.total, 0),
+      rideCommission: dr.reduce((s, r) => s + rideCommissionOf(r), 0),
+      orders: dor.length, orderSales: dor.reduce((s, o) => s + o.subtotal, 0),
+      orderCommission: dor.reduce((s, o) => s + orderCommissionOf(o), 0),
+    });
+  }
+  const drivers = db.drivers.map((d) => driverStatement(d.id, range));
+  const merchants = db.merchants.map((m) => merchantStatement(m.id, range));
+  return {
+    period: range.period, from: range.from, to: range.to,
+    totals: {
+      rides: rides.length, rideRevenue, rideCommission,
+      orders: orders.length, orderSales, orderDeliveryFees, orderCommission,
+      platformRevenue: rideCommission + orderCommission,
+      discounts,
+      driverOutstanding: drivers.reduce((s, x) => s + x.outstanding, 0),
+      merchantOutstanding: merchants.reduce((s, x) => s + Math.max(0, x.outstanding), 0),
+      settlementsInPeriod: db.settlements.filter((x) => inRange(x.paidAt, range))
+        .reduce((s, x) => s + x.amount, 0),
+    },
+    daily, drivers, merchants,
+  };
+}
+function toCsv(rows) {
+  return '﻿' + rows.map((r) => r.map((c) => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(',')).join('\n');
+}
+
+/* ----- مراقبة الأعطال والحوادث ----- */
+function notifyAdmin(title, body, tag) {
+  notifyPush('admin', 'admin', { title, body, url: '/admin.html', tag: tag || 'admin-alert' });
+  try { io.to('admins').emit('admin:alert', { title, body, at: Date.now() }); } catch { /* لا لوحة مفتوحة */ }
+}
+function openIncident(type, message, details) {
+  const existing = db.incidents.find((x) => x.type === type && x.status === 'open');
+  if (existing) {
+    existing.lastSeenAt = Date.now();
+    existing.count = (existing.count || 1) + 1;
+    existing.message = message;
+    return existing;
+  }
+  const incident = {
+    id: id('inc'), type, severity: type === 'db_unavailable' ? 'critical' : 'warning',
+    message, details: details || {}, status: 'open', count: 1,
+    createdAt: Date.now(), lastSeenAt: Date.now(), resolvedAt: null,
+  };
+  db.incidents.push(incident);
+  if (db.incidents.length > 500) db.incidents = db.incidents.slice(-500);
+  notifyAdmin('تنبيه تشغيل — وصلني', message, 'incident-' + type);
+  return incident;
+}
+function resolveIncident(type) {
+  const existing = db.incidents.find((x) => x.type === type && x.status === 'open');
+  if (!existing) return null;
+  existing.status = 'resolved';
+  existing.resolvedAt = Date.now();
+  try {
+    io.to('admins').emit('admin:alert', { title: 'انتهت حادثة تشغيل', body: existing.message, at: Date.now() });
+  } catch { /* لا لوحة مفتوحة */ }
+  return existing;
+}
+function healthView() {
+  const h = db.opsSettings.health;
+  return {
+    storage: storage.mode, persistent: storage.persistent, dbReady,
+    uptimeSec: Math.round(process.uptime()),
+    lastCheckAt: h.lastCheckAt, dbOk: h.dbOk, lastError: h.lastError,
+    searching: db.rides.filter((r) => r.status === 'searching').length,
+    readyWaiting: db.orders.filter((o) => o.status === 'ready' && !o.driverId).length,
+    searchingThreshold: h.searchingThreshold, readyThreshold: h.readyThreshold,
+    intervalMin: h.intervalMin,
+    openIncidents: db.incidents.filter((x) => x.status === 'open').length,
+    adminPushEnabled: hasPushSub('admin', 'admin'),
+  };
+}
+/** فحص صحة دوري: قاعدة البيانات + تراكم باحث/جاهز بلا سائقين فوق الحد. */
+async function runHealthCheck() {
+  const h = db.opsSettings.health;
+  h.lastCheckAt = Date.now();
+  let dbOk = true; let err = null;
+  try {
+    await storage.ping();
+    if (storage.lastError) throw storage.lastError;
+    if (lastPersistError) throw lastPersistError;
+  } catch (e) { dbOk = false; err = e; }
+  h.dbOk = dbOk;
+  h.lastError = err ? String(err.message || err) : null;
+  if (!dbOk) {
+    openIncident('db_unavailable',
+      `تعذّر الوصول إلى قاعدة البيانات أو فشل آخر حفظ: ${h.lastError}`,
+      { storage: storage.mode });
+  } else resolveIncident('db_unavailable');
+  const searching = db.rides.filter((r) => r.status === 'searching').length;
+  const readyWaiting = db.orders.filter((o) => o.status === 'ready' && !o.driverId).length;
+  h.searching = searching;
+  h.readyWaiting = readyWaiting;
+  if (h.searchingThreshold > 0 && searching >= h.searchingThreshold) {
+    openIncident('searching_backlog',
+      `${searching} مشاوير باحثة عن سائق دون إسناد (حد التنبيه ${h.searchingThreshold})`,
+      { searching });
+  } else resolveIncident('searching_backlog');
+  if (h.readyThreshold > 0 && readyWaiting >= h.readyThreshold) {
+    openIncident('ready_backlog',
+      `${readyWaiting} طلبات توصيل جاهزة بانتظار دلفري دون إسناد (حد التنبيه ${h.readyThreshold})`,
+      { readyWaiting });
+  } else resolveIncident('ready_backlog');
+  checkDocumentExpiryAlerts();
+  saveDb(); broadcastAdmin();
+  return healthView();
+}
+
+/* ----- النسخ الاحتياطي داخل حالة قاعدة البيانات ----- */
+function backupMeta(b) {
+  const { doc, ...meta } = b;
+  return meta;
+}
+function pruneBackups() {
+  const keep = Math.max(1, Math.round(db.opsSettings.backup.keep) || 7);
+  if (db.backups.length > keep) db.backups = db.backups.slice(-keep);
+}
+function createBackup(kind, note) {
+  const doc = clone(db);
+  doc.backups = []; // اللقطة بلا النسخ نفسها حتى لا تتضاعف الحجوم
+  const raw = JSON.stringify(doc);
+  const b = {
+    id: id('bk'), kind, note: String(note || '').slice(0, 200), createdAt: Date.now(),
+    sizeBytes: Buffer.byteLength(raw),
+    checksum: crypto.createHash('sha256').update(raw).digest('hex'),
+    counts: {
+      users: doc.users.length, drivers: doc.drivers.length, merchants: doc.merchants.length,
+      rides: doc.rides.length, orders: doc.orders.length,
+    },
+    doc,
+  };
+  db.backups.push(b);
+  pruneBackups();
+  db.opsSettings.backup.lastBackupAt = b.createdAt;
+  if (kind === 'auto') db.opsSettings.backup.lastAutoAt = b.createdAt;
+  return b;
+}
+async function maybeAutoBackup() {
+  const cfg = db.opsSettings.backup;
+  if (!cfg.enabled) return null;
+  const intervalMs = cfg.intervalHours * 3600000;
+  if (cfg.lastAutoAt && Date.now() - cfg.lastAutoAt < intervalMs) return null;
+  try {
+    const b = createBackup('auto', 'نسخ دوري تلقائي');
+    await persistNow();
+    resolveIncident('backup_failed');
+    broadcastAdmin();
+    return b;
+  } catch (e) {
+    openIncident('backup_failed', 'فشل النسخ الاحتياطي التلقائي: ' + e.message, {});
+    return null;
+  }
+}
+/**
+ * استعادة لقطة: تُحفظ نسخة «قبل الاستعادة» أولاً، وتبقى جلسات الدخول
+ * الحالية حتى لا تُطرد الإدارة، والسائقون يعودون غير متصلين (normalize).
+ */
+async function restoreBackup(b) {
+  const doc = clone(b.doc);
+  if (!doc || !Array.isArray(doc.rides) || !Array.isArray(doc.users) || !Array.isArray(doc.drivers)) {
+    throw new Error('هذه النسخة تالفة أو ليست نسخة وصلني صالحة');
+  }
+  const pre = createBackup('pre-restore', `قبل استعادة النسخة ${b.id}`);
+  const preservedBackups = db.backups;
+  const currentSessions = db.sessions;
+  for (const map of [offerTimers, orderOfferTimers, merchantApprovalTimers, deadlineTimers, scheduledTimers]) {
+    for (const t of map.values()) clearTimeout(t);
+    map.clear();
+  }
+  db = normalizeDb(doc);
+  db.backups = preservedBackups;
+  pruneBackups();
+  db.sessions = currentSessions;
+  await persistNow();
+  recoverState();
+  try { io.emit('server:restored', { at: Date.now() }); } catch { /* لا عملاء */ }
+  broadcastAdmin(); broadcastNearby();
+  return pre;
+}
+
+/* نبضة تشغيل دورية: نسخ تلقائي + فحص صحة + تنبيهات مستندات */
+let opsTickRunning = false;
+async function opsTick() {
+  if (opsTickRunning || !dbReady) return;
+  opsTickRunning = true;
+  try {
+    await maybeAutoBackup();
+    const h = db.opsSettings.health;
+    const intervalMs = Math.max(0.05, h.intervalMin) * 60000;
+    if (!h.lastCheckAt || Date.now() - h.lastCheckAt >= intervalMs) await runHealthCheck();
+    else checkDocumentExpiryAlerts();
+  } catch (e) {
+    console.error('ops tick failed', e.message);
+  } finally {
+    opsTickRunning = false;
+  }
+}
+
+function publicSettingsView() {
+  const s = db.settings;
+  const whatsapp = String(s.supportWhatsapp || '').replace(/\D/g, '');
+  return {
+    supportWhatsapp: s.supportWhatsapp || '',
+    whatsappUrl: whatsapp ? `https://wa.me/${whatsapp.startsWith('0') ? '964' + whatsapp.slice(1) : whatsapp}` : '',
+    supportEmail: s.supportEmail || '',
+    privacyEmail: s.privacyEmail || '',
+  };
+}
+
 /* ساعات عمل المصدر بتوقيت العراق دائماً، لا توقيت جهاز الزبون/الخادم. */
 function baghdadMinutes(now = new Date()) {
   try {
@@ -1158,7 +1817,11 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
   storage: storage.mode, persistent: storage.persistent, dbReady,
+  dbOk: db.opsSettings ? db.opsSettings.health.dbOk : null,
+  openIncidents: (db.incidents || []).filter((x) => x.status === 'open').length,
 }));
+/* إعدادات عامة للواجهات: واتساب وبريد الدعم/الخصوصية */
+app.get('/api/public-settings', (_req, res) => res.json({ ok: true, settings: publicSettingsView() }));
 
 const CITIES = [
   { name: 'بغداد', lat: 33.3152, lng: 44.3661 }, { name: 'البصرة', lat: 30.5085, lng: 47.7804 },
@@ -1184,6 +1847,8 @@ app.get('/api/config', (_req, res) => res.json({
     .map((c) => ({ code: c.code, percent: c.percent, desc: c.desc || '', active: true })),
   payments: { superqi: { enabled: superQiEnabled() } },
   otp: otpPublicStatus(),
+  settings: publicSettingsView(),
+  marketing: { firstOrder: firstOrderPublicView() },
 }));
 
 function findCoupon(code) {
@@ -1598,6 +2263,8 @@ app.post('/api/auth/register', async (req, res) => {
       documents: {
         licenseNumber: String(b.licenseNumber || '').slice(0, 30),
         registrationNumber: String(b.registrationNumber || '').slice(0, 30),
+        licenseExpiry: parseDateField(b.licenseExpiry) || null,
+        registrationExpiry: parseDateField(b.registrationExpiry) || null,
         status: 'pending',
       },
       createdAt: Date.now(),
@@ -1716,7 +2383,7 @@ app.post('/api/auth/logout', async (req, res) => {
 app.get('/api/push/key', (_req, res) => {
   res.json({ ok: true, publicKey: vapidKeys().publicKey });
 });
-app.post('/api/push/subscribe', requireAuth(['passenger', 'driver', 'merchant']), async (req, res) => {
+app.post('/api/push/subscribe', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
   const sub = req.body && req.body.subscription;
   if (!sub || typeof sub.endpoint !== 'string' || !sub.endpoint.startsWith('https://')
     || !sub.keys || typeof sub.keys.p256dh !== 'string' || typeof sub.keys.auth !== 'string'
@@ -1734,7 +2401,7 @@ app.post('/api/push/subscribe', requireAuth(['passenger', 'driver', 'merchant'])
   await persistNow();
   res.json({ ok: true });
 });
-app.post('/api/push/unsubscribe', requireAuth(['passenger', 'driver', 'merchant']), async (req, res) => {
+app.post('/api/push/unsubscribe', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
   const endpoint = req.body && req.body.endpoint;
   db.pushSubscriptions = (db.pushSubscriptions || [])
     .filter((x) => !(x.endpoint === endpoint && x.userId === req.session.id));
@@ -1823,6 +2490,16 @@ app.get('/api/driver/earnings', requireAuth(['driver']), (req, res) => {
   const e = driverEarnings(req.account.id);
   res.json({ earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders, ridesToday: e.ridesToday, ordersToday: e.ordersToday, jobsToday: e.jobsToday }, daily: e.daily, wallet: req.account.wallet || 0 });
 });
+app.get('/api/driver/report', requireAuth(['driver']), (req, res) => {
+  const range = reportRange(req.query.period, req.query.from, req.query.to);
+  const settlements = db.settlements
+    .filter((x) => x.targetType === 'driver' && x.targetId === req.account.id)
+    .sort((a, b) => b.paidAt - a.paidAt).slice(0, 50);
+  res.json({
+    ok: true, period: range.period, from: range.from, to: range.to,
+    statement: driverStatement(req.account.id, range), settlements,
+  });
+});
 app.post('/api/driver/documents', requireAuth(['driver']), (req, res) => {
   const b = req.body || {};
   const licenseNumber = String(b.licenseNumber || '').trim().slice(0, 30);
@@ -1830,10 +2507,19 @@ app.post('/api/driver/documents', requireAuth(['driver']), (req, res) => {
   if (!licenseNumber || !registrationNumber) {
     return res.status(400).json({ error: 'أدخل رقم إجازة السوق ورقم سنوية السيارة' });
   }
+  const licenseExpiry = b.licenseExpiry !== undefined ? parseDateField(b.licenseExpiry) : d0Expiry(req.account, 'licenseExpiry');
+  const registrationExpiry = b.registrationExpiry !== undefined ? parseDateField(b.registrationExpiry) : d0Expiry(req.account, 'registrationExpiry');
+  if (licenseExpiry === undefined || registrationExpiry === undefined) {
+    return res.status(400).json({ error: 'تاريخ انتهاء الإجازة/السنوية يجب أن يكون تاريخاً صحيحاً بصيغة YYYY-MM-DD' });
+  }
   const d = req.account;
-  const changed = d.documents.licenseNumber !== licenseNumber || d.documents.registrationNumber !== registrationNumber;
+  const changed = d.documents.licenseNumber !== licenseNumber || d.documents.registrationNumber !== registrationNumber
+    || (d.documents.licenseExpiry || null) !== licenseExpiry
+    || (d.documents.registrationExpiry || null) !== registrationExpiry;
   d.documents.licenseNumber = licenseNumber;
   d.documents.registrationNumber = registrationNumber;
+  d.documents.licenseExpiry = licenseExpiry;
+  d.documents.registrationExpiry = registrationExpiry;
   if (changed) {
     // أي تعديل يعيد الوثائق للمراجعة؛ الاعتماد قرار الإدارة وحدها
     d.documents.status = 'pending';
@@ -2048,6 +2734,9 @@ app.post('/api/payments/:id/cancel', requireAuth(['passenger']), async (req, res
 app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   const b = req.body || {};
   const passenger = req.account; // requireAuth يرفض المحظور أصلاً
+  if (fraudSuspended(passenger)) {
+    return res.status(403).json({ error: fraudSuspendMsg(passenger), fraudSuspendedUntil: passenger.fraudSuspendedUntil });
+  }
   if (!['restaurant', 'market'].includes(b.type)) {
     return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت' });
   }
@@ -2121,7 +2810,11 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   // ويتحمّله التاجر من أسعار أصنافه فيصل الدلفري أجره كاملاً بعد العمولة
   const priceIncludesDelivery = Boolean(source.priceIncludesDelivery);
   const deliveryFee = priceIncludesDelivery ? 0 : deliveryFeeBase;
-  const total = subtotal + deliveryFee;
+  let total = subtotal + deliveryFee;
+  // كوبون أول طلب: يُطبق تلقائياً عند تفعيله فقط، وتتحمّله المنصة
+  const firstDiscount = passengerFirstOrderEligible(passenger.id)
+    ? firstOrderDiscountFor(total) : 0;
+  if (firstDiscount > 0) total -= firstDiscount;
   if (payment === 'wallet' && walletAvailable(passenger) < total) {
     return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي لقيمة هذا الطلب بعد حجز طلباتك/مشاويرك الجارية، اختر الدفع النقدي أو تواصل مع الإدارة' });
   }
@@ -2139,6 +2832,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     sourceLng: source.lng != null ? source.lng : null,
     passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
     items, subtotal, deliveryFee, deliveryFeeBase, priceIncludesDelivery, total, payment,
+    discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
     deliveryAddress, deliveryLat, deliveryLng,
     note: String(b.note || '').slice(0, 300),
     status: payment === 'superqi' ? 'awaiting_payment' : 'pending_merchant', driverId: null, driverName: null,
@@ -2188,7 +2882,9 @@ app.post('/api/orders/:id/cancel', requireAuth(['passenger']), (req, res) => {
   if (!['pending_merchant', 'accepted', 'new', 'awaiting_payment'].includes(o.status)) {
     return res.status(400).json({ error: 'لا يمكن إلغاء الطلب بعد بدء تحضيره، تواصل مع الدعم' });
   }
+  o.cancelledBy = 'passenger';
   cancelOrder(o, 'ألغاه الزبون');
+  recordCancellation('passenger', req.account, 'order', o.id);
   res.json({ ok: true, order: publicOrder(o, { role: 'passenger', id: req.account.id }) });
 });
 
@@ -2213,6 +2909,16 @@ app.get('/api/merchant/orders', requireAuth(['merchant']), (req, res) => {
   const orders = db.orders.filter((o) => refs.has(o.type + ':' + o.sourceId))
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map((o) => publicOrder(o, { role: 'merchant', id: req.account.id }));
   res.json({ ok: true, orders, sales: merchantSales(req.account.id) });
+});
+app.get('/api/merchant/report', requireAuth(['merchant']), (req, res) => {
+  const range = reportRange(req.query.period, req.query.from, req.query.to);
+  const settlements = db.settlements
+    .filter((x) => x.targetType === 'merchant' && x.targetId === req.account.id)
+    .sort((a, b) => b.paidAt - a.paidAt).slice(0, 50);
+  res.json({
+    ok: true, period: range.period, from: range.from, to: range.to,
+    statement: merchantStatement(req.account.id, range), settlements,
+  });
 });
 function merchantOrder(req, res) {
   const o = db.orders.find((x) => x.id === req.params.id);
@@ -2443,6 +3149,19 @@ function overview() {
     payments: [...db.payments].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(paymentView),
     paymentSettings: { superqi: superQiSettingsView() },
     smsSettings: smsSettingsView(),
+    settings: { ...db.settings },
+    opsSettings: db.opsSettings,
+    health: healthView(),
+    incidents: [...db.incidents].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
+    backups: [...db.backups].sort((a, b) => b.createdAt - a.createdAt).map(backupMeta),
+    fraudEvents: [...db.fraudEvents].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+    settlements: [...db.settlements].sort((a, b) => b.paidAt - a.paidAt).slice(0, 100),
+    marketingRewards: [...db.marketingRewards].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+    docAlerts: [...db.docAlerts].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
+    reports: {
+      day: buildReport(reportRange('day')).totals,
+      week: buildReport(reportRange('week')).totals,
+    },
   };
 }
 app.get('/api/admin/overview', (req, res) => res.json({
@@ -2631,6 +3350,14 @@ function parseDriverBody(b, existing) {
     ['licenseNumber', 30], ['registrationNumber', 30]]) {
     if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
   }
+  for (const [field, label] of [['licenseExpiry', 'تاريخ انتهاء إجازة السوق'],
+    ['registrationExpiry', 'تاريخ انتهاء سنوية المركبة']]) {
+    if (b[field] !== undefined) {
+      const parsed = parseDateField(b[field]);
+      if (parsed === undefined) return { error: `${label} يجب أن يكون تاريخاً صحيحاً بصيغة YYYY-MM-DD` };
+      out[field] = parsed;
+    }
+  }
   return { fields: out };
 }
 app.post('/api/admin/drivers', (req, res) => {
@@ -2650,6 +3377,7 @@ app.post('/api/admin/drivers', (req, res) => {
     // سائق أنشأته الإدارة: وثائقه معتمدة فوراً ويستطيع الدخول والاتصال مباشرة
     documents: {
       licenseNumber: f.licenseNumber || '', registrationNumber: f.registrationNumber || '',
+      licenseExpiry: f.licenseExpiry || null, registrationExpiry: f.registrationExpiry || null,
       status: 'approved',
     },
     createdAt: Date.now(),
@@ -2671,6 +3399,8 @@ app.put('/api/admin/drivers/:id', (req, res) => {
   else if (!CATEGORIES.includes(d.category)) d.category = 'economy';
   if (f.licenseNumber !== undefined) d.documents.licenseNumber = f.licenseNumber;
   if (f.registrationNumber !== undefined) d.documents.registrationNumber = f.registrationNumber;
+  if (f.licenseExpiry !== undefined) d.documents.licenseExpiry = f.licenseExpiry;
+  if (f.registrationExpiry !== undefined) d.documents.registrationExpiry = f.registrationExpiry;
   if (f.password) {
     const { salt, passHash } = hashPassword(f.password);
     d.salt = salt; d.passHash = passHash;
@@ -3080,6 +3810,348 @@ app.post('/api/admin/wallet-adjust', (req, res) => {
   emitTo(role, account.id, 'wallet:update', { wallet: next, transaction: tx });
   res.json({ ok: true, wallet: next, transaction: tx });
 });
+/* ---------- إدارة التشغيل: إعدادات، نسخ، احتيال، صحة، تقارير، تسويات ---------- */
+function numSetting(v, min, max, label, integer) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) {
+    return { error: `${label} يجب أن يكون بين ${min} و${max}` };
+  }
+  return { value: integer ? Math.round(n) : n };
+}
+app.get('/api/admin/settings', (_req, res) => res.json({
+  ok: true, settings: { ...db.settings }, publicSettings: publicSettingsView(),
+}));
+app.post('/api/admin/settings', async (req, res) => {
+  const b = req.body || {};
+  const next = { ...db.settings };
+  if (b.supportWhatsapp !== undefined) {
+    const phone = cleanPhone(b.supportWhatsapp);
+    if (phone && !PHONE_RE.test(phone)) {
+      return res.status(400).json({ error: 'رقم واتساب الدعم يجب أن يكون رقماً عراقياً صحيحاً يبدأ بـ 07 ويتكون من 11 رقماً' });
+    }
+    next.supportWhatsapp = phone;
+  }
+  for (const [field, label] of [['supportEmail', 'بريد الدعم'], ['privacyEmail', 'بريد الخصوصية']]) {
+    if (b[field] !== undefined) {
+      const email = String(b[field] || '').trim().slice(0, 160);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: `${label} غير صالح` });
+      }
+      next[field] = email;
+    }
+  }
+  db.settings = next;
+  try { await persistNow(); } catch (e) {
+    return res.status(503).json({ error: 'تعذّر حفظ الإعدادات الآن: ' + e.message });
+  }
+  broadcastAdmin();
+  res.json({ ok: true, settings: { ...db.settings }, publicSettings: publicSettingsView() });
+});
+app.get('/api/admin/ops-settings', (_req, res) => res.json({ ok: true, opsSettings: db.opsSettings }));
+app.post('/api/admin/ops-settings', async (req, res) => {
+  const b = req.body || {};
+  const next = mergeOpsSettings(db.opsSettings);
+  const applyNum = (section, field, min, max, label, integer) => {
+    if (!b[section] || b[section][field] === undefined) return null;
+    const r = numSetting(b[section][field], min, max, label, integer);
+    if (r.error) return r.error;
+    next[section][field] = r.value;
+    return null;
+  };
+  let err = null;
+  if (b.backup) {
+    if (b.backup.enabled !== undefined) next.backup.enabled = Boolean(b.backup.enabled);
+    err = err || applyNum('backup', 'intervalHours', 0.001, 720, 'فترة النسخ التلقائي (ساعة)');
+    err = err || applyNum('backup', 'keep', 1, 50, 'عدد النسخ المحفوظة', true);
+  }
+  if (b.fraud) {
+    err = err || applyNum('fraud', 'passengerCancelMax', 0, 100, 'حد إلغاء الزبون (0 = تعطيل)', true);
+    err = err || applyNum('fraud', 'driverCancelMax', 0, 100, 'حد إلغاء السائق (0 = تعطيل)', true);
+    err = err || applyNum('fraud', 'windowHours', 0.01, 720, 'فترة عدّ الإلغاءات (ساعة)');
+    err = err || applyNum('fraud', 'suspendHours', 0.01, 720, 'مدة الإيقاف المؤقت (ساعة)');
+    err = err || applyNum('fraud', 'farCompleteKm', 0, 50, 'حد الإكمال البعيد (كم، 0 = تعطيل)');
+  }
+  if (b.health) {
+    err = err || applyNum('health', 'intervalMin', 0.05, 1440, 'فترة فحص الصحة (دقيقة)');
+    err = err || applyNum('health', 'searchingThreshold', 0, 1000, 'حد المشاوير الباحثة (0 = تعطيل)', true);
+    err = err || applyNum('health', 'readyThreshold', 0, 1000, 'حد الطلبات الجاهزة (0 = تعطيل)', true);
+  }
+  if (err) return res.status(400).json({ error: err });
+  const m = b.marketing || {};
+  if (m.firstOrder) {
+    const fo = { ...next.marketing.firstOrder };
+    const src = m.firstOrder;
+    if (src.enabled !== undefined) fo.enabled = Boolean(src.enabled);
+    if (src.type !== undefined) {
+      if (!['percent', 'amount'].includes(src.type)) {
+        return res.status(400).json({ error: 'نوع خصم أول طلب يجب أن يكون نسبة أو مبلغاً' });
+      }
+      fo.type = src.type;
+    }
+    for (const [field, min, max, label] of [
+      ['percent', 0, 90, 'نسبة خصم أول طلب'], ['amount', 0, 10000000, 'مبلغ خصم أول طلب'],
+      ['maxDiscount', 0, 10000000, 'الحد الأقصى لخصم أول طلب (0 = بلا حد)'],
+    ]) {
+      if (src[field] !== undefined) {
+        const r = numSetting(src[field], min, max, label, true);
+        if (r.error) return res.status(400).json({ error: r.error });
+        fo[field] = r.value;
+      }
+    }
+    for (const field of ['validFrom', 'validUntil']) {
+      if (src[field] !== undefined) {
+        if (src[field] === null || src[field] === '') fo[field] = null;
+        else {
+          const ts = typeof src[field] === 'number' ? src[field] : new Date(src[field]).getTime();
+          if (!Number.isFinite(ts)) return res.status(400).json({ error: 'تاريخ صلاحية كوبون أول طلب غير صالح' });
+          fo[field] = ts;
+        }
+      }
+    }
+    if (fo.validFrom && fo.validUntil && fo.validUntil <= fo.validFrom) {
+      return res.status(400).json({ error: 'نهاية صلاحية كوبون أول طلب يجب أن تكون بعد بدايتها' });
+    }
+    if (fo.enabled && !(fo.type === 'amount' ? fo.amount > 0 : fo.percent > 0)) {
+      return res.status(400).json({ error: 'لا يمكن تفعيل كوبون أول طلب قبل ضبط نسبة أو مبلغ خصم موجب' });
+    }
+    next.marketing.firstOrder = fo;
+  }
+  if (m.driverBonus) {
+    const bonus = { ...next.marketing.driverBonus };
+    const src = m.driverBonus;
+    if (src.enabled !== undefined) bonus.enabled = Boolean(src.enabled);
+    for (const [field, min, max, label] of [
+      ['ridesRequired', 1, 10000, 'عدد المشاوير لمكافأة السائقين الأوائل'],
+      ['amount', 0, 10000000, 'مبلغ مكافأة السائقين الأوائل'],
+      ['maxDrivers', 0, 100000, 'أقصى عدد سائقين للمكافأة (0 = بلا حد)'],
+    ]) {
+      if (src[field] !== undefined) {
+        const r = numSetting(src[field], min, max, label, true);
+        if (r.error) return res.status(400).json({ error: r.error });
+        bonus[field] = r.value;
+      }
+    }
+    if (bonus.enabled && !(bonus.amount > 0)) {
+      return res.status(400).json({ error: 'لا يمكن تفعيل مكافأة السائقين الأوائل قبل ضبط مبلغ موجب' });
+    }
+    next.marketing.driverBonus = bonus;
+  }
+  db.opsSettings = next;
+  pruneBackups();
+  try { await persistNow(); } catch (e) {
+    return res.status(503).json({ error: 'تعذّر حفظ إعدادات التشغيل الآن: ' + e.message });
+  }
+  broadcastAdmin();
+  res.json({ ok: true, opsSettings: db.opsSettings });
+});
+
+/* النسخ الاحتياطي: قائمة ونسخ فوري وتنزيل واستعادة بتأكيد صريح */
+app.get('/api/admin/backups', (_req, res) => res.json({
+  ok: true,
+  backups: [...db.backups].sort((a, b) => b.createdAt - a.createdAt).map(backupMeta),
+  settings: db.opsSettings.backup, storage: storage.mode,
+}));
+app.post('/api/admin/backups', async (req, res) => {
+  try {
+    const b = createBackup('manual', String((req.body || {}).note || 'نسخ فوري من لوحة التحكم'));
+    await persistNow();
+    broadcastAdmin();
+    res.json({ ok: true, backup: backupMeta(b) });
+  } catch (e) {
+    openIncident('backup_failed', 'فشل النسخ الاحتياطي الفوري: ' + e.message, {});
+    res.status(503).json({ error: 'تعذّر إنشاء النسخة الاحتياطية: ' + e.message });
+  }
+});
+app.get('/api/admin/backups/:id/download', (req, res) => {
+  const b = db.backups.find((x) => x.id === req.params.id);
+  if (!b) return res.status(404).json({ error: 'النسخة الاحتياطية غير موجودة' });
+  const stamp = new Date(b.createdAt).toISOString().replace(/[:.]/g, '-');
+  res.type('application/json; charset=utf-8')
+    .set('Content-Disposition', `attachment; filename="wassalni-backup-${stamp}.json"`)
+    .send(JSON.stringify({ ...backupMeta(b), doc: b.doc }, null, 1));
+});
+app.post('/api/admin/backups/:id/restore', async (req, res) => {
+  const b = db.backups.find((x) => x.id === req.params.id);
+  if (!b) return res.status(404).json({ error: 'النسخة الاحتياطية غير موجودة' });
+  if ((req.body || {}).confirm !== 'RESTORE') {
+    return res.status(400).json({
+      error: 'الاستعادة تستبدل كل البيانات الحالية — أرسل تأكيداً صريحاً confirm: "RESTORE" للتنفيذ',
+    });
+  }
+  try {
+    const pre = await restoreBackup(b);
+    db.adminActions.push({
+      id: id('act'), action: 'backup_restore', targetType: 'system', targetId: b.id,
+      targetName: 'استعادة نسخة احتياطية',
+      reason: `استُعيدت نسخة ${new Date(b.createdAt).toISOString()} وحُفظت نسخة قبل الاستعادة ${pre.id}`,
+      admin: ADMIN_USER, createdAt: Date.now(),
+    });
+    saveDb(); broadcastAdmin();
+    res.json({ ok: true, restored: backupMeta(b), preRestoreBackup: backupMeta(pre) });
+  } catch (e) {
+    res.status(503).json({ error: 'تعذّرت الاستعادة: ' + e.message });
+  }
+});
+app.delete('/api/admin/backups/:id', async (req, res) => {
+  const before = db.backups.length;
+  db.backups = db.backups.filter((x) => x.id !== req.params.id);
+  if (db.backups.length === before) return res.status(404).json({ error: 'النسخة الاحتياطية غير موجودة' });
+  try { await persistNow(); } catch (e) {
+    return res.status(503).json({ error: 'تعذّر حذف النسخة الآن: ' + e.message });
+  }
+  broadcastAdmin();
+  res.json({ ok: true });
+});
+
+/* سجل الاحتيال ورفع الإيقاف المؤقت يدوياً */
+app.get('/api/admin/fraud-events', (_req, res) => res.json({
+  ok: true,
+  fraudEvents: [...db.fraudEvents].sort((a, b) => b.createdAt - a.createdAt).slice(0, 200),
+  settings: db.opsSettings.fraud,
+}));
+app.post('/api/admin/fraud/clear-suspension', (req, res) => {
+  const b = req.body || {};
+  const account = b.role === 'driver'
+    ? db.drivers.find((d) => d.id === b.accountId)
+    : db.users.find((u) => u.id === b.accountId);
+  if (!account) return res.status(404).json({ error: 'الحساب غير موجود' });
+  account.fraudSuspendedUntil = null;
+  account.fraudSuspendReason = null;
+  recordFraudEvent({
+    type: 'suspension_cleared', role: b.role === 'driver' ? 'driver' : 'passenger',
+    accountId: account.id, accountName: account.name, action: 'cleared',
+    details: 'رفعت الإدارة الإيقاف المؤقت يدوياً',
+  });
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true });
+});
+
+/* مراقبة الصحة والحوادث */
+app.get('/api/admin/health', (_req, res) => res.json({
+  ok: true, health: healthView(),
+  incidents: [...db.incidents].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+}));
+app.post('/api/admin/health/check', async (_req, res) => {
+  const health = await runHealthCheck();
+  res.json({
+    ok: true, health,
+    incidents: [...db.incidents].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+  });
+});
+app.post('/api/admin/incidents/:id/resolve', (req, res) => {
+  const incident = db.incidents.find((x) => x.id === req.params.id);
+  if (!incident) return res.status(404).json({ error: 'الحادثة غير موجودة' });
+  incident.status = 'resolved';
+  incident.resolvedAt = Date.now();
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, incident });
+});
+app.get('/api/admin/doc-alerts', (_req, res) => res.json({
+  ok: true,
+  docAlerts: [...db.docAlerts].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+  expiring: db.drivers.flatMap((d) => documentWarnings(d)
+    .filter((w) => w.expired || w.daysLeft <= 7)
+    .map((w) => ({ driverId: d.id, driverName: d.name, phone: d.phone, ...w }))),
+}));
+
+/* التقارير والتسويات */
+app.get('/api/admin/reports', (req, res) => {
+  const range = reportRange(req.query.period, req.query.from, req.query.to);
+  res.json({ ok: true, report: buildReport(range) });
+});
+app.get('/api/admin/reports.csv', (req, res) => {
+  const range = reportRange(req.query.period, req.query.from, req.query.to);
+  const report = buildReport(range);
+  const type = req.query.type || 'daily';
+  let rows; let name;
+  if (type === 'drivers') {
+    name = 'wassalni-drivers-report.csv';
+    rows = [['driverId', 'name', 'phone', 'vehicleType', 'rides', 'orders', 'rideGrossIQD',
+      'rideCommissionIQD', 'orderEarningIQD', 'netEarningsIQD', 'cashNetIQD',
+      'creditedToWalletIQD', 'walletBalanceIQD', 'outstandingIQD', 'settlementsPaidTotalIQD']];
+    for (const d of report.drivers) {
+      rows.push([d.driverId, d.name, d.phone, d.vehicleType, d.rides, d.orders, d.rideGross,
+        d.rideCommission, d.orderEarning, d.netEarnings, d.cashNet, d.creditedToWallet,
+        d.walletBalance, d.outstanding, d.settlementsPaidTotal]);
+    }
+  } else if (type === 'merchants') {
+    name = 'wassalni-merchants-report.csv';
+    rows = [['merchantId', 'name', 'phone', 'orders', 'salesIQD', 'cashSalesIQD',
+      'electronicSalesIQD', 'receivableTotalIQD', 'settlementsPaidTotalIQD', 'outstandingIQD']];
+    for (const m of report.merchants) {
+      rows.push([m.merchantId, m.name, m.phone, m.orders, m.sales, m.cashSales,
+        m.electronicSales, m.receivableTotal, m.settlementsPaidTotal, m.outstanding]);
+    }
+  } else {
+    name = 'wassalni-daily-report.csv';
+    rows = [['date', 'rides', 'rideRevenueIQD', 'rideCommissionIQD', 'orders',
+      'orderSalesIQD', 'orderCommissionIQD']];
+    for (const d of report.daily) {
+      rows.push([d.date, d.rides, d.rideRevenue, d.rideCommission, d.orders,
+        d.orderSales, d.orderCommission]);
+    }
+  }
+  res.type('text/csv; charset=utf-8')
+    .set('Content-Disposition', `attachment; filename="${name}"`)
+    .send(toCsv(rows));
+});
+app.get('/api/admin/settlements', (_req, res) => res.json({
+  ok: true,
+  settlements: [...db.settlements].sort((a, b) => b.paidAt - a.paidAt).slice(0, 200),
+}));
+app.post('/api/admin/settlements', async (req, res) => {
+  const b = req.body || {};
+  if (!['driver', 'merchant'].includes(b.targetType)) {
+    return res.status(400).json({ error: 'حدّد نوع التسوية: سائق أو تاجر' });
+  }
+  const amount = Math.round(Number(b.amount));
+  if (!(amount > 0)) return res.status(400).json({ error: 'أدخل مبلغ تسوية موجباً' });
+  const note = String(b.note || '').trim().slice(0, 300);
+  let paidAt = Date.now();
+  if (b.paidAt !== undefined && b.paidAt !== null && b.paidAt !== '') {
+    paidAt = typeof b.paidAt === 'number' ? b.paidAt : new Date(b.paidAt).getTime();
+    if (!Number.isFinite(paidAt) || paidAt > Date.now() + 86400000) {
+      return res.status(400).json({ error: 'تاريخ التسوية غير صالح' });
+    }
+  }
+  let account; let outstanding;
+  if (b.targetType === 'driver') {
+    account = db.drivers.find((d) => d.id === b.targetId);
+    if (!account) return res.status(404).json({ error: 'السائق غير موجود' });
+    outstanding = Math.max(0, account.wallet || 0);
+    if (amount > outstanding) {
+      return res.status(400).json({
+        error: `مبلغ التسوية أكبر من مستحق السائق القابل للصرف من محفظته (${outstanding} د.ع)`,
+      });
+    }
+  } else {
+    account = db.merchants.find((m) => m.id === b.targetId);
+    if (!account) return res.status(404).json({ error: 'التاجر غير موجود' });
+    outstanding = merchantStatement(account.id, reportRange('day')).outstanding;
+    if (amount > outstanding) {
+      return res.status(400).json({
+        error: `مبلغ التسوية أكبر من مستحقات التاجر غير المسددة (${outstanding} د.ع)`,
+      });
+    }
+  }
+  const settlement = {
+    id: id('set'), targetType: b.targetType, targetId: account.id, targetName: account.name,
+    amount, note, paidAt, createdAt: Date.now(), admin: ADMIN_USER,
+  };
+  db.settlements.push(settlement);
+  if (b.targetType === 'driver') {
+    // صرف مستحق السائق يخصم من محفظته ويُسجَّل معاملة ظاهرة له
+    account.wallet = (account.wallet || 0) - amount;
+    const tx = recordTx(account.id, -amount, account.wallet, 'settlement_payout',
+      note || 'تسوية مستحقات مدفوعة من الإدارة');
+    emitTo('driver', account.id, 'wallet:update', { wallet: account.wallet, transaction: tx });
+  }
+  try { await persistNow(); } catch (e) {
+    return res.status(503).json({ error: 'تعذّر حفظ التسوية الآن: ' + e.message });
+  }
+  broadcastAdmin();
+  res.json({ ok: true, settlement });
+});
 app.get('/api/admin/export.csv', (_req, res) => {
   const rows = [['id', 'date', 'passenger', 'driver', 'from', 'to', 'category', 'distanceKm', 'totalIQD', 'commissionIQD', 'status', 'payment']];
   for (const r of db.rides) rows.push([r.id, new Date(r.createdAt).toISOString(), r.passengerName || '', r.driverName || '', (r.from && r.from.name) || '', (r.to && r.to.name) || '', r.category, r.distanceKm, r.total, r.commission || 0, r.status, r.payment || '']);
@@ -3139,6 +4211,7 @@ function nearbyDriversFor(passengerId = null) {
     : null;
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
+      && !fraudSuspended(d) && !expiredDocs(d).length
       && d.lat != null && d.lng != null
       && socketsOf('driver', d.id).length > 0
       && d.documents && d.documents.status === 'approved'
@@ -3491,8 +4564,12 @@ function completeRide(r) {
 function setStatus(r, status) {
   r.status = status;
   r.updatedAt = Date.now();
+  if (status === 'completed') r.completedAt = r.updatedAt;
   r.etaMin = rideEta(r); // arrived = 0، in_progress = نحو الوجهة، منتهية = null
-  if (status === 'completed') completeRide(r);
+  if (status === 'completed') {
+    completeRide(r);
+    maybeDriverBonus(db.drivers.find((d) => d.id === r.driverId));
+  }
   saveDb(); pushRide(r); broadcastNearby();
   if (status === 'completed' || status === 'cancelled') { matchSearching(); matchReadyOrders(); }
 }
@@ -3547,7 +4624,9 @@ function dispatchReport(entity, kind) {
   const bump = (k) => { reasons[k] = (reasons[k] || 0) + 1; };
   for (const d of db.drivers) {
     if (d.banned || d.suspended) { bump('محظور/موقوف'); continue; }
+    if (fraudSuspended(d)) { bump('موقوف مؤقتاً (إلغاءات متكررة)'); continue; }
     if (!d.documents || d.documents.status !== 'approved') { bump('مستندات غير معتمدة'); continue; }
+    if (expiredDocs(d).length) { bump('مستندات منتهية'); continue; }
     if (d.status !== 'online') { bump('غير متصل'); continue; }
     if (kind === 'ride' && (d.vehicleType || 'car') !== 'car') { bump('دراجة (دلفري فقط)'); continue; }
     if (kind === 'order' && (d.vehicleType || 'car') !== 'motorbike') { bump('سيارة (المشاوير فقط)'); continue; }
@@ -3570,6 +4649,7 @@ function eligibleDrivers(r) {
   const pickupLimitKm = r.intercity || r.distanceKm > 60 ? 75 : 30;
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
+      && !fraudSuspended(d) && !expiredDocs(d).length
       && (d.vehicleType || 'car') === wantedVehicle
       && (CATEGORY_RANK[d.category] || 1) >= (CATEGORY_RANK[r.category] || 1)
       && d.documents && d.documents.status === 'approved'
@@ -3665,6 +4745,7 @@ function matchSearching() {
 function eligibleOrderDrivers(o) {
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
+      && !fraudSuspended(d) && !expiredDocs(d).length
       && (d.vehicleType || 'car') === 'motorbike' // الدلفري لسائقي الدراجات فقط
       && d.documents && d.documents.status === 'approved'
       && driverReachable(d)
@@ -3753,7 +4834,10 @@ function assignOrderToDriver(o, d) {
   if ((d.vehicleType || 'car') !== 'motorbike') return 'طلبات التوصيل تُسند لسائقي الدراجات (الدلفري) فقط، لا لسيارات التكسي';
   if (d.banned) return 'هذا السائق محظور ولا يمكن إسناد طلب إليه';
   if (d.suspended) return 'هذا السائق موقوف ولا يمكن إسناد طلب إليه';
+  if (fraudSuspended(d)) return 'هذا السائق موقوف مؤقتاً بسبب إلغاءات متكررة';
   if (!d.documents || d.documents.status !== 'approved') return 'وثائق هذا السائق غير معتمدة';
+  const expired = expiredDocs(d);
+  if (expired.length) return docBlockerText(expired[0]);
   clearTimer(orderOfferTimers, o.id);
   o.offeredTo = null;
   o.driverId = d.id; o.driverName = d.name;
@@ -3997,6 +5081,9 @@ io.on('connection', (socket) => {
     if (!d) return reply({ ok: false, error: 'الحساب غير موجود' });
     if (d.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
     if (d.suspended) return reply({ ok: false, error: 'حسابك موقوف من الإدارة، تواصل مع الدعم' });
+    if (fraudSuspended(d)) return reply({ ok: false, error: fraudSuspendMsg(d), status: 403 });
+    const expiredOnline = expiredDocs(d);
+    if (expiredOnline.length) return reply({ ok: false, error: docBlockerText(expiredOnline[0]) });
     if (!d.documents || d.documents.status !== 'approved') {
       return reply({
         ok: false,
@@ -4075,6 +5162,9 @@ io.on('connection', (socket) => {
     const passenger = db.users.find((u) => u.id === s.id);
     if (!passenger) return reply({ ok: false, error: 'الحساب غير موجود' });
     if (passenger.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
+    if (fraudSuspended(passenger)) {
+      return reply({ ok: false, error: fraudSuspendMsg(passenger), status: 403, fraudSuspendedUntil: passenger.fraudSuspendedUntil });
+    }
     if (p.category === 'motorbike' || p.category === 'delivery') {
       return reply({ ok: false, error: 'الدراجات للدلفري فقط ولا توصل أفراداً، اختر فئة تكسي' });
     }
@@ -4101,6 +5191,16 @@ io.on('connection', (socket) => {
       intercity: Boolean(p.intercity), airport: Boolean(p.airport),
       couponPercent: coupon ? coupon.percent : 0,
     });
+    // كوبون أول مشوار: تلقائي عند التفعيل فقط، ولا يجتمع مع رمز كوبون مدخل
+    let firstDiscount = 0;
+    if (!coupon && passengerFirstOrderEligible(passenger.id)) {
+      firstDiscount = firstOrderDiscountFor(fare.total);
+      if (firstDiscount > 0) {
+        fare.total -= firstDiscount;
+        fare.discount = (fare.discount || 0) + firstDiscount;
+        fare.firstOrderDiscount = firstDiscount;
+      }
+    }
     if (p.payment && !['cash', 'wallet', 'superqi'].includes(p.payment)) {
       return reply({ ok: false, error: 'طريقة الدفع هذه غير متاحة حالياً' });
     }
@@ -4118,6 +5218,7 @@ io.on('connection', (socket) => {
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
+      discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin,
       total: fare.total, fare, commission: 0,
       status: payment === 'superqi' ? 'awaiting_payment'
@@ -4193,6 +5294,7 @@ io.on('connection', (socket) => {
     if (!order.includes(p.status) || order.indexOf(p.status) <= order.indexOf(r.status)) {
       return reply({ ok: false, error: 'انتقال حالة غير صالح' });
     }
+    if (p.status === 'completed') checkFarCompletion('ride', r, drv);
     setStatus(r, p.status);
     reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
   });
@@ -4213,12 +5315,19 @@ io.on('connection', (socket) => {
       r.driverId = null; r.driverName = null; r.driver = null;
       reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
       startSearch(r, true);
+      const drvCancel = db.drivers.find((x) => x.id === s.id);
+      if (drvCancel) recordCancellation('driver', drvCancel, 'ride', r.id);
       return;
     }
     clearRideTimers(r.id);
     r.offeredTo = null;
+    r.cancelledBy = isPassenger ? 'passenger' : 'driver';
     r.cancelReason = isPassenger ? 'ألغاها الراكب' : 'ألغاها السائق';
     setStatus(r, 'cancelled');
+    if (isPassenger) {
+      const pax = db.users.find((x) => x.id === s.id);
+      if (pax) recordCancellation('passenger', pax, 'ride', r.id);
+    }
     refundEntityPayment('ride', r, 'أُلغيت الرحلة');
     reply({ ok: true, ride: publicRide(r, { role: s.role, id: s.id }) });
   });
@@ -4307,8 +5416,12 @@ io.on('connection', (socket) => {
     if (typeof d.lat === 'number' && typeof d.lng === 'number') {
       o.driverLastLocation = { lat: d.lat, lng: d.lng, at: Date.now() };
     }
+    if (p.status === 'delivered') checkFarCompletion('order', o, d);
     setOrderStatus(o, p.status);
-    if (p.status === 'delivered') settleDeliveredOrder(o);
+    if (p.status === 'delivered') {
+      settleDeliveredOrder(o);
+      maybeDriverBonus(d);
+    }
     saveDb(); pushOrder(o); broadcastNearby();
     if (p.status === 'delivered') { matchSearching(); matchReadyOrders(); }
     reply({ ok: true, order: publicOrder(o, { role: 'driver', id: d.id }) });
@@ -4427,6 +5540,14 @@ for (const o of db.orders) {
   if (o.status === 'ready' && !o.driverId) offerNextOrder(o);
   if (o.status === 'pending_merchant') armMerchantApproval(o);
 }
+if (!recoverState.intervalsStarted) {
+  recoverState.intervalsStarted = true;
+  const opsTickMs = Number(process.env.OPS_TICK_MS) || 30000;
+  setInterval(() => { opsTick(); }, opsTickMs).unref();
+  // أول نبضة بعد الإقلاع: نسخ تلقائي إن حان، فحص صحة، تنبيهات مستندات
+  db.opsSettings.health.lastCheckAt = null;
+  setTimeout(() => { opsTick(); }, 250).unref();
+}
 function expirePendingPayments() {
   for (const pay of db.payments) {
     if (pay.status === 'pending' && pay.expiresAt && pay.expiresAt <= Date.now()) {
@@ -4438,9 +5559,12 @@ function expirePendingPayments() {
   }
 }
 expirePendingPayments();
-setInterval(expirePendingPayments, 60000).unref();
-// شبكة أمان: رحلة بحث أو طلب جاهز بلا عرض (سائق تحرر أو عاد) يُعرض من جديد دورياً
-setInterval(() => { matchSearching(); matchReadyOrders(); }, 10000).unref();
+if (!recoverState.safetyIntervalsStarted) {
+  recoverState.safetyIntervalsStarted = true;
+  setInterval(expirePendingPayments, 60000).unref();
+  // شبكة أمان: رحلة بحث أو طلب جاهز بلا عرض (سائق تحرر أو عاد) يُعرض من جديد دورياً
+  setInterval(() => { matchSearching(); matchReadyOrders(); }, 10000).unref();
+}
 }
 
 if (require.main === module) {

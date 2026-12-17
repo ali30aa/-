@@ -1310,3 +1310,26 @@ body[data-stage="stageTracking"] #btnCancelRide{min-height:46px;font-size:15px;b
 .support-reply{display:block;margin-top:7px;background:var(--brand-softer);color:var(--brand-dark);
   border-radius:11px;padding:8px 10px;line-height:1.65;white-space:normal}
 #activeRideSlot:not(:empty),#activeOrderSlot:not(:empty){margin-bottom:10px}
+
+/* ---------- دعم واتساب + روابط قانونية + عرض ترحيبي ---------- */
+.btn-whatsapp{background:linear-gradient(135deg,#25d366,#128c4a);color:#fff;
+  box-shadow:0 10px 24px rgba(18,140,74,.32);text-decoration:none}
+.btn-whatsapp .num{letter-spacing:.4px}
+.support-email-line{margin:12px 0 0;line-height:1.8;font-size:14.5px}
+.support-email-line a{color:var(--brand-dark);font-weight:800}
+.legal-link{display:flex;align-items:center;gap:11px;padding:12px 4px;color:var(--ink);
+  text-decoration:none;font-weight:800;border-top:1.5px solid var(--line)}
+.legal-link:first-of-type{border-top:0}
+.legal-link .ic{width:21px;height:21px;color:var(--brand)}
+.legal-link .chev{margin-inline-start:auto;color:var(--faint)}
+.legal-link .chev .ic{width:17px;height:17px;color:var(--faint)}
+.auth-legal-note{line-height:1.9}
+.auth-legal-note a{color:var(--brand-dark);font-weight:800}
+.welcome-offer{display:flex;align-items:center;gap:13px;width:100%;text-align:start;
+  margin-bottom:11px;background:linear-gradient(120deg,#0a7a5c,#043f34);color:#fff;
+  border-radius:19px;padding:15px 17px;box-shadow:0 8px 22px rgba(4,63,52,.30)}
+.welcome-offer .ic{width:28px;height:28px;color:#ffd34d;flex:none}
+.welcome-offer b{display:block;font-size:16.5px}
+.welcome-offer span{font-size:13px;font-weight:600;line-height:1.7}
+.welcome-offer .welcome-badge{margin-inline-start:auto;background:#ffd34d;color:#4a3500;
+  border-radius:10px;padding:5px 12px;font-weight:900;white-space:nowrap}

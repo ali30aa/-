@@ -501,6 +501,7 @@
       <button id="btnMerchantLogout2" class="btn btn-danger" type="button" style="max-width:280px">${icon('logout')} تسجيل الخروج</button>
     </div>`;
     $('btnMerchantLogout2').addEventListener('click', () => logout(true));
+    T.mountSupportContact($('merchantSupport'));
     $('merchantChangePassword').innerHTML = T.changePasswordHtml();
     T.bindChangePassword($('merchantChangePassword'), () => S.token);
   }
