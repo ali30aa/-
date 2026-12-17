@@ -731,7 +731,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v22', swJs.includes('taxi-iraq-v22'));
+    check('كاش Service Worker أصبح v23', swJs.includes('taxi-iraq-v23'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2226,8 +2226,15 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v22'));
+      && swJs21.includes('taxi-iraq-v23'));
 
+    check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
+      commonJs21.includes('function micErrorMessage')
+      && commonJs21.includes("name === 'NotReadableError'")
+      && commonJs21.includes('إعدادات الهاتف')
+      && commonJs21.includes('{ audio: true, video: false }')
+      && commonJs21.includes('echoCancellation: false')
+      && commonJs21.includes('micErrorMessage(e)'));
     const tmp21 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v21-'));
     const port21 = 3900 + Math.floor(Math.random() * 300);
     let srv21 = null; let pushSrv = null;

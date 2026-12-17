@@ -1194,11 +1194,46 @@ window.Taxi = (() => {
       if (notifyPeer) emitSignal(state === 'incoming' ? 'reject' : 'end');
       finish(state === 'active' ? 'انتهت المكالمة' : null);
     }
-    async function getMic() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('جهازك لا يدعم المكالمات داخل التطبيق');
+    /* رسائل مايك عربية واضحة بدل أخطاء المتصفح الخام مثل
+       «Could not start audio source» التي ظهرت على أندرويد */
+    function micErrorMessage(e) {
+      const name = (e && e.name) || '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        return 'إذن المايكروفون غير مفعّل. فعّله من إعدادات الهاتف ← التطبيقات ← وصلني ← الأذونات ← الميكروفون، ثم اضغط الاتصال مجدداً';
       }
-      return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+      if (name === 'NotReadableError' || name === 'AbortError' || name === 'TrackStartError') {
+        return 'تعذّر تشغيل المايكروفون. تأكد أن إذن الميكروفون مفعّل من إعدادات التطبيق، وأغلق أي تطبيق آخر يستخدم المايك، ثم حاول مجدداً';
+      }
+      if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+        return 'لم يُعثر على مايكروفون متاح في هذا الجهاز. جرّب الاتصال الهاتفي بدلاً من ذلك';
+      }
+      return 'تعذّر بدء المكالمة داخل التطبيق. حاول مجدداً أو استخدم الاتصال الهاتفي';
+    }
+    async function getMic() {
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        const err = new Error('المكالمات داخل التطبيق تحتاج اتصالاً آمناً HTTPS');
+        err.name = 'SecurityError';
+        throw err;
+      }
+      /* قيود متدرجة الاحتياط: بعض أجهزة أندرويد وWebView ترفض
+         echoCancellation/noiseSuppression بخطأ NotReadableError
+         («Could not start audio source») فننزل لقيود أبسط ثم audio:true.
+         رفض الإذن الصريح لا يُعاد تجريبه حتى لا تتكرر النوافذ. */
+      const attempts = [
+        { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false },
+        { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false },
+        { audio: true, video: false },
+      ];
+      let lastErr = null;
+      for (const constraints of attempts) {
+        try {
+          return await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (e) {
+          lastErr = e;
+          if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+        }
+      }
+      throw lastErr || new Error('تعذّر تشغيل المايكروفون');
     }
     function makePc() {
       const peer = new RTCPeerConnection({
@@ -1266,9 +1301,7 @@ window.Taxi = (() => {
         render('يرن الآن عند الطرف الآخر…');
         return true;
       } catch (e) {
-        const msg = e && e.name === 'NotAllowedError'
-          ? 'فعّل إذن المايكروفون حتى تتم المكالمة داخل التطبيق'
-          : (e.message || 'تعذّر بدء المكالمة');
+        const msg = micErrorMessage(e);
         finish(null);
         toast(msg, 5200);
         return false;
@@ -1292,9 +1325,7 @@ window.Taxi = (() => {
       } catch (e) {
         emitSignal('reject');
         finish(null);
-        toast(e && e.name === 'NotAllowedError'
-          ? 'فعّل إذن المايكروفون حتى تتم المكالمة داخل التطبيق'
-          : 'تعذّر توصيل المكالمة', 5200);
+        toast(micErrorMessage(e), 6500);
       }
     }
     async function handleSignal(p = {}) {
