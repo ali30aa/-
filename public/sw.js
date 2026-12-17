@@ -1,9 +1,9 @@
 'use strict';
 /* وصلني — عامل خدمة: هيكل التطبيق فقط، بلا لمس /api أو /socket.io */
-const CACHE = 'taxi-iraq-v10';
+const CACHE = 'taxi-iraq-v11';
 const SHELL = [
-  '/', '/driver.html', '/admin.html',
-  '/styles.css', '/common.js', '/app.js', '/driver.js', '/admin.js',
+  '/', '/driver.html', '/admin.html', '/merchant.html',
+  '/styles.css', '/common.js', '/app.js', '/driver.js', '/admin.js', '/merchant.js',
   '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {
@@ -19,7 +19,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/api/') || url.pathname === '/healthz') return;
+  if (url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/healthz') return;
   if (e.request.mode === 'navigate') {
     e.respondWith(fetch(e.request).catch(() => caches.match(e.request).then((r) => r || caches.match('/'))));
     return;

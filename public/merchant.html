@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>وصلني — حساب المطعم / السوبر ماركت</title>
+<meta name="description" content="حساب تاجر وصلني: وافق على طلبات مطعمك أو متجرك، حضّرها، وأدر قائمتك وصورها.">
+<meta name="theme-color" content="#043f34">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="merchant-body">
+
+<section id="merchantLoginView" class="admin-login">
+  <div class="admin-login-card">
+    <div class="auth-hero">
+      <div class="auth-logo"><span data-icon="brand"></span></div>
+      <h2>حساب المطعم / السوبر ماركت</h2>
+      <p class="sub">طلبات زبائنك تصلك هنا أولاً — وافق أو ارفض، ثم حضّر وعلّمها جاهزة لسائق الدلفري</p>
+    </div>
+    <form id="formMerchantLogin" autocomplete="on">
+      <div id="merchantLoginError" class="form-error" role="alert"></div>
+      <div class="field">
+        <label for="merchantPhone">رقم الهاتف</label>
+        <div class="input-wrap"><span data-icon="phone"></span>
+          <input id="merchantPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xxxxxxxxx" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="merchantPassword">كلمة السر</label>
+        <div class="input-wrap"><span data-icon="key"></span>
+          <input id="merchantPassword" class="input" type="password" autocomplete="current-password" placeholder="كلمة السر التي أعطتك إياها الإدارة" required>
+        </div>
+      </div>
+      <button id="btnMerchantLogin" class="btn btn-primary" type="submit">دخول حساب التاجر</button>
+    </form>
+    <p class="small muted" style="text-align:center;margin-top:16px;line-height:1.7">
+      حساب التاجر تنشئه إدارة وصلني وتربطه بمطعمك أو متجرك.<br>
+      <a href="/">تطبيق الزبون</a> • <a href="/driver.html">تطبيق السائق</a>
+    </p>
+  </div>
+</section>
+
+<div id="merchantAppView" class="merchant-shell hidden">
+  <header class="merchant-top">
+    <span class="brand-mark"><span data-icon="brand"></span></span>
+    <span class="merchant-top-main">
+      <b id="merchantName">حساب التاجر</b>
+      <span id="merchantSourcesLine" class="small muted"></span>
+    </span>
+    <span id="merchantLive" class="live-dot"><i></i>متصل</span>
+    <button id="btnMerchantLogout" class="btn btn-ghost btn-sm" type="button"><span data-icon="logout"></span>خروج</button>
+  </header>
+
+  <div id="merchantAlert" class="merchant-alert hidden" role="alert"></div>
+  <div id="merchantStats" class="kpi-grid"></div>
+
+  <nav class="merchant-tabs" role="tablist" aria-label="أقسام حساب التاجر">
+    <button type="button" data-mtab="orders" class="on"><span data-icon="bag"></span>الطلبات<span id="pendingCount" class="nav-count hidden"></span></button>
+    <button type="button" data-mtab="menu"><span data-icon="list"></span>القائمة والصور</button>
+    <button type="button" data-mtab="account"><span data-icon="settings"></span>الحساب</button>
+  </nav>
+
+  <section id="mtabOrders" class="merchant-sec on">
+    <div class="card">
+      <div class="entity-head"><h3>طلبات واردة وحالية</h3>
+        <button id="btnMerchantRefresh" class="btn btn-outline btn-sm" type="button"><span data-icon="refresh"></span>تحديث</button>
+      </div>
+      <p class="small muted" style="line-height:1.7">الطلب الجديد يحتاج موافقتك أولاً. بعد الموافقة ابدأ التحضير، ثم علّمه جاهزاً ليُعرض على سائقي الدلفري (الدراجات).</p>
+      <div id="merchantOrders"></div>
+      <div id="merchantOrdersEmpty"></div>
+    </div>
+    <div class="card">
+      <h3>سجل الطلبات والمبيعات</h3>
+      <div id="merchantHistory"></div>
+      <div id="merchantHistoryEmpty"></div>
+    </div>
+  </section>
+
+  <section id="mtabMenu" class="merchant-sec">
+    <div id="merchantSources"></div>
+  </section>
+
+  <section id="mtabAccount" class="merchant-sec">
+    <div id="merchantAccountInfo"></div>
+    <div id="merchantChangePassword"></div>
+  </section>
+</div>
+
+<div id="merchantItemModal" class="modal-wrap" role="dialog" aria-label="نموذج صنف">
+  <div class="modal modal-wide">
+    <div class="sheet-handle"></div>
+    <h2 id="merchantItemTitle">صنف</h2>
+    <p class="sub" id="merchantItemSub"></p>
+    <form id="merchantItemForm" style="margin-top:16px">
+      <div id="merchantItemError" class="form-error" role="alert"></div>
+      <div id="merchantItemFields" class="form-grid"></div>
+      <div class="entity-actions">
+        <button id="btnMerchantItemCancel" class="btn btn-ghost" type="button">إلغاء</button>
+        <button id="btnMerchantItemSave" class="btn btn-primary" type="submit">حفظ</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common.js"></script>
+<script src="/merchant.js"></script>
+</body>
+</html>

@@ -93,12 +93,12 @@
       <div style="flex:1;min-width:0">
         <span class="vehicle-badge">${icon(bike ? 'bike' : 'car')}${T.vehicleLabel(driver)}</span>
         <div class="bold" style="margin-top:5px">${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</div>
-        <div class="muted small">${esc([driver.plate, driver.city, T.CATEGORIES[driver.category]?.name].filter(Boolean).join(' • '))}</div>
+        <div class="muted small">${esc([driver.plate, driver.city, (driver.category === 'delivery' ? 'دلفري' : T.CATEGORIES[driver.category]?.name)].filter(Boolean).join(' • '))}</div>
       </div>
     </div>`;
     $('homeHintD').textContent = bike
-      ? 'عند الاتصال تصلك مشاوير الدراجة وطلبات توصيل المطاعم والسوبر ماركت القريبة، مع تنبيه صوتي واهتزاز.'
-      : 'عند الاتصال يظهر موقعك للركاب القريبين وتصلك طلبات المشاوير والتوصيل هنا مع تنبيه صوتي واهتزاز.';
+      ? 'أنت سائق دلفري: عند الاتصال تصلك طلبات توصيل المطاعم والسوبر ماركت فقط، مع تنبيه صوتي واهتزاز. الدراجات لا توصل أفراداً.'
+      : 'أنت سائق تكسي: عند الاتصال يظهر موقعك للركاب القريبين وتصلك مشاوير الأفراد فقط هنا، مع تنبيه صوتي واهتزاز.';
     renderDocsBanner();
   }
   function renderDocsBanner() {
@@ -169,7 +169,7 @@
           vehicleType: $('dRegVehicleType').value,
           car: $('dRegCar').value.trim(), color: $('dRegColor').value.trim(),
           city: $('dRegCity').value.trim(), plate: $('dRegPlate').value.trim(),
-          category: $('dRegVehicleType').value === 'motorbike' ? 'motorbike' : $('dRegCategory').value,
+          category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegCategory').value,
         };
       const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
       S.token = data.token;
@@ -370,7 +370,7 @@
     document.querySelector('.offer-card').classList.remove('order-offer');
     $('offerKind').classList.add('hidden');
     $('offerItems').classList.add('hidden');
-    $('offerTitle').textContent = ride.category === 'motorbike' ? 'طلب مشوار دراجة جديد' : 'طلب رحلة جديد';
+    $('offerTitle').textContent = 'طلب مشوار تكسي جديد';
     $('offerFromLabel').textContent = 'نقطة انطلاق الراكب';
     $('offerToLabel').textContent = 'الوجهة';
     $('btnAcceptOffer').textContent = 'قبول الرحلة';
@@ -938,7 +938,7 @@
     });
     $('dRegVehicleType').addEventListener('change', (ev) => {
       const bike = ev.target.value === 'motorbike';
-      $('dRegCategory').value = bike ? 'motorbike' : 'economy';
+      $('dRegCategory').value = bike ? 'delivery' : 'economy';
       $('dRegCategory').disabled = bike;
     });
     $('btnChatCloseD').addEventListener('click', () => $('chatPanelD').classList.remove('on'));

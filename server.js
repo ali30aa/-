@@ -27,7 +27,10 @@ const ADMIN_USER = process.env.ADMIN_USER || 'admin';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'admin123';
 const OFFER_TIMEOUT_MS = Number(process.env.OFFER_TIMEOUT_MS) || 20000; // عرض الرحلة على سائق
 const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS) || 180000; // مهلة البحث عن سائق
-const SESSION_TTL_MS = { passenger: 180 * 86400000, driver: 180 * 86400000, admin: 30 * 86400000 };
+const SESSION_TTL_MS = { passenger: 180 * 86400000, driver: 180 * 86400000, merchant: 180 * 86400000, admin: 30 * 86400000 };
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(path.dirname(DB_PATH), 'uploads');
+const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
+const DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN = Number(process.env.MERCHANT_APPROVAL_TIMEOUT_MIN) || 10;
 const PAYMENT_TTL_MS = Number(process.env.PAYMENT_TTL_MS) || 30 * 60000;
 
 /* ---------- محرك الأسعار (دينار عراقي) ---------- */
@@ -36,7 +39,6 @@ const DEFAULT_PRICING = {
     economy: { base: 1000, perKm: 450, perMin: 50, min: 2000 },
     super: { base: 1250, perKm: 600, perMin: 70, min: 2500 },
     plus: { base: 1500, perKm: 800, perMin: 100, min: 3000 },
-    motorbike: { base: 750, perKm: 300, perMin: 35, min: 1500 },
   },
   delivery: { baseFee: 1500, perKm: 250, minFee: 2000, commission: 0.15 },
   surge: 1,            // معامل الذروة
@@ -98,6 +100,7 @@ function emptyDb() {
   return {
     users: [], drivers: [], rides: [], coupons: [], tickets: [], transactions: [],
     restaurants: [], stores: [], orders: [], adminActions: [], revokedTokens: {},
+    merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
@@ -113,6 +116,7 @@ function mergePricing(saved) {
   for (const [name, val] of Object.entries(p.categories || {})) {
     if (!categories[name] && val && typeof val === 'object') categories[name] = { ...val };
   }
+  delete categories.motorbike; // الدراجات للدلفري فقط، لا سعر مشوار أفراد
   return {
     ...clone(DEFAULT_PRICING), ...p, categories,
     delivery: { ...DEFAULT_PRICING.delivery, ...(p.delivery || {}) },
@@ -171,7 +175,7 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions', 'payments']) {
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
@@ -185,6 +189,18 @@ function normalizeDb(db) {
   }
   if (!db.paymentSettings || typeof db.paymentSettings !== 'object') db.paymentSettings = {};
   db.paymentSettings.superqi = { ...defaultSuperQiSettings(), ...(db.paymentSettings.superqi || {}) };
+  if (!db.merchantSettings || typeof db.merchantSettings !== 'object') db.merchantSettings = {};
+  if (!(Number(db.merchantSettings.approvalTimeoutMin) > 0)) {
+    db.merchantSettings.approvalTimeoutMin = DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN;
+  }
+  for (const m of db.merchants) {
+    m.banned = Boolean(m.banned);
+    if (m.banReason === undefined) m.banReason = null;
+    if (m.bannedAt === undefined) m.bannedAt = null;
+    if (m.bannedBy === undefined) m.bannedBy = null;
+    if (m.active === undefined) m.active = true;
+    m.sourceRefs = Array.isArray(m.sourceRefs) ? m.sourceRefs.filter((r) => r && r.id) : [];
+  }
   if (!db.revokedTokens || typeof db.revokedTokens !== 'object') db.revokedTokens = {};
   db.pricing = mergePricing(db.pricing);
   for (const u of db.users) {
@@ -222,6 +238,14 @@ function normalizeDb(db) {
     o.messages = Array.isArray(o.messages) ? o.messages : [];
     o.triedDrivers = Array.isArray(o.triedDrivers) ? o.triedDrivers : [];
     o.items = Array.isArray(o.items) ? o.items : [];
+    if (o.status === 'new') o.status = 'pending_merchant'; // طلبات قبل حسابات التجار تنتظر الموافقة
+    if (o.merchantStatus === undefined) {
+      o.merchantStatus = o.status === 'pending_merchant' ? 'pending'
+        : ['preparing', 'ready', 'assigned', 'picked_up', 'on_the_way', 'delivered'].includes(o.status) ? 'accepted' : null;
+    }
+    if (o.merchantDecisionAt === undefined) o.merchantDecisionAt = null;
+    if (o.merchantRejectReason === undefined) o.merchantRejectReason = null;
+    if (o.approvalDeadline === undefined) o.approvalDeadline = null;
   }
   return db;
 }
@@ -325,6 +349,7 @@ function accountOf(session) {
   if (!session) return null;
   if (session.kind === 'passenger') return db.users.find((u) => u.id === session.id) || null;
   if (session.kind === 'driver') return db.drivers.find((d) => d.id === session.id) || null;
+  if (session.kind === 'merchant') return db.merchants.find((m) => m.id === session.id) || null;
   return null;
 }
 const BAN_MSG = 'حسابك محظور من الإدارة. تواصل مع الدعم للمراجعة';
@@ -349,6 +374,9 @@ function requireAuth(roles) {
     req.account = accountOf(session);
     if (session.kind !== 'admin' && !req.account) return res.status(401).json({ error: 'سجّل الدخول أولاً' });
     if (req.account && req.account.banned) return res.status(403).json({ error: BAN_MSG });
+    if (session.kind === 'merchant' && req.account && req.account.active === false) {
+      return res.status(403).json({ error: 'حساب التاجر موقوف من الإدارة، تواصل مع الدعم' });
+    }
     next();
   };
 }
@@ -400,6 +428,46 @@ function driverView(d) {
     lat: d.lat != null ? d.lat : null, lng: d.lng != null ? d.lng : null,
     documents: d.documents, earningsToday: e.today, earningsWeek: e.week, createdAt: d.createdAt,
   };
+}
+function merchantSourceRefs(m) {
+  return (m.sourceRefs || []).map((r) => {
+    const src = r.type === 'restaurant'
+      ? db.restaurants.find((x) => x.id === r.id)
+      : db.stores.find((x) => x.id === r.id);
+    return { type: r.type, id: r.id, name: src ? src.name : 'مصدر محذوف',
+      isOpen: src ? src.isOpen !== false : false, active: src ? src.active !== false : false };
+  });
+}
+function merchantSales(merchantId) {
+  const m = db.merchants.find((x) => x.id === merchantId);
+  const refs = new Set((m ? m.sourceRefs : []).map((r) => r.type + ':' + r.id));
+  const mine = db.orders.filter((o) => refs.has(o.type + ':' + o.sourceId));
+  const delivered = mine.filter((o) => o.status === 'delivered');
+  const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
+  const at = (o) => o.deliveredAt || o.updatedAt || o.createdAt;
+  return {
+    ordersTotal: mine.length,
+    ordersDelivered: delivered.length,
+    ordersPending: mine.filter((o) => o.status === 'pending_merchant').length,
+    salesToday: delivered.filter((o) => at(o) >= startToday.getTime()).reduce((s, o) => s + o.subtotal, 0),
+    salesTotal: delivered.reduce((s, o) => s + o.subtotal, 0),
+  };
+}
+function merchantView(m) {
+  return {
+    id: m.id, name: m.name, phone: m.phone, active: m.active !== false,
+    banned: Boolean(m.banned), banReason: m.banReason != null ? m.banReason : null,
+    sources: merchantSourceRefs(m), sourceRefs: m.sourceRefs || [],
+    sales: merchantSales(m.id), createdAt: m.createdAt,
+  };
+}
+function merchantsOfSource(type, sourceId) {
+  return db.merchants.filter((m) => !m.banned && m.active !== false
+    && (m.sourceRefs || []).some((r) => r.type === type && r.id === sourceId));
+}
+function merchantOwnsSource(merchant, type, sourceId) {
+  return Boolean(merchant && (merchant.sourceRefs || [])
+    .some((r) => r.type === type && r.id === sourceId));
 }
 function recordTx(userId, amount, balanceAfter, type, reason, rideId, orderId) {
   const tx = { id: id('tx'), userId, amount, balanceAfter, type, reason, createdAt: Date.now() };
@@ -566,7 +634,8 @@ function activatePaidEntity(pay) {
     const o = db.orders.find((x) => x.id === pay.orderId);
     if (o && o.status === 'awaiting_payment') {
       o.paymentStatus = 'success';
-      o.status = 'new'; o.updatedAt = Date.now();
+      o.status = 'pending_merchant'; o.merchantStatus = 'pending'; o.updatedAt = Date.now();
+      armMerchantApproval(o);
       saveDb(); pushOrder(o);
     }
   }
@@ -684,6 +753,50 @@ function verifySuperQiWebhook(payload, signature) {
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*', methods: ['GET', 'POST'] }, maxHttpBufferSize: 1e6 });
+/* ---------- رفع صور من الاستوديو ----------
+ * الواجهة تصغّر وتضغط الصورة على الجهاز ثم ترسلها Data URL.
+ * الخادم يتحقق من النوع الفعلي (magic bytes) والحجم، ويحفظ ملفاً باسم
+ * فريد تحت UPLOAD_DIR (بجانب قاعدة البيانات) ويعيد مرجع /uploads/…
+ * يُحفظ في imageUrl. قرص Render المجاني مؤقت: الإنتاج يحتاج قرصاً
+ * دائماً (DB_PATH وUPLOAD_DIR عليه) أو تخزيناً خارجياً للصور والقاعدة. */
+const IMAGE_TYPES = [
+  { mime: 'image/jpeg', ext: 'jpg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { mime: 'image/png', ext: 'png', test: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
+  { mime: 'image/webp', ext: 'webp', test: (b) => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' },
+];
+app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['admin', 'merchant']), (req, res) => {
+  const dataUrl = String((req.body || {}).dataUrl || '');
+  const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!m) return res.status(400).json({ error: 'اختر صورة صالحة من الاستوديو (JPG أو PNG أو WebP)' });
+  let buf;
+  try { buf = Buffer.from(m[2].replace(/\s/g, ''), 'base64'); } catch { buf = null; }
+  if (!buf || !buf.length) return res.status(400).json({ error: 'تعذّرت قراءة الصورة، جرّب صورة أخرى' });
+  if (buf.length > MAX_IMAGE_BYTES) {
+    return res.status(413).json({ error: 'الصورة كبيرة جداً، الحد الأقصى ٢٫٥ ميغابايت بعد الضغط' });
+  }
+  const kind = IMAGE_TYPES.find((t) => t.mime === m[1]);
+  if (!kind || !kind.test(buf)) {
+    return res.status(400).json({ error: 'هذا الملف ليس صورة صالحة، اختر صورة من الاستوديو' });
+  }
+  const name = 'img-' + Date.now().toString(36) + '-' + crypto.randomBytes(8).toString('hex') + '.' + kind.ext;
+  try {
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+  } catch (e) {
+    return res.status(500).json({ error: 'تعذّر حفظ الصورة على الخادم: ' + e.message });
+  }
+  res.json({ ok: true, url: '/uploads/' + name, size: buf.length });
+});
+app.get('/uploads/:name', (req, res) => {
+  const name = path.basename(String(req.params.name || ''));
+  const kind = IMAGE_TYPES.find((t) => name.endsWith('.' + t.ext));
+  if (!kind || !/^img-[a-z0-9-]+\.(jpg|png|webp)$/.test(name)) {
+    return res.status(404).json({ error: 'الصورة غير موجودة' });
+  }
+  const file = path.join(UPLOAD_DIR, name);
+  if (!fs.existsSync(file)) return res.status(404).json({ error: 'الصورة غير موجودة' });
+  res.type(kind.mime).set('Cache-Control', 'public, max-age=604800, immutable').sendFile(file);
+});
 app.use(express.json({ limit: '256kb' }));
 
 try {
@@ -737,7 +850,7 @@ app.post('/api/quote', (req, res) => {
 /* ---------- الدخول برقم هاتف + كلمة سر ---------- */
 const PHONE_RE = /^07\d{9}$/;
 const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
-const CATEGORIES = ['economy', 'super', 'plus', 'motorbike'];
+const CATEGORIES = ['economy', 'super', 'plus']; // فئات مشاوير الأفراد (سيارات فقط)
 const VEHICLE_TYPES = ['car', 'motorbike'];
 
 app.post('/api/auth/register', (req, res) => {
@@ -782,7 +895,7 @@ app.post('/api/auth/register', (req, res) => {
       car: String(b.car || '').slice(0, 60), plate: String(b.plate || '').slice(0, 20),
       color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
       vehicleType, createdByAdmin: false,
-      category: CATEGORIES.includes(b.category) ? b.category : (vehicleType === 'motorbike' ? 'motorbike' : 'economy'),
+      category: vehicleType === 'motorbike' ? 'delivery' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
       rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
       banned: false, banReason: null, bannedAt: null, bannedBy: null,
       lat: null, lng: null,
@@ -804,9 +917,9 @@ app.post('/api/auth/register', (req, res) => {
 app.post('/api/auth/login', (req, res) => {
   const b = req.body || {};
   const role = b.role;
-  if (!['passenger', 'driver'].includes(role)) return res.status(400).json({ error: 'حدّد نوع الحساب: راكب أو سائق' });
+  if (!['passenger', 'driver', 'merchant'].includes(role)) return res.status(400).json({ error: 'حدّد نوع الحساب: راكب أو سائق أو تاجر' });
   const phone = cleanPhone(b.phone);
-  const collection = role === 'driver' ? db.drivers : db.users;
+  const collection = role === 'driver' ? db.drivers : role === 'merchant' ? db.merchants : db.users;
   const account = collection.find((a) => a.phone === phone);
   if (account && !account.passHash) {
     return res.status(401).json({ error: 'حسابك من النسخة القديمة وبلا كلمة سر، أنشئ الحساب بنفس الرقم لتعيين كلمة سر' });
@@ -815,13 +928,18 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'رقم الهاتف أو كلمة السر غير صحيحة' });
   }
   if (account.banned) return res.status(403).json({ error: BAN_MSG });
+  if (role === 'merchant' && account.active === false) {
+    return res.status(403).json({ error: 'حساب التاجر موقوف من الإدارة، تواصل مع الدعم' });
+  }
   const t = issueSession(role, account.id);
+  if (role === 'merchant') return res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, merchant: merchantView(account) });
   if (role === 'driver') return res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, driver: driverView(account) });
   res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, user: passengerView(account) });
 });
 
-app.get('/api/me', requireAuth(['passenger', 'driver']), (req, res) => {
+app.get('/api/me', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
   const sessionExpiresAt = req.session.expiresAt;
+  if (req.session.kind === 'merchant') return res.json({ ok: true, role: 'merchant', sessionExpiresAt, merchant: merchantView(req.account) });
   if (req.session.kind === 'driver') return res.json({ ok: true, role: 'driver', sessionExpiresAt, driver: driverView(req.account) });
   res.json({ ok: true, role: 'passenger', sessionExpiresAt, user: passengerView(req.account) });
 });
@@ -830,7 +948,7 @@ app.post('/api/auth/logout', requireAuth(), (req, res) => {
   saveDb();
   res.json({ ok: true });
 });
-app.post('/api/auth/change-password', requireAuth(['passenger', 'driver']), (req, res) => {
+app.post('/api/auth/change-password', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
   const b = req.body || {};
   if (!verifyPassword(b.currentPassword || '', req.account)) {
     return res.status(401).json({ error: 'كلمة السر الحالية غير صحيحة' });
@@ -873,7 +991,7 @@ app.put('/api/me/favorites', requireAuth(['passenger']), (req, res) => {
   saveDb();
   res.json({ ok: true, favorites: clean });
 });
-app.post('/api/support', requireAuth(['passenger', 'driver']), (req, res) => {
+app.post('/api/support', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
   const message = String((req.body || {}).message || '').trim();
   if (!message) return res.status(400).json({ error: 'اكتب رسالتك' });
   const t = {
@@ -884,7 +1002,7 @@ app.post('/api/support', requireAuth(['passenger', 'driver']), (req, res) => {
   db.tickets.unshift(t); saveDb(); broadcastAdmin();
   res.json({ ok: true, ticket: t });
 });
-app.get('/api/me/tickets', requireAuth(['passenger', 'driver']), (req, res) => {
+app.get('/api/me/tickets', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
   const tickets = db.tickets.filter((t) => t.userId === req.account.id)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50);
   res.json({ tickets });
@@ -1180,13 +1298,15 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     items, subtotal, deliveryFee, total, payment,
     deliveryAddress, deliveryLat, deliveryLng,
     note: String(b.note || '').slice(0, 300),
-    status: payment === 'superqi' ? 'awaiting_payment' : 'new', driverId: null, driverName: null,
+    status: payment === 'superqi' ? 'awaiting_payment' : 'pending_merchant', driverId: null, driverName: null,
+    merchantStatus: 'pending', merchantDecisionAt: null, merchantRejectReason: null, approvalDeadline: null,
     paymentId: null, paymentStatus: payment === 'superqi' ? 'pending' : null,
     commission, driverEarning: deliveryFee - commission,
     messages: [], triedDrivers: [], offeredTo: null, stockRestored: false,
     createdAt: Date.now(), updatedAt: Date.now(),
   };
   db.orders.push(o);
+  if (o.status === 'pending_merchant') armMerchantApproval(o);
   saveDb();
   if (payment === 'superqi') {
     try {
@@ -1215,11 +1335,121 @@ app.post('/api/orders/:id/cancel', requireAuth(['passenger']), (req, res) => {
   const o = db.orders.find((x) => x.id === req.params.id);
   if (!o) return res.status(404).json({ error: 'الطلب غير موجود' });
   if (o.passengerId !== req.account.id) return res.status(403).json({ error: 'هذا ليس طلبك' });
-  if (!['new', 'awaiting_payment'].includes(o.status)) {
+  if (!['pending_merchant', 'accepted', 'new', 'awaiting_payment'].includes(o.status)) {
     return res.status(400).json({ error: 'لا يمكن إلغاء الطلب بعد بدء تحضيره، تواصل مع الدعم' });
   }
   cancelOrder(o, 'ألغاه الزبون');
   res.json({ ok: true, order: publicOrder(o) });
+});
+
+/* ---------- حسابات التجار: المطعم/المتجر يوافق على الطلب أولاً ---------- */
+function merchantSourceEntity(type, sourceId) {
+  return type === 'restaurant'
+    ? db.restaurants.find((x) => x.id === sourceId)
+    : db.stores.find((x) => x.id === sourceId);
+}
+app.get('/api/merchant/me', requireAuth(['merchant']), (req, res) => {
+  const sources = (req.account.sourceRefs || [])
+    .map((r) => merchantSourceEntity(r.type, r.id))
+    .filter(Boolean)
+    .map((src) => ({ ...src, type: db.restaurants.includes(src) ? 'restaurant' : 'market' }));
+  res.json({ ok: true, merchant: merchantView(req.account), sources,
+    approvalTimeoutMin: db.merchantSettings.approvalTimeoutMin });
+});
+app.get('/api/merchant/orders', requireAuth(['merchant']), (req, res) => {
+  const refs = new Set((req.account.sourceRefs || []).map((r) => r.type + ':' + r.id));
+  const orders = db.orders.filter((o) => refs.has(o.type + ':' + o.sourceId))
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(publicOrder);
+  res.json({ ok: true, orders, sales: merchantSales(req.account.id) });
+});
+function merchantOrder(req, res) {
+  const o = db.orders.find((x) => x.id === req.params.id);
+  if (!o || !merchantOwnsSource(req.account, o.type, o.sourceId)) {
+    res.status(404).json({ error: 'الطلب غير موجود في حسابك' });
+    return null;
+  }
+  return o;
+}
+app.post('/api/merchant/orders/:id/accept', requireAuth(['merchant']), (req, res) => {
+  const o = merchantOrder(req, res); if (!o) return;
+  const error = merchantDecideOrder(o, 'accept', '', false);
+  if (error) return res.status(400).json({ error });
+  res.json({ ok: true, order: publicOrder(o) });
+});
+app.post('/api/merchant/orders/:id/reject', requireAuth(['merchant']), (req, res) => {
+  const o = merchantOrder(req, res); if (!o) return;
+  const reason = String((req.body || {}).reason || '').trim();
+  if (!reason) return res.status(400).json({ error: 'اذكر سبب الرفض ليصل الزبون' });
+  const error = merchantDecideOrder(o, 'reject', reason, false);
+  if (error) return res.status(400).json({ error });
+  res.json({ ok: true, order: publicOrder(o) });
+});
+app.post('/api/merchant/orders/:id/status', requireAuth(['merchant']), (req, res) => {
+  const o = merchantOrder(req, res); if (!o) return;
+  const status = (req.body || {}).status;
+  if (status === 'preparing') {
+    if (o.status !== 'accepted') return res.status(400).json({ error: 'وافق على الطلب أولاً ثم ابدأ التحضير' });
+  } else if (status === 'ready') {
+    if (o.status !== 'preparing') return res.status(400).json({ error: 'لا يمكن جعل الطلب جاهزاً إلا بعد التحضير' });
+  } else return res.status(400).json({ error: 'حالة غير صالحة من حساب التاجر' });
+  o.status = status; o.updatedAt = Date.now();
+  saveDb(); pushOrder(o);
+  if (status === 'ready') offerNextOrder(o); // يُعرض على سائقي الدراجات فقط
+  res.json({ ok: true, order: publicOrder(o) });
+});
+app.put('/api/merchant/sources/:type/:id/open', requireAuth(['merchant']), (req, res) => {
+  const type = req.params.type === 'restaurant' ? 'restaurant' : 'market';
+  if (!merchantOwnsSource(req.account, type, req.params.id)) {
+    return res.status(404).json({ error: 'هذا المصدر ليس في حسابك' });
+  }
+  const src = merchantSourceEntity(type, req.params.id);
+  if (!src) return res.status(404).json({ error: 'المصدر غير موجود' });
+  src.isOpen = Boolean((req.body || {}).isOpen);
+  src.updatedAt = Date.now();
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, source: src });
+});
+function merchantItemTarget(req, res) {
+  const type = req.params.type === 'restaurant' ? 'restaurant' : 'market';
+  if (!merchantOwnsSource(req.account, type, req.params.id)) {
+    res.status(404).json({ error: 'هذا المصدر ليس في حسابك' });
+    return null;
+  }
+  const src = merchantSourceEntity(type, req.params.id);
+  if (!src) { res.status(404).json({ error: 'المصدر غير موجود' }); return null; }
+  return { type, src, itemsKey: type === 'restaurant' ? 'menu' : 'products' };
+}
+app.post('/api/merchant/sources/:type/:id/items', requireAuth(['merchant']), (req, res) => {
+  const t = merchantItemTarget(req, res); if (!t) return;
+  const parsed = parseMenuItemBody(req.body || {}, null);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const item = { ...parsed.fields, id: id(t.type === 'restaurant' ? 'item' : 'prod') };
+  if (t.type === 'restaurant') { delete item.stock; delete item.unit; }
+  t.src[t.itemsKey].push(item);
+  t.src.updatedAt = Date.now();
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, item, source: t.src });
+});
+app.put('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['merchant']), (req, res) => {
+  const t = merchantItemTarget(req, res); if (!t) return;
+  const item = t.src[t.itemsKey].find((x) => x.id === req.params.itemId);
+  if (!item) return res.status(404).json({ error: 'الصنف غير موجود' });
+  const parsed = parseMenuItemBody(req.body || {}, item);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  Object.assign(item, parsed.fields, { id: item.id });
+  if (t.type === 'restaurant') { delete item.stock; delete item.unit; }
+  t.src.updatedAt = Date.now();
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, item, source: t.src });
+});
+app.delete('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['merchant']), (req, res) => {
+  const t = merchantItemTarget(req, res); if (!t) return;
+  const before = t.src[t.itemsKey].length;
+  t.src[t.itemsKey] = t.src[t.itemsKey].filter((x) => x.id !== req.params.itemId);
+  if (t.src[t.itemsKey].length === before) return res.status(404).json({ error: 'الصنف غير موجود' });
+  t.src.updatedAt = Date.now();
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, source: t.src });
 });
 
 /* ---------- لوحة التحكم (كلها بمصادقة أدمن) ---------- */
@@ -1279,6 +1509,8 @@ function overview() {
     stores: db.stores,
     orders: [...db.orders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(publicOrder),
     adminActions: [...db.adminActions].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+    merchants: db.merchants.map(merchantView),
+    merchantSettings: { approvalTimeoutMin: db.merchantSettings.approvalTimeoutMin },
     payments: [...db.payments].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(paymentView),
     paymentSettings: { superqi: superQiSettingsView() },
   };
@@ -1391,7 +1623,7 @@ function parseDriverBody(b, existing) {
     out.vehicleType = b.vehicleType;
   }
   if (b.category !== undefined) {
-    if (!CATEGORIES.includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
+    if (!CATEGORIES.includes(b.category) && b.category !== 'delivery') return { error: 'فئة المركبة غير صالحة' };
     out.category = b.category;
   }
   for (const [field, max] of [['car', 60], ['color', 30], ['plate', 20], ['city', 40],
@@ -1410,7 +1642,7 @@ app.post('/api/admin/drivers', (req, res) => {
     id: id('d'), name: f.name, phone: f.phone, salt, passHash,
     car: f.car || '', color: f.color || '', plate: f.plate || '', city: f.city || '',
     vehicleType, createdByAdmin: true,
-    category: f.category || (vehicleType === 'motorbike' ? 'motorbike' : 'economy'),
+    category: vehicleType === 'motorbike' ? 'delivery' : (f.category || 'economy'),
     rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
     banned: false, banReason: null, bannedAt: null, bannedBy: null,
     lat: null, lng: null,
@@ -1434,10 +1666,8 @@ app.put('/api/admin/drivers/:id', (req, res) => {
   for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'color', 'plate', 'city']) {
     if (f[field] !== undefined) d[field] = f[field];
   }
-  if (f.vehicleType && f.category === undefined) {
-    if (f.vehicleType === 'motorbike') d.category = 'motorbike';
-    else if (d.category === 'motorbike') d.category = 'economy';
-  }
+  if (d.vehicleType === 'motorbike') d.category = 'delivery';
+  else if (!CATEGORIES.includes(d.category)) d.category = 'economy';
   if (f.licenseNumber !== undefined) d.documents.licenseNumber = f.licenseNumber;
   if (f.registrationNumber !== undefined) d.documents.registrationNumber = f.registrationNumber;
   if (f.password) {
@@ -1457,7 +1687,7 @@ app.put('/api/admin/drivers/:id', (req, res) => {
 /* ---------- الحظر ---------- */
 app.post('/api/admin/ban', (req, res) => {
   const b = req.body || {};
-  if (!['driver', 'passenger'].includes(b.targetType)) {
+  if (!['driver', 'passenger', 'merchant'].includes(b.targetType)) {
     return res.status(400).json({ error: 'حدّد نوع الحساب: سائق أو زبون' });
   }
   if (typeof b.banned !== 'boolean') return res.status(400).json({ error: 'حدّد الحظر أو رفع الحظر' });
@@ -1465,13 +1695,110 @@ app.post('/api/admin/ban', (req, res) => {
   if (b.banned && !reason) return res.status(400).json({ error: 'سبب الحظر إلزامي' });
   const account = b.targetType === 'driver'
     ? db.drivers.find((d) => d.id === b.targetId)
-    : db.users.find((u) => u.id === b.targetId);
-  if (!account) return res.status(404).json({ error: b.targetType === 'driver' ? 'السائق غير موجود' : 'الزبون غير موجود' });
+    : b.targetType === 'merchant'
+      ? db.merchants.find((m) => m.id === b.targetId)
+      : db.users.find((u) => u.id === b.targetId);
+  if (!account) return res.status(404).json({ error: 'الحساب غير موجود' });
   applyBan(b.targetType, account, b.banned, reason);
-  const view = b.targetType === 'driver' ? driverView(account) : passengerView(account);
+  const view = b.targetType === 'driver' ? driverView(account)
+    : b.targetType === 'merchant' ? merchantView(account) : passengerView(account);
   const out = { ok: true, banned: account.banned, account: view };
-  if (b.targetType === 'driver') out.driver = view; else { out.passenger = view; out.user = view; }
+  if (b.targetType === 'driver') out.driver = view;
+  else if (b.targetType === 'merchant') out.merchant = view;
+  else { out.passenger = view; out.user = view; }
   res.json(out);
+});
+
+/* ---------- حسابات التجار من لوحة التحكم ---------- */
+function parseMerchantBody(b, existing) {
+  const out = {};
+  const isNew = !existing;
+  if (isNew || b.name !== undefined) {
+    out.name = String(b.name || '').trim().slice(0, 60);
+    if (!out.name) return { error: 'أدخل اسم التاجر أو المطعم/المتجر' };
+  }
+  if (isNew || b.phone !== undefined) {
+    out.phone = cleanPhone(b.phone);
+    if (!PHONE_RE.test(out.phone)) return { error: 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً' };
+    const dup = db.merchants.find((m) => m.phone === out.phone && (!existing || m.id !== existing.id));
+    if (dup) return { error: 'يوجد حساب تاجر بهذا الرقم مسبقاً', status: 409 };
+  }
+  if (isNew || (b.password !== undefined && b.password !== '')) {
+    const password = String(b.password || '');
+    if (password.length < 6) return { error: 'كلمة سر التاجر قصيرة، يجب أن تكون 6 أحرف على الأقل' };
+    out.password = password;
+  }
+  if (b.sourceRefs !== undefined) {
+    if (!Array.isArray(b.sourceRefs)) return { error: 'بيانات ربط المطاعم/المتاجر غير صالحة' };
+    const refs = [];
+    for (const r of b.sourceRefs) {
+      const type = r && r.type === 'restaurant' ? 'restaurant' : r && r.type === 'market' ? 'market' : null;
+      const src = type ? merchantSourceEntity(type, r.id) : null;
+      if (!src) return { error: 'أحد المطاعم/المتاجر المراد ربطها غير موجود' };
+      if (!refs.some((x) => x.type === type && x.id === r.id)) refs.push({ type, id: r.id });
+    }
+    out.sourceRefs = refs;
+  } else if (isNew) out.sourceRefs = [];
+  if (b.active !== undefined) out.active = Boolean(b.active);
+  else if (isNew) out.active = true;
+  return { fields: out };
+}
+app.post('/api/admin/merchants', (req, res) => {
+  const parsed = parseMerchantBody(req.body || {}, null);
+  if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
+  const f = parsed.fields;
+  const { salt, passHash } = hashPassword(f.password);
+  const m = {
+    id: id('mer'), name: f.name, phone: f.phone, salt, passHash,
+    active: f.active !== false, sourceRefs: f.sourceRefs,
+    banned: false, banReason: null, bannedAt: null, bannedBy: null,
+    createdAt: Date.now(),
+  };
+  db.merchants.push(m);
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, merchant: merchantView(m) });
+});
+app.put('/api/admin/merchants/:id', (req, res) => {
+  const m = db.merchants.find((x) => x.id === req.params.id);
+  if (!m) return res.status(404).json({ error: 'حساب التاجر غير موجود' });
+  const parsed = parseMerchantBody(req.body || {}, m);
+  if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
+  const f = parsed.fields;
+  for (const field of ['name', 'phone', 'sourceRefs', 'active']) {
+    if (f[field] !== undefined) m[field] = f[field];
+  }
+  if (f.password) {
+    const { salt, passHash } = hashPassword(f.password);
+    m.salt = salt; m.passHash = passHash;
+    for (const [t, sess] of Object.entries(db.sessions)) {
+      if (sess.kind === 'merchant' && sess.id === m.id) delete db.sessions[t];
+    }
+    disconnectAccount('merchant', m.id);
+  }
+  if (m.active === false) disconnectAccount('merchant', m.id);
+  saveDb(); broadcastAdmin();
+  emitTo('merchant', m.id, 'merchant:account', { merchant: merchantView(m) });
+  res.json({ ok: true, merchant: merchantView(m) });
+});
+app.delete('/api/admin/merchants/:id', (req, res) => {
+  const m = db.merchants.find((x) => x.id === req.params.id);
+  if (!m) return res.status(404).json({ error: 'حساب التاجر غير موجود' });
+  db.merchants = db.merchants.filter((x) => x.id !== m.id);
+  for (const [t, sess] of Object.entries(db.sessions)) {
+    if (sess.kind === 'merchant' && sess.id === m.id) delete db.sessions[t];
+  }
+  disconnectAccount('merchant', m.id);
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true });
+});
+app.post('/api/admin/merchant-settings', (req, res) => {
+  const min = Number((req.body || {}).approvalTimeoutMin);
+  if (!(min >= 1 && min <= 120)) {
+    return res.status(400).json({ error: 'مهلة موافقة التاجر يجب أن تكون بين دقيقة و120 دقيقة' });
+  }
+  db.merchantSettings.approvalTimeoutMin = Math.round(min);
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, merchantSettings: db.merchantSettings });
 });
 
 /* ---------- المطاعم والسوبر ماركت (الإدارة تنشئ، لا بيانات بذرة) ---------- */
@@ -1622,7 +1949,7 @@ app.post('/api/admin/orders/:id/status', (req, res) => {
   const o = db.orders.find((x) => x.id === req.params.id);
   if (!o) return res.status(404).json({ error: 'الطلب غير موجود' });
   const status = (req.body || {}).status;
-  if (!['preparing', 'ready', 'cancelled'].includes(status)) {
+  if (!['accepted', 'preparing', 'ready', 'cancelled'].includes(status)) {
     return res.status(400).json({ error: 'حالة الطلب المطلوبة غير صالحة من لوحة التحكم' });
   }
   const error = adminSetOrderStatus(o, status);
@@ -1720,10 +2047,11 @@ app.get('/api/admin/export.csv', (_req, res) => {
 const sockets = new Map(); // socketId -> {role, id, name}
 const offerTimers = new Map(); // rideId -> timer عرض على سائق
 const orderOfferTimers = new Map(); // orderId -> timer عرض طلب توصيل على سائق
+const merchantApprovalTimers = new Map(); // orderId -> timer مهلة موافقة التاجر
 const deadlineTimers = new Map(); // rideId -> timer مهلة البحث
 const scheduledTimers = new Map(); // rideId -> timer رحلة مجدولة
 const ACTIVE_STATUSES = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
-const ACTIVE_ORDER_STATUSES = ['awaiting_payment', 'new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
+const ACTIVE_ORDER_STATUSES = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
 const DRIVER_BUSY_ORDER_STATUSES = ['assigned', 'picked_up', 'on_the_way'];
 
 function socketsOf(role, accountId) {
@@ -1757,7 +2085,8 @@ function broadcastAdminThrottled() {
 }
 function nearbyDrivers() {
   return db.drivers
-    .filter((d) => d.status === 'online' && !d.suspended && !d.banned && d.lat != null && d.lng != null)
+    .filter((d) => d.status === 'online' && !d.suspended && !d.banned && d.lat != null && d.lng != null
+      && (d.vehicleType || 'car') === 'car') // خريطة الزبون لسيارات التكسي فقط، الدراجات دلفري
     .map((d) => ({
       id: d.id, name: d.name, lat: d.lat, lng: d.lng, category: d.category,
       vehicleType: d.vehicleType || 'car', color: d.color || '',
@@ -1800,8 +2129,55 @@ function pushOrder(o) {
   const payload = { order: publicOrder(o) };
   emitTo('passenger', o.passengerId, 'order:update', payload);
   if (o.driverId) emitTo('driver', o.driverId, 'order:update', payload);
+  for (const m of merchantsOfSource(o.type, o.sourceId)) {
+    emitTo('merchant', m.id, 'order:update', payload);
+    if (o.status === 'pending_merchant') emitTo('merchant', m.id, 'order:new', payload);
+  }
   io.to('admins').emit('order:update', payload);
   broadcastAdmin();
+}
+function merchantApprovalTimeoutMs() {
+  const min = Number(db.merchantSettings && db.merchantSettings.approvalTimeoutMin);
+  return (min > 0 ? min : DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN) * 60000;
+}
+function armMerchantApproval(o) {
+  clearTimer(merchantApprovalTimers, o.id);
+  if (o.status !== 'pending_merchant') return;
+  if (!o.approvalDeadline) o.approvalDeadline = Date.now() + merchantApprovalTimeoutMs();
+  const ms = o.approvalDeadline - Date.now();
+  if (ms <= 0) { expireMerchantApproval(o); return; }
+  const t = setTimeout(() => {
+    merchantApprovalTimers.delete(o.id);
+    expireMerchantApproval(o);
+  }, Math.min(ms, 2147483647));
+  if (t.unref) t.unref();
+  merchantApprovalTimers.set(o.id, t);
+}
+function expireMerchantApproval(o) {
+  if (o.status !== 'pending_merchant') return;
+  o.merchantStatus = 'expired';
+  o.merchantDecisionAt = Date.now();
+  cancelOrder(o, o.type === 'restaurant'
+    ? 'انتهت مهلة موافقة المطعم على الطلب'
+    : 'انتهت مهلة موافقة المتجر على الطلب');
+}
+function merchantDecideOrder(o, decision, reason, byAdmin) {
+  if (o.status !== 'pending_merchant') return 'الطلب لم يعد بانتظار الموافقة';
+  clearTimer(merchantApprovalTimers, o.id);
+  o.merchantDecisionAt = Date.now();
+  o.approvalDeadline = null;
+  if (decision === 'accept') {
+    o.merchantStatus = 'accepted';
+    o.status = 'accepted';
+    o.updatedAt = Date.now();
+    saveDb(); pushOrder(o);
+    return null;
+  }
+  o.merchantStatus = 'rejected';
+  o.merchantRejectReason = String(reason || '').slice(0, 300);
+  cancelOrder(o, (byAdmin ? 'رفضته الإدارة' : (o.type === 'restaurant' ? 'رفضه المطعم' : 'رفضه المتجر'))
+    + (o.merchantRejectReason ? ': ' + o.merchantRejectReason : ''));
+  return null;
 }
 function restoreOrderStock(o) {
   if (o.type !== 'market' || o.stockRestored) return;
@@ -1816,6 +2192,7 @@ function restoreOrderStock(o) {
 }
 function cancelOrder(o, reason) {
   clearTimer(orderOfferTimers, o.id);
+  clearTimer(merchantApprovalTimers, o.id);
   o.offeredTo = null;
   o.status = 'cancelled';
   o.cancelReason = reason || '';
@@ -1876,8 +2253,8 @@ function driverBusy(d) {
     || db.orders.some((x) => x.driverId === d.id && DRIVER_BUSY_ORDER_STATUSES.includes(x.status));
 }
 function eligibleDrivers(r) {
-  // رحلة دراجة لسائقي الدراجات فقط، ورحلات السيارات لسائقي السيارات فقط
-  const wantedVehicle = r.category === 'motorbike' ? 'motorbike' : 'car';
+  // مشاوير الأفراد لسيارات التكسي فقط؛ الدراجات للدلفري فقط
+  const wantedVehicle = 'car';
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
       && (d.vehicleType || 'car') === wantedVehicle
@@ -1954,6 +2331,7 @@ function matchSearching() {
 function eligibleOrderDrivers(o) {
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
+      && (d.vehicleType || 'car') === 'motorbike' // الدلفري لسائقي الدراجات فقط
       && d.documents && d.documents.status === 'approved'
       && socketsOf('driver', d.id).length > 0
       && !o.triedDrivers.includes(d.id)
@@ -2006,12 +2384,19 @@ function advanceOffersFrom(driverId) {
   }
 }
 function adminSetOrderStatus(o, status) {
-  if (status === 'preparing') {
-    if (o.status !== 'new') return 'لا يمكن بدء التحضير إلا لطلب جديد';
+  if (status === 'accepted') {
+    // تدخل الإدارة: موافقة نيابة عن التاجر عند الحاجة
+    return merchantDecideOrder(o, 'accept', '', true);
+  } else if (status === 'preparing') {
+    if (!['pending_merchant', 'accepted', 'new'].includes(o.status)) return 'لا يمكن بدء التحضير إلا بعد موافقة المطعم/المتجر';
+    if (o.status === 'pending_merchant') {
+      clearTimer(merchantApprovalTimers, o.id);
+      o.merchantStatus = 'accepted'; o.merchantDecisionAt = Date.now(); o.approvalDeadline = null;
+    }
   } else if (status === 'ready') {
     if (o.status !== 'preparing') return 'لا يمكن جعل الطلب جاهزاً إلا بعد التحضير';
   } else if (status === 'cancelled') {
-    if (!['awaiting_payment', 'new', 'preparing', 'ready', 'assigned'].includes(o.status)) {
+    if (!['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing', 'ready', 'assigned'].includes(o.status)) {
       return 'لا يمكن إلغاء الطلب في هذه المرحلة';
     }
     cancelOrder(o, 'ألغته الإدارة');
@@ -2024,7 +2409,8 @@ function adminSetOrderStatus(o, status) {
   return null;
 }
 function assignOrderToDriver(o, d) {
-  if (!['ready', 'preparing'].includes(o.status)) return 'لا يمكن إسناد الطلب إلا وهو قيد التحضير أو جاهز';
+  if (!['accepted', 'ready', 'preparing'].includes(o.status)) return 'لا يمكن إسناد الطلب قبل موافقة المطعم/المتجر وتحضيره';
+  if ((d.vehicleType || 'car') !== 'motorbike') return 'طلبات التوصيل تُسند لسائقي الدراجات (الدلفري) فقط، لا لسيارات التكسي';
   if (d.banned) return 'هذا السائق محظور ولا يمكن إسناد طلب إليه';
   if (d.suspended) return 'هذا السائق موقوف ولا يمكن إسناد طلب إليه';
   if (!d.documents || d.documents.status !== 'approved') return 'وثائق هذا السائق غير معتمدة';
@@ -2123,7 +2509,7 @@ function applyBan(targetType, account, banned, reason) {
         offerNextOrder(o);
       }
     }
-  } else {
+  } else if (targetType === 'passenger') {
     for (const r of db.rides) {
       if (r.passengerId === account.id && ['awaiting_payment', 'searching', 'scheduled'].includes(r.status)) {
         clearRideTimers(r.id);
@@ -2136,7 +2522,7 @@ function applyBan(targetType, account, banned, reason) {
       }
     }
     for (const o of db.orders) {
-      if (o.passengerId === account.id && ['awaiting_payment', 'new', 'preparing'].includes(o.status)) {
+      if (o.passengerId === account.id && ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing'].includes(o.status)) {
         cancelOrder(o, 'أُلغي من الإدارة'); // يعيد المخزون
       }
     }
@@ -2213,6 +2599,15 @@ io.on('connection', (socket) => {
       if (active) socket.emit('ride:update', { ride: publicRide(active) });
       const activeOrder = db.orders.find((o) => o.passengerId === session.id && ACTIVE_ORDER_STATUSES.includes(o.status));
       if (activeOrder) socket.emit('order:update', { order: publicOrder(activeOrder) });
+    }
+    if (session.kind === 'merchant' && account) {
+      const refs = new Set((account.sourceRefs || []).map((r) => r.type + ':' + r.id));
+      for (const o of db.orders) {
+        if (refs.has(o.type + ':' + o.sourceId) && ACTIVE_ORDER_STATUSES.includes(o.status)) {
+          socket.emit('order:update', { order: publicOrder(o) });
+          if (o.status === 'pending_merchant') socket.emit('order:new', { order: publicOrder(o) });
+        }
+      }
     }
     if (session.kind === 'driver') {
       const active = db.rides.find((r) => r.driverId === session.id && ACTIVE_STATUSES.includes(r.status));
@@ -2305,6 +2700,9 @@ io.on('connection', (socket) => {
     const passenger = db.users.find((u) => u.id === s.id);
     if (!passenger) return reply({ ok: false, error: 'الحساب غير موجود' });
     if (passenger.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
+    if (p.category === 'motorbike' || p.category === 'delivery') {
+      return reply({ ok: false, error: 'الدراجات للدلفري فقط ولا توصل أفراداً، اختر فئة تكسي' });
+    }
     if (!p.from || !p.to || typeof p.from.lat !== 'number' || typeof p.to.lat !== 'number') {
       return reply({ ok: false, error: 'حدّد نقطة الانطلاق والوجهة' });
     }
@@ -2318,6 +2716,9 @@ io.on('connection', (socket) => {
     }
     const distanceKm = Number(p.distanceKm) || haversineKm(p.from, p.to) * 1.35;
     const durationMin = Number(p.durationMin) || Math.max(2, distanceKm / 32 * 60);
+    if (p.category === 'motorbike') {
+      return reply({ ok: false, error: 'الدراجات للدلفري فقط ولا توصل أفراداً، اختر فئة تكسي' });
+    }
     const category = CATEGORIES.includes(p.category) ? p.category : 'economy';
     const fare = calculateFare(db.pricing, {
       distanceKm, durationMin, category,
@@ -2583,6 +2984,7 @@ for (const r of db.rides) {
 }
 for (const o of db.orders) {
   if (o.status === 'ready' && !o.driverId) offerNextOrder(o);
+  if (o.status === 'pending_merchant') armMerchantApproval(o);
 }
 function expirePendingPayments() {
   for (const pay of db.payments) {

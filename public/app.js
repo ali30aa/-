@@ -424,25 +424,20 @@
 
   /* ---------- التسعير والفئات ---------- */
   function quoteCategories() {
-    return S.service === 'motorbike' ? ['motorbike'] : T.TAXI_CATEGORIES;
+    return T.TAXI_CATEGORIES; // مشاوير الأفراد بسيارات التكسي فقط — الدراجات للدلفري
   }
   async function loadQuotes() {
     if (!S.routeInfo) return;
     const r = S.routeInfo;
-    const bike = S.service === 'motorbike';
-    if (bike) S.category = 'motorbike';
-    else if (S.category === 'motorbike') S.category = 'economy';
-    $('optTitle').textContent = bike ? 'مشوار دراجة نارية' : 'اختر فئة الرحلة';
-    $('optSub').textContent = bike
-      ? 'دراجة بسائق — الأسرع داخل الزحام، والسعر ثابت قبل التأكيد'
-      : 'السعر ثابت — تدفع ما تراه هنا';
-    $('flagRow').classList.toggle('hidden', bike);
-    if (bike && S.flags.scheduled) setFlag('scheduled', false);
+    if (!T.TAXI_CATEGORIES.includes(S.category)) S.category = 'economy';
+    $('optTitle').textContent = 'اختر فئة الرحلة';
+    $('optSub').textContent = 'السعر ثابت — تدفع ما تراه هنا';
+    $('flagRow').classList.remove('hidden');
     $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • مسافة تقريبية' : ''}<br><span class="muted">${esc(S.from.name)} ← ${esc(S.to.name)}</span></span>`;
     $('catList').innerHTML = quoteCategories().map((c) => `
       <button class="cat-card ${S.category === c ? 'on' : ''}" type="button" data-cat="${c}">
         <span class="check-badge">${icon('check')}المختارة</span>
-        ${c === 'motorbike' ? T.bikeArt() : T.carArt(c)}
+        ${T.carArt(c)}
         <span class="cat-info"><span class="cat-name">${T.CATEGORIES[c].name}</span>
         <span class="cat-desc">${T.CATEGORIES[c].desc}</span></span>
         <span class="cat-price"><span class="amount">…</span><br><span class="eta">${fmtNum(r.durationMin)} دقيقة</span></span>
@@ -450,7 +445,7 @@
     $('catList').querySelectorAll('[data-cat]').forEach((el) => {
       el.addEventListener('click', () => { S.category = el.dataset.cat; renderQuotes(); });
     });
-    const intercity = !bike && (S.flags.intercity || r.distanceKm > 60);
+    const intercity = S.flags.intercity || r.distanceKm > 60;
     try {
       const results = await Promise.all(quoteCategories().map((c) =>
         api('/api/quote', {
@@ -548,7 +543,7 @@
       from: S.from, to: S.to, category: S.category, payment: S.payment,
       coupon: S.coupon ? S.coupon.code : undefined,
       distanceKm: S.routeInfo.distanceKm, durationMin: S.routeInfo.durationMin,
-      intercity: S.category !== 'motorbike' && (S.flags.intercity || S.routeInfo.distanceKm > 60),
+      intercity: S.flags.intercity || S.routeInfo.distanceKm > 60,
       scheduledAt,
     };
     let settled = false;
@@ -845,7 +840,7 @@
               <span class="row-main"><span class="row-title">${esc(o.sourceName || T.orderTypeLabel(o.type))}</span>
               <br><span class="row-sub">${fmtDateTime(o.createdAt)} • ${fmtNum((o.items || []).reduce((s, i) => s + (i.qty || 1), 0))} صنف</span></span>
               <span class="row-end"><b class="num">${fmt(o.total)}</b><br>
-              <span class="status-pill st-${esc(o.status)}"><i></i>${T.statusLabel(o.status)}</span></span>
+              <span class="status-pill st-${esc(o.status)}"><i></i>${T.orderStatusLabel(o.status)}</span></span>
             </button>`).join('')}</div>
             <p class="small muted">اضغط أي طلب لعرض تفاصيله وتتبعه إن كان جارياً.</p>`
           : `<div class="card">${T.emptyState('bag', 'لا طلبات توصيل بعد', 'طلباتك من المطاعم والسوبر ماركت ستظهر هنا بحالتها ومجموعها.')}</div>`;
@@ -1004,7 +999,7 @@
     renderFavorites();
   }
 
-  /* ---------- الخدمات: تكسي / دراجة / مطاعم / سوبر ماركت ---------- */
+  /* ---------- الخدمات: تكسي / مطاعم / سوبر ماركت / بين المحافظات ---------- */
   async function loadConfig() {
     try {
       const data = await api('/api/config');
@@ -1128,12 +1123,10 @@
       openSources(svc);
       return;
     }
-    /* تكسي / دراجة / بين المحافظات: كلها تدفق مشوار، والخريطة تظهر الآن فقط */
-    S.service = svc === 'motorbike' ? 'motorbike' : 'taxi';
-    S.category = svc === 'motorbike' ? 'motorbike'
-      : (S.category === 'motorbike' ? 'economy' : S.category);
+    /* تكسي / بين المحافظات: تدفق مشوار بسيارة، والخريطة تظهر الآن فقط */
+    S.service = 'taxi';
+    if (!T.TAXI_CATEGORIES.includes(S.category)) S.category = 'economy';
     setFlag('intercity', svc === 'intercity');
-    if (svc === 'motorbike') setFlag('scheduled', false);
     showStage('stageSearch');
     setTimeout(() => $('inputTo').focus(), 300);
   }
@@ -1565,11 +1558,11 @@
 
   /* ---------- تتبع طلب التوصيل ---------- */
   const ORDER_STEPS = [
-    ['new', 'استُلم', 'check'], ['preparing', 'التحضير', 'clock'], ['ready', 'جاهز', 'bag'],
+    ['pending_merchant', 'موافقة المطعم/المتجر', 'clock'], ['accepted', 'تمت الموافقة', 'check'], ['preparing', 'التحضير', 'clock'], ['ready', 'جاهز', 'bag'],
     ['picked_up', 'استلمه السائق', 'bike'], ['on_the_way', 'في الطريق', 'nav'], ['delivered', 'تم التسليم', 'flag'],
   ];
   function orderStepIndex(status) {
-    if (status === 'assigned') return 2;
+    if (status === 'assigned') return 3;
     const i = ORDER_STEPS.findIndex(([s]) => s === status);
     return i < 0 ? 0 : i;
   }
@@ -1608,7 +1601,8 @@
     }
     if (prev && prev !== order.status) {
       if (order.status === 'delivered') { toast('تم تسليم طلبك، بالعافية'); T.beep(2); refreshMe(); }
-      if (order.status === 'cancelled') toast('أُلغي الطلب');
+      if (order.status === 'accepted') { toast('وافق المطعم/المتجر على طلبك'); T.beep(1); }
+      if (order.status === 'cancelled') toast(order.cancelReason || 'أُلغي الطلب', 6000);
       if (order.status === 'on_the_way') toast('طلبك في الطريق إليك');
       if (order.status === 'ready') toast('طلبك جاهز وبانتظار السائق');
     }
@@ -1624,6 +1618,7 @@
     if (!o) return;
     const titles = {
       awaiting_payment: 'بانتظار إتمام الدفع بسوبر كي',
+      pending_merchant: 'بانتظار موافقة المطعم/المتجر', accepted: 'وافق المطعم/المتجر على طلبك',
       new: 'استلمنا طلبك', preparing: 'جارٍ تحضير طلبك', ready: 'طلبك جاهز',
       assigned: 'أُسند طلبك إلى سائق', picked_up: 'استلم السائق طلبك',
       on_the_way: 'طلبك في الطريق إليك', delivered: 'تم تسليم طلبك', cancelled: 'أُلغي الطلب',
@@ -1654,7 +1649,7 @@
     $('orderSummary').innerHTML = `
       <div class="oi"><span><b>${esc(o.sourceName || T.orderTypeLabel(o.type))}</b>
         ${o.sourceAddress ? `<span class="note">${esc(o.sourceAddress)}</span>` : ''}</span>
-        <span class="status-pill st-${esc(o.status)}"><i></i>${T.statusLabel(o.status)}</span></div>
+        <span class="status-pill st-${esc(o.status)}"><i></i>${T.orderStatusLabel(o.status)}</span></div>
       ${items.map((i) => `<div class="oi"><span>${fmtNum(i.qty || 1)} × ${esc(i.name)}
         ${i.note ? `<span class="note">${esc(i.note)}</span>` : ''}</span>
         <b>${fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('')}
@@ -1667,7 +1662,7 @@
     if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
     else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
     $('btnOrderChat').style.opacity = hasDriver ? '1' : '.45';
-    $('btnCancelOrder').classList.toggle('hidden', !['new', 'awaiting_payment'].includes(o.status));
+    $('btnCancelOrder').classList.toggle('hidden', !['pending_merchant', 'accepted', 'new', 'awaiting_payment'].includes(o.status));
     /* علامات الخريطة: المصدر، عنوان التوصيل، السائق */
     if (typeof o.sourceLat === 'number') setMarker('source', [o.sourceLat, o.sourceLng], T.sourceMapIcon(o.type));
     else clearMarker('source');
@@ -1689,7 +1684,7 @@
   function updateOrderEta() {
     const o = S.order;
     if (!o || currentStage !== 'stageOrder') return;
-    const base = `${esc(o.sourceName || '')} • ${T.statusLabel(o.status)}`;
+    const base = `${esc(o.sourceName || '')} • ${T.orderStatusLabel(o.status)}`;
     if (S.orderDriverLoc && typeof o.deliveryLat === 'number'
       && ['picked_up', 'on_the_way', 'assigned'].includes(o.status)) {
       const km = T.haversineKm(S.orderDriverLoc, { lat: o.deliveryLat, lng: o.deliveryLng });
@@ -1699,14 +1694,16 @@
     }
     $('orderStatusSub').textContent = {
       awaiting_payment: `${o.sourceName || ''} • أتمم الدفع ليصل طلبك إلى المصدر`,
-      new: `${o.sourceName || ''} • بانتظار تأكيد المصدر — يمكنك الإلغاء قبل بدء التحضير`,
+      pending_merchant: `${o.sourceName || ''} • طلبك وصل إلى المطعم/المتجر وبانتظار موافقته — يمكنك الإلغاء قبل بدء التحضير`,
+      accepted: `${o.sourceName || ''} • وافق المطعم/المتجر وسيبدأ التحضير`,
+      new: `${o.sourceName || ''} • بانتظار موافقة المطعم/المتجر`,
       preparing: `${o.sourceName || ''} • طلبك يُحضَّر الآن`,
       ready: `${o.sourceName || ''} • جاهز وبانتظار استلام السائق`,
       assigned: `${o.sourceName || ''} • السائق في طريقه لاستلام طلبك`,
       picked_up: `${o.sourceName || ''} • استلم السائق طلبك`,
       on_the_way: `${o.sourceName || ''} • في الطريق إلى عنوانك`,
       delivered: `${o.sourceName || ''} • اكتمل الطلب`,
-      cancelled: `${o.sourceName || ''} • أُلغي هذا الطلب`,
+      cancelled: `${o.sourceName || ''} • ${o.cancelReason || 'أُلغي هذا الطلب'}`,
     }[o.status] || base;
   }
   async function cancelOrder() {
@@ -1752,7 +1749,7 @@
     slot.innerHTML = `<button class="active-order-banner" type="button" data-active-order>
       ${icon(o.type === 'market' ? 'store' : 'food')}
       <span><b>طلبك من ${esc(o.sourceName || T.orderTypeLabel(o.type))} جارٍ الآن</b>
-      <span>${T.statusLabel(o.status)} • المجموع ${fmt(o.total)} — اضغط للتتبع</span></span>
+      <span>${T.orderStatusLabel(o.status)} • المجموع ${fmt(o.total)} — اضغط للتتبع</span></span>
       <span class="chev">${icon('back')}</span>
     </button>`;
     slot.querySelector('[data-active-order]').addEventListener('click', () => onOrderUpdate(S.order, true));

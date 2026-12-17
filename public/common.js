@@ -345,7 +345,6 @@ window.Taxi = (() => {
     economy: { name: 'اقتصادية', desc: 'الأوفر لتنقلاتك اليومية' },
     super: { name: 'سوبر', desc: 'سيارات أحدث وراحة أكثر' },
     plus: { name: 'بلس VIP', desc: 'واسعة وفاخرة للمشاوير المهمة' },
-    motorbike: { name: 'دراجة', desc: 'الأسرع داخل الزحام للمشاوير القصيرة' },
   };
   const TAXI_CATEGORIES = ['economy', 'super', 'plus'];
   const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : 'سيارة';
@@ -357,12 +356,19 @@ window.Taxi = (() => {
     open: 'مفتوحة', closed: 'مغلقة', online: 'متصل', offline: 'غير متصل', suspended: 'موقوف',
     pending: 'قيد المراجعة', approved: 'معتمدة', rejected: 'مرفوضة', banned: 'محظور',
     /* حالات طلبات التوصيل */
-    new: 'طلب جديد', preparing: 'جارٍ التحضير', ready: 'جاهز للاستلام',
+    new: 'طلب جديد', pending_merchant: 'بانتظار موافقة المطعم/المتجر', accepted: 'وافق المطعم/المتجر', preparing: 'جارٍ التحضير', ready: 'جاهز للاستلام',
     assigned: 'أُسند إلى سائق', picked_up: 'استلمه السائق', on_the_way: 'في الطريق إليك',
     delivered: 'تم التسليم',
   };
   const statusLabel = (s) => STATUS[s] || s || '—';
-  const ORDER_ACTIVE = ['awaiting_payment', 'new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
+  const ORDER_STATUS = {
+    awaiting_payment: 'بانتظار إتمام الدفع', pending_merchant: 'بانتظار موافقة المطعم/المتجر',
+    accepted: 'وافق المطعم/المتجر', new: 'طلب جديد', preparing: 'جارٍ التحضير',
+    ready: 'جاهز للاستلام', assigned: 'أُسند إلى سائق الدلفري', picked_up: 'استلمه سائق الدلفري',
+    on_the_way: 'في الطريق إليك', delivered: 'تم التسليم', cancelled: 'أُلغي الطلب',
+  };
+  const orderStatusLabel = (s) => ORDER_STATUS[s] || STATUS[s] || s || '—';
+  const ORDER_ACTIVE = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
   const paymentLabel = (p) => ({ cash: 'نقداً', wallet: 'المحفظة', superqi: 'سوبر كي' }[p] || p || 'نقداً');
   const orderTypeLabel = (t) => (t === 'market' ? 'سوبر ماركت' : 'مطعم');
   const ratingText = (r) => (r === null || r === undefined || Number(r) === 0)
@@ -600,6 +606,106 @@ window.Taxi = (() => {
     });
   }
 
+  /* ---------- صورة من الاستوديو: تصغير وضغط على الجهاز ثم رفع ---------- */
+  function compressImageFile(file, maxDim = 1200, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      if (!file || !/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type || '')) {
+        // بعض الهواتف لا تعلن نوع HEIC بدقة؛ نجرّب فكّها كصورة رغم ذلك
+        if (!file || !(file.type || '').startsWith('image/')) {
+          reject(new Error('اختر صورة من الاستوديو')); return;
+        }
+      }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        } catch (e) { URL.revokeObjectURL(url); reject(new Error('تعذّرت معالجة الصورة، جرّب صورة أخرى')); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('تعذّرت قراءة الصورة، جرّب صورة JPG أو PNG')); };
+      img.src = url;
+    });
+  }
+  async function uploadImageFile(file, token) {
+    const dataUrl = await compressImageFile(file);
+    const data = await api('/api/uploads/image', { method: 'POST', body: { dataUrl }, token });
+    return data.url;
+  }
+  /* حقل صورة كامل: زر استوديو + معاينة + تغيير/حذف + رابط اختياري ثانوي.
+     القيمة النهائية في input مخفي [data-ef=key] ليلتقطها نموذج الإدارة. */
+  function imageFieldHtml(key, label, value) {
+    const v = value || '';
+    return `<div class="field span-2 image-field" data-image-field="${esc(key)}">
+      <label>${esc(label || 'الصورة')}</label>
+      <div class="image-picker">
+        <span class="image-preview">${v
+          ? `<img src="${esc(v)}" alt="" data-image-preview>`
+          : `<span class="image-preview-empty" data-image-empty>${icon('image')}</span><img alt="" data-image-preview class="hidden">`}</span>
+        <span class="image-picker-actions">
+          <label class="btn btn-primary btn-sm image-pick-btn">${icon('image')} اختيار صورة من الاستوديو
+            <input type="file" accept="image/*" data-image-file class="hidden"></label>
+          <button class="btn btn-ghost btn-sm ${v ? '' : 'hidden'}" type="button" data-image-remove>${icon('trash')} حذف الصورة</button>
+          <span class="small muted" data-image-note>من معرض هاتفك — تُصغَّر وتُضغط تلقائياً قبل الرفع</span>
+        </span>
+      </div>
+      <input type="hidden" data-ef="${esc(key)}" value="${esc(v)}">
+      <input class="input ltr image-url-input" type="url" data-image-url placeholder="أو رابط صورة (اختياري)" value="${v && !v.startsWith('/uploads/') ? esc(v) : ''}">
+    </div>`;
+  }
+  function bindImageFields(root, tokenFn) {
+    root.querySelectorAll('[data-image-field]').forEach((wrap) => {
+      const hidden = wrap.querySelector('[data-ef]');
+      const fileEl = wrap.querySelector('[data-image-file]');
+      const preview = wrap.querySelector('[data-image-preview]');
+      const empty = wrap.querySelector('[data-image-empty]');
+      const removeBtn = wrap.querySelector('[data-image-remove]');
+      const urlEl = wrap.querySelector('[data-image-url]');
+      const note = wrap.querySelector('[data-image-note]');
+      const show = (url) => {
+        hidden.value = url || '';
+        if (url) {
+          preview.src = url; preview.classList.remove('hidden');
+          if (empty) empty.classList.add('hidden');
+          removeBtn.classList.remove('hidden');
+        } else {
+          preview.removeAttribute('src'); preview.classList.add('hidden');
+          if (empty) empty.classList.remove('hidden');
+          removeBtn.classList.add('hidden');
+        }
+      };
+      fileEl.addEventListener('change', async () => {
+        const file = fileEl.files && fileEl.files[0];
+        fileEl.value = '';
+        if (!file) return;
+        note.textContent = 'جارٍ تصغير الصورة ورفعها…';
+        try {
+          const localPreview = await compressImageFile(file, 480, 0.7).catch(() => null);
+          if (localPreview) show(localPreview);
+          const url = await uploadImageFile(file, tokenFn());
+          show(url);
+          urlEl.value = '';
+          note.textContent = 'رُفعت الصورة من الاستوديو بنجاح';
+          toast('رُفعت الصورة من الاستوديو');
+        } catch (e) {
+          show(hidden.value && !hidden.value.startsWith('data:') ? hidden.value : '');
+          note.textContent = 'من معرض هاتفك — تُصغَّر وتُضغط تلقائياً قبل الرفع';
+          toast(e.message);
+        }
+      });
+      removeBtn.addEventListener('click', () => { show(''); urlEl.value = ''; });
+      urlEl.addEventListener('input', () => show(urlEl.value.trim()));
+    });
+  }
+
   /* صورة من رابط الإدارة مع بديل أيقونة عند غيابها/فشلها — بلا صور وهمية */
   function thumbHtml(url, iconName, cls = '') {
     if (!url) return `<span class="thumb thumb-empty ${cls}">${icon(iconName)}</span>`;
@@ -614,10 +720,10 @@ window.Taxi = (() => {
   return {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
-    statusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
+    statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon,
     haversineKm, route, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
-    changePasswordHtml, bindChangePassword, thumbHtml,
+    changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
   };
 })();

@@ -58,6 +58,7 @@
       <button type="button" data-section="passengers"><span data-icon="users"></span><span class="lbl">الركاب</span></button>
       <button type="button" data-section="restaurants"><span data-icon="food"></span><span class="lbl">المطاعم والقوائم</span></button>
       <button type="button" data-section="stores"><span data-icon="store"></span><span class="lbl">السوبر ماركت</span></button>
+      <button type="button" data-section="merchants"><span data-icon="briefcase"></span><span class="lbl">حسابات التجار</span><span class="nav-count hidden" id="navPendingMerchant"></span></button>
       <button type="button" data-section="pricing"><span data-icon="settings"></span><span class="lbl">التسعير</span></button>
       <button type="button" data-section="payments"><span data-icon="card"></span><span class="lbl">الدفع وسوبر كي</span></button>
       <button type="button" data-section="coupons"><span data-icon="ticket"></span><span class="lbl">العروض الترويجية</span></button>
@@ -139,7 +140,8 @@
           <select id="ordersFilter" class="input" aria-label="تصفية الطلبات حسب الحالة">
             <option value="">كل الحالات</option>
             <option value="active">النشطة الآن</option>
-            <option value="new">جديدة</option>
+            <option value="pending_merchant">بانتظار موافقة المطعم/المتجر</option>
+            <option value="accepted">وافق المطعم/المتجر</option>
             <option value="preparing">جارٍ التحضير</option>
             <option value="ready">جاهزة</option>
             <option value="assigned">مُسندة لسائق</option>
@@ -264,6 +266,32 @@
         </div>
         <div id="productsList"></div>
         <div id="productsEmpty"></div>
+      </div>
+    </section>
+
+    <!-- حسابات التجار -->
+    <section id="secMerchants" class="admin-sec">
+      <div class="admin-add-bar">
+        <button id="btnNewMerchant" class="btn btn-yellow admin-add-btn" type="button">
+          <span data-icon="plus"></span>+ إضافة حساب تاجر</button>
+      </div>
+      <div class="card">
+        <h3>مهلة موافقة المطعم/المتجر</h3>
+        <p class="muted small" style="line-height:1.7;margin-bottom:12px">طلب الزبون يصل أولاً إلى حساب المطعم أو السوبر ماركت ليوافق أو يرفض. إن لم يرد خلال المهلة أُلغي الطلب تلقائياً وأُبلغ الزبون، وتستطيع دائماً التدخل من قسم طلبات التوصيل.</p>
+        <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
+          <div class="field" style="margin:0;min-width:200px"><label for="approvalTimeoutMin">المهلة بالدقائق</label>
+            <input id="approvalTimeoutMin" class="input num" type="number" min="1" max="120" step="1"></div>
+          <button id="btnSaveMerchantSettings" class="btn btn-primary btn-sm" type="button" style="min-height:54px">حفظ المهلة</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="toolbar">
+          <div class="input-wrap"><span data-icon="search"></span>
+            <input id="merchantsSearch" class="input" type="search" placeholder="ابحث باسم التاجر أو هاتفه أو مطعمه…"></div>
+        </div>
+        <div id="merchantsList"></div>
+        <div id="merchantsEmpty"></div>
+        <p class="small muted" style="margin-top:12px;line-height:1.7">يدخل التاجر من <a href="/merchant.html" target="_blank" rel="noopener">صفحة حساب التاجر</a> برقم هاتفه وكلمة السر التي تنشئها له هنا، فيوافق على الطلبات ويدير قائمته وصورها من الاستوديو.</p>
       </div>
     </section>
 

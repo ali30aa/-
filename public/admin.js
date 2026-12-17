@@ -13,11 +13,12 @@
   };
   const TITLES = {
     overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
-    passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'السوبر ماركت والمنتجات',
+    passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'السوبر ماركت والمنتجات', merchants: 'حسابات التجار',
     pricing: 'التسعير', payments: 'الدفع وسوبر كي', coupons: 'العروض الترويجية', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
   const pill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.statusLabel(status)}</span>`;
+  const orderPill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.orderStatusLabel(status)}</span>`;
 
   /* ---------- دخول ---------- */
   async function login(ev) {
@@ -108,6 +109,7 @@
     renderPassengers();
     renderRestaurants();
     renderStores();
+    renderMerchants();
     renderActions();
     if (!S.pricingDirty) renderPricing();
     renderCoupons();
@@ -125,6 +127,7 @@
     set('navActiveOrders', (d.orders || []).filter((o) => T.ORDER_ACTIVE.includes(o.status)).length);
     set('navPendingDocs', pending);
     set('navOpenTickets', open);
+    set('navPendingMerchant', (d.orders || []).filter((o) => o.status === 'pending_merchant').length);
     $('overviewTicketsNote').innerHTML = open
       ? `<div class="banner banner-warn" style="margin:0">${icon('headset')}<div><b>${fmtNum(open)} ${open === 1 ? 'تذكرة دعم مفتوحة' : 'تذاكر دعم مفتوحة'}</b>راجعها من قسم تذاكر الدعم.</div></div>`
       : `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>لا تذاكر دعم مفتوحة</b>كل رسائل الركاب معالجة حالياً.</div></div>`;
@@ -541,6 +544,14 @@
     $('btnEntitySave').textContent = saveLabel;
     $('entityFields').innerHTML = fields.map((f) => {
       const v = values[f.key];
+      if (f.type === 'image') return T.imageFieldHtml(f.key, f.label, v || '');
+      if (f.type === 'checks') {
+        const chosen = new Set((v || []).map((x) => x.type + ':' + x.id));
+        return `<div class="field span-2"><label>${esc(f.label)}</label>
+          <div class="checks-list">${f.options.length ? f.options.map(([val, lbl]) => `
+            <label class="check-row"><input type="checkbox" data-ef-check="${f.key}" value="${esc(val)}" ${chosen.has(val) ? 'checked' : ''}>${esc(lbl)}</label>`).join('')
+            : '<p class="small muted">لا مطاعم أو متاجر مسجلة بعد — أضفها أولاً ثم اربطها بالتاجر.</p>'}</div></div>`;
+      }
       if (f.type === 'checkbox') {
         return `<label class="check-row"><input type="checkbox" data-ef="${f.key}" ${v ? 'checked' : ''}>${esc(f.label)}</label>`;
       }
@@ -559,6 +570,7 @@
           ${f.step ? `step="${f.step}"` : ''} ${f.min != null ? `min="${f.min}"` : ''}
           placeholder="${esc(f.placeholder || '')}" value="${esc(v ?? '')}" autocomplete="off"></div>`;
     }).join('');
+    T.bindImageFields($('entityFields'), () => S.token);
     $('entityMapWrap').classList.toggle('hidden', !mapPicker);
     $('entityModal').classList.add('on');
     if (mapPicker) {
@@ -601,6 +613,11 @@
     if (!S.entityCtx) return;
     const values = {};
     for (const f of S.entityCtx.fields) {
+      if (f.type === 'checks') {
+        values[f.key] = [...$('entityFields').querySelectorAll(`[data-ef-check="${f.key}"]:checked`)]
+          .map((el) => { const [type, id] = el.value.split(':'); return { type, id }; });
+        continue;
+      }
       const el = $('entityFields').querySelector(`[data-ef="${f.key}"]`);
       if (!el) continue;
       if (f.type === 'checkbox') values[f.key] = el.checked;
@@ -637,7 +654,7 @@
           name: el.dataset.name || '',
           banned,
         };
-        const who = S.banCtx.targetType === 'driver' ? 'السائق' : 'الزبون';
+        const who = S.banCtx.targetType === 'driver' ? 'السائق' : S.banCtx.targetType === 'merchant' ? 'التاجر' : 'الزبون';
         $('banModalTitle').textContent = banned ? `حظر ${who}` : `رفع حظر ${who}`;
         $('banModalSub').textContent = banned
           ? `سيُحظر «${S.banCtx.name}» فوراً: يُسجَّل خروجه من التطبيق ولا يستطيع الدخول أو الطلب حتى ترفع الحظر.`
@@ -688,11 +705,11 @@
         { key: 'password', label: edit ? 'كلمة سر جديدة (اختيارية)' : 'كلمة السر', type: 'password', required: !edit, placeholder: '٦ أحرف على الأقل' },
         {
           key: 'vehicleType', label: 'نوع المركبة', type: 'select',
-          options: [['car', 'سيارة — تكسي وتوصيل'], ['motorbike', 'دراجة نارية — مشاوير دراجة وتوصيل']],
+          options: [['car', 'سيارة — مشاوير تكسي فقط'], ['motorbike', 'دراجة نارية — دلفري فقط (توصيل طلبات)']],
         },
         {
           key: 'category', label: 'الفئة', type: 'select',
-          options: [['economy', 'اقتصادية'], ['super', 'سوبر'], ['plus', 'بلس VIP'], ['motorbike', 'دراجة']],
+          options: [['economy', 'اقتصادية'], ['super', 'سوبر'], ['plus', 'بلس VIP'], ['delivery', 'دلفري (دراجة)']],
         },
         { key: 'car', label: 'المركبة (الموديل)', required: true, placeholder: 'مثال: هيونداي إلنترا / هوندا CG' },
         { key: 'color', label: 'اللون', placeholder: 'مثال: أبيض' },
@@ -711,7 +728,7 @@
         if (!/^07\d{9}$/.test(v.phone.replace(/[\s-]/g, ''))) {
           throw new Error('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً');
         }
-        if (v.vehicleType === 'motorbike') v.category = 'motorbike';
+        if (v.vehicleType === 'motorbike') v.category = 'delivery';
         if (edit && !v.password) delete v.password;
         if (edit) {
           await api(`/api/admin/drivers/${encodeURIComponent(driver.id)}`,
@@ -739,10 +756,10 @@
       return [o.sourceName, o.passengerName, o.driverName, o.phone, o.deliveryAddress]
         .some((v) => v && String(v).includes(q));
     });
-    const assignable = (S.data.drivers || []).filter((d) => !d.banned);
+    const assignable = (S.data.drivers || []).filter((d) => !d.banned && d.vehicleType === 'motorbike'); // الدلفري للدراجات فقط
     $('ordersTableBody').innerHTML = orders.map((o) => {
       const items = o.items || [];
-      const canAssign = ['new', 'preparing', 'ready', 'assigned'].includes(o.status);
+      const canAssign = ['accepted', 'preparing', 'ready', 'assigned'].includes(o.status);
       return `<tr>
         <td class="num">${fmtDateTime(o.createdAt)}</td>
         <td><span class="badge ${o.type === 'market' ? 'badge-new' : ''}">${icon(o.type === 'market' ? 'store' : 'food')}${T.orderTypeLabel(o.type)}</span>
@@ -757,14 +774,15 @@
           <br><span class="cell-sub">أصناف ${fmt(o.subtotal)} + توصيل ${fmt(o.deliveryFee)}</span>
           <br><span class="cell-sub">${o.payment === 'wallet' ? 'محفظة' : 'نقداً'}${o.commission ? ` • عمولة ${fmt(o.commission)}` : ''}</span></td>
         <td>${esc(o.driverName || (o.driver && o.driver.name) || 'لم يُسند بعد')}</td>
-        <td>${pill(o.status)}</td>
+        <td>${orderPill(o.status)}${o.merchantStatus ? `<br><span class="cell-sub">موافقة التاجر: ${o.merchantStatus === 'pending' ? 'بانتظار الرد' : o.merchantStatus === 'accepted' ? 'وافق' : o.merchantStatus === 'rejected' ? 'رفض' : 'انتهت المهلة'}</span>` : ''}</td>
         <td><div class="row-actions">
-          ${o.status === 'new' ? `<button class="mini-act" type="button" data-order-status="preparing" data-id="${esc(o.id)}">${icon('clock')}بدء التحضير</button>` : ''}
+          ${o.status === 'pending_merchant' ? `<button class="mini-act" type="button" data-order-status="accepted" data-id="${esc(o.id)}">${icon('check')}موافقة الإدارة نيابة عن التاجر</button>` : ''}
+          ${['accepted', 'new'].includes(o.status) ? `<button class="mini-act" type="button" data-order-status="preparing" data-id="${esc(o.id)}">${icon('clock')}بدء التحضير</button>` : ''}
           ${o.status === 'preparing' ? `<button class="mini-act" type="button" data-order-status="ready" data-id="${esc(o.id)}">${icon('check')}الطلب جاهز</button>` : ''}
           ${T.ORDER_ACTIVE.includes(o.status) ? `<button class="mini-act danger" type="button" data-order-status="cancelled" data-id="${esc(o.id)}">${icon('x')}إلغاء الطلب</button>` : ''}
           ${canAssign ? `<span class="assign-row">
             <select class="input" data-assign-select="${esc(o.id)}" aria-label="اختر سائقاً للإسناد">
-              <option value="">إسناد إلى سائق…</option>
+              <option value="">${assignable.length ? 'إسناد إلى سائق دلفري (دراجة)…' : 'لا يوجد سائق دراجة (دلفري) مسجل بعد'}</option>
               ${assignable.map((d) => `<option value="${esc(d.id)}" ${o.driverId === d.id ? 'selected' : ''}>${esc(d.name)} — ${T.vehicleLabel(d)}${d.status === 'online' ? ' • متصل' : ' • غير متصل'}</option>`).join('')}
             </select>
             <button class="mini-act yellow" type="button" data-assign="${esc(o.id)}">${icon('bike')}إسناد</button>
@@ -779,6 +797,7 @@
       el.addEventListener('click', async () => {
         const status = el.dataset.orderStatus;
         const labels = {
+          accepted: 'الموافقة على هذا الطلب نيابة عن المطعم/المتجر؟',
           preparing: 'بدء تحضير هذا الطلب؟', ready: 'تعليم الطلب كجاهز للاستلام؟',
           cancelled: 'إلغاء هذا الطلب؟ سيُبلَّغ الزبون والسائق فوراً.',
         };
@@ -816,7 +835,7 @@
     { key: 'address', label: 'العنوان', span: true, placeholder: 'الحي، الشارع، أقرب نقطة دالة' },
     { key: 'lat', label: 'خط العرض (lat)', type: 'number', step: 'any', ltr: true },
     { key: 'lng', label: 'خط الطول (lng)', type: 'number', step: 'any', ltr: true },
-    { key: 'imageUrl', label: 'رابط الصورة', span: true, ltr: true, placeholder: 'https://…' },
+    { key: 'imageUrl', label: 'الصورة من الاستوديو', type: 'image', span: true },
     { key: 'openTime', label: 'وقت الفتح', type: 'time' },
     { key: 'closeTime', label: 'وقت الإغلاق', type: 'time' },
     { key: 'minOrder', label: 'الحد الأدنى للطلب (د.ع)', type: 'number', min: 0, step: 250 },
@@ -986,7 +1005,7 @@
       { key: 'category', label: 'القسم', placeholder: 'مثال: مشويات، مقبلات، حلويات' },
       { key: 'description', label: 'وصف', type: 'textarea' },
       { key: 'price', label: 'السعر (د.ع)', type: 'number', required: true, min: 0, step: 250 },
-      { key: 'imageUrl', label: 'رابط الصورة', span: true, ltr: true, placeholder: 'https://…' },
+      { key: 'imageUrl', label: 'الصورة من الاستوديو', type: 'image', span: true },
       { key: 'available', label: 'متوفر للطلب الآن', type: 'checkbox' },
     ] : [
       { key: 'name', label: 'اسم المنتج', required: true },
@@ -994,7 +1013,7 @@
       { key: 'price', label: 'السعر (د.ع)', type: 'number', required: true, min: 0, step: 250 },
       { key: 'unit', label: 'الوحدة', placeholder: 'مثال: كغم، علبة، لتر' },
       { key: 'stock', label: 'المخزون المتوفر', type: 'number', min: 0, step: 1 },
-      { key: 'imageUrl', label: 'رابط الصورة', span: true, ltr: true, placeholder: 'https://…' },
+      { key: 'imageUrl', label: 'الصورة من الاستوديو', type: 'image', span: true },
       { key: 'available', label: 'متوفر للطلب الآن', type: 'checkbox' },
     ])];
     openEntityForm({
@@ -1020,6 +1039,89 @@
     });
   }
 
+  /* ---------- حسابات التجار ---------- */
+  function renderMerchants() {
+    const settings = S.data.merchantSettings || {};
+    const timeoutEl = $('approvalTimeoutMin');
+    if (document.activeElement !== timeoutEl) timeoutEl.value = settings.approvalTimeoutMin || 10;
+    const q = $('merchantsSearch').value.trim();
+    const list = (S.data.merchants || []).filter((m) => !q
+      || [m.name, m.phone, ...(m.sources || []).map((x) => x.name)]
+        .some((v) => v && String(v).includes(q)));
+    $('merchantsList').innerHTML = list.map((m) => `
+      <div class="list-row" style="cursor:default;align-items:flex-start">
+        <span class="row-ic">${icon('briefcase')}</span>
+        <span class="row-main">
+          <span class="row-title">${esc(m.name || '—')}</span> ${bannedBadge(m)}
+          ${m.active === false ? ' <span class="badge badge-grey">موقوف</span>' : ' <span class="badge">مفعّل</span>'}
+          <br><span class="row-sub num">${esc(m.phone || '')}</span>
+          <br><span class="row-sub">مرتبط بـ: ${esc((m.sources || []).map((x) => x.name).join('، ') || 'لا مصدر بعد')}</span>
+          <br><span class="row-sub">بانتظار موافقته ${fmtNum(m.sales?.ordersPending || 0)} • مبيعات اليوم ${fmt(m.sales?.salesToday || 0)} • مُسلّمة ${fmtNum(m.sales?.ordersDelivered || 0)}</span>
+        </span>
+        <span class="row-actions">
+          <button class="mini-act" type="button" data-merchant-edit="${esc(m.id)}">${icon('edit')}تعديل والربط</button>
+          ${m.banned
+            ? `<button class="mini-act" type="button" data-unban="merchant" data-id="${esc(m.id)}" data-name="${esc(m.name || '')}">${icon('check')}رفع الحظر</button>`
+            : `<button class="mini-act danger" type="button" data-ban="merchant" data-id="${esc(m.id)}" data-name="${esc(m.name || '')}">${icon('ban')}حظر التاجر</button>`}
+          <button class="mini-act danger" type="button" data-merchant-del="${esc(m.id)}">${icon('trash')}حذف الحساب</button>
+        </span>
+      </div>`).join('');
+    $('merchantsEmpty').innerHTML = list.length ? ''
+      : T.emptyState('briefcase', 'لا حسابات تجار بعد',
+        'أنشئ حساباً لصاحب المطعم أو السوبر ماركت واربطه بمصدره، فيوافق على الطلبات من صفحة التاجر قبل تحضيرها.');
+    $('merchantsList').querySelectorAll('[data-merchant-edit]').forEach((el) =>
+      el.addEventListener('click', () => {
+        const m = (S.data.merchants || []).find((x) => x.id === el.dataset.merchantEdit);
+        if (m) openMerchantForm(m);
+      }));
+    $('merchantsList').querySelectorAll('[data-merchant-del]').forEach((el) =>
+      el.addEventListener('click', async () => {
+        if (!confirm('حذف حساب التاجر نهائياً؟ سيُسجَّل خروجه فوراً.')) return;
+        try {
+          await api(`/api/admin/merchants/${encodeURIComponent(el.dataset.merchantDel)}`,
+            { method: 'DELETE', token: S.token });
+          toast('حُذف حساب التاجر');
+          loadOverview();
+        } catch (e) { toast(e.message); }
+      }));
+    bindBanButtons($('merchantsList'));
+  }
+  function openMerchantForm(merchant) {
+    const edit = Boolean(merchant);
+    const options = [
+      ...(S.data.restaurants || []).map((r) => ['restaurant:' + r.id, 'مطعم: ' + (r.name || '—')]),
+      ...(S.data.stores || []).map((x) => ['market:' + x.id, 'سوبر ماركت: ' + (x.name || '—')]),
+    ];
+    openEntityForm({
+      title: edit ? `تعديل حساب ${merchant.name || ''}` : 'إضافة حساب تاجر',
+      sub: 'أعطِ التاجر رقم هاتفه وكلمة السر للدخول إلى صفحة التاجر، واربطه بمطعمه أو متجره لتصله الطلبات للموافقة.',
+      saveLabel: edit ? 'حفظ التعديلات' : 'إنشاء حساب التاجر',
+      fields: [
+        { key: 'name', label: 'اسم التاجر / المطعم / المتجر', required: true },
+        { key: 'phone', label: 'رقم الهاتف', type: 'tel', required: true, ltr: true, placeholder: '07xxxxxxxxx' },
+        { key: 'password', label: edit ? 'كلمة سر جديدة (اختيارية)' : 'كلمة السر الأولية', type: 'password', required: !edit, placeholder: '٦ أحرف على الأقل' },
+        { key: 'sourceRefs', label: 'المطاعم / المتاجر المرتبطة بهذا الحساب', type: 'checks', options },
+        { key: 'active', label: 'الحساب مفعّل', type: 'checkbox' },
+      ],
+      values: edit ? { ...merchant, password: '', active: merchant.active !== false } : { active: true, sourceRefs: [] },
+      onSave: async (v) => {
+        if (!/^07\d{9}$/.test(v.phone.replace(/[\s-]/g, ''))) {
+          throw new Error('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً');
+        }
+        if (edit && !v.password) delete v.password;
+        if (edit) {
+          await api(`/api/admin/merchants/${encodeURIComponent(merchant.id)}`,
+            { method: 'PUT', body: v, token: S.token });
+          toast('حُدّث حساب التاجر وربطه');
+        } else {
+          await api('/api/admin/merchants', { method: 'POST', body: v, token: S.token });
+          toast('أُنشئ حساب التاجر — يدخل الآن من صفحة التاجر');
+        }
+        loadOverview();
+      },
+    });
+  }
+
   /* ---------- سجل الإجراءات الإدارية ---------- */
   function renderActions() {
     const list = S.data.adminActions || [];
@@ -1030,7 +1132,7 @@
       order_assigned: 'إسناد طلب', order_status: 'تغيير حالة طلب',
       pricing_updated: 'تحديث التسعير', wallet_adjust: 'تعديل محفظة',
     };
-    const targetLabels = { driver: 'سائق', passenger: 'زبون', restaurant: 'مطعم', store: 'متجر', order: 'طلب' };
+    const targetLabels = { driver: 'سائق', passenger: 'زبون', merchant: 'تاجر', restaurant: 'مطعم', store: 'متجر', order: 'طلب' };
     $('actionsTableBody').innerHTML = list.map((a) => `<tr>
       <td class="num">${fmtDateTime(a.createdAt)}</td>
       <td><span class="cell-main">${esc(actionLabels[a.action] || a.action || 'إجراء')}</span></td>
@@ -1157,6 +1259,20 @@
     $('ordersFilter').addEventListener('change', renderOrders);
     $('ordersTypeFilter').addEventListener('change', renderOrders);
     $('btnNewDriver').addEventListener('click', () => openDriverForm(null));
+    $('btnNewMerchant').addEventListener('click', () => openMerchantForm(null));
+    $('merchantsSearch').addEventListener('input', renderMerchants);
+    $('btnSaveMerchantSettings').addEventListener('click', async () => {
+      const btn = $('btnSaveMerchantSettings');
+      btn.disabled = true;
+      try {
+        await api('/api/admin/merchant-settings', {
+          method: 'POST', body: { approvalTimeoutMin: Number($('approvalTimeoutMin').value) }, token: S.token,
+        });
+        toast('حُفظت مهلة موافقة التاجر');
+        loadOverview();
+      } catch (e) { toast(e.message); }
+      finally { btn.disabled = false; }
+    });
     $('btnNewRestaurant').addEventListener('click', () => openSourceForm('restaurant', null));
     $('btnNewStore').addEventListener('click', () => openSourceForm('market', null));
     $('btnNewMenuItem').addEventListener('click', () => {
