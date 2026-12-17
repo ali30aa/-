@@ -695,7 +695,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v8', swJs.includes('taxi-iraq-v8'));
+    check('كاش Service Worker أصبح v8', swJs.includes('taxi-iraq-v9'));
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
