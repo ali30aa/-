@@ -1,6 +1,6 @@
 'use strict';
 /* وصلني — عامل خدمة: هيكل التطبيق فقط، بلا لمس /api أو /socket.io */
-const CACHE = 'taxi-iraq-v17';
+const CACHE = 'taxi-iraq-v18';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/styles.css', '/common.js', '/app.js', '/driver.js', '/admin.js', '/merchant.js',
@@ -10,6 +10,7 @@ const SHELL = [
   '/icons/admin-192.png', '/icons/admin-512.png', '/icons/admin-apple-touch-icon.png',
   '/icons/driver-192.png', '/icons/driver-512.png', '/icons/driver-apple-touch-icon.png',
   '/icons/merchant-192.png', '/icons/merchant-512.png', '/icons/merchant-apple-touch-icon.png',
+  '/icons/marker-taxi.png', '/icons/marker-bike.png', '/icons/marker-person.png',
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

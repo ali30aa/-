@@ -721,22 +721,24 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v17', swJs.includes('taxi-iraq-v17'));
+    check('كاش Service Worker أصبح v18', swJs.includes('taxi-iraq-v18'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
-    check('مجسّم تكسي من الأعلى نابض عند الزبون ومسار حي وكاميرا تتبع',
-      commonJs.includes('function taxiTopSvg') && commonJs.includes('veh-pulse')
+    check('مجسّم تكسي واقعي من الأعلى نابض عند الزبون ومسار حي وكاميرا تتبع',
+      commonJs.includes('marker-taxi.png') && commonJs.includes('marker-bike.png')
+      && commonJs.includes('veh-pulse')
       && commonJs.includes('createSmoothMarker') && appJs.includes('setVehicleMarker')
       && appJs.includes('drawRideLiveRoute') && appJs.includes('followVehicle')
       && appJs.includes('المسافة المتبقية') && stylesLive.includes('@keyframes veh-pulse'));
     check('لا سيارات وهمية: القريبة من drivers:nearby الحقيقية فقط وتُحذف عند اختفائها',
       appJs.includes('nearbySmooth') && appJs.includes('صفر سيارات وهمية')
       && appJs.includes("case 'searching':") && appJs.includes("clearMarker('driver')"));
-    check('شخصية زبون كارتونية ملوّحة عند السائق والدلفري بعد القبول فقط',
-      commonJs.includes('function customerPersonSvg') && commonJs.includes('wave-arm')
+    check('شخصية زبون واقعية عند السائق والدلفري بعد القبول فقط، بلا كارتون',
+      commonJs.includes('marker-person.png') && !commonJs.includes('wave-arm')
+      && !commonJs.includes('customerPersonSvg')
       && driverJsLive.includes('customerMapIcon') && driverJsLive.includes('الراكب بانتظارك')
       && driverJsLive.includes('موقع الزبون لا يظهر قبل القبول')
-      && stylesLive.includes('@keyframes wave-arm') && stylesLive.includes('@keyframes person-bob'));
+      && stylesLive.includes('@keyframes person-sway'));
     check('تقليل الحركة محترم في الاستيفاء والأنيميشن',
       commonJs.includes('prefersReducedMotion') && commonJs.includes('prefers-reduced-motion: reduce')
       && stylesLive.includes('@media (prefers-reduced-motion:reduce)'));
@@ -773,10 +775,10 @@ async function main() {
         && Math.round(T.lerpAngle(350, 10, 0.5)) % 360 === 0);
       const taxiIcon = T.vehicleMapIcon(true, 'car');
       const personIcon = T.customerMapIcon();
-      check('أيقونتا التكسي والشخصية SVG كاملتان بنبض وتلويح',
-        taxiIcon.html.includes('<svg') && taxiIcon.html.includes('veh-pulse')
+      check('أيقونتا التكسي والشخصية صورتان واقعيتان بنبض وظل',
+        taxiIcon.html.includes('/icons/marker-taxi.png') && taxiIcon.html.includes('veh-pulse')
         && taxiIcon.html.includes('veh-rot')
-        && personIcon.html.includes('wave-arm') && personIcon.html.includes('person-pulse'));
+        && personIcon.html.includes('/icons/marker-person.png') && personIcon.html.includes('person-pulse'));
       const sm = T.createSmoothMarker({ removeLayer() {} }, [33.3, 44.3], taxiIcon, { heading: 0 });
       const rotEl = { style: {} };
       sm.marker.el = { querySelector: () => rotEl };
