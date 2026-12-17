@@ -109,7 +109,8 @@ async function main() {
   try {
     console.log('— الصحة والإعدادات والأسعار —');
     const health = await waitHealth(port);
-    check('healthz يرد ok وuptime فقط', health.ok === true && typeof health.uptime === 'number' && Object.keys(health).length === 2);
+    check('healthz يرد ok وuptime ونوع الحفظ', health.ok === true && typeof health.uptime === 'number'
+      && health.storage === 'json' && health.persistent === false && health.dbReady === true);
     const config = await req('GET', '/api/config');
     check('config فيه pricing وcities وعروض مفعّلة فقط للرئيسية', Boolean(config.json.pricing && config.json.cities) && Array.isArray(config.json.coupons) && config.json.coupons.every((c) => c.active !== false));
 
@@ -715,7 +716,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v12', swJs.includes('taxi-iraq-v12'));
+    check('كاش Service Worker أصبح v13', swJs.includes('taxi-iraq-v13'));
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
@@ -1509,6 +1510,144 @@ async function main() {
     if (legacy) await stopServer(legacy);
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+
+
+  console.log('— ثبات الحسابات والجلسات: إعادة تشغيل واستعادة بالكوكي —');
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'wassalni-session-'));
+  const port3 = port + 2;
+  const dbPath3 = path.join(tmp2, 'db.json');
+  const req3 = api(port3);
+  const raw3 = async (method, p, body, headers = {}) => {
+    const r = await fetch(`http://127.0.0.1:${port3}${p}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    let json = null;
+    try { json = await r.json(); } catch { /* لا جسم */ }
+    return { status: r.status, json, setCookie: r.headers.get('set-cookie') || '' };
+  };
+  let srv3 = startServer(port3, dbPath3);
+  try {
+    await waitHealth(port3);
+    const regP = await raw3('POST', '/api/auth/register',
+      { role: 'passenger', name: 'زبون ثابت', phone: '07709998877', password: 'stable1' });
+    check('إنشاء زبون يضبط كوكي جلسة HttpOnly', regP.status === 200
+      && regP.setCookie.includes('wassalni_passenger=') && regP.setCookie.includes('HttpOnly'));
+    const pCookie = regP.setCookie.split(';')[0];
+    const pTok3 = regP.json.token;
+    const regD = await req3('POST', '/api/auth/register', {
+      role: 'driver', name: 'سائق ثابت', phone: '07809998877', password: 'stable1',
+      vehicleType: 'car', car: 'سيدان', plate: 'بغداد 77', category: 'economy',
+    });
+    const adm3 = await raw3('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+    const admCookie = adm3.setCookie.split(';')[0];
+    const merch3 = await req3('POST', '/api/admin/merchants',
+      { name: 'تاجر ثابت', phone: '07909998877', password: 'stable1', sourceRefs: [] }, adm3.json.token);
+    const merchLogin3 = await req3('POST', '/api/auth/login',
+      { role: 'merchant', phone: '07909998877', password: 'stable1' });
+    check('إنشاء سائق وتاجر ودخولهما قبل إعادة التشغيل',
+      regD.status === 200 && merch3.status === 200 && merchLogin3.status === 200);
+
+    // محاكاة نشر جديد/إعادة تشغيل بنفس قاعدة البيانات
+    await stopServer(srv3);
+    srv3 = startServer(port3, dbPath3);
+    const health3 = await waitHealth(port3);
+    check('الخادم عاد بعد إعادة التشغيل والقاعدة جاهزة', health3.dbReady === true);
+    const meAfter = await req3('GET', '/api/me', undefined, pTok3);
+    check('جلسة الزبون باقية بعد إعادة التشغيل دون إنشاء حساب',
+      meAfter.status === 200 && meAfter.json.user.phone === '07709998877');
+    const meCookie = await raw3('GET', '/api/me', undefined, { Cookie: pCookie });
+    check('استعادة الجلسة من الكوكي عند غياب localStorage',
+      meCookie.status === 200 && meCookie.json.token === pTok3);
+    const drvAfter = await req3('GET', '/api/me', undefined, regD.json.token);
+    check('جلسة السائق باقية بعد إعادة التشغيل',
+      drvAfter.status === 200 && drvAfter.json.role === 'driver');
+    const merchAfter = await req3('GET', '/api/merchant/me', undefined, merchLogin3.json.token);
+    check('جلسة التاجر باقية بعد إعادة التشغيل', merchAfter.status === 200);
+    const admAfter = await raw3('GET', '/api/admin/overview', undefined, { Cookie: admCookie });
+    check('جلسة الأدمن تُستعاد من الكوكي بعد إعادة التشغيل',
+      admAfter.status === 200 && admAfter.json.token === adm3.json.token);
+    const dupReg = await req3('POST', '/api/auth/register',
+      { role: 'passenger', name: 'زبون ثابت', phone: '07709998877', password: 'stable1' });
+    check('الحساب نفسه باقٍ: إعادة التسجيل تُرفض والدخول يعمل',
+      dupReg.status === 400
+      && (await req3('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07709998877', password: 'stable1' })).status === 200);
+    const logout3 = await raw3('POST', '/api/auth/logout', undefined,
+      { Authorization: 'Bearer ' + pTok3 });
+    const meOut = await req3('GET', '/api/me', undefined, pTok3);
+    check('الخروج الصريح وحده ينهي الجلسة ويمسح الكوكي',
+      logout3.status === 200 && logout3.setCookie.includes('Max-Age=0') && meOut.status === 401);
+
+    const commonJs3 = fs.readFileSync(path.join(__dirname, '..', 'public', 'common.js'), 'utf8');
+    const htmls3 = ['index.html', 'driver.html', 'merchant.html', 'admin.html']
+      .map((f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8'));
+    check('العميل: إعادة محاولة للعابر وشاشة إقلاع في التطبيقات الأربعة',
+      commonJs3.includes('verifyWithRetry') && commonJs3.includes('isTransientError')
+      && commonJs3.includes('e.transient = true') && commonJs3.includes('hideBootSplash')
+      && htmls3.every((h) => h.includes('id="bootSplash"')));
+    await stopServer(srv3);
+    srv3 = null;
+  } finally {
+    if (srv3) await stopServer(srv3);
+  }
+
+  console.log('— طبقة PostgreSQL الدائمة (محاكاة pg-mem، لا اتصال حي) —');
+  try {
+    const { newDb } = require('pg-mem');
+    const { createStorage } = require('../storage');
+    const mem = newDb();
+    const { Pool } = mem.adapters.createPg();
+    const pool = new Pool();
+    const pg1 = createStorage({ databaseUrl: 'postgres://simulated', poolFactory: () => pool });
+    await pg1.init();
+    check('Postgres فارغة أولاً بلا بذرة', (await pg1.load()) === null);
+    const doc1 = {
+      users: [{ id: 'u1', phone: '07709998877' }],
+      drivers: [{ id: 'd1' }], merchants: [{ id: 'm1' }],
+      sessions: { tok1: { kind: 'passenger', id: 'u1' } }, rides: [], orders: [],
+    };
+    await pg1.save(doc1);
+    await pg1.saveUpload('img-test1.png', 'image/png', Buffer.from([137, 80, 78, 71, 1, 2, 3]));
+    // محاكاة نشر جديد: نسخة تخزين جديدة على نفس القاعدة
+    const pg2 = createStorage({ databaseUrl: 'postgres://simulated', poolFactory: () => pool });
+    await pg2.init();
+    const loaded = await pg2.load();
+    check('الحسابات والجلسات باقية في Postgres بعد محاكاة نشر جديد',
+      loaded.users[0].phone === '07709998877' && loaded.sessions.tok1.kind === 'passenger'
+      && loaded.drivers.length === 1 && loaded.merchants.length === 1);
+    const up = await pg2.getUpload('img-test1.png');
+    check('الصورة المرفوعة باقية في Postgres بعد محاكاة نشر جديد',
+      up && up.mime === 'image/png' && up.data[0] === 137 && up.data.length === 7);
+    await Promise.all([pg2.save({ ...doc1, marker: 'a' }), pg2.save({ ...doc1, marker: 'b' })]);
+    const ver = await pool.query('SELECT version FROM wassalni_state WHERE id = $1', ['main']);
+    check('الكتابة المتزامنة متسلسلة والإصدار يزيد بلا فقدان',
+      (await pg2.load()).marker === 'b' && Number(ver.rows[0].version) >= 3);
+    check('وضع Postgres مُعلن دائماً', pg2.mode === 'postgres' && pg2.persistent === true);
+  } catch (e) {
+    check('طبقة PostgreSQL تعمل بمحاكاة pg-mem', false, e.message);
+  }
+
+  console.log('— DATABASE_URL خاطئة: فشل صريح لا رجوع صامت لقرص مؤقت —');
+  const badDb = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: {
+      ...process.env, PORT: String(port + 3), DB_PATH: path.join(tmp2, 'bad.json'),
+      DATABASE_URL: 'postgres://127.0.0.1:1/wassalni', DB_CONNECT_ATTEMPTS: '1',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let badLog = '';
+  badDb.stderr.on('data', (d) => { badLog += d; });
+  badDb.stdout.on('data', (d) => { badLog += d; });
+  const badExit = await Promise.race([
+    new Promise((r) => badDb.once('exit', r)),
+    sleep(20000).then(() => 'timeout'),
+  ]);
+  if (badExit === 'timeout') badDb.kill('SIGKILL');
+  check('الخادم يرفض البدء بقاعدة دائمة غير متصلة بدل ضياع البيانات بصمت',
+    badExit !== 'timeout' && badExit !== 0 && badLog.includes('DATABASE_URL'));
+  fs.rmSync(tmp2, { recursive: true, force: true });
 
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);
   process.exit(failed ? 1 : 0);

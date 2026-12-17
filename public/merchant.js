@@ -42,10 +42,12 @@
   }
   async function loadAll() {
     try {
-      const [me, orders] = await Promise.all([
-        api('/api/merchant/me', { token: S.token }),
-        api('/api/merchant/orders', { token: S.token }),
-      ]);
+      const me = await T.verifyWithRetry('/api/merchant/me', S.token);
+      if (me.token) { // استُعيدت من الكوكي
+        S.token = me.token;
+        session.set('merchant', { token: S.token, sessionExpiresAt: me.sessionExpiresAt || null });
+      }
+      const orders = await api('/api/merchant/orders', { token: S.token });
       S.merchant = me.merchant;
       S.sources = me.sources || [];
       S.orders = orders.orders || [];
@@ -53,8 +55,8 @@
       renderAll();
     } catch (e) {
       if (e.status === 401 || e.status === 403) { toast(e.message); logout(false); }
-      else toast(e.message);
-    }
+      else toast('تعذّر الاتصال الآن — جلستك محفوظة، أعد المحاولة بعد لحظات');
+    } finally { T.hideBootSplash(); }
   }
   function connectSocket() {
     if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
@@ -515,5 +517,16 @@
   if (saved && saved.token) {
     S.token = saved.token;
     enterApp();
+  } else {
+    // جرّب كوكي الجلسة؛ عند الفشل العابر يبقى الدخول ظاهراً والكوكي محفوظة
+    T.verifyWithRetry('/api/merchant/me', null, 2)
+      .then((me) => {
+        if (me && me.token) {
+          S.token = me.token;
+          session.set('merchant', { token: S.token, sessionExpiresAt: me.sessionExpiresAt || null });
+          enterApp();
+        } else T.hideBootSplash();
+      })
+      .catch(() => T.hideBootSplash());
   }
 })();

@@ -143,7 +143,8 @@
   }
   async function refreshMe() {
     try {
-      const data = await api('/api/me', { token: S.token });
+      const data = await T.verifyWithRetry('/api/me', S.token);
+      if (data.token) S.token = data.token; // استُعيدت من الكوكي
       const driver = data.driver || data.user || data;
       if (data.sessionExpiresAt) S.sessionExpiresAt = data.sessionExpiresAt;
       if (driver && driver.id) { applyDriver({ ...S.driver, ...driver }); saveSession(); }
@@ -964,7 +965,7 @@
       document.documentElement.style.setProperty('--sheet-h', $('sheetD').offsetHeight + 'px');
     });
   }
-  function init() {
+  async function init() {
     initMap();
     bind();
     const saved = session.get('driver');
@@ -973,9 +974,20 @@
       S.sessionExpiresAt = saved.sessionExpiresAt || null;
       if (saved.driver) applyDriver(saved.driver);
       enterApp();
+      T.hideBootSplash();
       refreshMe();
     } else {
-      showStage('stageAuthD');
+      try {
+        const data = await T.verifyWithRetry('/api/me', null, 2);
+        if (data.role === 'driver' && data.token) {
+          S.token = data.token;
+          S.sessionExpiresAt = data.sessionExpiresAt || null;
+          applyDriver(data.driver || {});
+          saveSession();
+          enterApp();
+        } else showStage('stageAuthD');
+      } catch { showStage('stageAuthD'); }
+      T.hideBootSplash();
     }
     renderOnline();
   }

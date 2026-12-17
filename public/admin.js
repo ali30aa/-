@@ -63,13 +63,17 @@
   }
   async function loadOverview() {
     try {
-      const data = await api('/api/admin/overview', { token: S.token });
+      const data = await T.verifyWithRetry('/api/admin/overview', S.token);
+      if (data.token) { // استُعيدت من الكوكي
+        S.token = data.token;
+        session.set('admin', { token: S.token, sessionExpiresAt: data.sessionExpiresAt || null });
+      }
       S.data = data.overview || data;
       renderAll();
     } catch (e) {
       if (e.status === 401 || e.status === 403) { toast('انتهت جلسة الإدارة، سجّل دخولك مجدداً'); logout(false); }
-      else toast(e.message);
-    }
+      else toast('تعذّر الاتصال الآن — جلستك محفوظة، أعد المحاولة بعد لحظات');
+    } finally { T.hideBootSplash(); }
   }
   function connectSocket() {
     if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
@@ -1352,6 +1356,16 @@
     if (saved && saved.token) {
       S.token = saved.token;
       enterApp();
+    } else {
+      T.verifyWithRetry('/api/admin/overview', null, 2)
+        .then((data) => {
+          if (data && data.token) {
+            S.token = data.token;
+            session.set('admin', { token: S.token, sessionExpiresAt: data.sessionExpiresAt || null });
+            enterApp();
+          } else T.hideBootSplash();
+        })
+        .catch(() => T.hideBootSplash());
     }
   }
   init();

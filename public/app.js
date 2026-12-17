@@ -174,7 +174,8 @@
   }
   async function refreshMe() {
     try {
-      const data = await api('/api/me', { token: S.token });
+      const data = await T.verifyWithRetry('/api/me', S.token);
+      if (data.token) S.token = data.token; // استُعيدت من الكوكي
       const user = data.user || data.passenger || data;
       if (data.sessionExpiresAt) S.sessionExpiresAt = data.sessionExpiresAt;
       if (user && user.id) { applyUser({ ...S.user, ...user }); saveSession(); }
@@ -2191,6 +2192,7 @@
       S.sessionExpiresAt = saved.sessionExpiresAt || null;
       if (saved.user) applyUser(saved.user);
       enterApp();
+      T.hideBootSplash();
       refreshMe();
       const payId = new URLSearchParams(window.location.search).get('payment');
       if (payId) {
@@ -2204,7 +2206,23 @@
           }).catch(() => {});
       }
     } else {
-      showStage('stageAuth');
+      // لا جلسة محلية: جرّب كوكي الجلسة قبل إظهار نموذج الدخول
+      try {
+        const data = await T.verifyWithRetry('/api/me', null, 2);
+        if (data.role === 'passenger' && data.token) {
+          S.token = data.token;
+          S.sessionExpiresAt = data.sessionExpiresAt || null;
+          applyUser(data.user || {});
+          saveSession();
+          enterApp();
+          T.hideBootSplash();
+          return;
+        }
+        showStage('stageAuth');
+      } catch {
+        showStage('stageAuth'); // الكوكي إن وُجدت تبقى للفتحة التالية
+      }
+      T.hideBootSplash();
     }
   }
   init();

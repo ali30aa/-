@@ -12,7 +12,9 @@
  * نقاط تكامل مستقبلية (غير مفعّلة، لا تُحاكى): مزود SMS للتحقق من الرقم،
  * وبوابة دفع إلكتروني لشحن المحفظة. حتى تُربط، لا يوجد شحن ولا تحقق برقم.
  *
- * الحفظ: ملف JSON محلي (data/db.json أو DB_PATH) يبقى بعد إعادة التشغيل.
+ * الحفظ: PostgreSQL دائمة عبر DATABASE_URL (Neon مثلاً) إن ضُبطت،
+ * وإلا ملف JSON محلي للتطوير فقط — قرص Render المجاني مؤقت ويُمسح
+ * مع كل نشر فتضيع الحسابات والجلسات، لذا الإنتاج يحتاج DATABASE_URL.
  */
 const fs = require('fs');
 const path = require('path');
@@ -20,6 +22,7 @@ const http = require('http');
 const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
+const { createStorage } = require('./storage');
 
 const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'db.json');
@@ -29,6 +32,8 @@ const OFFER_TIMEOUT_MS = Number(process.env.OFFER_TIMEOUT_MS) || 20000; // عر�
 const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS) || 180000; // مهلة البحث عن سائق
 const SESSION_TTL_MS = { passenger: 180 * 86400000, driver: 180 * 86400000, merchant: 180 * 86400000, admin: 30 * 86400000 };
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(path.dirname(DB_PATH), 'uploads');
+const DATABASE_URL = process.env.DATABASE_URL || '';
+const storage = createStorage({ databaseUrl: DATABASE_URL, dbPath: DB_PATH, uploadDir: UPLOAD_DIR });
 const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
 const DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN = Number(process.env.MERCHANT_APPROVAL_TIMEOUT_MIN) || 10;
 const PAYMENT_TTL_MS = Number(process.env.PAYMENT_TTL_MS) || 30 * 60000;
@@ -278,35 +283,100 @@ function normalizeDb(db) {
   return db;
 }
 
-let db;
-function loadDb() {
-  let raw = null;
-  try { raw = JSON.parse(fs.readFileSync(DB_PATH, 'utf8')); } catch { raw = null; }
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rides)) {
-    db = emptyDb();
-  } else {
-    db = raw;
-    if (!db.migratedV2) migrateLegacy(db);
-    normalizeDb(db);
-  }
-  saveDbNow();
-}
-function saveDbNow() {
+let db = emptyDb();
+let dbReady = false;
+
+/** قراءة db.json المحلي إن وُجد — للترحيل الأول إلى Postgres فقط. */
+function readLocalDbFile() {
   try {
-    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-    const tmp = DB_PATH + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 1));
-    fs.renameSync(tmp, DB_PATH);
-  } catch (e) { console.error('db save failed', e.message); }
+    const raw = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    return raw && typeof raw === 'object' && Array.isArray(raw.rides) ? raw : null;
+  } catch { return null; }
 }
+
+/** استيراد صور مرفوعة قديمة من القرص إلى جدول الصور عند أول ترحيل. */
+async function importLocalUploads() {
+  let names = [];
+  try { names = fs.readdirSync(UPLOAD_DIR); } catch { return 0; }
+  let count = 0;
+  for (const name of names) {
+    if (!/^img-[a-z0-9-]+\.(jpg|png|webp)$/.test(name)) continue;
+    const mime = name.endsWith('.png') ? 'image/png' : name.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+    try {
+      await storage.saveUpload(name, mime, fs.readFileSync(path.join(UPLOAD_DIR, name)));
+      count++;
+    } catch (e) { console.error('upload import failed', name, e.message); }
+  }
+  return count;
+}
+
+/**
+ * تحميل الحالة قبل الاستماع للطلبات.
+ * - Postgres فيها مستند: هو مصدر الحقيقة (يبقى عبر النشر وإعادة التشغيل).
+ * - Postgres فارغة وdb.json موجود: ترحيل آمن مرة واحدة + استيراد الصور.
+ * - فشل الاتصال مع DATABASE_URL مضبوطة: خطأ صريح وإيقاف، لا رجوع
+ *   صامت لقرص مؤقت يضيّع الحسابات.
+ */
+async function initDb() {
+  let lastError = null;
+  const attempts = Math.max(1, Number(process.env.DB_CONNECT_ATTEMPTS) || 5);
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      await storage.init();
+      let raw = await storage.load();
+      let seededFromFile = false;
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rides)) {
+        const local = storage.mode === 'postgres' ? readLocalDbFile() : null;
+        if (local) { raw = local; seededFromFile = true; }
+      }
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.rides)) {
+        db = emptyDb();
+      } else {
+        db = raw;
+        if (!db.migratedV2) migrateLegacy(db);
+        normalizeDb(db);
+      }
+      await storage.save(db);
+      if (seededFromFile) {
+        const n = await importLocalUploads();
+        console.log(`رُحّلت البيانات من db.json إلى PostgreSQL (صور مستوردة: ${n})`);
+      }
+      dbReady = true;
+      console.log(storage.mode === 'postgres'
+        ? 'الحفظ: PostgreSQL دائمة عبر DATABASE_URL'
+        : 'الحفظ: ملف JSON محلي — للتطوير فقط، الإنتاج يحتاج DATABASE_URL دائمة');
+      return;
+    } catch (e) {
+      lastError = e;
+      if (storage.mode !== 'postgres') throw e;
+      console.error(`محاولة اتصال PostgreSQL ${attempt}/${attempts} فشلت:`, e.message);
+      await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+  }
+  throw lastError;
+}
+
 let saveTimer = null;
+/** حفظ مؤجل قصير يجمع التعديلات المتتالية في كتابة واحدة. */
 function saveDb() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveDbNow, 60);
+  saveTimer = setTimeout(() => {
+    storage.save(db).catch((e) => console.error('db save failed', e.message));
+  }, 60);
 }
-loadDb();
-process.on('SIGTERM', () => { saveDbNow(); process.exit(0); });
-process.on('SIGINT', () => { saveDbNow(); process.exit(0); });
+/** حفظ فوري مؤكد — للحسابات والجلسات حتى لا تضيع مع نشر مفاجئ. */
+async function persistNow() {
+  clearTimeout(saveTimer);
+  await storage.save(db);
+}
+async function shutdown(signal) {
+  try { clearTimeout(saveTimer); await storage.save(db); await storage.flush(); }
+  catch (e) { console.error('final save failed', e.message); }
+  console.log('أُغلق الخادم بعد حفظ الحالة (' + signal + ')');
+  process.exit(0);
+}
+process.on('SIGTERM', () => { shutdown('SIGTERM'); });
+process.on('SIGINT', () => { shutdown('SIGINT'); });
 
 const haversineKm = (a, b) => {
   const R = 6371, dLat = (b.lat - a.lat) * Math.PI / 180, dLng = (b.lng - a.lng) * Math.PI / 180;
@@ -381,10 +451,45 @@ function accountOf(session) {
   return null;
 }
 const BAN_MSG = 'حسابك محظور من الإدارة. تواصل مع الدعم للمراجعة';
+/**
+ * مرآة جلسة بكوكي HttpOnly لكل دور: إن مسح المتصفح localStorage
+ * (أو فُتح الرابط داخل متصفح مضمّن) تُستعاد الجلسة من الكوكي بدل
+ * مطالبة المستخدم بإنشاء حساب من جديد.
+ */
+function parseCookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+function setSessionCookie(req, res, kind, token) {
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const maxAge = Math.floor(sessionTtl(kind) / 1000);
+  res.append('Set-Cookie',
+    `wassalni_${kind}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`);
+}
+function clearSessionCookie(req, res, kind) {
+  const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  res.append('Set-Cookie',
+    `wassalni_${kind}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`);
+}
 function requireAuth(roles) {
   return (req, res, next) => {
     const header = req.headers.authorization || '';
-    const t = header.startsWith('Bearer ') ? header.slice(7) : null;
+    let t = header.startsWith('Bearer ') ? header.slice(7) : null;
+    let viaCookie = false;
+    if (!t || !db.sessions[t]) {
+      const cookies = parseCookies(req);
+      const kinds = roles && roles.length ? roles : ['passenger', 'driver', 'merchant', 'admin'];
+      for (const kind of kinds) {
+        const candidate = cookies['wassalni_' + kind];
+        if (candidate && db.sessions[candidate] && db.sessions[candidate].kind === kind) {
+          t = candidate; viaCookie = true; break;
+        }
+      }
+    }
     const session = t ? db.sessions[t] : null;
     if (session && !touchSession(t, session)) {
       return res.status(401).json({ error: 'انتهت جلستك، سجّل الدخول مجدداً' });
@@ -398,6 +503,7 @@ function requireAuth(roles) {
     }
     if (roles && !roles.includes(session.kind)) return res.status(403).json({ error: 'ليس لديك صلاحية لهذا الإجراء' });
     req.sessionToken = t;
+    req.viaCookie = viaCookie;
     req.session = session;
     req.account = accountOf(session);
     if (session.kind !== 'admin' && !req.account) return res.status(401).json({ error: 'سجّل الدخول أولاً' });
@@ -786,15 +892,15 @@ const io = new Server(server, { cors: { origin: '*', methods: ['GET', 'POST'] },
 /* ---------- رفع صور من الاستوديو ----------
  * الواجهة تصغّر وتضغط الصورة على الجهاز ثم ترسلها Data URL.
  * الخادم يتحقق من النوع الفعلي (magic bytes) والحجم، ويحفظ ملفاً باسم
- * فريد تحت UPLOAD_DIR (بجانب قاعدة البيانات) ويعيد مرجع /uploads/…
- * يُحفظ في imageUrl. قرص Render المجاني مؤقت: الإنتاج يحتاج قرصاً
- * دائماً (DB_PATH وUPLOAD_DIR عليه) أو تخزيناً خارجياً للصور والقاعدة. */
+ * فريد ويعيد مرجع /uploads/… يُحفظ في imageUrl. مع DATABASE_URL
+ * تُحفظ الصورة في PostgreSQL نفسها فتبقى عبر النشر؛ وبدونها في
+ * UPLOAD_DIR بجانب db.json (قرص Render المجاني مؤقت). */
 const IMAGE_TYPES = [
   { mime: 'image/jpeg', ext: 'jpg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
   { mime: 'image/png', ext: 'png', test: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
   { mime: 'image/webp', ext: 'webp', test: (b) => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' },
 ];
-app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['admin', 'merchant']), (req, res) => {
+app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['admin', 'merchant']), async (req, res) => {
   const dataUrl = String((req.body || {}).dataUrl || '');
   const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
   if (!m) return res.status(400).json({ error: 'اختر صورة صالحة من الاستوديو (JPG أو PNG أو WebP)' });
@@ -810,22 +916,25 @@ app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['adm
   }
   const name = 'img-' + Date.now().toString(36) + '-' + crypto.randomBytes(8).toString('hex') + '.' + kind.ext;
   try {
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-    fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+    await storage.saveUpload(name, kind.mime, buf);
   } catch (e) {
     return res.status(500).json({ error: 'تعذّر حفظ الصورة على الخادم: ' + e.message });
   }
   res.json({ ok: true, url: '/uploads/' + name, size: buf.length });
 });
-app.get('/uploads/:name', (req, res) => {
+app.get('/uploads/:name', async (req, res) => {
   const name = path.basename(String(req.params.name || ''));
   const kind = IMAGE_TYPES.find((t) => name.endsWith('.' + t.ext));
   if (!kind || !/^img-[a-z0-9-]+\.(jpg|png|webp)$/.test(name)) {
     return res.status(404).json({ error: 'الصورة غير موجودة' });
   }
-  const file = path.join(UPLOAD_DIR, name);
-  if (!fs.existsSync(file)) return res.status(404).json({ error: 'الصورة غير موجودة' });
-  res.type(kind.mime).set('Cache-Control', 'public, max-age=604800, immutable').sendFile(file);
+  try {
+    const up = await storage.getUpload(name);
+    if (!up) return res.status(404).json({ error: 'الصورة غير موجودة' });
+    res.type(up.mime || kind.mime).set('Cache-Control', 'public, max-age=604800, immutable').send(up.data);
+  } catch (e) {
+    res.status(500).json({ error: 'تعذّر قراءة الصورة: ' + e.message });
+  }
 });
 app.use(express.json({ limit: '256kb' }));
 
@@ -839,7 +948,10 @@ try {
 } catch { /* الأيقونات تُولّد لاحقاً */ }
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.get('/healthz', (_req, res) => res.json({ ok: true, uptime: Math.round(process.uptime()) }));
+app.get('/healthz', (_req, res) => res.json({
+  ok: true, uptime: Math.round(process.uptime()),
+  storage: storage.mode, persistent: storage.persistent, dbReady,
+}));
 
 const CITIES = [
   { name: 'بغداد', lat: 33.3152, lng: 44.3661 }, { name: 'البصرة', lat: 30.5085, lng: 47.7804 },
@@ -883,7 +995,7 @@ const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
 const CATEGORIES = ['economy', 'super', 'plus']; // فئات مشاوير الأفراد (سيارات فقط)
 const VEHICLE_TYPES = ['car', 'motorbike'];
 
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', async (req, res) => {
   const b = req.body || {};
   const role = b.role;
   if (!['passenger', 'driver'].includes(role)) return res.status(400).json({ error: 'حدّد نوع الحساب: راكب أو سائق' });
@@ -939,12 +1051,17 @@ app.post('/api/auth/register', (req, res) => {
     db.drivers.push(account);
   }
   const t = issueSession(role, account.id);
-  saveDb(); broadcastAdmin();
+  try { await persistNow(); } catch (e) {
+    console.error('persist register failed', e.message);
+    return res.status(503).json({ error: 'تعذّر حفظ الحساب الآن، حاول بعد لحظات' });
+  }
+  broadcastAdmin();
+  setSessionCookie(req, res, role, t);
   if (role === 'driver') return res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, driver: driverView(account) });
   res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, user: passengerView(account) });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const b = req.body || {};
   const role = b.role;
   if (!['passenger', 'driver', 'merchant'].includes(role)) return res.status(400).json({ error: 'حدّد نوع الحساب: راكب أو سائق أو تاجر' });
@@ -962,6 +1079,11 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(403).json({ error: 'حساب التاجر موقوف من الإدارة، تواصل مع الدعم' });
   }
   const t = issueSession(role, account.id);
+  try { await persistNow(); } catch (e) {
+    console.error('persist login failed', e.message);
+    return res.status(503).json({ error: 'تعذّر حفظ الجلسة الآن، حاول بعد لحظات' });
+  }
+  setSessionCookie(req, res, role, t);
   if (role === 'merchant') return res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, merchant: merchantView(account) });
   if (role === 'driver') return res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, driver: driverView(account) });
   res.json({ ok: true, token: t, role, sessionExpiresAt: db.sessions[t].expiresAt, user: passengerView(account) });
@@ -969,13 +1091,17 @@ app.post('/api/auth/login', (req, res) => {
 
 app.get('/api/me', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
   const sessionExpiresAt = req.session.expiresAt;
-  if (req.session.kind === 'merchant') return res.json({ ok: true, role: 'merchant', sessionExpiresAt, merchant: merchantView(req.account) });
-  if (req.session.kind === 'driver') return res.json({ ok: true, role: 'driver', sessionExpiresAt, driver: driverView(req.account) });
-  res.json({ ok: true, role: 'passenger', sessionExpiresAt, user: passengerView(req.account) });
+  // استعادة من الكوكي: يُعاد التوكن للعميل ليعيد حفظه محلياً
+  const extra = req.viaCookie ? { token: req.sessionToken } : {};
+  if (req.session.kind === 'merchant') return res.json({ ok: true, role: 'merchant', sessionExpiresAt, ...extra, merchant: merchantView(req.account) });
+  if (req.session.kind === 'driver') return res.json({ ok: true, role: 'driver', sessionExpiresAt, ...extra, driver: driverView(req.account) });
+  res.json({ ok: true, role: 'passenger', sessionExpiresAt, ...extra, user: passengerView(req.account) });
 });
-app.post('/api/auth/logout', requireAuth(), (req, res) => {
+app.post('/api/auth/logout', requireAuth(), async (req, res) => {
+  const kind = req.session.kind;
   delete db.sessions[req.sessionToken];
-  saveDb();
+  clearSessionCookie(req, res, kind);
+  try { await persistNow(); } catch { /* الخروج محلياً نافذ على أي حال */ }
   res.json({ ok: true });
 });
 app.post('/api/auth/change-password', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
@@ -1404,6 +1530,8 @@ app.get('/api/merchant/me', requireAuth(['merchant']), (req, res) => {
     .filter(Boolean)
     .map((src) => ({ ...src, type: db.restaurants.includes(src) ? 'restaurant' : 'market' }));
   res.json({ ok: true, merchant: merchantView(req.account), sources,
+    ...(req.viaCookie ? { token: req.sessionToken } : {}),
+    sessionExpiresAt: req.session.expiresAt,
     approvalTimeoutMin: db.merchantSettings.approvalTimeoutMin });
 });
 app.get('/api/merchant/orders', requireAuth(['merchant']), (req, res) => {
@@ -1566,12 +1694,17 @@ app.delete('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['mercha
 });
 
 /* ---------- لوحة التحكم (كلها بمصادقة أدمن) ---------- */
-app.post('/api/admin/login', (req, res) => {
+app.post('/api/admin/login', async (req, res) => {
   const { username, password } = req.body || {};
   if (!safeEqual(username || '', ADMIN_USER) || !safeEqual(password || '', ADMIN_PASS)) {
     return res.status(401).json({ error: 'بيانات الدخول غير صحيحة' });
   }
   const t = issueSession('admin', 'admin');
+  try { await persistNow(); } catch (e) {
+    console.error('persist admin login failed', e.message);
+    return res.status(503).json({ error: 'تعذّر حفظ الجلسة الآن، حاول بعد لحظات' });
+  }
+  setSessionCookie(req, res, 'admin', t);
   res.json({ ok: true, token: t, sessionExpiresAt: db.sessions[t].expiresAt });
 });
 app.use('/api/admin', requireAuth(['admin']));
@@ -1628,7 +1761,11 @@ function overview() {
     paymentSettings: { superqi: superQiSettingsView() },
   };
 }
-app.get('/api/admin/overview', (_req, res) => res.json(overview()));
+app.get('/api/admin/overview', (req, res) => res.json({
+  ...overview(),
+  ...(req.viaCookie ? { token: req.sessionToken } : {}),
+  sessionExpiresAt: req.session.expiresAt,
+}));
 app.get('/api/admin/payment-settings', (_req, res) => res.json({ ok: true, superqi: superQiSettingsView() }));
 app.post('/api/admin/payment-settings', (req, res) => {
   const b = req.body || {};
@@ -3270,6 +3407,7 @@ io.on('connection', (socket) => {
 });
 
 /* ---------- استعادة الحالة بعد إعادة التشغيل ---------- */
+function recoverState() {
 for (const r of db.rides) {
   if (r.status === 'scheduled') armScheduled(r);
   else if (r.status === 'searching') {
@@ -3303,8 +3441,21 @@ expirePendingPayments();
 setInterval(expirePendingPayments, 60000).unref();
 // شبكة أمان: رحلة بحث أو طلب جاهز بلا عرض (سائق تحرر أو عاد) يُعرض من جديد دورياً
 setInterval(() => { matchSearching(); matchReadyOrders(); }, 10000).unref();
+}
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`وصلني يعمل على المنفذ ${PORT} — http://localhost:${PORT}`));
+  initDb()
+    .then(() => {
+      recoverState();
+      server.listen(PORT, () => console.log(`وصلني يعمل على المنفذ ${PORT} — http://localhost:${PORT}`));
+    })
+    .catch((e) => {
+      console.error('فشل بدء الخادم: تعذّر تحميل قاعدة البيانات —', e.message);
+      if (DATABASE_URL) console.error('تحقق من DATABASE_URL ومن أن قاعدة PostgreSQL تعمل، ثم أعد النشر.');
+      process.exit(1);
+    });
 }
-module.exports = { app, server, io, db, calculateFare, DEFAULT_PRICING };
+module.exports = {
+  app, server, io, calculateFare, DEFAULT_PRICING, storage, initDb, persistNow,
+  get db() { return db; },
+};

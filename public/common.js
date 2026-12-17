@@ -397,17 +397,47 @@ window.Taxi = (() => {
     if (token) headers.Authorization = 'Bearer ' + token;
     let res;
     try {
-      res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      res = await fetch(path, {
+        method, headers, credentials: 'same-origin',
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
     } catch {
-      throw new Error('تعذّر الاتصال بالخادم، تحقق من الإنترنت وحاول مجدداً');
+      const e = new Error('تعذّر الاتصال بالخادم، تحقق من الإنترنت وحاول مجدداً');
+      e.status = 0; e.transient = true; // شبكة/نوم خادم: لا تُمسح الجلسة أبداً
+      throw e;
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const e = new Error(data.error || data.message || 'حدث خطأ، حاول مرة أخرى');
       e.status = res.status; e.data = data;
+      if ([502, 503, 504].includes(res.status)) e.transient = true;
       throw e;
     }
     return data;
+  }
+
+  /* خطأ عابر (شبكة، نوم Render، 502/503/504) لا يعني انتهاء الجلسة */
+  const isTransientError = (e) => !e || e.transient === true || !e.status
+    || [502, 503, 504].includes(e.status);
+  /** تحقق من الجلسة مع إعادة محاولة للعابر فقط؛ 401/403 حاسمة فوراً. */
+  async function verifyWithRetry(path, token, tries = 4) {
+    const delays = [700, 1800, 4000];
+    let last = null;
+    for (let i = 0; i < tries; i++) {
+      try { return await api(path, { token }); }
+      catch (e) {
+        if (!isTransientError(e)) throw e;
+        last = e;
+        if (i < tries - 1) await new Promise((r) => setTimeout(r, delays[i] || 4000));
+      }
+    }
+    throw last;
+  }
+  function hideBootSplash() {
+    const el = $('bootSplash');
+    if (!el) return;
+    el.classList.add('hide');
+    setTimeout(() => el.remove(), 400);
   }
 
   /* ---------- خريطة OSM نظيفة ---------- */
@@ -767,7 +797,7 @@ window.Taxi = (() => {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
-    toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon, homeMapIcon, mapLinks,
+    toast, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon, homeMapIcon, mapLinks,
     haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
