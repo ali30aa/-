@@ -16,9 +16,12 @@
     service: 'taxi', config: null,
     sources: [], sourcesType: 'restaurant', sourcesCat: '', source: null, sourceCat: '',
     cart: null, deliveryPlace: null, orderPayment: 'cash',
-    order: null, orderDriverLoc: null, orderChatUnread: 0, orderDismissedId: null, chatCtx: 'ride', sessionExpiresAt: null, superQiEnabled: false,
-    otpRequired: false, otpChannel: 'sms',
+    order: null, activeOrder: null, orderDriverLoc: null, orderChatUnread: 0, orderDismissedId: null, chatCtx: 'ride', sessionExpiresAt: null, superQiEnabled: false,
+    otpRequired: false, otpChannel: 'sms', configLoaded: false, configError: false,
+    sourcesLoaded: false, pendingCoupon: null,
   };
+
+  const voiceCall = T.createVoiceCall({ getSocket: () => S.socket });
 
   /* ---------- مراحل البطاقة ---------- */
   const STAGES = ['stageAuth', 'stageSearch', 'stageOptions', 'stageSearching',
@@ -33,6 +36,7 @@
     $('homeScreen').classList.add('hidden');
     $('sheet').classList.remove('hidden');
     document.body.classList.toggle('map-hidden', !MAP_STAGES.includes(id));
+    document.body.dataset.stage = id;
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
     requestAnimationFrame(() => {
       const h = $('sheet').offsetHeight;
@@ -43,12 +47,14 @@
   /* الشاشة الرئيسية أول ما يراه الزبون بعد الدخول — تحية وخدمات، بلا خريطة */
   function showHome() {
     currentStage = 'home';
+    document.body.dataset.stage = 'home';
     STAGES.forEach((s) => $(s).classList.remove('on'));
     $('sheet').classList.add('hidden');
     document.body.classList.add('map-hidden');
     $('homeScreen').classList.remove('hidden');
     document.querySelectorAll('[data-nav]').forEach((el) =>
       el.classList.toggle('on', el.dataset.nav === 'home'));
+    renderActiveRideBanner();
     renderActiveOrderBanner();
     renderHomeCart();
     renderOffers();
@@ -66,12 +72,44 @@
     </button>`;
     slot.querySelector('[data-home-cart]').addEventListener('click', openCheckout);
   }
+  function renderActiveRideBanner() {
+    const slot = $('activeRideSlot');
+    if (!slot) return;
+    const r = S.ride;
+    const active = r && ['scheduled', 'searching', 'awaiting_payment',
+      'accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status);
+    if (!active) { slot.innerHTML = ''; return; }
+    const label = {
+      scheduled: `مشوارك مجدول ${fmtDateTime(r.scheduledAt)}`,
+      searching: 'جارٍ البحث عن سائق لمشوارك',
+      awaiting_payment: 'مشوارك بانتظار إتمام الدفع',
+      accepted: 'قبل سائق مشوارك', arriving: 'سائقك في الطريق إليك',
+      arrived: 'سائقك وصل', in_progress: 'مشوارك جارٍ الآن',
+    }[r.status] || 'مشوارك جارٍ';
+    slot.innerHTML = `<button class="active-order-banner" type="button" data-active-ride>
+      ${icon('car')}
+      <span><b>${esc(label)}</b>
+      <span>${esc(shortAddress(r.from && r.from.name, 'نقطة الانطلاق'))} ← ${esc(shortAddress(r.to && r.to.name, 'الوجهة'))} • ${fmt(r.total)} — اضغط للتتبع أو الإلغاء</span></span>
+      <span class="chev">${icon('back')}</span>
+    </button>`;
+    slot.querySelector('[data-active-ride]')
+      .addEventListener('click', () => onRideUpdate(S.ride));
+  }
   /* عروض حقيقية من الإدارة فقط — إن لم ينشر الخادم عروضاً لا يظهر القسم أصلاً */
   function renderOffers() {
     const section = $('offersSection');
     if (!section) return;
     const offers = ((S.config && (S.config.coupons || S.config.offers)) || [])
       .filter((c) => c && c.code && c.active !== false);
+    if (!offers.length && S.configError) {
+      section.classList.remove('hidden');
+      $('offersList').innerHTML = `<button class="offer-banner" type="button" data-offers-retry>
+        ${icon('alert')}<span><b>تعذّر تحميل العروض والإعدادات</b>
+        <span>اضغط لإعادة المحاولة — لا يعني هذا أنه لا عروض</span></span></button>`;
+      $('offersList').querySelector('[data-offers-retry]')
+        .addEventListener('click', () => loadConfig(true));
+      return;
+    }
     section.classList.toggle('hidden', !offers.length);
     if (!offers.length) { $('offersList').innerHTML = ''; return; }
     $('offersList').innerHTML = offers.map((c) => `
@@ -85,20 +123,27 @@
       el.addEventListener('click', () => {
         S.pendingCoupon = el.dataset.offer;
         $('couponInput').value = el.dataset.offer;
-        toast(`سيُطبق رمز ${el.dataset.offer} عند طلب مشوارك القادم`);
+        toast(`سيُطبق رمز ${el.dataset.offer} على مشوارك هذا بدل أي رمز سابق`);
         selectService('taxi');
       }));
   }
 
   /* ---------- خريطة وعلامات ---------- */
   function initMap() {
-    S.map = T.initMap('map', [33.3152, 44.3661], 12);
+    try {
+      S.map = T.initMap('map', [33.3152, 44.3661], 12);
+    } catch (e) {
+      S.map = null;
+      toast(e.message, 6500);
+      return;
+    }
     S.nearbyLayer = L.layerGroup().addTo(S.map);
     S.map.on('move', () => {
       if (S.picking) updatePickAddr();
     });
   }
   function setMarker(key, latlng, ic, label) {
+    if (!S.map || typeof L === 'undefined') return null;
     if (S.markers[key]) {
       S.markers[key].setLatLng(latlng);
       if (ic) S.markers[key].setIcon(ic);
@@ -113,12 +158,47 @@
     return S.markers[key];
   }
   function clearMarker(key) {
-    if (S.markers[key]) { S.map.removeLayer(S.markers[key]); delete S.markers[key]; }
+    if (S.markers[key] && S.map) { S.map.removeLayer(S.markers[key]); delete S.markers[key]; }
+    else if (S.markers[key]) delete S.markers[key];
     if (S.smooth[key]) { S.smooth[key].remove(); delete S.smooth[key]; }
+  }
+  /* ارتفاع البطاقة السفلية فعلياً — حتى لا تختبئ العلامات والمسار خلفها */
+  function sheetHeight() {
+    const el = $('sheet');
+    return el && !el.classList.contains('hidden') ? el.offsetHeight : 0;
+  }
+  /* تأطير نقاط داخل الجزء المرئي من الخريطة فوق البطاقة وتحت الشريط العلوي */
+  function fitVisible(pts, animate = true) {
+    if (!S.map || !pts || !pts.length) return;
+    const valid = pts.filter((p) => p && isFinite(p[0]) && isFinite(p[1]));
+    if (!valid.length) return;
+    S.map.fitBounds(L.latLngBounds(valid), {
+      animate: animate && !T.prefersReducedMotion(),
+      paddingTopLeft: [34, 96],
+      paddingBottomRight: [34, sheetHeight() + 34],
+      maxZoom: 16,
+    });
+  }
+  /* عنوان مختصر مقروء: أول جزأين مفيدين بلا تكرار، مهما طال نص الخريطة الأصلي */
+  function shortAddress(name, fallback = 'نقطة على الخريطة') {
+    const raw = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return fallback;
+    const seen = new Set(); const parts = [];
+    raw.split(/[،,؛;|/\\]+/).forEach((seg) => {
+      const s = seg.replace(/\s+/g, ' ').trim();
+      if (!s) return;
+      const key = s.replace(/[\u064B-\u0652]/g, '').toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key); parts.push(s);
+    });
+    let out = parts.slice(0, 2).join('، ') || raw;
+    if (out.length > 46) out = out.slice(0, 45).trim() + '…';
+    return out;
   }
   /* مركبة حية على خريطة الزبون: علامة نظيفة تتحرك بسلاسة وسهمها يدور مع الاتجاه
      بين تحديثات GPS الحقيقية فقط — لا تُرسم أي مركبة بلا موقع حقيقي من الخادم. */
   function setVehicleMarker(key, loc, vehicleType, label, heading) {
+    if (!S.map || typeof L === 'undefined') return null;
     if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') { clearMarker(key); return null; }
     if (!S.smooth[key]) {
       S.smooth[key] = T.createSmoothMarker(S.map, [loc.lat, loc.lng],
@@ -140,8 +220,14 @@
   function followVehicle(loc) {
     if (!loc || !S.map || !MAP_STAGES.includes(currentStage)) return;
     const pt = L.latLng(loc.lat, loc.lng);
-    if (!S.map.getBounds().pad(-0.16).contains(pt)) {
-      S.map.panTo(pt, { animate: !T.prefersReducedMotion(), duration: .8 });
+    const size = S.map.getSize();
+    const p = S.map.latLngToContainerPoint(pt);
+    const visibleBottom = size.y - sheetHeight() - 28;
+    if (p.x < 36 || p.x > size.x - 36 || p.y < 104 || p.y > visibleBottom) {
+      const target = L.point(size.x / 2, Math.max(120, visibleBottom / 2));
+      const centerPt = S.map.latLngToContainerPoint(S.map.getCenter()).add(p.subtract(target));
+      S.map.panTo(S.map.containerPointToLatLng(centerPt),
+        { animate: !T.prefersReducedMotion(), duration: .8 });
     }
   }
   /* خط مسار حي من التكسي إلى الزبون، ثم إلى الوجهة بعد الركوب */
@@ -169,6 +255,7 @@
     if (S.smooth.driver) S.smooth.driver.marker.bringToFront();
   }
   function drawRoute() {
+    if (!S.map || typeof L === 'undefined') return;
     if (S.markers.route) { S.map.removeLayer(S.markers.route); delete S.markers.route; }
     if (S.markers.routeCase) { S.map.removeLayer(S.markers.routeCase); delete S.markers.routeCase; }
     if (!S.routeInfo || !S.from || !S.to) return;
@@ -178,17 +265,15 @@
       color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
       dashArray: S.routeInfo.estimated ? '2 9' : null,
     }).addTo(S.map);
-    S.map.fitBounds(L.latLngBounds(coords).pad(0.22), { animate: true });
+    fitVisible(coords);
   }
   function renderNearby() {
-    if (!S.map) return;
-    const activeId = S.ride && S.ride.driver ? S.ride.driver.id : null;
     const seen = new Set();
     S.nearby.forEach((d) => {
-      // سيارات حقيقية متصلة فقط بموقعها الحقيقي من الخادم — صفر سيارات وهمية
-      if (typeof d.lat !== 'number' || typeof d.lng !== 'number') return;
-      if (activeId && d.id === activeId) return;
+      // سيارات حقيقية مؤهلة متصلة فقط؛ الخادم يستبعد سائقك المعيّن أصلاً
+      if (typeof d.lat !== 'number' || typeof d.lng !== 'number' || !d.id) return;
       seen.add(d.id);
+      if (!S.map) return;
       let sm = S.nearbySmooth.get(d.id);
       if (!sm) {
         sm = T.createSmoothMarker(S.map, [d.lat, d.lng],
@@ -202,7 +287,7 @@
     S.nearbySmooth.forEach((sm, id) => {
       if (!seen.has(id)) { sm.remove(); S.nearbySmooth.delete(id); }
     });
-    const n = S.nearby.length;
+    const n = seen.size;
     /* شارة إيجابية فقط عند وجود سائقين — بلا أي تنبيه مسبق عند عدم وجودهم */
     $('nearbyPill').classList.toggle('hidden', !S.user || n === 0);
     $('nearbyText').textContent = n > 0
@@ -217,7 +302,7 @@
     try {
       const p = await T.geolocate();
       setMarker('me', [p.lat, p.lng], T.meIcon());
-      if (moveMap) S.map.flyTo([p.lat, p.lng], Math.max(S.map.getZoom(), 14), { duration: .8 });
+      if (moveMap && S.map) S.map.flyTo([p.lat, p.lng], Math.max(S.map.getZoom(), 14), { duration: .8 });
       return p;
     } finally { btn.classList.remove('busy'); }
   }
@@ -236,7 +321,8 @@
     $('drawerPhone').textContent = user.phone || '';
     $('drawerAvatar').textContent = (user.name || 'ر').trim().charAt(0);
     $('drawerWallet').textContent = fmt(user.wallet || 0);
-    $('walletBalanceNote').textContent = 'الرصيد: ' + fmt(user.wallet || 0);
+    $('walletBalanceNote').textContent = 'المتاح: ' + fmt(
+      typeof user.walletAvailable === 'number' ? user.walletAvailable : (user.wallet || 0));
     renderFavorites();
   }
   async function refreshMe() {
@@ -263,7 +349,7 @@
         const name = await T.reverseName(p.lat, p.lng);
         setFrom({ name, lat: p.lat, lng: p.lng }, false);
       }
-      S.map.flyTo([p.lat, p.lng], 13, { duration: .8 });
+      if (S.map) S.map.flyTo([p.lat, p.lng], 13, { duration: .8 });
     }).catch(() => { /* يبقى مركز بغداد حتى يختار الراكب */ });
   }
   /* تحقق OTP: يظهر فقط عندما يعلن الخادم إلزامه (مفعّل + مزود مضبوط) */
@@ -287,7 +373,7 @@
     onError: (e) => showFormError('resetError', e.message),
   });
   function updateOtpUi() {
-    $('btnForgot').classList.toggle('hidden', !S.otpRequired);
+    $('btnForgot').classList.toggle('hidden', S.configLoaded && !S.otpRequired);
     const hint = $('regOtpHint');
     hint.classList.toggle('hidden', !S.otpRequired);
     if (S.otpRequired) {
@@ -401,21 +487,46 @@
     } finally { btn.disabled = false; btn.innerHTML = old; updateOtpUi(); }
   }
   async function logout(callServer = true) {
-    if (callServer && S.token) api('/api/auth/logout', { method: 'POST', token: S.token }).catch(() => {});
+    const token = S.token;
+    if (callServer) {
+      try {
+        await Promise.race([
+          api('/api/auth/logout', { method: 'POST', token }),
+          new Promise((resolve) => setTimeout(resolve, 3500)),
+        ]);
+      } catch { /* الخادم يمسح الكوكيز حتى لو كانت الجلسة منتهية */ }
+    }
     session.clear('passenger');
-    S.token = null; S.user = null; S.sessionExpiresAt = null; S.ride = null; S.nearby = [];
-    S.order = null; S.cart = null; S.source = null;
-    $('activeOrderSlot').innerHTML = '';
-    clearMarker('driver'); clearMarker('orderDriver'); clearMarker('source'); clearMarker('delivery');
-    clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
+    S.token = null; S.user = null; S.sessionExpiresAt = null;
+    S.ride = null; S.order = null; S.activeOrder = null; S.cart = null;
+    S.source = null; S.sources = []; S.sourcesLoaded = false;
+    S.from = null; S.to = null; S.routeInfo = null; S.quotes = {};
+    S.coupon = null; S.pendingCoupon = null; S.recent = []; S.favorites = [];
+    S.deliveryPlace = null; S.nearby = []; S.driverLoc = null; S.orderDriverLoc = null;
+    S.chatUnread = 0; S.orderChatUnread = 0; S.orderDismissedId = null;
+    S.flags = { scheduled: false, intercity: false };
+    ['activeRideSlot', 'activeOrderSlot', 'homeCartSlot', 'offersList',
+      'recentList', 'searchRecentList', 'favChips', 'searchFavList',
+      'homeSearchResults', 'searchResults', 'chatMessages'].forEach((id) => {
+      const el = $(id); if (el) el.innerHTML = '';
+    });
+    ['loginPassword', 'regPassword', 'resetPassword', 'inputFrom', 'inputTo',
+      'couponInput', 'deliveryAddress', 'orderNote', 'homeSearchInput',
+      'sourcesSearch', 'sourceSearch', 'scheduleInput'].forEach((id) => {
+      const el = $(id); if (el) el.value = '';
+    });
+    ['recentSection', 'searchRecentSection', 'favSection', 'searchFavSection',
+      'offersSection'].forEach((id) => { const el = $(id); if (el) el.classList.add('hidden'); });
+    Object.keys(S.markers).slice().forEach(clearMarker);
     S.nearbySmooth.forEach((sm) => sm.remove()); S.nearbySmooth.clear();
-    clearMarker('orderRoute'); clearMarker('orderRouteCase'); clearMarker('orderExpected');
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     closeDrawer(); closePanel();
+    $('chatPanel').classList.remove('on');
     $('nearbyPill').classList.add('hidden');
+    $('homeDriversNote').classList.add('hidden');
+    renderChatBadge(); renderOrderChatBadge(); renderFavorites();
     showStage('stageAuth');
   }
-
   /* ---------- سوكيت ---------- */
   function connectSocket() {
     if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
@@ -426,6 +537,17 @@
       renderNearby();
     });
     T.onBanned(S.socket, logout);
+    S.socket.on('auth:error', (p) => {
+      if (p && (p.status === 401 || p.status === 403)) {
+        toast('انتهت جلستك — سجّل دخولك مجدداً', 5200);
+        logout(false);
+      }
+    });
+    S.socket.on('disconnect', () => {
+      S.nearby = [];
+      renderNearby();
+      $('orderLiveChip').classList.add('hidden');
+    });
     S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
     S.socket.on('source:updated', (payload) => {
       // التاجر فعّل/أطفأ صنفاً أو عدّل متجره: ينعكس فوراً دون تحديث يدوي
@@ -476,6 +598,14 @@
       drawRideLiveRoute();
       followVehicle(S.driverLoc);
     });
+    S.socket.on('call:signal', (p) => voiceCall.handleSignal(p));
+    S.socket.on('wallet:update', (p) => {
+      if (p && typeof p.wallet === 'number' && S.user) {
+        S.user.wallet = p.wallet;
+        applyUser(S.user);
+        refreshMe(); // يجلب المتاح/المحجوز الطازجين
+      }
+    });
     S.socket.on('chat', (msg) => {
       if (!S.ride || msg.rideId !== S.ride.id) return;
       if (S.chatCtx === 'ride') appendChat(msg);
@@ -486,25 +616,40 @@
   }
 
   /* ---------- نقاط الرحلة ---------- */
+  function invalidateRoute() {
+    routeSeq++;
+    S.routeInfo = null;
+    S.quotes = {};
+    clearMarker('route'); clearMarker('routeCase');
+    if (currentStage === 'stageOptions') renderQuotes();
+  }
   function setFrom(place, move = true) {
+    const changed = JSON.stringify(S.from) !== JSON.stringify(place);
     S.from = place;
     $('inputFrom').value = place ? place.name : '';
     if (place) setMarker('from', [place.lat, place.lng], T.originIcon()); else clearMarker('from');
-    if (place && move) S.map.flyTo([place.lat, place.lng], Math.max(S.map.getZoom(), 14));
+    if (place && move && S.map) S.map.flyTo([place.lat, place.lng], Math.max(S.map.getZoom(), 14));
+    if (changed) invalidateRoute();
     maybeRoute();
   }
   function setTo(place) {
+    const changed = JSON.stringify(S.to) !== JSON.stringify(place);
     S.to = place;
     $('inputTo').value = place ? place.name : '';
     if (place) setMarker('to', [place.lat, place.lng], T.destIcon()); else clearMarker('to');
+    if (changed) invalidateRoute();
     maybeRoute();
   }
   let routeSeq = 0;
   async function maybeRoute() {
-    if (!S.from || !S.to) return;
+    if (!S.from || !S.to) { S.routeInfo = null; drawRoute(); return; }
+    const from = { ...S.from }; const to = { ...S.to };
     const seq = ++routeSeq;
-    S.routeInfo = await T.route(S.from, S.to);
-    if (seq !== routeSeq) return;
+    const info = await T.route(from, to);
+    if (seq !== routeSeq
+      || JSON.stringify(S.from) !== JSON.stringify(from)
+      || JSON.stringify(S.to) !== JSON.stringify(to)) return;
+    S.routeInfo = info;
     drawRoute();
     if ($('stageOptions').classList.contains('on')) loadQuotes();
   }
@@ -514,7 +659,7 @@
     showStage('stageOptions');
     if (!S.routeInfo) await maybeRoute();
     drawRoute();
-    if (S.pendingCoupon && !S.coupon) {
+    if (S.pendingCoupon) {
       $('couponInput').value = S.pendingCoupon;
       S.pendingCoupon = null;
       applyCoupon();
@@ -535,28 +680,47 @@
       }));
     });
   }
+  let placeSearchSeq = 0;
+  function invalidateTypedPlace(field) {
+    const input = $(field === 'from' ? 'inputFrom' : 'inputTo');
+    const place = field === 'from' ? S.from : S.to;
+    if (place && input.value.trim() !== place.name) {
+      if (field === 'from') { S.from = null; clearMarker('from'); }
+      else { S.to = null; clearMarker('to'); }
+      invalidateRoute();
+    }
+  }
   function onSearchInput(field) {
     S.activeField = field;
+    invalidateTypedPlace(field);
     const q = $(field === 'from' ? 'inputFrom' : 'inputTo').value.trim();
     clearTimeout(S.searchTimer);
+    const seq = ++placeSearchSeq;
     const box = $('searchResults');
     if (q.length < 2) { box.innerHTML = ''; return; }
     box.innerHTML = '<div class="searching-note"><span class="spinner"></span>جارٍ البحث عن الأماكن…</div>';
     S.searchTimer = setTimeout(async () => {
+      const stillCurrent = () => seq === placeSearchSeq && S.activeField === field
+        && $(field === 'from' ? 'inputFrom' : 'inputTo').value.trim() === q;
       try {
-        const near = S.from || { lat: S.map.getCenter().lat, lng: S.map.getCenter().lng };
+        const near = S.from || (S.map
+          ? { lat: S.map.getCenter().lat, lng: S.map.getCenter().lng }
+          : { lat: 33.3152, lng: 44.3661 });
         const results = await T.searchPlaces(q, near);
+        if (!stillCurrent()) return;
         if (!results.length) {
           box.innerHTML = T.emptyState('search', 'ما لقينا نتائج', 'جرّب اسم حي أو معلم معروف، أو اختر النقطة على الخريطة.');
           return;
         }
         box.innerHTML = results.map((r) => placeRow(r)).join('');
         bindPlaceRows(box, (place) => {
+          if (!stillCurrent()) return;
           box.innerHTML = '';
           if (field === 'from') { setFrom(place); $('inputTo').focus(); }
           else { setTo(place); goOptions(); }
         });
       } catch {
+        if (!stillCurrent()) return;
         box.innerHTML = T.emptyState('alert', 'تعذّر البحث الآن', 'تحقق من اتصالك أو اختر النقطة على الخريطة مباشرة.');
       }
     }, 450);
@@ -564,7 +728,10 @@
 
   /* اختيار على الخريطة */
   let pickAddrTimer = null;
+  let pickSeq = 0;
+  let pickResolved = null;
   function startPicking(field, returnStage = 'stageSearch') {
+    if (!S.map) { toast('الخريطة غير متاحة الآن — تحقق من اتصالك وحدّث الصفحة', 5500); return; }
     S.picking = field;
     S.pickReturn = returnStage;
     document.body.classList.remove('map-hidden');
@@ -575,7 +742,10 @@
     $('pickTitle').textContent = field === 'from' ? 'حدّد نقطة الانطلاق'
       : field === 'delivery' ? 'حدّد عنوان التوصيل' : 'حدّد وجهتك';
     const target = field === 'from' ? S.from : field === 'delivery' ? S.deliveryPlace : S.to;
-    if (target && typeof target.lat === 'number') S.map.flyTo([target.lat, target.lng], 15);
+    if (target && typeof target.lat === 'number' && S.map) S.map.flyTo([target.lat, target.lng], 15);
+    pickResolved = null;
+    $('btnPickConfirm').disabled = true;
+    $('pickAddr').textContent = 'جارٍ تحديد العنوان…';
     updatePickAddr(true);
   }
   function stopPicking() {
@@ -586,10 +756,25 @@
     showStage(S.pickReturn || 'stageSearch');
   }
   function updatePickAddr(now = false) {
+    if (!S.map) return;
     clearTimeout(pickAddrTimer);
+    const seq = ++pickSeq;
+    pickResolved = null;
+    $('btnPickConfirm').disabled = true;
+    $('pickAddr').textContent = 'جارٍ تحديد العنوان…';
     const run = async () => {
       const c = S.map.getCenter();
-      $('pickAddr').textContent = await T.reverseName(c.lat, c.lng);
+      const name = await T.reverseName(c.lat, c.lng);
+      if (seq !== pickSeq || !S.picking) return;
+      const nowCenter = S.map.getCenter();
+      if (Math.abs(nowCenter.lat - c.lat) > 0.00001
+        || Math.abs(nowCenter.lng - c.lng) > 0.00001) {
+        updatePickAddr(true);
+        return;
+      }
+      pickResolved = { name, lat: c.lat, lng: c.lng };
+      $('pickAddr').textContent = name;
+      $('btnPickConfirm').disabled = false;
     };
     if (now) run(); else pickAddrTimer = setTimeout(run, 500);
   }
@@ -611,6 +796,9 @@
     try {
       const data = await api('/api/me/history', { token: S.token });
       const rides = data.rides || [];
+      const active = rides.find((r) => ['scheduled', 'searching', 'awaiting_payment',
+        'accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status));
+      if (active && !S.ride) { S.ride = active; renderActiveRideBanner(); }
       const seen = new Set(); S.recent = [];
       rides.forEach((r) => {
         if (r.to && r.to.name && !seen.has(r.to.name)) { seen.add(r.to.name); S.recent.push(r.to); }
@@ -630,12 +818,25 @@
   function quoteCategories() {
     return T.TAXI_CATEGORIES; // مشاوير الأفراد بسيارات التكسي فقط — الدراجات للدلفري
   }
+  let quoteSeq = 0;
   async function loadQuotes() {
-    if (!S.routeInfo) return;
+    if (!S.routeInfo || !S.from || !S.to) { S.quotes = {}; renderQuotes(); return; }
+    const seq = ++quoteSeq;
     const r = S.routeInfo;
+    const from = { ...S.from }; const to = { ...S.to };
+    const couponCode = S.coupon ? S.coupon.code : null;
     if (!T.TAXI_CATEGORIES.includes(S.category)) S.category = 'economy';
     $('optTitle').textContent = 'اختر فئة الرحلة';
-    $('optSub').textContent = 'السعر ثابت — تدفع ما تراه هنا';
+    const autoIntercity = r.distanceKm > 60;
+    if (autoIntercity && !S.flags.intercity) {
+      S.flags.intercity = true;
+      $('flagIntercity').classList.add('on');
+      const qEl = $('quickIntercity');
+      if (qEl) qEl.classList.add('on');
+    }
+    $('optSub').textContent = autoIntercity
+      ? 'مسافة طويلة — تُحسب بتسعيرة بين المحافظات، والسعر ثابت'
+      : 'السعر ثابت — تدفع ما تراه هنا';
     $('flagRow').classList.remove('hidden');
     $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • مسافة تقريبية' : ''}<br><span class="muted">${esc(S.from.name)} ← ${esc(S.to.name)}</span></span>`;
     $('catList').innerHTML = quoteCategories().map((c) => `
@@ -650,17 +851,26 @@
       el.addEventListener('click', () => { S.category = el.dataset.cat; renderQuotes(); });
     });
     const intercity = S.flags.intercity || r.distanceKm > 60;
+    S.quotes = {};
+    renderQuotes();
     try {
       const results = await Promise.all(quoteCategories().map((c) =>
         api('/api/quote', {
           method: 'POST',
           body: {
+            from, to,
             distanceKm: r.distanceKm, durationMin: r.durationMin, category: c,
-            intercity, coupon: S.coupon ? S.coupon.code : undefined,
+            intercity, coupon: couponCode || undefined,
           },
         }).then((q) => [c, q])));
+      if (seq !== quoteSeq
+        || JSON.stringify(S.from) !== JSON.stringify(from)
+        || JSON.stringify(S.to) !== JSON.stringify(to)
+        || (S.coupon ? S.coupon.code : null) !== couponCode
+        || S.routeInfo !== r) return;
       S.quotes = Object.fromEntries(results);
     } catch (e) {
+      if (seq !== quoteSeq) return;
       toast(e.message);
       S.quotes = {};
     }
@@ -679,13 +889,16 @@
     const box = $('fareBreakdown');
     if (!q) { box.classList.add('hidden'); return; }
     box.classList.remove('hidden');
+    const b = q.breakdown || q;
     const lines = [
-      ['أجرة الانطلاق', fmt(q.base)],
-      q.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(q.distanceFare)] : null,
-      q.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(q.timeFare)] : null,
-      q.surge && q.surge > 1 ? ['معامل وقت الذروة', '×' + Number(q.surge).toLocaleString('ar-IQ-u-nu-latn')] : null,
-      q.minApplied ? ['طُبّق الحد الأدنى للأجرة', fmt(q.minFare)] : null,
-      q.discount ? [`خصم الكوبون ${S.coupon ? '(' + esc(S.coupon.code) + ')' : ''}`, '<span class="disc">−' + fmt(q.discount) + '</span>'] : null,
+      q.intercity ? ['تسعيرة بين المحافظات', 'مفعّلة لهذه المسافة'] : null,
+      ['أجرة الانطلاق', fmt(b.base)],
+      b.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(b.distanceFare)] : null,
+      b.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(b.timeFare)] : null,
+      b.surgeAmount ? [`زيادة وقت الذروة (×${Number(q.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})`, fmt(b.surgeAmount)] : null,
+      b.minAdjustment ? ['إكمال الحد الأدنى للأجرة', fmt(b.minAdjustment)] : null,
+      b.discount ? [`خصم الكوبون ${S.coupon ? '(' + esc(S.coupon.code) + ')' : ''}`, '<span class="disc">−' + fmt(b.discount) + '</span>'] : null,
+      b.roundingAdjustment ? ['تقريب الأجرة', (b.roundingAdjustment > 0 ? '+' : '−') + fmt(Math.abs(b.roundingAdjustment))] : null,
     ].filter(Boolean);
     box.innerHTML = lines.map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
       + `<div class="fare-line total"><span>المجموع الثابت</span><b>${fmt(q.total)}</b></div>`
@@ -698,12 +911,15 @@
     $('payWallet').classList.toggle('on', S.payment === 'wallet');
     $('paySuperQi').classList.toggle('hidden', !S.superQiEnabled);
     $('paySuperQi').classList.toggle('on', S.payment === 'superqi');
-    const balance = (S.user && S.user.wallet) || 0;
-    $('walletBalanceNote').textContent = 'الرصيد: ' + fmt(balance);
+    const balance = S.user
+      ? (typeof S.user.walletAvailable === 'number' ? S.user.walletAvailable : (S.user.wallet || 0)) : 0;
+    $('walletBalanceNote').textContent = 'المتاح: ' + fmt(balance)
+      + (S.user && S.user.walletReserved
+        ? ` (محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير جارية)` : '');
     const q = S.quotes[S.category];
     const insufficient = S.payment === 'wallet' && q && balance < q.total;
     $('btnConfirmRide').disabled = !q || insufficient;
-    if (insufficient) toast('رصيد المحفظة لا يكفي لهذه الرحلة — اختر الدفع نقداً');
+    if (insufficient) toast('رصيد المحفظة المتاح لا يكفي لهذه الرحلة — اختر الدفع نقداً');
   }
   async function applyCoupon() {
     const code = $('couponInput').value.trim().toUpperCase();
@@ -727,9 +943,16 @@
   }
 
   /* ---------- طلب الرحلة وتتبعها ---------- */
-  function rideSummaryHtml(ride) {
-    return `${icon('nav')}<span><b>${esc(ride.from.name)}</b> ← <b>${esc(ride.to.name)}</b><br>
-      <span class="muted">${T.CATEGORIES[ride.category]?.name || ride.category} • ${fmtKm(ride.distanceKm)} • ${T.paymentLabel(ride.payment)} • </span><b>${fmt(ride.total)}</b></span>`;
+  function rideSummaryHtml(ride, includeFare = true) {
+    const from = shortAddress(ride.from && ride.from.name, 'نقطة الانطلاق');
+    const to = shortAddress(ride.to && ride.to.name, 'الوجهة');
+    const meta = [T.CATEGORIES[ride.category]?.name || ride.category,
+      fmtKm(ride.distanceKm), T.paymentLabel(ride.payment)].filter(Boolean).join(' • ');
+    return `<span class="route-lines" dir="rtl">
+      <span class="route-line"><i class="rf-dot from"></i><b title="${esc((ride.from && ride.from.name) || '')}">${esc(from)}</b></span>
+      <span class="route-line"><i class="rf-dot to"></i><b title="${esc((ride.to && ride.to.name) || '')}">${esc(to)}</b></span>
+      <span class="route-meta muted">${esc(meta)}${includeFare ? ` • <b class="route-fare">${fmt(ride.total)}</b>` : ''}</span>
+    </span>`;
   }
   function confirmRide() {
     if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
@@ -768,8 +991,8 @@
   }
 
   const STEP_DEFS = [
-    ['accepted', 'قُبلت', 'check'], ['arriving', 'في الطريق', 'car'],
-    ['arrived', 'وصل', 'pin'], ['in_progress', 'الرحلة', 'nav'], ['completed', 'الوصول', 'flag'],
+    ['accepted', 'قُبل الطلب', 'check'], ['arriving', 'في الطريق إليك', 'car'],
+    ['arrived', 'وصل السائق', 'pin'], ['in_progress', 'الرحلة جارية', 'nav'], ['completed', 'وصلت', 'flag'],
   ];
   function renderSteps(status) {
     const order = STEP_DEFS.map(([s]) => s);
@@ -807,6 +1030,7 @@
   function onRideUpdate(ride) {
     const prevStatus = S.ride && S.ride.id === ride.id ? S.ride.status : null;
     S.ride = ride;
+    renderActiveRideBanner();
     if (typeof ride.etaMin === 'number') S.etaMin = ride.etaMin;
     if (ride.driver && typeof ride.driver.lat === 'number'
       && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
@@ -834,7 +1058,7 @@
         showStage('stageNoDriver');
         break;
       case 'scheduled':
-        $('schedDetails').innerHTML = `${icon('calendar')}<span><b>${esc(ride.from.name)}</b> ← <b>${esc(ride.to.name)}</b><br>
+        $('schedDetails').innerHTML = `${icon('calendar')}<span><b>${esc(shortAddress(ride.from.name, 'نقطة الانطلاق'))}</b> ← <b>${esc(shortAddress(ride.to.name, 'الوجهة'))}</b><br>
           <span class="muted">الانطلاق: ${fmtDateTime(ride.scheduledAt)} • </span><b>${fmt(ride.total)}</b></span>`;
         showStage('stageScheduled');
         break;
@@ -857,7 +1081,7 @@
         const call = $('btnCallDriver');
         if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
         else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
-        $('trackRoute').innerHTML = rideSummaryHtml(ride);
+        $('trackRoute').innerHTML = rideSummaryHtml(ride, false);
         $('btnCancelRide').classList.toggle('hidden', ride.status === 'in_progress');
         renderSteps(ride.status);
         if (prevStatus !== ride.status) {
@@ -872,7 +1096,7 @@
         if (S.driverLoc && ride.from && prevStatus !== ride.status) {
           const pts = [[S.driverLoc.lat, S.driverLoc.lng],
             [ride.from.lat, ride.from.lng], [ride.to.lat, ride.to.lng]];
-          S.map.fitBounds(L.latLngBounds(pts).pad(0.24), { animate: !T.prefersReducedMotion() });
+          fitVisible(pts);
         }
         break;
       }
@@ -889,7 +1113,7 @@
             : 'ادفع الأجرة نقداً للسائق. شكراً لركوبك معنا.';
         const f = ride.fare || {};
         $('doneDetails').innerHTML = [
-          ['من', esc(ride.from.name)], ['إلى', esc(ride.to.name)],
+          ['من', esc(shortAddress(ride.from.name, 'نقطة الانطلاق'))], ['إلى', esc(shortAddress(ride.to.name, 'الوجهة'))],
           ['الفئة', T.CATEGORIES[ride.category]?.name || ride.category],
           ['المسافة', fmtKm(ride.distanceKm)],
           f.discount ? ['خصم الكوبون', '<span class="disc">−' + fmt(f.discount) + '</span>'] : null,
@@ -905,6 +1129,8 @@
         clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
         if (prevStatus && prevStatus !== 'cancelled') toast('أُلغيت الرحلة');
         S.ride = null;
+        renderActiveRideBanner();
+        refreshMe();
         showHome();
         break;
       default:
@@ -917,7 +1143,8 @@
     S.socket.emit('ride:cancel', { rideId: S.ride.id });
   }
   function resetToHome() {
-    S.ride = null; S.doneRideId = null; S.chatUnread = 0; renderChatBadge();
+    S.ride = null; S.chatUnread = 0; renderChatBadge();
+    renderActiveRideBanner();
     clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
     showHome();
     loadRecent();
@@ -1083,9 +1310,10 @@
     async wallet(body) {
       try {
         const [me, tx] = await Promise.all([
-          api('/api/me', { token: S.token }).catch(() => ({})),
-          api('/api/me/transactions', { token: S.token }).catch(() => ({ transactions: [] })),
+          api('/api/me', { token: S.token }).catch((e) => ({ __error: e })),
+          api('/api/me/transactions', { token: S.token }).catch((e) => ({ __error: e })),
         ]);
+        if (me.__error && tx.__error) throw me.__error;
         const user = me.user || me.passenger || me;
         if (user && typeof user.wallet === 'number') applyUser({ ...S.user, ...user });
         const list = tx.transactions || [];
@@ -1094,6 +1322,7 @@
           <div class="wallet-hero">
             <div class="lbl">${icon('wallet')} رصيد محفظتك</div>
             <div class="amount">${fmt(S.user.wallet || 0)}</div>
+            ${S.user.walletReserved ? `<p class="note">منه محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير محفظة جارية — المتاح الآن ${fmt(S.user.walletAvailable ?? S.user.wallet ?? 0)}.</p>` : ''}
             <p class="note">المحفظة تبدأ من صفر. الشحن يتم عبر إدارة وصلني، وسيُتاح الدفع بالبطاقة هنا عند تفعيل بوابة الدفع — لا توجد وسيلة شحن ذاتي حالياً.</p>
           </div>
           <div class="card"><h3>سجل المعاملات</h3>
@@ -1104,7 +1333,9 @@
               <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span></span>
               <span class="tx-amount ${Number(t.amount) >= 0 ? 'plus' : 'minus'}">${Number(t.amount) >= 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</span>
             </div>`).join('')
-            : T.emptyState('wallet', 'لا معاملات بعد', 'أي شحن أو خصم أجرة من محفظتك سيظهر هنا فور حدوثه.')}
+            : tx.__error
+              ? T.emptyState('alert', 'تعذّر تحميل سجل المعاملات', 'هذا لا يعني أنه فارغ — حاول مجدداً بعد قليل.')
+              : T.emptyState('wallet', 'لا معاملات بعد', 'أي شحن أو خصم أجرة من محفظتك سيظهر هنا فور حدوثه.')}
           </div>`;
       } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل المحفظة', e.message)}</div>`; }
     },
@@ -1193,7 +1424,8 @@
             <div class="list-row" style="cursor:default">
               <span class="row-ic">${icon('headset')}</span>
               <span class="row-main"><span class="row-title" style="white-space:normal">${esc(t.message)}</span>
-              <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span></span>
+              <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span>
+              ${t.reply ? `<span class="support-reply"><b>رد فريق الدعم:</b> ${esc(t.reply)}</span>` : ''}</span>
               <span class="status-pill st-${esc(t.status)}"><i></i>${T.statusLabel(t.status)}</span>
             </div>`).join('')
             : T.emptyState('headset', 'لا رسائل سابقة', 'رسائلك إلى الدعم وحالتها ستظهر هنا.');
@@ -1217,10 +1449,14 @@
   }
 
   /* ---------- الخدمات: تكسي / مطاعم / سوبر ماركت / بين المحافظات ---------- */
-  async function loadConfig() {
+  let configRetryTimer = null;
+  async function loadConfig(force = false) {
+    if (S.configLoaded && !force) return true;
     try {
       const data = await api('/api/config');
       S.config = data.config || data;
+      S.configLoaded = true;
+      S.configError = false;
       S.superQiEnabled = Boolean(S.config.payments && S.config.payments.superqi && S.config.payments.superqi.enabled);
       S.otpRequired = Boolean(S.config.otp && S.config.otp.required);
       S.otpChannel = (S.config.otp && S.config.otp.channel) || 'sms';
@@ -1228,7 +1464,16 @@
       updatePayState();
       if (currentStage === 'stageCheckout') renderCheckout();
       renderOffers();
-    } catch { /* التسعير التقديري اختياري — الخادم يؤكد المجموع */ }
+      return true;
+    } catch {
+      S.configError = true;
+      updateOtpUi();
+      renderOffers();
+      if (currentStage === 'stageCheckout') renderCheckout();
+      clearTimeout(configRetryTimer);
+      configRetryTimer = setTimeout(() => loadConfig(true), 8000);
+      return false;
+    }
   }
   /* ---------- بحث شامل في الرئيسية: منتج/طبق/مطعم/متجر/قسم/وجهة ---------- */
   const SEARCH_BADGES = {
@@ -1261,7 +1506,9 @@
     const price = (r.type === 'product' || r.type === 'dish')
       ? `<span class="hsr-price">${fmt(r.price)}${r.unit ? ` <span class="muted small">/ ${esc(r.unit)}</span>` : ''}</span>` : '';
     const addBtn = (r.type === 'product' || r.type === 'dish')
-      ? `<button class="hsr-add" type="button" data-hsr-add="${idx}">${icon('plus')}أضف</button>` : '';
+      ? (r.isOpen === false
+        ? '<span class="hsr-closed">مغلق الآن</span>'
+        : `<button class="hsr-add" type="button" data-hsr-add="${idx}">${icon('plus')}أضف</button>`) : '';
     return `<div class="hsr-row" role="option">
       <button class="hsr-main" type="button" data-hsr-open="${idx}">
         ${T.thumbHtml(r.imageUrl, SEARCH_ICONS[r.type] || 'search', 'thumb-sm')}
@@ -1302,6 +1549,8 @@
       return;
     }
     box.innerHTML = `<p class="hsr-head">${fmtNum(results.length)} نتيجة — اضغط أي نتيجة للذهاب إلى قسمها</p>`
+      + (catalog === null
+        ? '<p class="hsr-note">تعذّر البحث في المطاعم والمنتجات الآن؛ النتائج التالية أماكن فقط</p>' : '')
       + results.map((r, i) => homeSearchRow(r, i)).join('');
     box.querySelectorAll('[data-hsr-open]').forEach((el) =>
       el.addEventListener('click', () => openSearchResult(results[Number(el.dataset.hsrOpen)], false)));
@@ -1374,8 +1623,12 @@
     return bits.length ? `<div class="src-meta">${bits.join('')}</div>` : '';
   }
 
+  let sourcesSeq = 0;
   async function openSources(type, opts = {}) {
+    const seq = ++sourcesSeq;
     S.sourcesType = type;
+    S.sources = [];
+    S.sourcesLoaded = false;
     S.sourcesCat = opts.category || '';
     $('sourcesTitle').textContent = sourceNouns[type].title;
     $('sourcesSub').textContent = type === 'restaurant'
@@ -1388,9 +1641,14 @@
     $('sourcesList').innerHTML = T.skeleton(4);
     try {
       const data = await api(type === 'restaurant' ? '/api/restaurants' : '/api/stores', { token: S.token });
+      if (seq !== sourcesSeq || S.sourcesType !== type) return;
       S.sources = data.restaurants || data.stores || data.items || [];
+      S.sourcesLoaded = true;
       renderSources();
     } catch (e) {
+      if (seq !== sourcesSeq || S.sourcesType !== type) return;
+      S.sources = [];
+      S.sourcesLoaded = false;
       $('sourcesList').innerHTML = `${T.emptyState('alert', 'تعذّر تحميل القائمة', e.message)}
         <button class="btn btn-ghost" type="button" data-retry-sources>${icon('refresh')} حاول مجدداً</button>`;
       const b = $('sourcesList').querySelector('[data-retry-sources]');
@@ -1398,6 +1656,7 @@
     }
   }
   function renderSources() {
+    if (!S.sourcesLoaded) return;
     const type = S.sourcesType;
     const nouns = sourceNouns[type];
     const q = $('sourcesSearch').value.trim();
@@ -1411,7 +1670,9 @@
     const list = S.sources.filter((e) => {
       if (S.sourcesCat && e.category !== S.sourcesCat) return false;
       if (!q) return true;
-      return [e.name, e.description, e.category, e.address].some((v) => v && String(v).includes(q));
+      const itemNames = (e.menu || e.products || e.items || []).map((i) => i && i.name);
+      return [e.name, e.description, e.category, e.address, ...itemNames]
+        .some((v) => v && String(v).includes(q));
     });
     if (!S.sources.length) {
       $('sourcesList').innerHTML = T.emptyState(nouns.icon, nouns.empty,
@@ -1443,6 +1704,32 @@
     $('btnSourcesCart').classList.toggle('hidden', !n);
   }
 
+  async function refreshCartSource() {
+    if (!S.cart) return;
+    const cartSource = S.cart.source;
+    if (!cartSource || (S.source && S.source.id === cartSource.id)) return refreshOpenSource();
+    try {
+      const type = S.cart.type;
+      const data = await api(
+        (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/') + encodeURIComponent(S.cart.sourceId),
+        { token: S.token });
+      const entity = data.restaurant || data.store || data;
+      const items = entity.menu || entity.products || [];
+      S.cart.source = { ...entity, items, type };
+      S.cart.sourceName = entity.name || S.cart.sourceName;
+      let becameUnavailable = false;
+      for (const line of S.cart.items.values()) {
+        const fresh = items.find((i) => i.id === line.item.id);
+        line.unavailable = !fresh || !itemAvailable(fresh);
+        if (fresh) line.item.price = fresh.price;
+        if (line.unavailable) becameUnavailable = true;
+      }
+      if (becameUnavailable && currentStage === 'stageCheckout') {
+        toast('صنف في سلتك أصبح غير متوفر — احذفه للمتابعة', 5200);
+      }
+      if (currentStage === 'stageCheckout') renderCheckout();
+    } catch { /* التحديث الحي اختياري */ }
+  }
   async function refreshOpenSource() {
     if (!S.source) return;
     try {
@@ -1497,9 +1784,11 @@
       renderSource();
       if (opts.addItemId) {
         const item = items.find((i) => i.id === opts.addItemId);
-        if (item && itemAvailable(item)) {
+        if (item && itemAvailable(item) && T.isOpenNow(entity)) {
           setCartQty(item, cartQty(item.id) + 1);
           toast(`أُضيف «${item.name}» إلى سلتك من ${entity.name || ''}`);
+        } else if (item && !T.isOpenNow(entity)) {
+          toast('هذا المكان مغلق الآن — لا يمكن الإضافة حتى يفتح', 5000);
         }
       }
       if (S.highlightItemId) highlightSourceItem(S.highlightItemId);
@@ -1542,7 +1831,7 @@
       ${open ? '' : `<div class="banner banner-warn" style="margin-top:12px">${icon('clock')}<div>
         <b>${esc(e.name || nouns.one)} مغلق الآن</b>
         يمكنك تصفح ${nouns.items}، لكن تأكيد الطلب يفتح عند بدء الدوام${T.hoursLabel(e) ? ` (${esc(T.hoursLabel(e))})` : ''}.</div></div>`}`;
-    renderSourceItems();
+    if (currentStage === 'stageSource') renderSourceItems();
     renderCartBar();
   }
   function itemAvailable(it) {
@@ -1622,16 +1911,17 @@
     const line = S.cart.items.get(itemId);
     return line ? line.qty : 0;
   }
-  function setCartQty(item, qty) {
-    if (!S.source) return;
-    if (S.cart && S.cart.sourceId !== S.source.id && cartCount() > 0) {
-      if (!confirm(`سلتك الحالية من «${S.cart.sourceName}». بدء سلة جديدة من «${S.source.name}» سيفرّغها. متابعة؟`)) return;
+  function setCartQty(item, qty, sourceOverride) {
+    const src = sourceOverride || S.source;
+    if (!src) return;
+    if (S.cart && S.cart.sourceId !== src.id && cartCount() > 0) {
+      if (!confirm(`سلتك الحالية من «${S.cart.sourceName}». بدء سلة جديدة من «${src.name}» سيفرّغها. متابعة؟`)) return;
       S.cart = null;
     }
     if (!S.cart) {
       S.cart = {
-        type: S.source.type, sourceId: S.source.id, sourceName: S.source.name,
-        source: S.source, items: new Map(),
+        type: src.type, sourceId: src.id, sourceName: src.name,
+        source: src, items: new Map(),
       };
     }
     let q = Math.max(0, qty);
@@ -1645,10 +1935,11 @@
       S.cart.items.set(item.id, {
         item: { id: item.id, name: item.name, price: item.price, unit: item.unit },
         qty: q, note: prev ? prev.note : '',
+        unavailable: Boolean(prev && prev.unavailable) || !itemAvailable(item),
       });
     }
     if (!cartCount()) S.cart = null;
-    renderSourceItems();
+    if (currentStage === 'stageSource') renderSourceItems();
     renderCartBar();
     renderSourcesCartBtn();
     if (currentStage === 'stageCheckout') renderCheckout();
@@ -1680,8 +1971,9 @@
     if (typeof src.lat === 'number' && target && typeof target.lat === 'number') {
       dist = T.haversineKm(src, target);
     }
-    const raw = (Number(d.baseFee) || 0) + (dist != null ? (Number(d.perKm) || 0) * dist : 0);
-    const fee = Math.max(Number(d.minFee) || 0, Math.round(raw / 250) * 250);
+    const roadKm = dist != null ? dist * 1.35 : 0;
+    const fee = Math.round(Math.max(Number(d.minFee) || 0,
+      (Number(d.baseFee) || 0) + (Number(d.perKm) || 0) * roadKm));
     return { fee, estimated: true, dist };
   }
   function openCheckout() {
@@ -1692,7 +1984,7 @@
     }
     showStage('stageCheckout');
     renderCheckout();
-    refreshOpenSource(); // تحقق حي من التوفر والأسعار قبل التأكيد
+    refreshCartSource(); // تحقق حي من توفر وأسعار مصدر السلة نفسه قبل التأكيد
   }
   function renderCheckout() {
     const cart = S.cart;
@@ -1720,7 +2012,7 @@
           <span class="qty-stepper">
             <button type="button" data-cdec="${esc(l.item.id)}" aria-label="إنقاص">${icon('minus')}</button>
             <span class="qty-val">${fmtNum(l.qty)}</span>
-            <button type="button" data-cinc="${esc(l.item.id)}" aria-label="زيادة">${icon('plus')}</button>
+            <button type="button" data-cinc="${esc(l.item.id)}" aria-label="زيادة" ${l.unavailable ? 'disabled' : ''}>${icon('plus')}</button>
           </span>
           <div class="mi-price">${fmt(l.item.price * l.qty)}</div>
         </div>
@@ -1742,7 +2034,7 @@
         const line = S.cart.items.get(id);
         if (!line) return;
         const full = (src.items || []).find((i) => i.id === id) || line.item;
-        setCartQty(full, line.qty + (el.dataset.cinc ? 1 : -1));
+        setCartQty(full, line.qty + (el.dataset.cinc ? 1 : -1), S.cart.source);
       }));
     $('deliveryCoordsNote').textContent = S.deliveryPlace && typeof S.deliveryPlace.lat === 'number'
       ? 'نقطة التوصيل محددة على الخريطة وستصل السائق مع العنوان.'
@@ -1752,8 +2044,11 @@
     $('orderPayWallet').classList.toggle('on', S.orderPayment === 'wallet');
     $('orderPaySuperQi').classList.toggle('hidden', !S.superQiEnabled);
     $('orderPaySuperQi').classList.toggle('on', S.orderPayment === 'superqi');
-    const balance = (S.user && S.user.wallet) || 0;
-    $('orderWalletNote').textContent = 'الرصيد: ' + fmt(balance);
+    const balance = S.user
+      ? (typeof S.user.walletAvailable === 'number' ? S.user.walletAvailable : (S.user.wallet || 0)) : 0;
+    $('orderWalletNote').textContent = 'المتاح: ' + fmt(balance)
+      + (S.user && S.user.walletReserved
+        ? ` (محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير جارية)` : '');
     const subtotal = cartSubtotal();
     const { fee, estimated, included } = deliveryFeeEstimate();
     const hasUnavailable = [...cart.items.values()].some((l) => l.unavailable);
@@ -1764,22 +2059,30 @@
     $('orderTotals').innerHTML = [
       ['مجموع الأصناف', fmt(subtotal)],
       [included ? 'رسم التوصيل (مشمول في أسعار المتجر)' : 'رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''),
-        included ? 'مشمول — 0 د.ع إضافية' : fee != null ? fmt(fee) : 'يُحسب عند التأكيد'],
+        included ? 'مشمول — 0 د.ع إضافية' : fee != null ? fmt(fee) : 'جارٍ حسابه…'],
       belowMin ? [`الحد الأدنى للطلب`, `<span class="disc">${fmt(min)} — ينقصك ${fmt(min - subtotal)}</span>`] : null,
       !open ? ['حالة المصدر', '<span class="disc">مغلق الآن</span>'] : null,
     ].filter(Boolean).map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
       + `<div class="fare-line total"><span>المجموع</span><b>${total != null ? fmt(total) : fmt(subtotal) + ' + التوصيل'}</b></div>`
-      + (estimated ? '<p class="small muted" style="margin-top:7px">رسم التوصيل تقديري هنا — المجموع النهائي يؤكده الخادم عند إنشاء الطلب ويظهر في التتبع.</p>' : '');
+      + (estimated && fee != null ? '<p class="small muted" style="margin-top:7px">رسم التوصيل تقديري هنا — المجموع النهائي يؤكده الخادم عند إنشاء الطلب ويظهر في التتبع.</p>' : '')
+      + (fee == null ? '<p class="small muted" style="margin-top:7px">تعذّر حساب رسوم التوصيل الآن — لا تأكيد قبل معرفة الإجمالي.</p>' : '');
     $('orderConfirmTotal').textContent = total != null ? fmt(total) : '—';
     const insufficient = S.orderPayment === 'wallet' && total != null && balance < total;
-    $('btnPlaceOrder').disabled = Boolean(belowMin) || !open || insufficient || hasUnavailable;
+    $('btnPlaceOrder').disabled = Boolean(belowMin) || !open || insufficient || hasUnavailable || fee == null;
+    if (fee == null && !S.configLoaded) loadConfig();
     $('btnPlaceOrder').textContent = hasUnavailable ? 'احذف الصنف غير المتوفر أولاً'
       : !open ? 'المصدر مغلق الآن'
       : belowMin ? 'أكمل الحد الأدنى أولاً'
-        : insufficient ? 'رصيد المحفظة لا يكفي' : 'تأكيد الطلب';
+      : fee == null ? 'جارٍ حساب رسوم التوصيل…'
+        : insufficient ? 'رصيد المحفظة المتاح لا يكفي' : 'تأكيد الطلب';
   }
   async function placeOrder() {
     if (!S.cart || !cartCount()) return;
+    if (deliveryFeeEstimate().fee == null) {
+      toast('لا يمكن تأكيد الطلب قبل حساب رسوم التوصيل — انتظر لحظة وحاول مجدداً', 5500);
+      loadConfig(true);
+      return;
+    }
     const address = $('deliveryAddress').value.trim()
       || (S.deliveryPlace && S.deliveryPlace.name) || '';
     if (!address) { toast('اكتب عنوان التوصيل أو حدّد موقعك'); $('deliveryAddress').focus(); return; }
@@ -1817,7 +2120,7 @@
       toast(e.message, 5200);
       btn.disabled = false;
       btn.innerHTML = old;
-      await refreshOpenSource(); // يعلّم الصنف الذي أصبح غير متوفر في السلة بوضوح
+      await refreshCartSource(); // يعلّم الصنف الذي أصبح غير متوفر في سلة مصدرها نفسه
       renderCheckout();
     }
   }
@@ -1892,9 +2195,16 @@
   function onOrderUpdate(order, forceShow = false) {
     if (!order || !order.id) return;
     const prev = S.order && S.order.id === order.id ? S.order.status : null;
-    const isMine = !S.order || S.order.id === order.id || forceShow
-      || T.ORDER_ACTIVE.includes(order.status);
-    if (!isMine) return;
+    const isActive = T.ORDER_ACTIVE.includes(order.status);
+    if (isActive) S.activeOrder = order;
+    else if (S.activeOrder && S.activeOrder.id === order.id) S.activeOrder = null;
+    const viewingOther = S.order && S.order.id !== order.id;
+    if (viewingOther && !forceShow) {
+      // تحديث الطلب النشط لا يخطف شاشة طلب قديم يتصفحه الزبون، والبانر يبقى
+      renderActiveOrderBanner();
+      if (prev === null && isActive && currentStage === 'stageHome') renderActiveOrderBanner();
+      return;
+    }
     S.order = order;
     const loc = order.driverLastLocation
       || (order.driver && typeof order.driver.lat === 'number' ? order.driver : null);
@@ -2040,6 +2350,8 @@
       call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto';
     } else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
     $('btnOrderChat').style.opacity = hasDriver ? '1' : '.45';
+    $('btnPayOrderNow').classList.toggle('hidden',
+      !(o.status === 'awaiting_payment' && o.paymentId));
     $('btnCancelOrder').classList.toggle('hidden', !['pending_merchant', 'accepted', 'new', 'awaiting_payment'].includes(o.status));
     /* علامات الخريطة: المصدر، بيت الزبون، الدلفري الحي */
     const { source, home, driver } = orderMapPoints(o);
@@ -2056,9 +2368,9 @@
       driver ? `<span>${icon('bike')}الدلفري مباشرة</span>` : '',
       home ? `<span>${icon('home')}بيتك</span>` : '',
     ].filter(Boolean).join('');
-    if (fitMap) {
+    if (fitMap && S.map) {
       const pts = [source, home, driver].filter(Boolean).map((pt) => [pt.lat, pt.lng]);
-      if (pts.length > 1) S.map.fitBounds(L.latLngBounds(pts).pad(0.28), { animate: true });
+      if (pts.length > 1) fitVisible(pts);
       else if (pts.length === 1) S.map.flyTo(pts[0], 14);
     }
     updateOrderEta();
@@ -2114,7 +2426,7 @@
   }
   async function cancelOrder() {
     if (!S.order) return;
-    if (!confirm('إلغاء هذا الطلب؟ الإلغاء متاح قبل بدء التحضير فقط.')) return;
+    if (!confirm('إلغاء هذا الطلب؟ الإلغاء متاح قبل إسناد الدلفري إليه.')) return;
     $('btnCancelOrder').disabled = true;
     try {
       const data = await api(`/api/orders/${encodeURIComponent(S.order.id)}/cancel`,
@@ -2150,24 +2462,29 @@
   function renderActiveOrderBanner() {
     const slot = $('activeOrderSlot');
     if (!slot) return;
-    const o = S.order;
-    if (!o || !T.ORDER_ACTIVE.includes(o.status)) { slot.innerHTML = ''; return; }
+    const o = S.activeOrder
+      || (S.order && T.ORDER_ACTIVE.includes(S.order.status) ? S.order : null);
+    if (!o) { slot.innerHTML = ''; return; }
     slot.innerHTML = `<button class="active-order-banner" type="button" data-active-order>
       ${icon(o.type === 'market' ? 'store' : 'food')}
       <span><b>طلبك من ${esc(o.sourceName || T.orderTypeLabel(o.type))} جارٍ الآن</b>
       <span>${T.orderStatusLabel(o.status)} • المجموع ${fmt(o.total)} — اضغط للتتبع</span></span>
       <span class="chev">${icon('back')}</span>
     </button>`;
-    slot.querySelector('[data-active-order]').addEventListener('click', () => onOrderUpdate(S.order, true));
+    slot.querySelector('[data-active-order]')
+      .addEventListener('click', () => onOrderUpdate(o, true));
   }
   async function loadActiveOrder() {
     try {
       const data = await api('/api/me/orders', { token: S.token });
       const orders = data.orders || [];
       const active = orders.find((o) => T.ORDER_ACTIVE.includes(o.status));
+      S.activeOrder = active || null;
       if (active && (!S.order || S.order.id === active.id)) {
         // استعادة التتبع كاملاً عند إعادة فتح التطبيق
         onOrderUpdate(active, true);
+      } else {
+        renderActiveOrderBanner();
       }
     } catch { /* البانر اختياري */ }
   }
@@ -2197,7 +2514,21 @@
     $('tabRegister').addEventListener('click', () => switchTab(false));
     $('formLogin').addEventListener('submit', (e) => authSubmit('login', e));
     $('formRegister').addEventListener('submit', (e) => authSubmit('register', e));
-    $('btnForgot').addEventListener('click', openReset);
+    $('btnForgot').addEventListener('click', async () => {
+      if (!S.configLoaded) {
+        toast('جارٍ التحقق من طريقة استعادة كلمة السر…');
+        const ok = await loadConfig(true);
+        if (!ok) {
+          toast('تعذّر التحقق الآن — تحقق من اتصالك وحاول مجدداً', 5500);
+          return;
+        }
+      }
+      if (!S.otpRequired) {
+        toast('استعادة كلمة السر بالكود غير مفعّلة بعد — تواصل مع الدعم من داخل حسابك أو الإدارة', 6000);
+        return;
+      }
+      openReset();
+    });
     $('btnResetBack').addEventListener('click', () => switchTab(true));
     $('formReset').addEventListener('submit', resetSubmit);
     $('regPhone').addEventListener('input', () => {
@@ -2269,7 +2600,9 @@
     });
     $('btnCartBar').addEventListener('click', openCheckout);
     $('btnCheckoutBack').addEventListener('click', () => {
-      if (S.source) showStage('stageSource'); else openSources(S.sourcesType);
+      if (S.cart) openSource(S.cart.sourceId, { type: S.cart.type });
+      else if (S.source) showStage('stageSource');
+      else openSources(S.sourcesType);
     });
     $('btnAddrGps').addEventListener('click', async () => {
       try {
@@ -2283,6 +2616,13 @@
       } catch (e) { toast(e.message); }
     });
     $('btnAddrPick').addEventListener('click', () => startPicking('delivery', 'stageCheckout'));
+    $('deliveryAddress').addEventListener('input', () => {
+      if (S.deliveryPlace
+        && $('deliveryAddress').value.trim() !== S.deliveryPlace.name) {
+        S.deliveryPlace = null;
+        renderCheckout();
+      }
+    });
     $('orderPayCash').addEventListener('click', () => { S.orderPayment = 'cash'; renderCheckout(); });
     $('orderPayWallet').addEventListener('click', () => { S.orderPayment = 'wallet'; renderCheckout(); });
     $('orderPaySuperQi').addEventListener('click', () => { S.orderPayment = 'superqi'; renderCheckout(); });
@@ -2290,6 +2630,16 @@
     $('btnOrderChat').addEventListener('click', openOrderChat);
     $('btnShareOrder').addEventListener('click', shareOrderStatus);
     $('btnCancelOrder').addEventListener('click', cancelOrder);
+    $('btnPayOrderNow').addEventListener('click', async () => {
+      if (!S.order || !S.order.paymentId) return;
+      try {
+        const data = await api('/api/payments/' + encodeURIComponent(S.order.paymentId),
+          { token: S.token });
+        if (data.payment && data.payment.formUrl) window.location.href = data.payment.formUrl;
+        else if (data.order) onOrderUpdate(data.order, true);
+        else toast('تعذّر فتح صفحة الدفع الآن — حاول مجدداً');
+      } catch (e) { toast(e.message); }
+    });
     $('btnOrderHome').addEventListener('click', () => {
       if (S.order) S.orderDismissedId = S.order.id;
       showHome();
@@ -2311,8 +2661,16 @@
     $('btnPickTo').addEventListener('click', () => startPicking('to'));
     $('btnPickCancel').addEventListener('click', stopPicking);
     $('btnPickConfirm').addEventListener('click', async () => {
+      if (!S.map) return;
       const c = S.map.getCenter();
-      const place = { name: $('pickAddr').textContent, lat: c.lat, lng: c.lng };
+      let place = pickResolved;
+      if (!place || Math.abs(place.lat - c.lat) > 0.00001
+        || Math.abs(place.lng - c.lng) > 0.00001) {
+        $('btnPickConfirm').disabled = true;
+        $('pickAddr').textContent = 'جارٍ تحديد العنوان…';
+        const name = await T.reverseName(c.lat, c.lng);
+        place = { name, lat: c.lat, lng: c.lng };
+      }
       const field = S.picking;
       stopPicking();
       if (field === 'from') { setFrom(place, false); $('inputTo').focus(); }
@@ -2341,14 +2699,46 @@
       } catch (e) { toast(e.message); }
     });
     $('btnCoupon').addEventListener('click', applyCoupon);
+    $('couponInput').addEventListener('input', () => {
+      const code = $('couponInput').value.trim().toUpperCase();
+      if (S.coupon && code !== S.coupon.code) {
+        S.coupon = null;
+        $('couponMsg').textContent = 'غيّرت الرمز — اضغط «تطبيق» لحساب السعر بالرمز الجديد';
+        $('couponMsg').className = 'coupon-msg on';
+        loadQuotes();
+      }
+      if (S.pendingCoupon && code !== S.pendingCoupon) S.pendingCoupon = null;
+    });
     $('couponInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(); } });
     $('btnConfirmRide').addEventListener('click', confirmRide);
     $('btnCancelSearch').addEventListener('click', cancelRide);
     $('btnCancelRide').addEventListener('click', cancelRide);
     $('btnCancelScheduled').addEventListener('click', cancelRide);
     $('btnSchedDone').addEventListener('click', () => showHome());
-    $('btnRetryRide').addEventListener('click', confirmRide);
+    $('btnRetryRide').addEventListener('click', () => {
+      if (S.flags.scheduled) {
+        const v = $('scheduleInput').value;
+        if (!v || new Date(v).getTime() < Date.now() + 10 * 60000) {
+          setFlag('scheduled', false);
+          $('scheduleInput').value = '';
+          toast('موعد الجدولة السابق مرّ — سنطلب المشوار الآن');
+        }
+      }
+      confirmRide();
+    });
     $('btnNoDriverBack').addEventListener('click', () => { S.ride = null; showStage('stageOptions'); loadQuotes(); });
+    $('btnOnlineCallDriver').addEventListener('click', () => {
+      if (!S.ride || !S.ride.driver) { toast('المكالمة متاحة بعد قبول سائق مشوارك'); return; }
+      voiceCall.start({ kind: 'ride', id: S.ride.id,
+        peerName: S.ride.driver.name || S.ride.driverName || 'السائق',
+        fallbackPhone: S.ride.driver.phone || null });
+    });
+    $('btnOnlineCallOrderDriver').addEventListener('click', () => {
+      if (!S.order || !S.order.driver) { toast('المكالمة متاحة بعد إسناد الدلفري لطلبك'); return; }
+      voiceCall.start({ kind: 'order', id: S.order.id,
+        peerName: S.order.driver.name || S.order.driverName || 'الدلفري',
+        fallbackPhone: S.order.driver.phone || null });
+    });
     $('btnChat').addEventListener('click', openChat);
     $('btnChatClose').addEventListener('click', () => $('chatPanel').classList.remove('on'));
     $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInput').value); });
@@ -2360,23 +2750,35 @@
     $('sosCopyLoc').addEventListener('click', sosCopy);
     $('btnSubmitRate').addEventListener('click', () => {
       if (!S.rating) { toast('اختر عدد النجوم أولاً'); return; }
-      if (S.socket && S.ride) {
-        S.socket.emit('ride:rate', { rideId: S.ride.id, stars: S.rating, comment: $('rateComment').value.trim() });
+      if (!S.socket || !S.socket.connected || !S.ride) {
+        toast('الاتصال مقطوع الآن — تقييمك لم يُرسل، حاول عند عودة الاتصال', 5500);
+        return;
       }
-      toast('شكراً لتقييمك، يساعدنا نحسّن الخدمة');
-      resetToHome();
+      const btn = $('btnSubmitRate');
+      btn.disabled = true;
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true; btn.disabled = false;
+        toast('تأخر رد الخادم — تقييمك لم يُؤكد بعد، حاول مجدداً', 5500);
+      }, 8000);
+      S.socket.emit('ride:rate',
+        { rideId: S.ride.id, stars: S.rating, comment: $('rateComment').value.trim() },
+        (ack) => {
+          if (settled) return;
+          settled = true; clearTimeout(timer); btn.disabled = false;
+          if (!ack || ack.ok === false) {
+            toast((ack && ack.error) || 'تعذّر حفظ تقييمك — حاول مجدداً', 5500);
+            return;
+          }
+          toast('شكراً لتقييمك، يساعدنا نحسّن الخدمة');
+          resetToHome();
+        });
     });
     $('btnSkipRate').addEventListener('click', resetToHome);
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault(); S.installPrompt = e;
-      $('btnInstall').classList.remove('hidden');
-    });
-    $('btnInstall').addEventListener('click', async () => {
-      if (!S.installPrompt) return;
-      S.installPrompt.prompt();
-      await S.installPrompt.userChoice.catch(() => {});
-      S.installPrompt = null;
-      $('btnInstall').classList.add('hidden');
+    T.bindInstallGuide({
+      appName: 'وصلني', icon: '/icons/icon-192.png',
+      colorDesc: 'خضراء زمردية بدبوس ذهبي', buttonSelector: '#btnInstall',
     });
     window.addEventListener('resize', () => {
       document.documentElement.style.setProperty('--sheet-h', $('sheet').offsetHeight + 'px');
@@ -2391,8 +2793,9 @@
   }
 
   async function init() {
-    initMap();
     bind();
+    initMap();
+    T.bindPushButton($('btnPush'), () => S.token);
     loadConfig(); // يعرف إلزام OTP قبل التسجيل/الاستعادة
     const saved = session.get('passenger');
     if (saved && saved.token) {

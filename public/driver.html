@@ -199,6 +199,10 @@
       </span>
       <span class="switch-track" aria-hidden="true"><span class="switch-knob"><span data-icon="power"></span></span></span>
     </button>
+    <button id="btnPushD" class="ring-mute-btn" type="button" style="width:100%;justify-content:center;margin-top:10px">
+      <span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)</span>
+    </button>
+    <p class="small muted" style="line-height:1.7;margin-top:8px">فعّل الإشعارات وابقَ «متصلاً» حتى تصلك نغمة الطلب الجديد والتطبيق مغلق. على آيفون أضف التطبيق للشاشة الرئيسية أولاً.</p>
   </section>
 
   <!-- رحلة نشطة وملاحة -->
@@ -217,9 +221,10 @@
       <div class="or-row"><span class="rf-dot from" style="margin-top:5px"></span><span><span class="muted small">نقطة الانطلاق</span><br><b id="rideFrom">—</b></span></div>
       <div class="or-row"><span class="rf-dot to" style="margin-top:5px"></span><span><span class="muted small">الوجهة</span><br><b id="rideTo">—</b></span></div>
     </div>
-    <div class="action-row" style="grid-template-columns:repeat(3,1fr)">
-      <a id="btnNav" class="action-btn" href="#" target="_blank" rel="noopener"><span data-icon="nav"></span>ملاحة خارجية</a>
-      <a id="btnCallPassenger" class="action-btn" href="#"><span data-icon="phone"></span>اتصال</a>
+    <div class="action-row" style="grid-template-columns:repeat(4,1fr)">
+      <a id="btnNav" class="action-btn" href="#" target="_blank" rel="noopener"><span data-icon="nav"></span>ملاحة</a>
+      <button id="btnOnlineCallPassenger" class="action-btn call-online" type="button"><span data-icon="phone"></span>اتصال أونلاين</button>
+      <a id="btnCallPassenger" class="action-btn" href="#"><span data-icon="phone"></span>هاتفي</a>
       <button id="btnChatD" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="chatBadgeD" class="unread hidden">٠</span></button>
     </div>
     <button id="btnRideAction" class="btn btn-yellow" type="button" style="margin-bottom:10px">—</button>
@@ -252,8 +257,9 @@
         <a id="btnNavApple" class="map-app-btn apple" href="#" target="_blank" rel="noopener">Apple Maps</a>
       </div>
     </div>
-    <div class="action-row" style="grid-template-columns:repeat(2,1fr)">
-      <a id="btnCallCustomer" class="action-btn" href="#"><span data-icon="phone"></span>اتصال بالزبون</a>
+    <div class="action-row" style="grid-template-columns:repeat(3,1fr)">
+      <button id="btnOnlineCallCustomer" class="action-btn call-online" type="button"><span data-icon="phone"></span>اتصال أونلاين</button>
+      <a id="btnCallCustomer" class="action-btn" href="#"><span data-icon="phone"></span>هاتفي</a>
       <button id="btnChatOrderD" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="orderChatBadgeD" class="unread hidden">٠</span></button>
     </div>
     <button id="btnOrderAction" class="btn btn-yellow" type="button">—</button>
@@ -286,6 +292,10 @@
         <span><span class="muted small" id="offerToLabel">الوجهة</span><br><b id="offerTo">—</b></span></div>
     </div>
     <div id="offerItems" class="order-items-box offer-items hidden"></div>
+    <div style="text-align:center">
+      <button id="btnRingMute" class="ring-mute-btn" type="button"><span data-icon="volume"></span><span>كتم النغمة مؤقتاً</span></button>
+      <p class="audio-blocked-note hidden" id="offerAudioNote"><span data-icon="alert"></span><span>الصوت محجوب من المتصفح حتى تلمس الشاشة مرة واحدة. المس أي مكان هنا لتفعيل نغمة التنبيه للطلبات القادمة.</span></p>
+    </div>
     <div class="offer-actions">
       <button id="btnRejectOffer" class="btn btn-danger" type="button">رفض</button>
       <button id="btnAcceptOffer" class="btn btn-primary" type="button">قبول الرحلة</button>

@@ -25,6 +25,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const { createStorage } = require('./storage');
+const webpush = require('web-push');
 
 const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'db.json');
@@ -79,16 +80,33 @@ function calculateFare(pricing, { distanceKm = 0, durationMin = 0, category = 'e
     minFare = cat.min;
     subtotal = base + distanceFare + timeFare;
   }
-  const surged = subtotal * (pricing.surge || 1);
+  const surgeRate = pricing.surge || 1;
+  const surged = subtotal * surgeRate;
+  const surgeAmount = Math.max(0, surged - subtotal);
   const minApplied = surged < minFare;
+  const minAdjustment = minApplied ? minFare - surged : 0;
   const beforeDiscount = Math.max(surged, minFare);
-  const discount = beforeDiscount * (Math.min(90, Math.max(0, couponPercent)) / 100);
-  const total = round250(beforeDiscount - discount);
+  const discountRate = Math.min(90, Math.max(0, couponPercent));
+  const discount = beforeDiscount * (discountRate / 100);
+  const total = Math.max(round250(beforeDiscount - discount),
+    round250(minFare * (1 - discountRate / 100)));
+  const breakdown = {
+    base: Math.round(base),
+    distanceFare: Math.round(distanceFare),
+    timeFare: Math.round(timeFare),
+    surgeAmount: Math.round(surgeAmount),
+    minAdjustment: Math.round(minAdjustment),
+    discount: Math.round(discount),
+  };
+  breakdown.roundingAdjustment = total - (breakdown.base + breakdown.distanceFare
+    + breakdown.timeFare + breakdown.surgeAmount + breakdown.minAdjustment
+    - breakdown.discount);
   return {
     category, intercity: Boolean(intercity || distanceKm > 60), airport: Boolean(airport),
     base: round250(base), distanceFare: round250(distanceFare), timeFare: round250(timeFare),
-    surge: pricing.surge || 1, minFare, minApplied,
-    discount: round250(discount), total: Math.max(total, round250(minFare * (1 - couponPercent / 100))),
+    surge: surgeRate, surgeAmount: breakdown.surgeAmount,
+    minFare, minApplied, minAdjustment: breakdown.minAdjustment,
+    discount: round250(discount), total, breakdown,
     distanceKm: Math.round(distanceKm * 10) / 10, durationMin: Math.round(durationMin),
   };
 }
@@ -115,7 +133,7 @@ function emptyDb() {
     restaurants: [], stores: [], orders: [], adminActions: [], revokedTokens: {},
     merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
-    smsSettings: defaultSmsSettings(),
+    smsSettings: defaultSmsSettings(), pushSubscriptions: [], pushSettings: {},
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -189,7 +207,7 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants']) {
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
@@ -206,6 +224,7 @@ function normalizeDb(db) {
   db.smsSettings = { ...defaultSmsSettings(), ...(db.smsSettings || {}) };
   if (!['sms', 'whatsapp'].includes(db.smsSettings.channel)) db.smsSettings.channel = 'sms';
   db.smsSettings.enabled = Boolean(db.smsSettings.enabled);
+  if (!db.pushSettings || typeof db.pushSettings !== 'object') db.pushSettings = {};
   db.smsSettings.fallbackSms = Boolean(db.smsSettings.fallbackSms);
   if (!db.merchantSettings || typeof db.merchantSettings !== 'object') db.merchantSettings = {};
   if (!(Number(db.merchantSettings.approvalTimeoutMin) > 0)) {
@@ -391,6 +410,67 @@ async function shutdown(signal) {
 process.on('SIGTERM', () => { shutdown('SIGTERM'); });
 process.on('SIGINT', () => { shutdown('SIGINT'); });
 
+
+/* ---------- إشعارات دفع Web Push (نغمة حتى والتطبيق مغلق) ----------
+ * مفاتيح VAPID: من متغيرات البيئة VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY إن
+ * ضُبطت، وإلا تُولَّد مرة واحدة وتُحفظ في إعدادات الخادم بقاعدة البيانات.
+ * المفتاح الخاص لا يغادر الخادم أبداً. يعمل في PWA المثبتة (آيفون: بعد
+ * الإضافة للشاشة الرئيسية) ومتصفح أندرويد. ملفات APK الحالية WebView لا
+ * تستقبل Web Push وتحتاج Firebase FCM لاحقاً بحساب المستخدم. */
+let vapidKeysCache = null;
+function vapidKeys() {
+  if (vapidKeysCache) return vapidKeysCache;
+  const envPub = process.env.VAPID_PUBLIC_KEY;
+  const envPriv = process.env.VAPID_PRIVATE_KEY;
+  if (envPub && envPriv) {
+    vapidKeysCache = { publicKey: envPub, privateKey: envPriv };
+  } else {
+    if (!db.pushSettings) db.pushSettings = {};
+    if (!db.pushSettings.vapidPublicKey || !db.pushSettings.vapidPrivateKey) {
+      const keys = webpush.generateVAPIDKeys();
+      db.pushSettings.vapidPublicKey = keys.publicKey;
+      db.pushSettings.vapidPrivateKey = keys.privateKey;
+      saveDb();
+    }
+    vapidKeysCache = {
+      publicKey: db.pushSettings.vapidPublicKey,
+      privateKey: db.pushSettings.vapidPrivateKey,
+    };
+  }
+  webpush.setVapidDetails(
+    process.env.VAPID_SUBJECT || 'mailto:support@wassalni.app',
+    vapidKeysCache.publicKey, vapidKeysCache.privateKey);
+  return vapidKeysCache;
+}
+function hasPushSub(role, userId) {
+  return (db.pushSubscriptions || []).some((x) => x.role === role && x.userId === userId);
+}
+/* إرسال إشعار دفع لكل أجهزة مستخدم — فشل جهاز لا يكسر التدفق أبداً */
+async function sendPush(role, userId, payload) {
+  const subs = (db.pushSubscriptions || []).filter((x) => x.role === role && x.userId === userId);
+  if (!subs.length) return { sent: 0 };
+  vapidKeys();
+  let sent = 0;
+  await Promise.all(subs.map(async (sub) => {
+    try {
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: sub.keys },
+        JSON.stringify(payload),
+        { TTL: 120, urgency: 'high' });
+      sent += 1;
+    } catch (e) {
+      if (e && (e.statusCode === 404 || e.statusCode === 410)) {
+        db.pushSubscriptions = db.pushSubscriptions.filter((x) => x.id !== sub.id);
+        saveDb();
+      }
+    }
+  }));
+  return { sent };
+}
+function notifyPush(role, userId, payload) {
+  sendPush(role, userId, payload).catch(() => { /* الإشعار لا يكسر العمل */ });
+}
+
 const haversineKm = (a, b) => {
   const R = 6371, dLat = (b.lat - a.lat) * Math.PI / 180, dLng = (b.lng - a.lng) * Math.PI / 180;
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
@@ -530,8 +610,10 @@ function requireAuth(roles) {
 
 /* ---------- عروض آمنة (بلا تجزئات كلمات السر) ---------- */
 function passengerView(u) {
+  const reserved = walletReserved(u.id);
   return {
     id: u.id, name: u.name, phone: u.phone, wallet: u.wallet || 0,
+    walletReserved: reserved, walletAvailable: (u.wallet || 0) - reserved,
     phoneVerified: Boolean(u.phoneVerifiedAt),
     favorites: u.favorites || [], banned: Boolean(u.banned),
     banReason: u.banReason != null ? u.banReason : null, createdAt: u.createdAt,
@@ -629,6 +711,70 @@ function recordTx(userId, amount, balanceAfter, type, reason, rideId, orderId) {
   if (orderId) tx.orderId = orderId;
   db.transactions.push(tx);
   return tx;
+}
+/* حجز المحفظة: الرصيد المتاح = الرصيد ناقص التزامات مشاوير/طلبات محفظة
+   لم تُخصم بعد، فلا يُنفق الرصيد نفسه مرتين ولا ينتهي سالباً. */
+const WALLET_RIDE_STATUSES = ['scheduled', 'searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
+const WALLET_ORDER_STATUSES = ['pending_merchant', 'accepted', 'new', 'preparing', 'ready',
+  'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'];
+function walletReserved(passengerId, except = {}) {
+  const rides = db.rides
+    .filter((r) => r.passengerId === passengerId && r.payment === 'wallet'
+      && WALLET_RIDE_STATUSES.includes(r.status) && r.id !== except.rideId)
+    .reduce((sum, r) => sum + (Number(r.total) || 0), 0);
+  const orders = db.orders
+    .filter((o) => o.passengerId === passengerId && o.payment === 'wallet'
+      && WALLET_ORDER_STATUSES.includes(o.status) && o.id !== except.orderId)
+    .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+  return rides + orders;
+}
+function walletAvailable(passenger, except = {}) {
+  if (!passenger) return 0;
+  return (Number(passenger.wallet) || 0) - walletReserved(passenger.id, except);
+}
+/* ساعات عمل المصدر بتوقيت العراق دائماً، لا توقيت جهاز الزبون/الخادم. */
+function baghdadMinutes(now = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Baghdad', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(now);
+    const hour = Number(parts.find((x) => x.type === 'hour')?.value || 0);
+    const minute = Number(parts.find((x) => x.type === 'minute')?.value || 0);
+    return hour * 60 + minute;
+  } catch {
+    return now.getUTCHours() * 60 + now.getUTCMinutes() + 180;
+  }
+}
+function sourceOpenNow(src, now = new Date()) {
+  if (!src || src.active === false || src.isOpen === false) return false;
+  const { openTime, closeTime } = src;
+  if (!openTime || !closeTime || openTime === closeTime) return true;
+  const toMin = (t) => {
+    const [h, m] = String(t).split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  const cur = baghdadMinutes(now) % 1440;
+  const open = toMin(openTime); const close = toMin(closeTime);
+  return open < close ? (cur >= open && cur < close) : (cur >= open || cur < close);
+}
+/* مسافة/مدة معقولة من الإحداثيات نفسها: لا ثقة عمياء بأرقام العميل. */
+function validatedRouteMetrics(from, to, claimedDistanceKm, claimedDurationMin) {
+  const straightKm = haversineKm(from, to);
+  const estimatedDistanceKm = Math.max(0.1, straightKm * 1.35);
+  const claimedDistance = Number(claimedDistanceKm);
+  const minDistance = Math.max(0.1, straightKm * 1.01);
+  const maxDistance = Math.max(estimatedDistanceKm * 1.8, straightKm + 25, 1);
+  const distanceKm = Number.isFinite(claimedDistance)
+    && claimedDistance >= minDistance && claimedDistance <= maxDistance
+    ? claimedDistance : estimatedDistanceKm;
+  const estimatedDurationMin = Math.max(2, distanceKm / 32 * 60);
+  const claimedDuration = Number(claimedDurationMin);
+  const minDuration = Math.max(1, distanceKm / 100 * 60);
+  const maxDuration = Math.max(estimatedDurationMin * 3, distanceKm / 6 * 60 + 30);
+  const durationMin = Number.isFinite(claimedDuration)
+    && claimedDuration >= minDuration && claimedDuration <= maxDuration
+    ? claimedDuration : estimatedDurationMin;
+  return { distanceKm, durationMin, straightKm, estimatedDistanceKm };
 }
 
 /* ---------- دفع سوبر كي عبر بوابة QiCard الرسمية ----------
@@ -990,8 +1136,21 @@ const CITIES = [
   { name: 'كركوك', lat: 35.4681, lng: 44.3922 }, { name: 'الحلة', lat: 32.4637, lng: 44.42 },
 ];
 app.get('/api/config', (_req, res) => res.json({
-  pricing: db.pricing, cities: CITIES,
-  coupons: db.coupons.filter((c) => c.active !== false),
+  pricing: {
+    categories: db.pricing.categories,
+    delivery: {
+      baseFee: db.pricing.delivery.baseFee,
+      perKm: db.pricing.delivery.perKm,
+      minFee: db.pricing.delivery.minFee,
+    },
+    surge: db.pricing.surge,
+    intercityBase: db.pricing.intercityBase,
+    intercityPerKm: db.pricing.intercityPerKm,
+    intercityMin: db.pricing.intercityMin,
+  },
+  cities: CITIES,
+  coupons: db.coupons.filter((c) => c.active !== false)
+    .map((c) => ({ code: c.code, percent: c.percent, desc: c.desc || '', active: true })),
   payments: { superqi: { enabled: superQiEnabled() } },
   otp: otpPublicStatus(),
 }));
@@ -1008,10 +1167,12 @@ app.post('/api/coupon/validate', (req, res) => {
 app.post('/api/quote', (req, res) => {
   const b = req.body || {};
   let distanceKm = Number(b.distanceKm) || 0;
-  if (!distanceKm && b.from && b.to && typeof b.from.lat === 'number' && typeof b.to.lat === 'number') {
-    distanceKm = haversineKm(b.from, b.to) * 1.35;
+  let durationMin = Number(b.durationMin) || 0;
+  if (b.from && b.to && typeof b.from.lat === 'number' && typeof b.from.lng === 'number'
+    && typeof b.to.lat === 'number' && typeof b.to.lng === 'number') {
+    ({ distanceKm, durationMin } = validatedRouteMetrics(b.from, b.to, distanceKm, durationMin));
   }
-  const durationMin = Number(b.durationMin) || Math.max(2, distanceKm / 32 * 60);
+  if (!durationMin) durationMin = Math.max(2, distanceKm / 32 * 60);
   const coupon = findCoupon(b.coupon);
   res.json(calculateFare(db.pricing, {
     distanceKm, durationMin, category: b.category,
@@ -1025,6 +1186,31 @@ const PHONE_RE = /^07\d{9}$/;
 const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
 const CATEGORIES = ['economy', 'super', 'plus']; // فئات مشاوير الأفراد (سيارات فقط)
 const VEHICLE_TYPES = ['car', 'motorbike'];
+/* حدّ محاولات كلمة السر: فشل متكرر لنفس الحساب/IP يُقفل مؤقتاً. */
+const AUTH_FAIL_WINDOW_MS = Number(process.env.AUTH_FAIL_WINDOW_MS) || 15 * 60000;
+const AUTH_FAIL_MAX = Number(process.env.AUTH_FAIL_MAX) || 12;
+const authFailures = new Map(); // key -> [timestamps]
+function authFailKey(req, scope, identity) {
+  return `${scope}|${String(identity || '').toLowerCase()}|${req.ip || ''}`;
+}
+function authRateLimited(req, scope, identity) {
+  const key = authFailKey(req, scope, identity);
+  const now = Date.now();
+  const kept = (authFailures.get(key) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
+  if (kept.length) authFailures.set(key, kept); else authFailures.delete(key);
+  return kept.length >= AUTH_FAIL_MAX;
+}
+function recordAuthFailure(req, scope, identity) {
+  const key = authFailKey(req, scope, identity);
+  const now = Date.now();
+  const kept = (authFailures.get(key) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
+  kept.push(now);
+  authFailures.set(key, kept);
+}
+function clearAuthFailures(req, scope, identity) {
+  authFailures.delete(authFailKey(req, scope, identity));
+}
+const AUTH_RATE_MSG = 'محاولات دخول خاطئة كثيرة — انتظر ربع ساعة ثم حاول مجدداً';
 
 /* ---------- تحقق OTP عبر Bulk SMS Iraq ----------
  * التوثيق الرسمي: https://bulksmsiraq.com/docs/
@@ -1446,14 +1632,19 @@ app.post('/api/auth/login', async (req, res) => {
   const role = b.role;
   if (!['passenger', 'driver', 'merchant'].includes(role)) return res.status(400).json({ error: 'حدّد نوع الحساب: راكب أو سائق أو تاجر' });
   const phone = cleanPhone(b.phone);
+  if (authRateLimited(req, 'login:' + role, phone)) {
+    return res.status(429).json({ error: AUTH_RATE_MSG });
+  }
   const collection = role === 'driver' ? db.drivers : role === 'merchant' ? db.merchants : db.users;
   const account = collection.find((a) => a.phone === phone);
   if (account && !account.passHash) {
     return res.status(401).json({ error: 'حسابك من النسخة القديمة وبلا كلمة سر، أنشئ الحساب بنفس الرقم لتعيين كلمة سر' });
   }
   if (!account || !verifyPassword(b.password || '', account)) {
+    recordAuthFailure(req, 'login:' + role, phone);
     return res.status(401).json({ error: 'رقم الهاتف أو كلمة السر غير صحيحة' });
   }
+  clearAuthFailures(req, 'login:' + role, phone);
   if (account.banned) return res.status(403).json({ error: BAN_MSG });
   if (role === 'merchant' && account.active === false) {
     return res.status(403).json({ error: 'حساب التاجر موقوف من الإدارة، تواصل مع الدعم' });
@@ -1477,18 +1668,60 @@ app.get('/api/me', requireAuth(['passenger', 'driver', 'merchant']), (req, res) 
   if (req.session.kind === 'driver') return res.json({ ok: true, role: 'driver', sessionExpiresAt, ...extra, driver: driverView(req.account) });
   res.json({ ok: true, role: 'passenger', sessionExpiresAt, ...extra, user: passengerView(req.account) });
 });
-app.post('/api/auth/logout', requireAuth(), async (req, res) => {
-  const kind = req.session.kind;
-  delete db.sessions[req.sessionToken];
-  clearSessionCookie(req, res, kind);
+app.post('/api/auth/logout', async (req, res) => {
+  const header = req.headers.authorization || '';
+  const bearer = header.startsWith('Bearer ') ? header.slice(7) : null;
+  if (bearer) delete db.sessions[bearer];
+  const cookies = parseCookies(req);
+  for (const kind of ['passenger', 'driver', 'merchant', 'admin']) {
+    const token = cookies['wassalni_' + kind];
+    if (token) delete db.sessions[token];
+    clearSessionCookie(req, res, kind);
+  }
   try { await persistNow(); } catch { /* الخروج محلياً نافذ على أي حال */ }
   res.json({ ok: true });
 });
+/* اشتراكات إشعارات الدفع: مفتاح عام فقط للعميل، والخاص يبقى بالخادم */
+app.get('/api/push/key', (_req, res) => {
+  res.json({ ok: true, publicKey: vapidKeys().publicKey });
+});
+app.post('/api/push/subscribe', requireAuth(['passenger', 'driver', 'merchant']), async (req, res) => {
+  const sub = req.body && req.body.subscription;
+  if (!sub || typeof sub.endpoint !== 'string' || !sub.endpoint.startsWith('https://')
+    || !sub.keys || typeof sub.keys.p256dh !== 'string' || typeof sub.keys.auth !== 'string'
+    || sub.endpoint.length > 2000) {
+    return res.status(400).json({ ok: false, error: 'اشتراك إشعارات غير صالح' });
+  }
+  const role = req.session.kind; const userId = req.session.id;
+  db.pushSubscriptions = (db.pushSubscriptions || [])
+    .filter((x) => x.endpoint !== sub.endpoint);
+  db.pushSubscriptions.push({
+    id: id('push'), role, userId, endpoint: sub.endpoint,
+    keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
+    createdAt: Date.now(),
+  });
+  await persistNow();
+  res.json({ ok: true });
+});
+app.post('/api/push/unsubscribe', requireAuth(['passenger', 'driver', 'merchant']), async (req, res) => {
+  const endpoint = req.body && req.body.endpoint;
+  db.pushSubscriptions = (db.pushSubscriptions || [])
+    .filter((x) => !(x.endpoint === endpoint && x.userId === req.session.id));
+  await persistNow();
+  res.json({ ok: true });
+});
+
 app.post('/api/auth/change-password', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {
   const b = req.body || {};
+  const identity = req.session.kind + ':' + req.account.id;
+  if (authRateLimited(req, 'change-password', identity)) {
+    return res.status(429).json({ error: AUTH_RATE_MSG });
+  }
   if (!verifyPassword(b.currentPassword || '', req.account)) {
+    recordAuthFailure(req, 'change-password', identity);
     return res.status(401).json({ error: 'كلمة السر الحالية غير صحيحة' });
   }
+  clearAuthFailures(req, 'change-password', identity);
   const newPassword = String(b.newPassword || '');
   if (newPassword.length < 6) return res.status(400).json({ error: 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل' });
   const { salt, passHash } = hashPassword(newPassword);
@@ -1500,7 +1733,8 @@ app.post('/api/auth/change-password', requireAuth(['passenger', 'driver', 'merch
 /* ---------- الراكب ---------- */
 app.get('/api/me/history', requireAuth(['passenger']), (req, res) => {
   const rides = db.rides.filter((r) => r.passengerId === req.account.id)
-    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50).map(publicRide);
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
+    .map((r) => publicRide(r, { role: 'passenger', id: req.account.id }));
   res.json({ rides });
 });
 app.get('/api/me/transactions', requireAuth(['passenger']), (req, res) => {
@@ -1547,7 +1781,8 @@ app.get('/api/me/tickets', requireAuth(['passenger', 'driver', 'merchant']), (re
 /* ---------- السائق ---------- */
 app.get('/api/driver/history', requireAuth(['driver']), (req, res) => {
   const rides = db.rides.filter((r) => r.driverId === req.account.id)
-    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50).map(publicRide);
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
+    .map((r) => publicRide(r, { role: 'driver', id: req.account.id }));
   const e = driverEarnings(req.account.id);
   const transactions = db.transactions.filter((t) => t.userId === req.account.id)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
@@ -1583,21 +1818,49 @@ function sourceVisibleToCustomers(src) {
   return Boolean(src) && src.active !== false
     && !['pending', 'rejected'].includes(src.approvalStatus);
 }
+function publicItemView(item) {
+  return {
+    id: item.id, name: item.name || '', description: item.description || '',
+    category: item.category || '', price: Number(item.price) || 0,
+    imageUrl: item.imageUrl || '', available: item.available !== false,
+    ...(item.unit !== undefined ? { unit: item.unit || '' } : {}),
+    ...(item.stock !== undefined ? { stock: item.stock } : {}),
+  };
+}
+function publicSourceView(src, type) {
+  const itemsKey = type === 'restaurant' ? 'menu' : 'products';
+  return {
+    id: src.id, type, name: src.name || '', description: src.description || '',
+    category: src.category || '', address: src.address || '',
+    imageUrl: src.imageUrl || '', lat: src.lat != null ? src.lat : null,
+    lng: src.lng != null ? src.lng : null,
+    openTime: src.openTime || '', closeTime: src.closeTime || '',
+    isOpen: src.isOpen !== false, isOpenNow: sourceOpenNow(src),
+    minOrder: src.minOrder || 0,
+    deliveryFee: src.deliveryFee != null ? src.deliveryFee : null,
+    priceIncludesDelivery: Boolean(src.priceIncludesDelivery),
+    instagram: src.instagram || '', instagramUrl: src.instagramUrl || '',
+    shopKind: src.shopKind || '',
+    [itemsKey]: (src[itemsKey] || []).map(publicItemView),
+  };
+}
 app.get('/api/restaurants', (_req, res) => {
-  res.json({ ok: true, restaurants: db.restaurants.filter(sourceVisibleToCustomers) });
+  res.json({ ok: true, restaurants: db.restaurants.filter(sourceVisibleToCustomers)
+    .map((r) => publicSourceView(r, 'restaurant')) });
 });
 app.get('/api/restaurants/:id', (req, res) => {
   const r = db.restaurants.find((x) => x.id === req.params.id && sourceVisibleToCustomers(x));
   if (!r) return res.status(404).json({ error: 'المطعم غير موجود' });
-  res.json({ ok: true, restaurant: r });
+  res.json({ ok: true, restaurant: publicSourceView(r, 'restaurant') });
 });
 app.get('/api/stores', (_req, res) => {
-  res.json({ ok: true, stores: db.stores.filter(sourceVisibleToCustomers) });
+  res.json({ ok: true, stores: db.stores.filter(sourceVisibleToCustomers)
+    .map((s) => publicSourceView(s, 'market')) });
 });
 app.get('/api/stores/:id', (req, res) => {
   const s = db.stores.find((x) => x.id === req.params.id && sourceVisibleToCustomers(x));
   if (!s) return res.status(404).json({ error: 'المتجر غير موجود' });
-  res.json({ ok: true, store: s });
+  res.json({ ok: true, store: publicSourceView(s, 'market') });
 });
 
 /* ---------- بحث شامل للزبون: منتجات وأطباق ومطاعم ومتاجر وأقسام ----------
@@ -1656,7 +1919,7 @@ app.get('/api/search', (req, res) => {
       id: e.id, sourceId: e.id, sourceType,
       name: e.name || '', category: e.category || '',
       description: e.description || '', address: e.address || '',
-      imageUrl: e.imageUrl || '', isOpen: e.isOpen !== false,
+      imageUrl: e.imageUrl || '', isOpen: sourceOpenNow(e),
       deliveryFee: e.priceIncludesDelivery ? 0 : (e.deliveryFee != null ? e.deliveryFee : null),
       priceIncludesDelivery: Boolean(e.priceIncludesDelivery),
       instagram: e.instagram || '', instagramUrl: e.instagramUrl || '',
@@ -1680,7 +1943,7 @@ app.get('/api/search', (req, res) => {
         category: item.category || '', description: item.description || '',
         price: Number(item.price) || 0, unit: item.unit || '',
         priceIncludesDelivery: Boolean(e.priceIncludesDelivery),
-        imageUrl: item.imageUrl || '', isOpen: e.isOpen !== false,
+        imageUrl: item.imageUrl || '', isOpen: sourceOpenNow(e),
       }, searchScore(query, [[item.name, 14], [item.category, 3], [e.name, 2], [item.description, 0]]));
     }
     for (const [category, count] of itemCategories) {
@@ -1739,7 +2002,7 @@ app.get('/api/payments/:id', requireAuth(['passenger']), async (req, res) => {
   const ride = pay.rideId ? db.rides.find((r) => r.id === pay.rideId) : null;
   const order = pay.orderId ? db.orders.find((o) => o.id === pay.orderId) : null;
   res.json({ ok: true, payment: paymentView(pay),
-    ride: ride ? publicRide(ride) : null, order: order ? publicOrder(order, { role: 'passenger', id: req.account.id }) : null });
+    ride: ride ? publicRide(ride, { role: 'passenger', id: req.account.id }) : null, order: order ? publicOrder(order, { role: 'passenger', id: req.account.id }) : null });
 });
 app.post('/api/payments/:id/cancel', requireAuth(['passenger']), async (req, res) => {
   const pay = db.payments.find((x) => x.id === req.params.id);
@@ -1763,7 +2026,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   if (!source || !sourceVisibleToCustomers(source)) {
     return res.status(404).json({ error: b.type === 'restaurant' ? 'المطعم غير موجود أو غير مفعّل' : 'المتجر غير موجود أو غير مفعّل' });
   }
-  if (source.isOpen === false) {
+  if (!sourceOpenNow(source)) {
     return res.status(400).json({ error: b.type === 'restaurant' ? 'المطعم مغلق حالياً' : 'المتجر مغلق حالياً' });
   }
   if (!Array.isArray(b.items) || !b.items.length) {
@@ -1828,8 +2091,8 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   const priceIncludesDelivery = Boolean(source.priceIncludesDelivery);
   const deliveryFee = priceIncludesDelivery ? 0 : deliveryFeeBase;
   const total = subtotal + deliveryFee;
-  if (payment === 'wallet' && (passenger.wallet || 0) < total) {
-    return res.status(400).json({ error: 'رصيد المحفظة لا يكفي لقيمة هذا الطلب، اختر الدفع النقدي أو تواصل مع الإدارة' });
+  if (payment === 'wallet' && walletAvailable(passenger) < total) {
+    return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي لقيمة هذا الطلب بعد حجز طلباتك/مشاويرك الجارية، اختر الدفع النقدي أو تواصل مع الإدارة' });
   }
   // خصم المخزون عند تأكيد الطلب
   if (b.type === 'market') {
@@ -2076,9 +2339,14 @@ app.delete('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['mercha
 /* ---------- لوحة التحكم (كلها بمصادقة أدمن) ---------- */
 app.post('/api/admin/login', async (req, res) => {
   const { username, password } = req.body || {};
+  if (authRateLimited(req, 'admin-login', username || '')) {
+    return res.status(429).json({ error: AUTH_RATE_MSG });
+  }
   if (!safeEqual(username || '', ADMIN_USER) || !safeEqual(password || '', ADMIN_PASS)) {
+    recordAuthFailure(req, 'admin-login', username || '');
     return res.status(401).json({ error: 'بيانات الدخول غير صحيحة' });
   }
+  clearAuthFailures(req, 'admin-login', username || '');
   const t = issueSession('admin', 'admin');
   try { await persistNow(); } catch (e) {
     console.error('persist admin login failed', e.message);
@@ -2125,7 +2393,8 @@ function overview() {
     },
     daily,
     drivers: db.drivers.map(driverView),
-    rides: [...db.rides].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(publicRide),
+    rides: [...db.rides].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100)
+      .map((r) => publicRide(r, { role: 'admin' })),
     passengers: db.users.map((u) => ({ ...passengerView(u), rides: db.rides.filter((r) => r.passengerId === u.id).length })),
     pricing: db.pricing,
     coupons: db.coupons,
@@ -2767,6 +3036,9 @@ app.post('/api/admin/wallet-adjust', (req, res) => {
   if (!account) return res.status(404).json({ error: 'الحساب غير موجود' });
   const next = (account.wallet || 0) + amount;
   if (next < 0) return res.status(400).json({ error: 'الرصيد الحالي لا يكفي لهذا الخصم' });
+  if (db.users.includes(account) && next < walletReserved(account.id)) {
+    return res.status(400).json({ error: 'جزء من الرصيد محجوز لطلبات/مشاوير محفظة جارية، لا يمكن خصمه الآن' });
+  }
   account.wallet = next;
   const tx = recordTx(account.id, amount, next, 'admin_adjust', reason.slice(0, 200));
   saveDb(); broadcastAdmin();
@@ -2826,17 +3098,30 @@ function broadcastAdminThrottled() {
     adminBroadcastTimer.unref();
   }
 }
-function nearbyDrivers() {
+function nearbyDriversFor(passengerId = null) {
+  const assignedDriverId = passengerId
+    ? (db.rides.find((r) => r.passengerId === passengerId
+      && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status)) || {}).driverId
+    : null;
   return db.drivers
-    .filter((d) => d.status === 'online' && !d.suspended && !d.banned && d.lat != null && d.lng != null
-      && (d.vehicleType || 'car') === 'car') // خريطة الزبون لسيارات التكسي فقط، الدراجات دلفري
+    .filter((d) => d.status === 'online' && !d.suspended && !d.banned
+      && d.lat != null && d.lng != null
+      && socketsOf('driver', d.id).length > 0
+      && d.documents && d.documents.status === 'approved'
+      && d.id !== assignedDriverId
+      && !driverBusy(d)
+      && (d.vehicleType || 'car') === 'car') // سيارات تكسي مؤهلة متصلة فعلاً فقط
     .map((d) => ({
-      id: d.id, name: d.name, lat: d.lat, lng: d.lng, category: d.category,
-      vehicleType: d.vehicleType || 'car', color: d.color || '',
+      // مفتاح معتم ثابت للحركة السلسة، بلا معرّف/اسم/هاتف السائق
+      id: 'near-' + crypto.createHash('sha256').update('nearby:' + d.id).digest('hex').slice(0, 16),
+      lat: Math.round(d.lat * 10000) / 10000,
+      lng: Math.round(d.lng * 10000) / 10000,
+      category: d.category,
+      vehicleType: d.vehicleType || 'car',
       heading: typeof d.heading === 'number' ? d.heading : null,
-      rating: d.rating != null ? d.rating : null, status: d.status,
     }));
 }
+function nearbyDrivers() { return nearbyDriversFor(null); }
 function disconnectAccount(role, accountId, event, payload) {
   for (const sid of socketsOf(role, accountId)) {
     const sock = io.sockets.sockets.get(sid);
@@ -2845,17 +3130,54 @@ function disconnectAccount(role, accountId, event, payload) {
     sock.disconnect(true);
   }
 }
-function broadcastNearby() { io.emit('drivers:nearby', nearbyDrivers()); }
+function broadcastNearby() {
+  // مواقع السائقين للراكبين المسجلين فقط، وكل راكب بلا تكرار سائقه المعيّن
+  for (const [sid, identity] of sockets.entries()) {
+    if (identity.role === 'passenger') {
+      io.to(sid).emit('drivers:nearby', nearbyDriversFor(identity.id));
+    }
+  }
+}
 
-function publicRide(r) {
-  const { triedDrivers, offeredTo, ...rest } = r;
+function publicRide(r, viewer = { role: 'admin' }) {
+  const { triedDrivers, offeredTo, pushStage, ...rest } = r;
   // ETA يُحسب طازجاً من موقع السائق الحالي إن لم يُحدَّث ببيانات مسار
   if (rest.etaMin == null) rest.etaMin = rideEta(r);
+  const assignedDriver = viewer.role === 'driver' && r.driverId === viewer.id
+    && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status);
+  const ownPassenger = viewer.role === 'passenger' && r.passengerId === viewer.id;
+  if (viewer.role !== 'admin' && !assignedDriver && !ownPassenger) {
+    // هاتف الراكب لا يصل أي سائق قبل القبول، ولا يبقى بعد انتهاء المشوار
+    rest.phone = null;
+    rest.passengerPhone = null;
+  } else {
+    rest.passengerPhone = r.phone || null;
+  }
+  if (rest.driver && viewer.role === 'driver' && r.driverId !== viewer.id) {
+    rest.driver = null;
+  }
   return rest;
 }
 function pushRide(r) {
-  emitTo('passenger', r.passengerId, 'ride:update', { ride: publicRide(r) });
-  if (r.driverId) emitTo('driver', r.driverId, 'ride:update', { ride: publicRide(r) });
+  const ridePush = {
+    accepted: ['قبل سائق مشوارك', 'تابع وصوله على الخريطة'],
+    arrived: ['سائقك وصل', 'هو بانتظارك عند نقطة الانطلاق'],
+    completed: ['وصلت بالسلامة', 'شكراً لركوبك مع وصلني'],
+    cancelled: ['أُلغي المشوار', 'يمكنك طلب مشوار جديد متى شئت'],
+    no_driver: ['تعذّر العثور على سائق', 'حاول مرة أخرى بعد قليل'],
+  }[r.status];
+  if (ridePush && r.pushStage !== r.status) {
+    r.pushStage = r.status;
+    notifyPush('passenger', r.passengerId, {
+      title: ridePush[0], body: ridePush[1], url: '/', tag: 'ride-' + r.id,
+    });
+  }
+  emitTo('passenger', r.passengerId, 'ride:update',
+    { ride: publicRide(r, { role: 'passenger', id: r.passengerId }) });
+  if (r.driverId) {
+    emitTo('driver', r.driverId, 'ride:update',
+      { ride: publicRide(r, { role: 'driver', id: r.driverId }) });
+  }
   broadcastAdmin();
 }
 /* ---------- تتبع طلبات التوصيل: مراحل موثقة وETA وخصوصية ---------- */
@@ -2948,7 +3270,7 @@ function setOrderStatus(o, status, note) {
   refreshOrderEta(o);
 }
 function publicOrder(o, viewer = { role: 'admin' }) {
-  const { triedDrivers, offeredTo, stockRestored, ...rest } = o;
+  const { triedDrivers, offeredTo, stockRestored, pushStage, pushNotifiedMerchant, ...rest } = o;
   const d = o.driverId ? db.drivers.find((x) => x.id === o.driverId) : null;
   const driverLoc = orderDriverPoint(o);
   rest.driver = d ? {
@@ -2986,6 +3308,31 @@ function publicOrder(o, viewer = { role: 'admin' }) {
   return rest;
 }
 function pushOrder(o) {
+  const orderPush = {
+    preparing: ['جاري تحضير طلبك', 'المطعم/المتجر بدأ تجهيز طلبك'],
+    ready: ['طلبك جاهز', 'بانتظار الدلفري لاستلامه'],
+    assigned: ['الدلفري في طريقه', 'استلم طلبك قريباً ويوصله إليك'],
+    on_the_way: ['طلبك في الطريق إليك', 'تابع الدلفري على الخريطة'],
+    at_customer: ['الدلفري وصل', 'هو عندك الآن لاستلام الطلب'],
+    delivered: ['تم توصيل طلبك', 'بالعافية، شكراً لطلبك من وصلني'],
+    cancelled: ['أُلغي طلبك', 'يمكنك الطلب مجدداً متى شئت'],
+  }[o.status];
+  if (orderPush && o.pushStage !== o.status) {
+    o.pushStage = o.status;
+    notifyPush('passenger', o.passengerId, {
+      title: orderPush[0], body: orderPush[1], url: '/', tag: 'order-' + o.id,
+    });
+  }
+  if (o.status === 'pending_merchant' && !o.pushNotifiedMerchant) {
+    o.pushNotifiedMerchant = true;
+    for (const m of merchantsOfSource(o.type, o.sourceId)) {
+      notifyPush('merchant', m.id, {
+        title: 'طلب جديد بانتظار موافقتك',
+        body: `طلب من ${o.passengerName || 'زبون'} — المجموع ${o.total} د.ع`,
+        url: '/merchant.html', tag: 'merchant-order-' + o.id,
+      });
+    }
+  }
   emitTo('passenger', o.passengerId, 'order:update',
     { order: publicOrder(o, { role: 'passenger', id: o.passengerId }) });
   if (o.driverId) {
@@ -3114,14 +3461,27 @@ function driverBusy(d) {
   return db.rides.some((x) => x.driverId === d.id && ACTIVE_STATUSES.includes(x.status) && x.status !== 'searching')
     || db.orders.some((x) => x.driverId === d.id && DRIVER_BUSY_ORDER_STATUSES.includes(x.status));
 }
+/* سائق قابل لاستقبال عرض: متصل الآن، أو أغلق التطبيق وهو «متصل» وعنده
+   اشتراك إشعارات دفع ونشاط حديث — فيصله العرض بنغمة الإشعار. */
+function driverReachable(d) {
+  if (socketsOf('driver', d.id).length > 0) return true;
+  return hasPushSub('driver', d.id)
+    && typeof d.lastSeenAt === 'number'
+    && Date.now() - d.lastSeenAt < 12 * 3600000;
+}
+const CATEGORY_RANK = { economy: 1, super: 2, plus: 3 };
 function eligibleDrivers(r) {
   // مشاوير الأفراد لسيارات التكسي فقط؛ الدراجات للدلفري فقط
+  // فئة السائق يجب أن تغطي فئة الطلب (بلس يخدم الكل، اقتصادية لا يخدم بلس)
   const wantedVehicle = 'car';
+  const pickupLimitKm = r.intercity || r.distanceKm > 60 ? 75 : 30;
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
       && (d.vehicleType || 'car') === wantedVehicle
+      && (CATEGORY_RANK[d.category] || 1) >= (CATEGORY_RANK[r.category] || 1)
       && d.documents && d.documents.status === 'approved'
-      && socketsOf('driver', d.id).length > 0
+      && driverReachable(d)
+      && (d.lat == null || d.lng == null || haversineKm(d, r.from) <= pickupLimitKm)
       && !r.triedDrivers.includes(d.id)
       && !db.orders.some((x) => x.status === 'ready' && x.offeredTo === d.id)
       && !driverBusy(d))
@@ -3141,9 +3501,14 @@ function offerNext(r) {
   const d = candidates[0];
   r.offeredTo = d.id;
   saveDb();
+  notifyPush('driver', d.id, {
+    title: 'طلب مشوار تكسي جديد',
+    body: 'افتح تطبيق السائق لقبول المشوار قبل انتهاء المهلة',
+    url: '/driver.html', tag: 'ride-offer-' + r.id,
+  });
   emitTo('driver', d.id, 'ride:offer', {
     ride: {
-      ...publicRide(r),
+      ...publicRide(r, { role: 'driver', id: d.id }),
       pickupDistanceKm: d.lat != null ? Math.round(haversineKm(d, r.from) * 10) / 10 : null,
       etaMin: etaMinutes(d, r.from),
     },
@@ -3167,7 +3532,8 @@ function expireSearch(r) {
   r.updatedAt = Date.now();
   saveDb(); pushRide(r);
   refundEntityPayment('ride', r, 'تعذّر العثور على سائق');
-  emitTo('passenger', r.passengerId, 'ride:no_driver', { ride: publicRide(r) });
+  emitTo('passenger', r.passengerId, 'ride:no_driver',
+    { ride: publicRide(r, { role: 'passenger', id: r.passengerId }) });
 }
 function startSearch(r, keepTried) {
   r.status = 'searching';
@@ -3195,7 +3561,9 @@ function eligibleOrderDrivers(o) {
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
       && (d.vehicleType || 'car') === 'motorbike' // الدلفري لسائقي الدراجات فقط
       && d.documents && d.documents.status === 'approved'
-      && socketsOf('driver', d.id).length > 0
+      && driverReachable(d)
+      && (d.lat == null || d.lng == null || o.sourceLat == null
+        || haversineKm(d, { lat: o.sourceLat, lng: o.sourceLng }) <= 30)
       && !o.triedDrivers.includes(d.id)
       && !db.rides.some((x) => x.status === 'searching' && x.offeredTo === d.id)
       && !driverBusy(d))
@@ -3213,6 +3581,11 @@ function offerNextOrder(o) {
   const d = candidates[0];
   o.offeredTo = d.id;
   saveDb();
+  notifyPush('driver', d.id, {
+    title: 'طلب توصيل جديد',
+    body: 'افتح تطبيق السائق لقبول التوصيل قبل انتهاء المهلة',
+    url: '/driver.html', tag: 'order-offer-' + o.id,
+  });
   emitTo('driver', d.id, 'order:offer', { order: publicOrder(o, { role: 'driver', id: d.id }) });
   clearTimer(orderOfferTimers, o.id);
   orderOfferTimers.set(o.id, setTimeout(() => {
@@ -3411,7 +3784,7 @@ function dispatchScheduled(r) {
   if (r.status !== 'scheduled') return;
   if (r.payment === 'wallet') {
     const passenger = db.users.find((u) => u.id === r.passengerId);
-    if (!passenger || (passenger.wallet || 0) < r.total) {
+    if (!passenger || walletAvailable(passenger, { rideId: r.id }) < r.total) {
       r.status = 'cancelled';
       r.cancelReason = 'رصيد المحفظة لا يكفي لأجرة الرحلة المجدولة';
       r.updatedAt = Date.now();
@@ -3467,11 +3840,13 @@ io.on('connection', (socket) => {
     if (session.kind === 'driver' && account && typeof p.lat === 'number' && typeof p.lng === 'number') {
       account.lat = p.lat; account.lng = p.lng; saveDb();
     }
-    socket.emit('drivers:nearby', nearbyDrivers());
+    if (session.kind === 'passenger') {
+      socket.emit('drivers:nearby', nearbyDriversFor(session.id));
+    }
     // استعادة الحالة بعد إعادة الاتصال: رحلة جارية أو عرض قائم
     if (session.kind === 'passenger') {
       const active = db.rides.find((r) => r.passengerId === session.id && [...ACTIVE_STATUSES, 'scheduled', 'awaiting_payment'].includes(r.status));
-      if (active) socket.emit('ride:update', { ride: publicRide(active) });
+      if (active) socket.emit('ride:update', { ride: publicRide(active, { role: 'passenger', id: session.id }) });
       const activeOrder = db.orders.find((o) => o.passengerId === session.id && ACTIVE_ORDER_STATUSES.includes(o.status));
       if (activeOrder) socket.emit('order:update', { order: publicOrder(activeOrder, { role: 'passenger', id: session.id }) });
     }
@@ -3487,12 +3862,12 @@ io.on('connection', (socket) => {
     }
     if (session.kind === 'driver') {
       const active = db.rides.find((r) => r.driverId === session.id && ACTIVE_STATUSES.includes(r.status));
-      if (active) socket.emit('ride:update', { ride: publicRide(active) });
+      if (active) socket.emit('ride:update', { ride: publicRide(active, { role: 'driver', id: session.id }) });
       const offer = db.rides.find((r) => r.status === 'searching' && r.offeredTo === session.id);
       if (offer && account && account.lat != null) {
         socket.emit('ride:offer', {
           ride: {
-            ...publicRide(offer),
+            ...publicRide(offer, { role: 'driver', id: session.id }),
             pickupDistanceKm: Math.round(haversineKm(account, offer.from) * 10) / 10,
             etaMin: etaMinutes(account, offer.from),
           },
@@ -3524,7 +3899,7 @@ io.on('connection', (socket) => {
           : 'وثائقك قيد مراجعة الإدارة، ستتمكن من استقبال الرحلات بعد اعتمادها',
       });
     }
-    d.status = 'online';
+    d.status = 'online'; d.lastSeenAt = Date.now();
     if (typeof p.lat === 'number' && typeof p.lng === 'number') { d.lat = p.lat; d.lng = p.lng; }
     saveDb(); broadcastNearby(); broadcastAdmin();
     reply({ ok: true, driver: driverView(d) });
@@ -3548,7 +3923,7 @@ io.on('connection', (socket) => {
     if (!s || s.role !== 'driver' || typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
     const d = db.drivers.find((x) => x.id === s.id);
     if (!d) return;
-    d.lat = p.lat; d.lng = p.lng;
+    d.lat = p.lat; d.lng = p.lng; d.lastSeenAt = Date.now();
     if (typeof p.heading === 'number' && Number.isFinite(p.heading)) d.heading = ((p.heading % 360) + 360) % 360;
     const active = db.rides.find((r) => r.driverId === d.id && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status));
     if (active) {
@@ -3600,16 +3975,17 @@ io.on('connection', (socket) => {
     if (!p.from || !p.to || typeof p.from.lat !== 'number' || typeof p.to.lat !== 'number') {
       return reply({ ok: false, error: 'حدّد نقطة الانطلاق والوجهة' });
     }
-    if (db.rides.some((r) => r.passengerId === passenger.id && [...ACTIVE_STATUSES, 'awaiting_payment'].includes(r.status))) {
-      return reply({ ok: false, error: 'لديك رحلة جارية، أنهِها أو ألغِها أولاً' });
+    if (db.rides.some((r) => r.passengerId === passenger.id
+      && [...ACTIVE_STATUSES, 'awaiting_payment', 'scheduled'].includes(r.status))) {
+      return reply({ ok: false, error: 'لديك رحلة جارية أو مجدولة، أنهِها أو ألغِها أولاً' });
     }
     let coupon = null;
     if (p.coupon) {
       coupon = findCoupon(p.coupon);
       if (!coupon) return reply({ ok: false, error: 'الكوبون غير موجود أو غير مفعّل' });
     }
-    const distanceKm = Number(p.distanceKm) || haversineKm(p.from, p.to) * 1.35;
-    const durationMin = Number(p.durationMin) || Math.max(2, distanceKm / 32 * 60);
+    const { distanceKm, durationMin } = validatedRouteMetrics(
+      p.from, p.to, p.distanceKm, p.durationMin);
     if (p.category === 'motorbike') {
       return reply({ ok: false, error: 'الدراجات للدلفري فقط ولا توصل أفراداً، اختر فئة تكسي' });
     }
@@ -3626,8 +4002,8 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'الدفع بسوبر كي غير مفعّل حالياً' });
     }
     const payment = ['wallet', 'superqi'].includes(p.payment) ? p.payment : 'cash';
-    if (payment === 'wallet' && (passenger.wallet || 0) < fare.total) {
-      return reply({ ok: false, error: 'رصيد المحفظة لا يكفي لأجرة هذه الرحلة، اختر الدفع النقدي أو تواصل مع الإدارة' });
+    if (payment === 'wallet' && walletAvailable(passenger) < fare.total) {
+      return reply({ ok: false, error: 'رصيد المحفظة المتاح لا يكفي لأجرة هذه الرحلة بعد حجز طلباتك/مشاويرك الجارية، اختر الدفع النقدي أو تواصل مع الإدارة' });
     }
     const scheduledAt = p.scheduledAt ? new Date(p.scheduledAt).getTime() : null;
     const r = {
@@ -3635,7 +4011,7 @@ io.on('connection', (socket) => {
       driverId: null, driverName: null, driver: null,
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
-      category, payment, coupon: coupon ? coupon.code : null,
+      category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin,
       total: fare.total, fare, commission: 0,
       status: payment === 'superqi' ? 'awaiting_payment'
@@ -3651,14 +4027,14 @@ io.on('connection', (socket) => {
       try {
         const pay = await initiateSuperQiPayment({ passenger, purpose: 'ride', ride: r, amount: fare.total });
         pushRide(r);
-        return reply({ ok: true, ride: publicRide(r), payment: paymentView(pay) });
+        return reply({ ok: true, ride: publicRide(r, { role: 'passenger', id: passenger.id }), payment: paymentView(pay) });
       } catch (e) {
         r.status = 'cancelled'; r.cancelReason = 'تعذّر بدء الدفع بسوبر كي'; r.updatedAt = Date.now();
         saveDb(); pushRide(r);
         return reply({ ok: false, error: 'تعذّر بدء الدفع بسوبر كي: ' + e.message });
       }
     }
-    reply({ ok: true, ride: publicRide(r) });
+    reply({ ok: true, ride: publicRide(r, { role: 'passenger', id: passenger.id }) });
     if (r.status === 'scheduled') { pushRide(r); armScheduled(r); }
     else startSearch(r, false);
   });
@@ -3682,7 +4058,7 @@ io.on('connection', (socket) => {
       vehicleType: d.vehicleType || 'car', lat: d.lat, lng: d.lng,
     };
     setStatus(r, 'accepted');
-    reply({ ok: true, ride: publicRide(r) });
+    reply({ ok: true, ride: publicRide(r, { role: 'driver', id: d.id }) });
   });
   socket.on('ride:reject', (p = {}, ack) => {
     const reply = replyOf(ack);
@@ -3712,7 +4088,7 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'انتقال حالة غير صالح' });
     }
     setStatus(r, p.status);
-    reply({ ok: true, ride: publicRide(r) });
+    reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
   });
   socket.on('ride:cancel', (p = {}, ack) => {
     const reply = replyOf(ack);
@@ -3729,7 +4105,7 @@ io.on('connection', (socket) => {
       // إلغاء السائق يعيد الرحلة للبحث عن سائق آخر بدل إلغائها على الراكب
       r.triedDrivers.push(s.id);
       r.driverId = null; r.driverName = null; r.driver = null;
-      reply({ ok: true, ride: publicRide(r) });
+      reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
       startSearch(r, true);
       return;
     }
@@ -3738,7 +4114,7 @@ io.on('connection', (socket) => {
     r.cancelReason = isPassenger ? 'ألغاها الراكب' : 'ألغاها السائق';
     setStatus(r, 'cancelled');
     refundEntityPayment('ride', r, 'أُلغيت الرحلة');
-    reply({ ok: true, ride: publicRide(r) });
+    reply({ ok: true, ride: publicRide(r, { role: s.role, id: s.id }) });
   });
   socket.on('ride:rate', (p = {}, ack) => {
     const reply = replyOf(ack);
@@ -3758,7 +4134,7 @@ io.on('connection', (socket) => {
       if (r.driver) r.driver.rating = d.rating;
     }
     saveDb(); pushRide(r);
-    reply({ ok: true, ride: publicRide(r) });
+    reply({ ok: true, ride: publicRide(r, { role: 'passenger', id: s.id }) });
   });
   socket.on('chat', (p = {}) => {
     const s = me();
@@ -3853,16 +4229,73 @@ io.on('connection', (socket) => {
     reply({ ok: true, message: msg });
   });
 
+  /* مكالمة صوتية داخل التطبيق: إشارة WebRTC بين طرفي مشوار/طلب نشط فقط.
+     الخادم يتحقق من الطرفين والحالة النشطة، ولا يمرر أي رقم هاتف. */
+  socket.on('call:signal', (p = {}, ack) => {
+    const reply = replyOf(ack);
+    const s = me();
+    const types = ['offer', 'answer', 'ice', 'reject', 'busy', 'end'];
+    if (!s || !types.includes(p.type) || !p.callId || String(p.callId).length > 80) {
+      return reply({ ok: false, error: 'إشارة مكالمة غير صالحة' });
+    }
+    let peer = null;
+    if (p.kind === 'ride') {
+      const r = db.rides.find((x) => x.id === p.id);
+      if (!r || !['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status) || !r.driverId) {
+        return reply({ ok: false, error: 'المكالمة متاحة أثناء المشوار النشط فقط' });
+      }
+      if (s.role === 'passenger' && r.passengerId === s.id) peer = { role: 'driver', id: r.driverId };
+      else if (s.role === 'driver' && r.driverId === s.id) peer = { role: 'passenger', id: r.passengerId };
+    } else if (p.kind === 'order') {
+      const o = db.orders.find((x) => x.id === p.id);
+      if (!o || !DRIVER_BUSY_ORDER_STATUSES.includes(o.status) || !o.driverId) {
+        return reply({ ok: false, error: 'المكالمة متاحة أثناء طلب التوصيل النشط فقط' });
+      }
+      if (s.role === 'passenger' && o.passengerId === s.id) peer = { role: 'driver', id: o.driverId };
+      else if (s.role === 'driver' && o.driverId === s.id) peer = { role: 'passenger', id: o.passengerId };
+    }
+    if (!peer) return reply({ ok: false, error: 'هذه المكالمة ليست بين طرفي هذا المشوار أو الطلب' });
+    if ((p.type === 'offer' || p.type === 'answer')
+      && (!p.sdp || typeof p.sdp !== 'object' || String(p.sdp.sdp || '').length > 30000)) {
+      return reply({ ok: false, error: 'بيانات مكالمة غير صالحة' });
+    }
+    if (p.type === 'ice' && (!p.candidate || typeof p.candidate !== 'object'
+      || JSON.stringify(p.candidate).length > 2000)) {
+      return reply({ ok: false, error: 'بيانات مكالمة غير صالحة' });
+    }
+    if (!socketsOf(peer.role, peer.id).length && p.type === 'offer') {
+      return reply({ ok: false, error: 'الطرف الآخر غير متصل الآن — جرّب المراسلة أو الاتصال الهاتفي' });
+    }
+    if (p.type === 'offer') {
+      notifyPush(peer.role, peer.id, {
+        title: 'مكالمة واردة داخل التطبيق',
+        body: `${s.name || 'الطرف الآخر'} يتصل بك الآن — افتح التطبيق للرد`,
+        url: peer.role === 'driver' ? '/driver.html' : '/',
+        tag: 'call-' + p.callId,
+      });
+    }
+    emitTo(peer.role, peer.id, 'call:signal', {
+      kind: p.kind, id: p.id, callId: p.callId, type: p.type,
+      sdp: p.sdp || null, candidate: p.candidate || null,
+      fromName: s.name || (s.role === 'driver' ? 'السائق' : 'الزبون'),
+      fromRole: s.role,
+    });
+    reply({ ok: true });
+  });
+
   socket.on('disconnect', () => {
     const s = me();
     sockets.delete(socket.id);
     if (s && s.role === 'driver' && !socketsOf('driver', s.id).length) {
       const d = db.drivers.find((x) => x.id === s.id);
       if (d && d.status === 'online') {
-        d.status = 'offline';
+        d.lastSeenAt = Date.now();
+        // أغلق التطبيق وهو متصل وعنده إشعارات دفع: يبقى قابلاً للعروض بنغمة الإشعار،
+        // لكنه لا يظهر على خريطة الزبون حتى يتصل فعلياً. بلا اشتراك يصبح غير متصل.
+        if (!hasPushSub('driver', d.id)) d.status = 'offline';
         saveDb(); broadcastNearby(); broadcastAdmin();
       }
-      advanceOffersFrom(s.id);
+      if (!hasPushSub('driver', s.id)) advanceOffersFrom(s.id);
     }
   });
 });

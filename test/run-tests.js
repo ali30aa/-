@@ -113,6 +113,10 @@ async function main() {
       && health.storage === 'json' && health.persistent === false && health.dbReady === true);
     const config = await req('GET', '/api/config');
     check('config فيه pricing وcities وعروض مفعّلة فقط للرئيسية', Boolean(config.json.pricing && config.json.cities) && Array.isArray(config.json.coupons) && config.json.coupons.every((c) => c.active !== false));
+    check('config العام لا يكشف عمولات أو حقول كوبون داخلية',
+      !JSON.stringify(config.json).includes('commission')
+      && config.json.coupons.every((c) => Object.keys(c).every(
+        (k) => ['code', 'percent', 'desc', 'active'].includes(k))));
     check('config يعلن OTP غير مفعّل وغير ملزم قبل ضبط المزود',
       config.json.otp && config.json.otp.enabled === false
       && config.json.otp.configured === false && config.json.otp.required === false);
@@ -196,11 +200,13 @@ async function main() {
       && docs.json.driver.documents.licenseNumber === 'LIC-9988' && docs.json.driver.documents.status === 'pending');
     const approve = await req('POST', '/api/admin/driver-status', { driverId, action: 'approve-docs' }, aToken);
     check('الأدمن يعتمد الوثائق', approve.status === 200 && approve.json.driver.documents.status === 'approved');
-    const nearbyWait = waitEvent(pSock, 'drivers:nearby', (list) => list.some((d) => d.id === driverId));
+    const nearbyWait = waitEvent(pSock, 'drivers:nearby', (list) => list.length === 1);
     const online = await emitAck(dSock, 'driver:online', { lat: 33.312, lng: 44.385 });
     check('السائق يتصل بعد الاعتماد', online.ok === true);
     const nearby = await nearbyWait;
-    check('drivers:nearby يعرض السائق الحقيقي المتصل فقط', nearby.length === 1 && nearby[0].id === driverId);
+    check('drivers:nearby يعرض السائق الحقيقي المتصل فقط بمفتاح معتم وبلا اسم/معرّف حقيقي',
+      nearby.length === 1 && nearby[0].id !== driverId && nearby[0].id.startsWith('near-')
+      && !nearby[0].name && !nearby[0].rating);
 
     console.log('— تدفق رحلة نقدية كامل بعميلين —');
     const offerWait = waitEvent(dSock, 'ride:offer');
@@ -209,10 +215,13 @@ async function main() {
     const offer = await offerWait;
     check('العرض يصل السائق الحقيقي بنفس السعر', offer.ride.id === rideReq.ride.id && offer.ride.total === rideReq.ride.total);
     check('العرض فيه ETA محسوب من موقع السائق', typeof offer.ride.etaMin === 'number' && offer.ride.etaMin >= 1);
+    check('هاتف الراكب لا يصل السائق قبل القبول', !offer.ride.phone && !offer.ride.passengerPhone);
     const rideId = rideReq.ride.id;
     const acceptedWait = waitEvent(pSock, 'ride:update', (d) => d.ride.id === rideId && d.ride.status === 'accepted');
     const accept = await emitAck(dSock, 'ride:accept', { rideId });
     check('السائق يقبل', accept.ok === true && accept.ride.status === 'accepted');
+    check('هاتف الراكب يظهر للسائق المعيّن بعد القبول فقط للبديل الهاتفي',
+      accept.ride.phone === '07701234567' && accept.ride.passengerPhone === '07701234567');
     const accepted = await acceptedWait;
     check('الراكب يرى السائق وتقييمه null (جديد)', accepted.ride.driver.name === 'سائق اختبار' && accepted.ride.driver.rating === null);
     check('ride:update فيه ETA وصول السائق', typeof accepted.ride.etaMin === 'number' && accepted.ride.etaMin >= 1);
@@ -345,7 +354,7 @@ async function main() {
     check('لا سعر مشوار دراجة للزبون: الدراجات للدلفري فقط وتسعير التوصيل موجود',
       !config2.json.pricing.categories.motorbike
       && config2.json.pricing.delivery.baseFee === 1500
-      && config2.json.pricing.delivery.commission === 0.15);
+      && config2.json.pricing.delivery.commission === undefined);
     const pricingPatch = await req('POST', '/api/admin/pricing', { pricing: { delivery: { commission: 0.2 } } }, aTok2);
     check('تحديث تسعير التوصيل جزئياً يحفظ بقية التسعير',
       pricingPatch.json.pricing.delivery.commission === 0.2
@@ -404,13 +413,14 @@ async function main() {
     let carSock = await connect(port, carLogin.json.token);
     let bikeSock = await connect(port, bikeLogin.json.token);
     const nearbyBikeWait = waitEvent(pSock3, 'drivers:nearby',
-      (list) => list.some((d) => d.id === carDriverId), 6000);
+      (list) => list.length >= 1, 6000);
     const carOnline = await emitAck(carSock, 'driver:online', { lat: 33.312, lng: 44.385 });
     const bikeOnline = await emitAck(bikeSock, 'driver:online', { lat: 33.311, lng: 44.388 });
     check('سائقا الإدارة يتصلان فوراً دون مراجعة وثائق', carOnline.ok === true && bikeOnline.ok === true);
     const nearbyBike = await nearbyBikeWait;
-    check('خريطة الزبون تعرض سيارات التكسي فقط ولا تعرض دراجات الدلفري',
-      nearbyBike.some((d) => d.id === carDriverId) && !nearbyBike.some((d) => d.id === bikeDriverId));
+    check('خريطة الزبون تعرض سيارات التكسي فقط ولا تعرض دراجات الدلفري ولا المعرّفات الحقيقية',
+      nearbyBike.length >= 1 && nearbyBike.every((d) => d.vehicleType === 'car'
+        && d.id !== carDriverId && d.id !== bikeDriverId && !d.name));
 
     const carEdit = await req('PUT', `/api/admin/drivers/${carDriverId}`, { color: 'أسود', city: 'البصرة', car: 'كيا K5' }, aTok2);
     check('الإدارة تعدّل بيانات السائق', carEdit.status === 200 && carEdit.json.driver.color === 'أسود'
@@ -466,7 +476,7 @@ async function main() {
     const walletBeforeOrder = (await req('GET', '/api/me', undefined, pTok2)).json.user.wallet;
     const restCreate = await req('POST', '/api/admin/restaurants', {
       name: 'مطعم اختبار', description: 'مشويات', category: 'مشويات', address: 'الكرادة',
-      lat: 33.31, lng: 44.39, imageUrl: '', openTime: '10:00', closeTime: '23:00',
+      lat: 33.31, lng: 44.39, imageUrl: '', openTime: '', closeTime: '',
       minOrder: 8000, deliveryFee: null, isOpen: true, active: true,
     }, aTok2);
     check('الإدارة تنشئ مطعماً بقائمة فارغة', restCreate.status === 200
@@ -721,7 +731,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v20', swJs.includes('taxi-iraq-v20'));
+    check('كاش Service Worker أصبح v21', swJs.includes('taxi-iraq-v21'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -732,7 +742,7 @@ async function main() {
       && appJs.includes('drawRideLiveRoute') && appJs.includes('followVehicle')
       && appJs.includes('المسافة المتبقية') && stylesLive.includes('@keyframes veh-pulse'));
     check('لا سيارات وهمية: القريبة من drivers:nearby الحقيقية فقط وتُحذف عند اختفائها',
-      appJs.includes('nearbySmooth') && appJs.includes('صفر سيارات وهمية')
+      appJs.includes('nearbySmooth') && appJs.includes('سيارات حقيقية مؤهلة متصلة فقط')
       && appJs.includes("case 'searching':") && appJs.includes("clearMarker('driver')"));
     check('دبوس انطلاق نظيف للزبون عند السائق والدلفري بعد القبول فقط، بلا شخصيات',
       commonJs.includes('pin-pickup') && !commonJs.includes('marker-')
@@ -778,7 +788,7 @@ async function main() {
       const sandbox = {
         console, Intl, Date, Math, JSON, Promise, setTimeout, clearTimeout,
         window: { matchMedia: () => ({ matches: reduced }), addEventListener: () => {} },
-        document: { getElementById: () => null, createElement: () => ({ style: {}, classList: { add() {}, toggle() {} }, appendChild() {} }), body: { appendChild() {} }, querySelectorAll: () => [] },
+        document: { getElementById: () => null, addEventListener: () => {}, createElement: () => ({ style: {}, classList: { add() {}, toggle() {} }, appendChild() {} }), body: { appendChild() {} }, querySelectorAll: () => [] },
         navigator: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
         fetch: async () => { throw new Error('no'); },
         requestAnimationFrame: (cb) => { rafQ.push(cb); return rafQ.length; },
@@ -1414,7 +1424,7 @@ async function main() {
       type: 'restaurant', name: 'مطعم التاجر نفسه', category: 'مشويات',
       description: 'أنشأه التاجر من تطبيقه', address: 'الكرادة — شارع رئيسي',
       lat: 33.312, lng: 44.388, imageUrl: uploadedUrl,
-      openTime: '10:00', closeTime: '23:00', minOrder: 0, deliveryFee: 2000,
+      openTime: '', closeTime: '', minOrder: 0, deliveryFee: 2000,
       instagram: 'https://www.instagram.com/My.Restaurant.iq/?hl=ar',
       priceIncludesDelivery: true, isOpen: true,
     }, mTok3);
@@ -2173,6 +2183,296 @@ async function main() {
       if (envSrv) await stopServer(envSrv);
       mockSms.close();
       fs.rmSync(tmpOtp, { recursive: true, force: true });
+    }
+  }
+
+
+  /* ---------- تحديث v21: زبون/مكالمة/نغمة/دفع مغلق/أخطاء التدقيق ---------- */
+  {
+    console.log('— تحديث v21 الشامل —');
+    const readPub = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+    const appJs21 = readPub('app.js'); const commonJs21 = readPub('common.js');
+    const driverJs21 = readPub('driver.js'); const merchantJs21 = readPub('merchant.js');
+    const indexHtml21 = readPub('index.html'); const driverHtml21 = readPub('driver.html');
+    const merchantHtml21 = readPub('merchant.html'); const swJs21 = readPub('sw.js');
+    const styles21 = readPub('styles.css');
+    check('v21: تتبع مدمج وعناوين مختصرة وتأطير مرئي فوق البطاقة وأجرة مرة واحدة',
+      appJs21.includes('function shortAddress') && appJs21.includes('function fitVisible')
+      && appJs21.includes('rideSummaryHtml(ride, false)')
+      && styles21.includes('body[data-stage="stageTracking"] .sheet{max-height:52dvh')
+      && appJs21.includes("'في الطريق إليك'") && appJs21.includes("'الرحلة جارية'"));
+    check('v21: إصلاحات زبون — بانر مشوار، دفع طلب، رد دعم، سباقات بحث/أسعار/مصادر، تثبيت آيفون',
+      indexHtml21.includes('id="activeRideSlot"') && indexHtml21.includes('id="btnPayOrderNow"')
+      && appJs21.includes('t.reply') && appJs21.includes('let quoteSeq')
+      && appJs21.includes('let sourcesSeq') && appJs21.includes('let placeSearchSeq')
+      && appJs21.includes('pickResolved') && appJs21.includes("buttonSelector: '#btnInstall'")
+      && appJs21.includes('walletAvailable') && appJs21.includes('S.activeOrder'));
+    check('v21: مكالمة WebRTC ونغمة متكررة للسائق والتاجر مع كتم وحجب صوت موضح',
+      commonJs21.includes('function createVoiceCall') && commonJs21.includes('function createAlertRingtone')
+      && appJs21.includes('btnOnlineCallDriver') && driverJs21.includes('btnOnlineCallPassenger')
+      && driverJs21.includes('offerRing.start()') && merchantJs21.includes('merchantRing.start()')
+      && driverHtml21.includes('كتم النغمة مؤقتاً') && merchantJs21.includes('كتم النغمة مؤقتاً'));
+    check('v21: Web Push في SW وزر تفعيل بكل تطبيق وحد APK موثق بلا ادعاء كاذب',
+      swJs21.includes("addEventListener('push'") && swJs21.includes("addEventListener('notificationclick'")
+      && indexHtml21.includes('id="btnPush"') && driverHtml21.includes('id="btnPushD"')
+      && merchantHtml21.includes('id="btnPushM"')
+      && merchantHtml21.includes('Firebase') && commonJs21.includes('لا تستقبلها أيضاً وتحتاج Firebase'));
+    check('v21: لا عبارة عدم وجود سائق متصل في واجهة الزبون',
+      !appJs21.includes('لا يوجد سائق متصل') && !indexHtml21.includes('لا يوجد سائق متصل'));
+
+    const tmp21 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v21-'));
+    const port21 = 3900 + Math.floor(Math.random() * 300);
+    let srv21 = null; let pushSrv = null;
+    const sockets21 = [];
+    try {
+      // خادم دفع محلي HTTPS بمحاكاة اشتراك حقيقي المفاتيح لالتقاط إرسال Web Push
+      const https = require('https'); const crypto = require('crypto');
+      const { execFileSync } = require('child_process');
+      const keyPath = path.join(tmp21, 'push-key.pem');
+      const certPath = path.join(tmp21, 'push-cert.pem');
+      execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-keyout', keyPath,
+        '-out', certPath, '-days', '1', '-nodes', '-subj', '/CN=127.0.0.1',
+        '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
+      const pushHits = [];
+      pushSrv = https.createServer({
+        key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath),
+      }, (rq, rs) => {
+        const chunks = [];
+        rq.on('data', (c) => chunks.push(c));
+        rq.on('end', () => {
+          pushHits.push({ url: rq.url, bytes: Buffer.concat(chunks).length,
+            ttl: rq.headers.ttl, urgency: rq.headers.urgency });
+          rs.writeHead(201); rs.end();
+        });
+      });
+      await new Promise((r) => pushSrv.listen(0, '127.0.0.1', r));
+      const pushPort = pushSrv.address().port;
+      const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const jwk = pair.publicKey.export({ format: 'jwk' });
+      const p256dh = Buffer.concat([Buffer.from([4]),
+        Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]).toString('base64url');
+      const subscription = {
+        endpoint: `https://127.0.0.1:${pushPort}/push/driver-device`,
+        keys: { p256dh, auth: crypto.randomBytes(16).toString('base64url') },
+      };
+
+      srv21 = startServer(port21, path.join(tmp21, 'db.json'),
+        { NODE_TLS_REJECT_UNAUTHORIZED: '0', OFFER_TIMEOUT_MS: '15000', SEARCH_TIMEOUT_MS: '4000' });
+      const req21 = api(port21);
+      await waitHealth(port21);
+      const admin21 = await req21('POST', '/api/admin/login',
+        { username: 'boss', password: 'boss-pass-1' });
+      const aTok21 = admin21.json.token;
+      const pass21 = await req21('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون واحد وعشرون', phone: '07712121212', password: 'secret21' });
+      const pTok21 = pass21.json.token;
+      const drv21 = await req21('POST', '/api/admin/drivers', {
+        name: 'سائق واحد وعشرون', phone: '07812121212', password: 'driver21',
+        vehicleType: 'car', category: 'economy', car: 'هيونداي', color: 'أبيض', plate: 'بغداد 21',
+      }, aTok21);
+      const drvLogin21 = await req21('POST', '/api/auth/login',
+        { role: 'driver', phone: '07812121212', password: 'driver21' });
+      const dTok21 = drvLogin21.json.token;
+
+      const farQuote = await req21('POST', '/api/quote', {
+        from: FROM, to: { name: 'البصرة', lat: 30.5085, lng: 47.7804 },
+        distanceKm: 0.1, durationMin: 1, category: 'economy', intercity: true,
+      });
+      const b21 = farQuote.json.breakdown || {};
+      const breakdownSum = (b21.base || 0) + (b21.distanceFare || 0) + (b21.timeFare || 0)
+        + (b21.surgeAmount || 0) + (b21.minAdjustment || 0) - (b21.discount || 0)
+        + (b21.roundingAdjustment || 0);
+      check('v21: تلاعب مسافة التسعيرة يُصحح خادمياً والتفصيل يجمع للمجموع',
+        farQuote.json.total >= 18000 && farQuote.json.distanceKm > 300
+        && breakdownSum === farQuote.json.total);
+
+      const pushKey = await req21('GET', '/api/push/key');
+      check('v21: مفتاح VAPID العام فقط ولا مفتاح خاص في الاستجابة',
+        Boolean(pushKey.json.publicKey) && !JSON.stringify(pushKey.json).includes('private'));
+      const pushNoAuth = await req21('POST', '/api/push/subscribe', { subscription });
+      const pushBad = await req21('POST', '/api/push/subscribe',
+        { subscription: { endpoint: 'http://example.com/x', keys: subscription.keys } }, dTok21);
+      const pushSub = await req21('POST', '/api/push/subscribe', { subscription }, dTok21);
+      check('v21: اشتراك Push يتطلب دخولاً وHTTPS ومفاتيح صحيحة',
+        pushNoAuth.status === 401 && pushBad.status === 400 && pushSub.status === 200);
+
+      const pSock21 = await connect(port21, pTok21); sockets21.push(pSock21);
+      let dSock21 = await connect(port21, dTok21); sockets21.push(dSock21);
+      const nearby21Wait = waitEvent(pSock21, 'drivers:nearby', (l) => l.length === 1, 5000)
+        .catch(() => []);
+      await emitAck(dSock21, 'driver:online', { lat: 33.312, lng: 44.385 });
+      const nearby21 = await nearby21Wait;
+      check('v21: القريبون للراكب فقط وبمفتاح معتم', nearby21.length === 1
+        && nearby21[0].id.startsWith('near-') && !nearby21[0].name);
+      // إغلاق تطبيق السائق: يبقى قابلاً للعرض بالإشعار ولا يظهر على الخريطة
+      const nearbyClosedWait = waitEvent(pSock21, 'drivers:nearby', (l) => l.length === 0, 5000)
+        .catch(() => null);
+      dSock21.close();
+      await sleep(500);
+      const ride21Req = await emitAck(pSock21, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      check('v21: مشوار يُنشأ لسائق مغلق التطبيق مفعّل الإشعارات',
+        ride21Req.ok === true && ride21Req.ride.status === 'searching');
+      for (let i = 0; i < 30 && !pushHits.length; i++) await sleep(150);
+      check('v21: إشعار Web Push أُرسل فعلياً لجهاز السائق المغلق بمحاكاة محلية',
+        pushHits.length >= 1 && pushHits[0].bytes > 0);
+      const nearbyClosed = await nearbyClosedWait;
+      check('v21: السائق المغلق لا يظهر سيارة وهمية على خريطة الزبون',
+        Array.isArray(nearbyClosed) && nearbyClosed.length === 0);
+      dSock21 = await connect(port21, dTok21); sockets21.push(dSock21);
+      const accept21 = await emitAck(dSock21, 'ride:accept', { rideId: ride21Req.ride.id });
+      check('v21: السائق يقبل بعد فتح الإشعار وهاتف الراكب يظهر بعد القبول',
+        accept21.ok === true && accept21.ride.phone === '07712121212');
+
+      const callWait = waitEvent(dSock21, 'call:signal',
+        (m) => m.type === 'offer' && m.callId === 'call21', 5000);
+      const callAck = await emitAck(pSock21, 'call:signal', {
+        kind: 'ride', id: ride21Req.ride.id, callId: 'call21', type: 'offer',
+        sdp: { type: 'offer', sdp: 'v=0 test' },
+      });
+      const callOffer = await callWait;
+      check('v21: إشارة مكالمة المشوار تصل الطرف الآخر بلا أرقام هواتف',
+        callAck.ok === true && callOffer.fromName === 'زبون واحد وعشرون'
+        && !JSON.stringify(callOffer).includes('07712121212')
+        && !JSON.stringify(callOffer).includes('07812121212'));
+      const answerWait = waitEvent(pSock21, 'call:signal',
+        (m) => m.type === 'answer' && m.callId === 'call21', 5000);
+      const answerAck = await emitAck(dSock21, 'call:signal', {
+        kind: 'ride', id: ride21Req.ride.id, callId: 'call21', type: 'answer',
+        sdp: { type: 'answer', sdp: 'v=0 answer' },
+      });
+      await answerWait;
+      const third21 = await req21('POST', '/api/auth/register',
+        { role: 'passenger', name: 'طرف ثالث', phone: '07713131313', password: 'secret21' });
+      const thirdSock = await connect(port21, third21.json.token); sockets21.push(thirdSock);
+      const thirdCall = await emitAck(thirdSock, 'call:signal', {
+        kind: 'ride', id: ride21Req.ride.id, callId: 'callX', type: 'offer',
+        sdp: { type: 'offer', sdp: 'v=0 x' },
+      });
+      const adminSock21 = await connect(port21, aTok21); sockets21.push(adminSock21);
+      const adminCall = await emitAck(adminSock21, 'call:signal', {
+        kind: 'ride', id: ride21Req.ride.id, callId: 'callY', type: 'offer',
+        sdp: { type: 'offer', sdp: 'v=0 y' },
+      });
+      check('v21: مكالمة الطرفين فقط — ثالث وإدارة مرفوضان والرد يمر',
+        answerAck.ok === true && thirdCall.ok === false && adminCall.ok === false);
+      await emitAck(pSock21, 'call:signal',
+        { kind: 'ride', id: ride21Req.ride.id, callId: 'call21', type: 'end' });
+      await emitAck(pSock21, 'ride:cancel', { rideId: ride21Req.ride.id });
+
+      // فئة اقتصادية لا تأخذ بلس
+      const plusNoDriver = waitEvent(pSock21, 'ride:update',
+        (d) => d.ride.status === 'no_driver', 9000);
+      const plusReq = await emitAck(pSock21, 'ride:request',
+        { from: FROM, to: TO, category: 'plus', payment: 'cash' });
+      await plusNoDriver;
+      check('v21: سائق اقتصادية لا يُعرض عليه مشوار بلس',
+        plusReq.ok === true);
+
+      // مجدول مكرر + تلاعب مسافة طلب
+      const sched21 = await emitAck(pSock21, 'ride:request', {
+        from: FROM, to: { name: 'البصرة', lat: 30.5085, lng: 47.7804 },
+        category: 'economy', payment: 'cash', distanceKm: 0.1, durationMin: 1,
+        intercity: true, scheduledAt: Date.now() + 3600000,
+      });
+      const schedDup = await emitAck(pSock21, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      check('v21: طلب بعيد بمسافة مدعاة صغيرة يُسعّر بين محافظات والمجدول يمنع التكرار',
+        sched21.ok === true && sched21.ride.total >= 18000 && schedDup.ok === false);
+      await emitAck(pSock21, 'ride:cancel', { rideId: sched21.ride.id });
+
+      // مطعم مفتوح + محفظة محجوزة + مصدر عام منقّى
+      const rest21 = await req21('POST', '/api/admin/restaurants', {
+        name: 'مطعم واحد وعشرون', address: 'الكرادة', lat: 33.31, lng: 44.39,
+        deliveryFee: 2000, minOrder: 0,
+      }, aTok21);
+      const restId21 = rest21.json.restaurant.id;
+      const dish21 = await req21('POST', `/api/admin/restaurants/${restId21}/menu`,
+        { name: 'كباب واحد وعشرون', price: 10000, category: 'مشويات' }, aTok21);
+      const dishId21 = (dish21.json.restaurant.menu || []).slice(-1)[0].id;
+      const publicRests = await req21('GET', '/api/restaurants');
+      check('v21: قائمة المطاعم العامة بلا حقول تاجر/موافقة داخلية',
+        publicRests.json.restaurants.length >= 1
+        && !JSON.stringify(publicRests.json).includes('createdByMerchantId')
+        && !JSON.stringify(publicRests.json).includes('approvalStatus'));
+      await req21('POST', '/api/admin/wallet-adjust',
+        { userId: pass21.json.user.id, amount: 12000, reason: 'شحن اختبار حجز' }, aTok21);
+      const order21 = await req21('POST', '/api/orders', {
+        type: 'restaurant', sourceId: restId21,
+        items: [{ itemId: dishId21, qty: 1 }],
+        deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39,
+        payment: 'wallet',
+      }, pTok21);
+      const meReserved = await req21('GET', '/api/me', undefined, pTok21);
+      const orderDupWallet = await req21('POST', '/api/orders', {
+        type: 'restaurant', sourceId: restId21,
+        items: [{ itemId: dishId21, qty: 1 }],
+        deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39,
+        payment: 'wallet',
+      }, pTok21);
+      const adjustReserved = await req21('POST', '/api/admin/wallet-adjust',
+        { userId: pass21.json.user.id, amount: -1, reason: 'خصم محجوز' }, aTok21);
+      check('v21: محفظة الطلب الجاري محجوزة فلا صرف مزدوج ولا خصم إداري منها',
+        order21.status === 200 && meReserved.json.user.walletReserved === 12000
+        && meReserved.json.user.walletAvailable === 0
+        && orderDupWallet.status === 400 && adjustReserved.status === 400);
+      await req21('POST', `/api/orders/${order21.json.order.id}/cancel`, {}, pTok21);
+      const meReleased = await req21('GET', '/api/me', undefined, pTok21);
+      check('v21: إلغاء الطلب يحرر حجز المحفظة',
+        meReleased.json.user.walletReserved === 0
+        && meReleased.json.user.walletAvailable === 12000);
+
+      // ساعات عمل بتوقيت بغداد: بحث وطلب
+      const baghdadHour = Number(new Intl.DateTimeFormat('en-GB',
+        { timeZone: 'Asia/Baghdad', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+      const fmtH = (h) => String(h % 24).padStart(2, '0') + ':00';
+      const closed21 = await req21('POST', '/api/admin/restaurants', {
+        name: 'مطعم مغلق واحد وعشرون', address: 'المنصور', lat: 33.325, lng: 44.34,
+        deliveryFee: 2000, openTime: fmtH(baghdadHour + 2), closeTime: fmtH(baghdadHour + 3),
+      }, aTok21);
+      const closedId21 = closed21.json.restaurant.id;
+      const closedDish = await req21('POST', `/api/admin/restaurants/${closedId21}/menu`,
+        { name: 'طبق مغلق فريد', price: 5000, category: 'مشويات' }, aTok21);
+      const closedDishId = (closedDish.json.restaurant.menu || []).slice(-1)[0].id;
+      const searchClosed = await req21('GET',
+        '/api/search?q=' + encodeURIComponent('طبق مغلق فريد'));
+      const closedOrder = await req21('POST', '/api/orders', {
+        type: 'restaurant', sourceId: closedId21,
+        items: [{ itemId: closedDishId, qty: 1 }],
+        deliveryAddress: 'المنصور', payment: 'cash',
+      }, pTok21);
+      check('v21: مغلق بساعات بغداد يظهر مغلقاً بالبحث ويُرفض طلبه خادمياً',
+        searchClosed.json.results.some((r) => r.isOpen === false)
+        && closedOrder.status === 400 && /مغلق/.test(closedOrder.json.error));
+
+      // حد محاولات الدخول + خروج يمسح الكوكيز دائماً
+      for (let i = 0; i < 12; i++) {
+        await req21('POST', '/api/auth/login',
+          { role: 'passenger', phone: '07713131313', password: 'wrong-pass' });
+      }
+      const lockedLogin = await req21('POST', '/api/auth/login',
+        { role: 'passenger', phone: '07713131313', password: 'secret21' });
+      check('v21: فشل دخول متكرر يُقفل مؤقتاً حتى بكلمة صحيحة',
+        lockedLogin.status === 429);
+      const logoutRes = await fetch(`http://127.0.0.1:${port21}/api/auth/logout`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json',
+          Cookie: 'wassalni_passenger=stale; wassalni_driver=stale' }, body: '{}',
+      });
+      const setCookies = typeof logoutRes.headers.getSetCookie === 'function'
+        ? logoutRes.headers.getSetCookie().join(';') : (logoutRes.headers.get('set-cookie') || '');
+      check('v21: الخروج بلا جلسة صالحة يمسح كوكيز كل الأدوار',
+        logoutRes.status === 200 && setCookies.includes('wassalni_passenger=')
+        && setCookies.includes('wassalni_driver=')
+        && /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(setCookies));
+
+      const unsub21 = await req21('POST', '/api/push/unsubscribe',
+        { endpoint: subscription.endpoint }, dTok21);
+      check('v21: إلغاء اشتراك Push لصاحبه يعمل', unsub21.status === 200);
+    } finally {
+      sockets21.forEach((s) => { try { s.close(); } catch { /* مغلق */ } });
+      if (srv21) await stopServer(srv21);
+      if (pushSrv) await new Promise((r) => pushSrv.close(r));
+      fs.rmSync(tmp21, { recursive: true, force: true });
     }
   }
 

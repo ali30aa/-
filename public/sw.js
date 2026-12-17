@@ -1,6 +1,6 @@
 'use strict';
 /* وصلني — عامل خدمة: هيكل التطبيق فقط، بلا لمس /api أو /socket.io */
-const CACHE = 'taxi-iraq-v20';
+const CACHE = 'taxi-iraq-v21';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/styles.css', '/common.js', '/app.js', '/driver.js', '/admin.js', '/merchant.js',
@@ -38,4 +38,38 @@ self.addEventListener('fetch', (e) => {
     }).catch(() => hit);
     return hit || net;
   }));
+});
+
+/* إشعارات دفع: نغمة واهتزاز النظام حتى والتطبيق مغلق، والضغط يفتح الشاشة الصحيحة */
+self.addEventListener('push', (e) => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch { data = {}; }
+  const title = data.title || 'وصلني';
+  const url = data.url || '/';
+  const icon = url.includes('driver') ? '/icons/driver-192.png'
+    : url.includes('merchant') ? '/icons/merchant-192.png' : '/icons/icon-192.png';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: data.body || '',
+    icon,
+    badge: icon,
+    tag: data.tag || 'wassalni',
+    renotify: true,
+    requireInteraction: /offer|call|merchant-order/.test(data.tag || ''),
+    vibrate: [350, 120, 350, 120, 500],
+    data: { url },
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const win of wins) {
+      const path = new URL(win.url).pathname;
+      const targetPath = new URL(url, self.location.origin).pathname;
+      if (path === targetPath && 'focus' in win) return win.focus();
+    }
+    if (self.clients.openWindow) return self.clients.openWindow(url);
+    return undefined;
+  })());
 });

@@ -1244,3 +1244,69 @@ select.input{
   .driver-online-cta{min-height:66px;padding-block:9px}
   .online-power{width:42px;height:42px}
 }
+
+/* ---------- تتبع المشوار: الخريطة هي البطل وبطاقة مدمجة ---------- */
+.route-lines{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
+.route-line{display:flex;align-items:center;gap:10px;min-width:0}
+.route-line .rf-dot{flex:none}
+.route-line b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.route-meta{font-size:12.5px;padding-inline-start:23px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.route-fare{color:var(--brand-dark)}
+body[data-stage="stageTracking"] .sheet{max-height:52dvh;padding:6px 16px calc(12px + var(--safe-b))}
+body[data-stage="stageTracking"] .sheet-handle{margin:2px auto 9px}
+body[data-stage="stageTracking"] #trackStatusTitle{font-size:19px;line-height:1.35}
+body[data-stage="stageTracking"] #trackStatusSub{font-size:13.5px;line-height:1.6}
+body[data-stage="stageTracking"] .steps{margin:11px 0 2px}
+body[data-stage="stageTracking"] .step{font-size:10.5px;line-height:1.35;padding-inline:2px}
+body[data-stage="stageTracking"] .step .step-dot{width:25px;height:25px;margin-bottom:4px}
+body[data-stage="stageTracking"] .driver-card{gap:11px;padding:11px 13px;margin:9px 0;border-radius:17px}
+body[data-stage="stageTracking"] .avatar{width:47px;height:47px;border-radius:15px;font-size:19px}
+body[data-stage="stageTracking"] .driver-name{font-size:16px}
+body[data-stage="stageTracking"] .driver-car{font-size:13px}
+body[data-stage="stageTracking"] .plate{margin-top:3px;padding:2px 9px;font-size:13px}
+body[data-stage="stageTracking"] .confirm-price .val{font-size:18px}
+body[data-stage="stageTracking"] .action-row{gap:8px;margin:9px 0}
+body[data-stage="stageTracking"] .action-btn{padding:9px 2px;border-radius:14px;font-size:12px;gap:4px}
+body[data-stage="stageTracking"] .action-btn .ic{width:20px;height:20px}
+body[data-stage="stageTracking"] #trackRoute{margin:0 0 9px!important;padding:10px 13px}
+body[data-stage="stageTracking"] #btnCancelRide{min-height:46px;font-size:15px;border-radius:14px}
+@media (max-height:700px){
+  body[data-stage="stageTracking"] .sheet{max-height:58dvh}
+  body[data-stage="stageTracking"] .step{font-size:9.5px}
+}
+
+/* ---------- مكالمة صوتية داخل التطبيق ---------- */
+.call-overlay{position:fixed;inset:0;z-index:1200;background:rgba(3,46,38,.72);backdrop-filter:blur(6px);
+  display:grid;place-items:center;padding:20px}
+.call-card{background:var(--card);border-radius:28px;box-shadow:var(--shadow-pop);width:100%;max-width:380px;
+  padding:30px 24px 24px;text-align:center;animation:stage-in .3s cubic-bezier(.25,1,.35,1)}
+.call-avatar{width:92px;height:92px;border-radius:50%;background:var(--grad);color:#fff;margin:0 auto 14px;
+  display:grid;place-items:center;font-size:38px;font-weight:800;box-shadow:0 14px 34px rgba(0,121,95,.4);
+  animation:pulse-ring 1.8s infinite}
+.call-name{font-size:23px;font-weight:800}
+.call-status{color:var(--muted);font-size:14.5px;margin-top:4px}
+.call-timer{font-size:19px;font-weight:800;color:var(--brand-dark);margin-top:6px}
+.call-note{color:var(--muted);font-size:13px;line-height:1.7;margin-top:10px}
+.call-actions{display:flex;justify-content:center;gap:26px;margin-top:24px}
+.call-btn{display:flex;flex-direction:column;align-items:center;gap:7px;font-size:13px;font-weight:800;color:var(--ink-2)}
+.call-btn .ic{width:62px;height:62px;border-radius:50%;padding:17px;color:#fff;box-shadow:var(--shadow-card)}
+.call-accept .ic{background:var(--grad)}
+.call-end .ic{background:var(--danger);transform:rotate(135deg)}
+.call-mute .ic{background:var(--brand-softer);color:var(--brand-dark)}
+.call-mute.on .ic{background:var(--yellow);color:#433200}
+.call-btn:active{transform:scale(.94)}
+.call-fallback{display:inline-block;margin-top:18px;font-weight:800;font-size:14px}
+.action-btn.call-online{background:var(--grad);color:#fff}
+.action-btn.call-online .ic{color:#fff}
+.ring-mute-btn{display:inline-flex;align-items:center;gap:7px;margin-top:12px;background:var(--brand-softer);
+  color:var(--brand-dark);border-radius:999px;padding:9px 16px;font-size:13.5px;font-weight:800}
+.ring-mute-btn .ic{width:17px;height:17px}
+.audio-blocked-note{display:flex;gap:8px;align-items:flex-start;background:var(--warn-soft);color:#7a3a06;
+  border-radius:13px;padding:10px 13px;font-size:13px;font-weight:600;margin-top:12px;text-align:start;line-height:1.65}
+.audio-blocked-note .ic{flex:none;width:18px;height:18px;margin-top:1px}
+
+.hsr-closed{flex:none;color:var(--danger);background:var(--danger-soft);border-radius:999px;
+  padding:6px 10px;font-size:12px;font-weight:800}
+.support-reply{display:block;margin-top:7px;background:var(--brand-softer);color:var(--brand-dark);
+  border-radius:11px;padding:8px 10px;line-height:1.65;white-space:normal}
+#activeRideSlot:not(:empty),#activeOrderSlot:not(:empty){margin-bottom:10px}

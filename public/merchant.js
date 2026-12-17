@@ -9,6 +9,7 @@
     colorDesc: 'بنفسجية بحقيبة ذهبية', buttonSelector: '.install-merchant-btn',
   });
 
+  const merchantRing = T.createAlertRingtone();
   const S = { token: null, merchant: null, sources: [], orders: [], sales: null, socket: null, seenPending: new Set(), itemCtx: null, sourceCtx: null };
 
   async function login(ev) {
@@ -74,8 +75,7 @@
       const o = payload && payload.order;
       if (o && !S.seenPending.has(o.id)) {
         S.seenPending.add(o.id);
-        T.beep(4);
-        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        merchantRing.start();
         showAlert(`طلب جديد بانتظار موافقتك من ${o.passengerName || 'زبون'} — المجموع ${fmt(o.total)}`);
       }
       loadAll();
@@ -87,10 +87,16 @@
   }
   function showAlert(msg) {
     const el = $('merchantAlert');
-    el.innerHTML = `${icon('alert')}<span><b>طلب جديد!</b> ${esc(msg)}</span>`;
+    el.innerHTML = `${icon('alert')}<span><b>طلب جديد!</b> ${esc(msg)}</span>
+      <button class="ring-mute-btn" type="button" data-ring-mute>${icon('volume')}<span>كتم النغمة مؤقتاً</span></button>`;
+    const muteBtn = el.querySelector('[data-ring-mute]');
+    if (muteBtn) muteBtn.addEventListener('click', () => {
+      const muted = merchantRing.toggleMute();
+      muteBtn.querySelector('span:last-child').textContent = muted ? 'تشغيل النغمة' : 'كتم النغمة مؤقتاً';
+    });
     el.classList.remove('hidden');
     clearTimeout(el._h);
-    el._h = setTimeout(() => el.classList.add('hidden'), 12000);
+    el._h = setTimeout(() => { if (!S.orders.some((o) => o.status === 'pending_merchant')) el.classList.add('hidden'); }, 12000);
   }
 
   function renderAll() {
@@ -101,6 +107,7 @@
       || 'أنشئ متجرك أو مطعمك من تبويب «متجري والقائمة»';
     const sales = S.sales || {};
     const pending = S.orders.filter((o) => o.status === 'pending_merchant').length;
+    if (!pending) merchantRing.stop();
     const cards = [
       ['bag', 'بانتظار موافقتك', fmtNum(pending), pending ? 'yellow' : ''],
       ['cash', 'مبيعات اليوم (أصناف)', fmt(sales.salesToday || 0), ''],
@@ -503,6 +510,7 @@
     document.querySelectorAll('.merchant-sec').forEach((x) => x.classList.remove('on'));
     $('mtab' + el.dataset.mtab.charAt(0).toUpperCase() + el.dataset.mtab.slice(1)).classList.add('on');
   }));
+  T.bindPushButton($('btnPushM'), () => S.token);
   $('formMerchantLogin').addEventListener('submit', login);
   $('btnMerchantLogout').addEventListener('click', () => logout(true));
   $('btnMerchantRefresh').addEventListener('click', loadAll);

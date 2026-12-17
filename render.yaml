@@ -42,3 +42,11 @@ services:
         sync: false
       - key: SMS_SENDER_ID
         sync: false
+      # Web Push: اتركها فارغة ليولّد الخادم مفاتيح VAPID ويحفظها في قاعدة البيانات؛
+      # أو ضع زوجاً ثابتاً هنا دون مشاركة المفتاح الخاص أبداً.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false

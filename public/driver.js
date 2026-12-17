@@ -14,6 +14,10 @@
     accuracyCircle: null, socketConnected: false,
   };
   const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
+  const voiceCall = T.createVoiceCall({ getSocket: () => S.socket });
+  const offerRing = T.createAlertRingtone({
+    onBlocked: () => { const n = $('offerAudioNote'); if (n) n.classList.remove('hidden'); },
+  });
   function updateSheetHeight() {
     const sheet = $('sheetD');
     if (sheet) document.documentElement.style.setProperty('--sheet-h', sheet.offsetHeight + 'px');
@@ -541,6 +545,7 @@
     });
     S.socket.on('disconnect', () => { S.socketConnected = false; renderOnline(); });
     T.onBanned(S.socket, logout);
+    S.socket.on('call:signal', (p) => voiceCall.handleSignal(p));
     S.socket.on('ride:offer', ({ ride }) => { if (ride) showOffer(ride); });
     S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
     S.socket.on('order:offer', (payload) => {
@@ -583,7 +588,11 @@
   }
   function startOfferCountdown() {
     $('offerModal').classList.add('on');
-    T.beep(3);
+    const muteBtn = $('btnRingMute');
+    if (muteBtn) muteBtn.querySelector('span:last-child').textContent = 'كتم النغمة مؤقتاً';
+    const note = $('offerAudioNote');
+    if (note) note.classList.toggle('hidden', !offerRing.blocked);
+    offerRing.start();
     let left = 20;
     const ring = $('offerRing'); const fg = $('offerRingFg');
     const CIRC = 150.8;
@@ -673,6 +682,7 @@
     startOfferCountdown();
   }
   function hideOffer() {
+    offerRing.stop();
     clearTimeout(S.offerTimer);
     $('offerModal').classList.remove('on');
     S.offer = null;
@@ -1177,6 +1187,23 @@
     });
     $('todayStripD').addEventListener('click', () => openPanel('أرباحي ورحلاتي', PANELS.earnings));
     $('onlineSwitch').addEventListener('click', () => setOnline(!S.online));
+    $('btnRingMute').addEventListener('click', () => {
+      const muted = offerRing.toggleMute();
+      $('btnRingMute').querySelector('span:last-child').textContent =
+        muted ? 'تشغيل النغمة' : 'كتم النغمة مؤقتاً';
+    });
+    $('btnOnlineCallPassenger').addEventListener('click', () => {
+      if (!S.ride) { toast('المكالمة متاحة أثناء المشوار النشط فقط'); return; }
+      voiceCall.start({ kind: 'ride', id: S.ride.id,
+        peerName: S.ride.passengerName || 'الراكب',
+        fallbackPhone: S.ride.phone || S.ride.passengerPhone || null });
+    });
+    $('btnOnlineCallCustomer').addEventListener('click', () => {
+      if (!S.order) { toast('المكالمة متاحة أثناء طلب التوصيل النشط فقط'); return; }
+      voiceCall.start({ kind: 'order', id: S.order.id,
+        peerName: S.order.passengerName || 'الزبون',
+        fallbackPhone: S.order.phone || null });
+    });
     $('btnAcceptOffer').addEventListener('click', acceptOffer);
     $('btnRejectOffer').addEventListener('click', rejectOffer);
     $('btnRideAction').addEventListener('click', () => {
@@ -1215,6 +1242,7 @@
   async function init() {
     initMap();
     bind();
+    T.bindPushButton($('btnPushD'), () => S.token);
     T.bindInstallGuide({
       appName: 'وصلني سائق', icon: '/icons/driver-192.png',
       colorDesc: 'برتقالية داكنة بعجلة قيادة ذهبية', buttonSelector: '.install-driver-btn',

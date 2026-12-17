@@ -32,6 +32,9 @@ window.Taxi = (() => {
     users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.8 20c1-3.2 3.3-4.8 6.2-4.8s5.2 1.6 6.2 4.8"/><path d="M15.5 5.4a3.5 3.5 0 0 1 0 6.2M18.6 15.5c1.3.7 2.2 2 2.7 4"/>',
     headset: '<path d="M4 13a8 8 0 0 1 16 0"/><rect x="2.8" y="13" width="4" height="6.5" rx="2"/><rect x="17.2" y="13" width="4" height="6.5" rx="2"/><path d="M19.5 19.5c0 1.4-1.6 2-4 2"/>',
     logout: '<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13A1.5 1.5 0 0 1 18.5 20H14"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>',
+    volume: '<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
+    'volume-off': '<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>',
     phone: '<path d="M5 3.5h4l1.5 5-2.3 1.7a12.5 12.5 0 0 0 5.6 5.6l1.7-2.3 5 1.5v4A2 2 0 0 1 18.4 21C10 20.4 3.6 14 3 5.6A2 2 0 0 1 5 3.5z"/>',
     chat: '<path d="M21 12a8 8 0 0 1-8 8H4l2.3-2.9A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/>',
     share: '<circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="M8.3 10.8l6.9-4M8.3 13.2l6.9 4"/>',
@@ -357,7 +360,7 @@ window.Taxi = (() => {
     open: 'مفتوحة', closed: 'مغلقة', online: 'متصل', offline: 'غير متصل', suspended: 'موقوف',
     pending: 'قيد المراجعة', approved: 'معتمدة', rejected: 'مرفوضة', banned: 'محظور',
     /* حالات طلبات التوصيل */
-    new: 'تم استلام الطلب', pending_merchant: 'بانتظار موافقة المطعم/المتجر', accepted: 'جاري تحضير الطلب', preparing: 'جاري تحضير الطلب', ready: 'في انتظار الدلفري',
+    new: 'تم استلام الطلب', pending_merchant: 'بانتظار موافقة المطعم/المتجر', preparing: 'جاري تحضير الطلب', ready: 'في انتظار الدلفري',
     assigned: 'الدلفري في طريقه إلى المصدر', at_source: 'وصل الدلفري إلى المصدر',
     picked_up: 'استلم الدلفري الطلب', on_the_way: 'الطلب في طريقه إليك', at_customer: 'وصل الدلفري إليك',
     delivered: 'تم التوصيل',
@@ -442,6 +445,7 @@ window.Taxi = (() => {
 
   /* ---------- خريطة OSM نظيفة ---------- */
   function initMap(id, center = [33.3152, 44.3661], zoom = 12) {
+    if (typeof L === 'undefined') throw new Error('تعذّر تحميل الخريطة — تحقق من اتصالك ثم حدّث الصفحة');
     const map = L.map(id, { zoomControl: false, attributionControl: true }).setView(center, zoom);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
@@ -699,14 +703,25 @@ window.Taxi = (() => {
     return 'pending';
   }
 
-  /* مفتوح الآن؟ يعتمد على علم isOpen وساعات العمل إن وُجدت (HH:MM، وقد تعبر منتصف الليل) */
+  /* مفتوح الآن؟ علم isOpen وساعات العمل بتوقيت العراق (HH:MM، وقد تعبر منتصف الليل) */
+  function baghdadMinutes(now = new Date()) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Baghdad', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).formatToParts(now);
+      return Number(parts.find((x) => x.type === 'hour')?.value || 0) * 60
+        + Number(parts.find((x) => x.type === 'minute')?.value || 0);
+    } catch { return (now.getUTCHours() * 60 + now.getUTCMinutes() + 180) % 1440; }
+  }
   function isOpenNow(e) {
     if (!e || e.active === false) return false;
+    if (typeof e.isOpenNow === 'boolean' && e.openTime && e.closeTime) {
+      // قيمة الخادم طازجة عند التحميل؛ بعدها نحسب محلياً بتوقيت بغداد
+    }
     if (e.isOpen === false) return false;
     const { openTime, closeTime } = e;
     if (!openTime || !closeTime || openTime === closeTime) return e.isOpen !== false;
-    const now = new Date();
-    const cur = now.getHours() * 60 + now.getMinutes();
+    const cur = baghdadMinutes();
     const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
     const o = toMin(openTime); const c = toMin(closeTime);
     return o < c ? (cur >= o && cur < c) : (cur >= o || cur < c);
@@ -1020,6 +1035,390 @@ window.Taxi = (() => {
     refresh();
   }
 
+
+  /* ---------- صوت التنبيه: نغمة متكررة قوية حتى إيقافها ---------- */
+  let audioUnlocked = false;
+  function ensureAudio() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      return audioCtx;
+    } catch { return null; }
+  }
+  document.addEventListener('pointerdown', () => {
+    const ctx = ensureAudio();
+    if (ctx) ctx.resume().then(() => { audioUnlocked = ctx.state === 'running'; }).catch(() => {});
+  }, { passive: true });
+  function createAlertRingtone(opts = {}) {
+    let timer = null; let muted = false; let ringing = false;
+    function burst() {
+      if (!ringing || muted) return;
+      const ctx = ensureAudio();
+      if (!ctx || ctx.state !== 'running') {
+        if (opts.onBlocked) opts.onBlocked();
+      } else {
+        audioUnlocked = true;
+        [988, 1319, 988, 1568].forEach((freq, i) => {
+          const o = ctx.createOscillator(); const g = ctx.createGain();
+          o.type = 'triangle'; o.frequency.value = freq;
+          const t0 = ctx.currentTime + i * 0.22;
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+          o.connect(g).connect(ctx.destination);
+          o.start(t0); o.stop(t0 + 0.22);
+        });
+      }
+      if (navigator.vibrate) navigator.vibrate([350, 120, 350, 120, 500]);
+    }
+    return {
+      start() {
+        if (ringing) return;
+        ringing = true; muted = false;
+        burst();
+        timer = setInterval(burst, 1800);
+      },
+      stop() {
+        ringing = false; muted = false;
+        clearInterval(timer); timer = null;
+        if (navigator.vibrate) navigator.vibrate(0);
+      },
+      toggleMute() {
+        muted = !muted;
+        if (muted && navigator.vibrate) navigator.vibrate(0);
+        if (!muted) burst();
+        return muted;
+      },
+      get ringing() { return ringing; },
+      get muted() { return muted; },
+      get blocked() { return !audioUnlocked && (!audioCtx || audioCtx.state !== 'running'); },
+    };
+  }
+
+  /* ---------- مكالمة صوتية داخل التطبيق (WebRTC) ----------
+     الإشارة عبر Socket.io، والخادم يتحقق أن الطرفين طرفا مشوار/طلب نشط.
+     لا أرقام هاتف تظهر في المكالمة. STUN عام فقط؛ على الشبكات الصارمة قد
+     يفشل الاتصال فنعرض رسالة صادقة وبديل الاتصال الهاتفي. */
+  function createVoiceCall(opts = {}) {
+    const getSocket = opts.getSocket || (() => null);
+    const ring = createAlertRingtone();
+    let pc = null; let localStream = null; let remoteAudio = null;
+    let state = 'idle'; let ctx = null; let callId = null;
+    let pendingOffer = null; let pendingIce = [];
+    let startedAt = 0; let timerInt = null; let mutedMic = false;
+    let overlay = null; let els = {};
+    function ensureOverlay() {
+      if (overlay) return overlay;
+      overlay = document.createElement('div');
+      overlay.className = 'call-overlay hidden';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-label', 'مكالمة داخل التطبيق');
+      overlay.innerHTML = `
+        <div class="call-card">
+          <div class="call-avatar" data-call-avatar>؟</div>
+          <div class="call-name" data-call-name>—</div>
+          <div class="call-status" data-call-status>—</div>
+          <div class="call-timer num hidden" data-call-timer>00:00</div>
+          <p class="call-note hidden" data-call-note></p>
+          <div class="call-actions">
+            <button type="button" class="call-btn call-accept hidden" data-call-accept aria-label="قبول المكالمة">${icon('phone')}<span>قبول</span></button>
+            <button type="button" class="call-btn call-mute hidden" data-call-mute aria-label="كتم المايك">${icon('mic')}<span>كتم</span></button>
+            <button type="button" class="call-btn call-end" data-call-end aria-label="إنهاء المكالمة">${icon('phone')}<span data-call-end-label>إنهاء</span></button>
+          </div>
+          <a class="call-fallback hidden" data-call-fallback href="#">الاتصال الهاتفي بدلاً من ذلك</a>
+        </div>`;
+      document.body.appendChild(overlay);
+      els = {
+        avatar: overlay.querySelector('[data-call-avatar]'),
+        name: overlay.querySelector('[data-call-name]'),
+        status: overlay.querySelector('[data-call-status]'),
+        timer: overlay.querySelector('[data-call-timer]'),
+        note: overlay.querySelector('[data-call-note]'),
+        accept: overlay.querySelector('[data-call-accept]'),
+        mute: overlay.querySelector('[data-call-mute]'),
+        end: overlay.querySelector('[data-call-end]'),
+        endLabel: overlay.querySelector('[data-call-end-label]'),
+        fallback: overlay.querySelector('[data-call-fallback]'),
+      };
+      els.accept.addEventListener('click', acceptIncoming);
+      els.end.addEventListener('click', () => endCall(true));
+      els.mute.addEventListener('click', () => {
+        mutedMic = !mutedMic;
+        if (localStream) localStream.getAudioTracks().forEach((t) => { t.enabled = !mutedMic; });
+        els.mute.classList.toggle('on', mutedMic);
+        els.mute.querySelector('span').textContent = mutedMic ? 'إلغاء الكتم' : 'كتم';
+      });
+      return overlay;
+    }
+    function render(statusText) {
+      ensureOverlay();
+      overlay.classList.toggle('hidden', state === 'idle');
+      els.name.textContent = (ctx && ctx.peerName) || 'الطرف الآخر';
+      els.avatar.textContent = ((ctx && ctx.peerName) || '؟').trim().charAt(0);
+      els.status.textContent = statusText || '';
+      els.accept.classList.toggle('hidden', state !== 'incoming');
+      els.mute.classList.toggle('hidden', state !== 'active');
+      els.timer.classList.toggle('hidden', state !== 'active');
+      els.endLabel.textContent = state === 'incoming' ? 'رفض' : 'إنهاء';
+      const fb = ctx && ctx.fallbackPhone;
+      els.fallback.classList.toggle('hidden', !fb);
+      if (fb) els.fallback.href = 'tel:' + fb;
+    }
+    function setNote(text) {
+      ensureOverlay();
+      els.note.textContent = text || '';
+      els.note.classList.toggle('hidden', !text);
+    }
+    function emitSignal(type, data = {}) {
+      const s = getSocket();
+      if (!s || !ctx) return;
+      s.emit('call:signal', { kind: ctx.kind, id: ctx.id, callId, type, ...data });
+    }
+    function cleanup() {
+      ring.stop();
+      clearInterval(timerInt); timerInt = null;
+      if (pc) { try { pc.close(); } catch { /* مغلقة */ } pc = null; }
+      if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
+      if (remoteAudio) { remoteAudio.srcObject = null; remoteAudio.remove(); remoteAudio = null; }
+      pendingOffer = null; pendingIce = []; mutedMic = false;
+    }
+    function finish(message) {
+      cleanup();
+      state = 'idle'; ctx = null; callId = null;
+      render('');
+      if (message) toast(message);
+      if (opts.onEnd) opts.onEnd();
+    }
+    function endCall(notifyPeer) {
+      if (state === 'idle') return;
+      if (notifyPeer) emitSignal(state === 'incoming' ? 'reject' : 'end');
+      finish(state === 'active' ? 'انتهت المكالمة' : null);
+    }
+    async function getMic() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('جهازك لا يدعم المكالمات داخل التطبيق');
+      }
+      return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+    }
+    function makePc() {
+      const peer = new RTCPeerConnection({
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+        ],
+      });
+      peer.onicecandidate = (e) => {
+        if (e.candidate) emitSignal('ice', { candidate: e.candidate.toJSON() });
+      };
+      peer.ontrack = (e) => {
+        if (!remoteAudio) {
+          remoteAudio = document.createElement('audio');
+          remoteAudio.autoplay = true; remoteAudio.playsInline = true;
+          document.body.appendChild(remoteAudio);
+        }
+        remoteAudio.srcObject = e.streams[0];
+        remoteAudio.play().catch(() => {});
+      };
+      peer.onconnectionstatechange = () => {
+        if (!pc || peer !== pc) return;
+        if (peer.connectionState === 'connected' && state !== 'active') {
+          state = 'active'; startedAt = Date.now(); ring.stop();
+          render('مكالمة جارية داخل التطبيق');
+          clearInterval(timerInt);
+          timerInt = setInterval(() => {
+            const sec = Math.floor((Date.now() - startedAt) / 1000);
+            els.timer.textContent = String(Math.floor(sec / 60)).padStart(2, '0')
+              + ':' + String(sec % 60).padStart(2, '0');
+          }, 500);
+        } else if (['failed', 'disconnected'].includes(peer.connectionState) && state !== 'idle') {
+          setNote('تعذّر الاتصال الصوتي على هذه الشبكة. جرّب الاتصال الهاتفي بدلاً من ذلك.');
+          render('انقطع الاتصال الصوتي');
+          setTimeout(() => { if (state !== 'idle') finish(null); }, 3500);
+        } else if (peer.connectionState === 'closed' && state !== 'idle') {
+          finish(null);
+        }
+      };
+      return peer;
+    }
+    async function start(callCtx) {
+      if (state !== 'idle') { toast('عندك مكالمة جارية الآن'); return false; }
+      const s = getSocket();
+      if (!s || !s.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return false; }
+      ctx = callCtx;
+      callId = 'call-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      state = 'calling';
+      setNote('');
+      render('جارٍ الاتصال داخل التطبيق…');
+      try {
+        localStream = await getMic();
+        pc = makePc();
+        localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        const ack = await new Promise((resolve) => {
+          let done = false;
+          const to = setTimeout(() => { if (!done) { done = true; resolve({ ok: false, error: 'لا رد من الطرف الآخر' }); } }, 45000);
+          s.emit('call:signal',
+            { kind: ctx.kind, id: ctx.id, callId, type: 'offer', sdp: pc.localDescription },
+            (res) => { if (!done) { done = true; clearTimeout(to); resolve(res || { ok: true }); } });
+        });
+        if (!ack.ok) throw new Error(ack.error || 'تعذّر بدء المكالمة');
+        render('يرن الآن عند الطرف الآخر…');
+        return true;
+      } catch (e) {
+        const msg = e && e.name === 'NotAllowedError'
+          ? 'فعّل إذن المايكروفون حتى تتم المكالمة داخل التطبيق'
+          : (e.message || 'تعذّر بدء المكالمة');
+        finish(null);
+        toast(msg, 5200);
+        return false;
+      }
+    }
+    async function acceptIncoming() {
+      if (state !== 'incoming' || !pendingOffer) return;
+      state = 'connecting';
+      ring.stop();
+      render('جارٍ توصيل المكالمة…');
+      try {
+        localStream = await getMic();
+        pc = makePc();
+        localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+        await pc.setRemoteDescription(pendingOffer);
+        for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch { /* مرشح قديم */ } }
+        pendingIce = [];
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        emitSignal('answer', { sdp: pc.localDescription });
+      } catch (e) {
+        emitSignal('reject');
+        finish(null);
+        toast(e && e.name === 'NotAllowedError'
+          ? 'فعّل إذن المايكروفون حتى تتم المكالمة داخل التطبيق'
+          : 'تعذّر توصيل المكالمة', 5200);
+      }
+    }
+    async function handleSignal(p = {}) {
+      if (!p || !p.type) return;
+      if (p.type === 'offer') {
+        if (state !== 'idle') {
+          const s = getSocket();
+          if (s) s.emit('call:signal', { kind: p.kind, id: p.id, callId: p.callId, type: 'busy' });
+          return;
+        }
+        ctx = { kind: p.kind, id: p.id, peerName: p.fromName || 'مكالمة واردة', fallbackPhone: p.fallbackPhone || null };
+        callId = p.callId;
+        pendingOffer = p.sdp;
+        state = 'incoming';
+        setNote('مكالمة صوتية داخل التطبيق — رقمك لا يظهر للطرف الآخر');
+        render('مكالمة واردة داخل التطبيق');
+        ring.start();
+        setTimeout(() => {
+          if (state === 'incoming' && callId === p.callId) { emitSignal('reject'); finish('فاتتك مكالمة داخل التطبيق'); }
+        }, 45000);
+        return;
+      }
+      if (!callId || p.callId !== callId) return;
+      if (p.type === 'answer' && pc) {
+        try { await pc.setRemoteDescription(p.sdp); } catch { /* وصف مكرر */ }
+        for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch { /* مرشح قديم */ } }
+        pendingIce = [];
+        if (state === 'calling') { state = 'connecting'; render('جارٍ توصيل المكالمة…'); }
+      } else if (p.type === 'ice' && p.candidate) {
+        if (pc && pc.remoteDescription) {
+          try { await pc.addIceCandidate(p.candidate); } catch { /* مرشح قديم */ }
+        } else pendingIce.push(p.candidate);
+      } else if (p.type === 'reject') {
+        finish('رفض الطرف الآخر المكالمة');
+      } else if (p.type === 'busy') {
+        finish('الطرف الآخر مشغول بمكالمة الآن');
+      } else if (p.type === 'end') {
+        finish('انتهت المكالمة');
+      }
+    }
+    return {
+      start, handleSignal,
+      end: () => endCall(true),
+      get state() { return state; },
+      get active() { return state !== 'idle'; },
+    };
+  }
+
+
+  /* ---------- تفعيل إشعارات الدفع (نغمة حتى والتطبيق مغلق) ---------- */
+  function urlBase64ToUint8Array(base64) {
+    const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+    const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+  }
+  const isIosDevice = () => /iPad|iPhone|iPod/.test(navigator.userAgent);
+  function pushSupported() {
+    return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  }
+  function isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  }
+  async function enablePush(getToken) {
+    if (!pushSupported()) {
+      throw new Error(isIosDevice() && !isStandalone()
+        ? 'على آيفون: أضف التطبيق إلى الشاشة الرئيسية أولاً من زر المشاركة في Safari، ثم افتحه من أيقونته وفعّل الإشعارات'
+        : 'هذا المتصفح لا يدعم إشعارات الدفع. ملفات APK الحالية لا تستقبلها أيضاً وتحتاج Firebase لاحقاً');
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('لم يُسمح بالإشعارات — فعّلها من إعدادات المتصفح/الهاتف ثم حاول مجدداً');
+    const reg = await navigator.serviceWorker.ready;
+    const keyRes = await api('/api/push/key');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyRes.publicKey),
+      });
+    }
+    await api('/api/push/subscribe', {
+      method: 'POST', token: getToken(), body: { subscription: sub.toJSON() },
+    });
+    return sub;
+  }
+  /* زر تفعيل واضح داخل كل تطبيق مع شرح المنصة وحدّ APK بصدق */
+  function bindPushButton(btn, getToken) {
+    if (!btn) return;
+    const label = btn.querySelector('[data-push-label]') || btn;
+    async function refresh() {
+      if (!pushSupported()) {
+        label.textContent = isIosDevice() && !isStandalone()
+          ? 'الإشعارات: أضف التطبيق للشاشة الرئيسية أولاً'
+          : 'الإشعارات غير مدعومة هنا';
+        return;
+      }
+      if (Notification.permission === 'granted') {
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          label.textContent = sub
+            ? 'الإشعارات مفعّلة — تصلك نغمة حتى والتطبيق مغلق'
+            : 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
+        } catch { label.textContent = 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)'; }
+      } else if (Notification.permission === 'denied') {
+        label.textContent = 'الإشعارات محظورة — فعّلها من إعدادات الهاتف';
+      } else {
+        label.textContent = 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
+      }
+    }
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refresh();
+    });
+    btn.addEventListener('click', async () => {
+      if (!getToken()) { toast('سجّل دخولك أولاً ثم فعّل الإشعارات'); return; }
+      try {
+        await enablePush(getToken);
+        toast('فُعّلت الإشعارات — ستصلك نغمة عند الطلبات حتى والتطبيق مغلق');
+      } catch (e) { toast(e.message, 6500); }
+      refresh();
+    });
+    refresh();
+  }
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
@@ -1032,6 +1431,6 @@ window.Taxi = (() => {
     haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
-    createOtpController, otpChannelLabel, bindInstallGuide,
+    createOtpController, otpChannelLabel, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported,
   };
 })();
