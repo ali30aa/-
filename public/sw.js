@@ -1,10 +1,12 @@
 'use strict';
 /* وصلني — عامل خدمة: هيكل التطبيق فقط، بلا لمس /api أو /socket.io */
-const CACHE = 'taxi-iraq-v14';
+const CACHE = 'taxi-iraq-v15';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/styles.css', '/common.js', '/app.js', '/driver.js', '/admin.js', '/merchant.js',
-  '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
+  '/manifest.webmanifest', '/manifest-admin.webmanifest',
+  '/icons/icon-192.png', '/icons/icon-512.png',
+  '/icons/admin-192.png', '/icons/admin-512.png', '/icons/admin-apple-touch-icon.png',
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -21,7 +23,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/.well-known/') || url.pathname === '/healthz') return;
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).catch(() => caches.match(e.request).then((r) => r || caches.match('/'))));
+    e.respondWith(fetch(e.request).catch(() => caches.match(e.request, { ignoreSearch: true })
+      .then((r) => r || caches.match(url.pathname === '/admin.html' ? '/admin.html' : '/'))));
     return;
   }
   e.respondWith(caches.match(e.request).then((hit) => {

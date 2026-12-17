@@ -719,7 +719,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v14', swJs.includes('taxi-iraq-v14'));
+    check('كاش Service Worker أصبح v15', swJs.includes('taxi-iraq-v15'));
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
@@ -731,7 +731,19 @@ async function main() {
       !homeHtml.includes('تكسي العراق') && !driverHtml.includes('تكسي العراق')
       && !adminHtml.includes('تكسي العراق') && !appJs.includes('تكسي العراق')
       && homeHtml.includes('data-icon="brand"') && driverHtml.includes('data-icon="brand"')
-      && adminHtml.includes('data-icon="brand"') && commonJs.includes('function brandArt'));
+      && adminHtml.includes('/icons/admin-192.png') && commonJs.includes('function brandArt'));
+    const adminManifest = await (await fetch(`http://127.0.0.1:${port}/manifest-admin.webmanifest`)).json();
+    check('مانيفست إدارة مستقل: وصلني إدارة يبدأ من اللوحة بأيقونة مختلفة',
+      adminManifest.name === 'وصلني إدارة' && adminManifest.start_url === '/admin.html'
+      && adminManifest.scope === '/admin.html'
+      && adminManifest.icons.some((i) => i.src === '/icons/admin-512.png')
+      && adminHtml.includes('rel="manifest" href="/manifest-admin.webmanifest"')
+      && adminHtml.includes('apple-mobile-web-app-title" content="وصلني إدارة"')
+      && adminHtml.includes('apple-touch-icon" sizes="180x180" href="/icons/admin-apple-touch-icon.png"')
+      && adminHtml.includes('btnInstallAdmin'));
+    const adminIconRes = await fetch(`http://127.0.0.1:${port}/icons/admin-apple-touch-icon.png`);
+    check('أيقونة إدارة آيفون تُخدَم PNG', adminIconRes.ok
+      && (adminIconRes.headers.get('content-type') || '').includes('image/png'));
     const adminJs = await (await fetch(`http://127.0.0.1:${port}/admin.js`)).text();
     const stylesCss = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('لوحة التحكم: أزرار إضافة بارزة وشبكة أقسام ظاهرة على الهاتف',

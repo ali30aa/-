@@ -53,12 +53,15 @@
   async function enterApp() {
     $('loginView').classList.add('hidden');
     $('appView').classList.remove('hidden');
-    if (!S.map) {
-      S.map = T.initMap('adminMap', [33.3152, 44.3661], 11);
-      S.mapLayer = L.layerGroup().addTo(S.map);
-    }
-    setTimeout(() => S.map.invalidateSize(), 120);
-    connectSocket();
+    try {
+      if (!S.map && typeof L !== 'undefined') {
+        S.map = T.initMap('adminMap', [33.3152, 44.3661], 11);
+        S.mapLayer = L.layerGroup().addTo(S.map);
+      }
+    } catch { S.map = null; S.mapLayer = null; }
+    if (S.map) setTimeout(() => { try { S.map.invalidateSize(); } catch { /* خريطة غير جاهزة */ } }, 120);
+    else $('mapNote').textContent = 'تعذّر تحميل الخريطة الحية الآن — بقية أقسام اللوحة تعمل، وأعد تحميل الصفحة لاحقاً لاستعادتها.';
+    try { connectSocket(); } catch { $('liveNote').textContent = 'الاتصال الحي غير متاح — استخدم زر التحديث'; }
     await loadOverview();
   }
   async function loadOverview() {
@@ -76,6 +79,7 @@
     } finally { T.hideBootSplash(); }
   }
   function connectSocket() {
+    if (typeof io === 'undefined') throw new Error('socket.io unavailable');
     if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
     S.socket = io();
     S.socket.on('connect', () => {
@@ -106,9 +110,21 @@
     renderKpis();
     renderChart();
     renderMap();
+    renderNavCounts();
+    /* أثناء فتح نموذج لا نعيد رسم القوائم تحت يد المستخدم حتى لا تضيع
+       ضغطة أو اختيار إسناد بسبب تحديث حي كل ثانيتين */
+    const modalOpen = document.querySelector('.modal-wrap.on');
+    if (modalOpen) return;
+    const assignChoice = {};
+    document.querySelectorAll('[data-assign-select]').forEach((el) => {
+      if (el.value) assignChoice[el.dataset.assignSelect] = el.value;
+    });
     renderRecent();
     renderRides();
     renderOrders();
+    document.querySelectorAll('[data-assign-select]').forEach((el) => {
+      if (assignChoice[el.dataset.assignSelect]) el.value = assignChoice[el.dataset.assignSelect];
+    });
     renderDrivers();
     renderPassengers();
     renderRestaurants();
@@ -120,9 +136,9 @@
     renderPayments();
     renderSms();
     renderTickets();
-    renderNavCounts();
   }
   function renderNavCounts() {
+    if (!S.data) return;
     const d = S.data;
     const active = (d.rides || []).filter((r) => ACTIVE.includes(r.status)).length;
     const pending = (d.drivers || []).filter((x) => T.docStatus(x) === 'pending').length;
@@ -138,6 +154,7 @@
       : `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>لا تذاكر دعم مفتوحة</b>كل رسائل الركاب معالجة حالياً.</div></div>`;
   }
   function renderKpis() {
+    if (!S.data) return;
     const k = S.data.kpis || {};
     const cards = [
       ['car', 'رحلات مكتملة اليوم', fmtNum(k.ridesToday || 0), ''],
@@ -157,6 +174,7 @@
       <div class="kpi-val">${val}</div><div class="kpi-lbl">${lbl}</div></div>`).join('');
   }
   function renderChart() {
+    if (!S.data) return;
     const daily = S.data.daily || [];
     if (!daily.length) {
       $('chartDaily').innerHTML = T.emptyState('chart', 'لا بيانات بعد', 'ستظهر إيرادات الأيام عند اكتمال أول رحلات.');
@@ -169,7 +187,7 @@
       <span class="bar-lbl">${esc(d.day || '')}<br>${fmtNum(d.rides || 0)} رحلة</span></div>`).join('')}</div>`;
   }
   function renderMap() {
-    if (!S.map || !S.mapLayer) return;
+    if (!S.map || !S.mapLayer || typeof L === 'undefined') return;
     S.mapLayer.clearLayers();
     const drivers = S.nearby.length ? S.nearby
       : (S.data?.drivers || []).filter((d) => d.status === 'online');
@@ -221,12 +239,14 @@
     </tr>`;
   }
   function renderRecent() {
+    if (!S.data) return;
     const rides = (S.data.rides || []).slice(0, 8);
     $('recentRides').innerHTML = rides.map((r) => rideRow(r, false)).join('');
     $('recentEmpty').innerHTML = rides.length ? ''
       : T.emptyState('list', 'لا رحلات بعد', 'أول طلبات الركاب ستظهر هنا فور وصولها.');
   }
   function renderRides() {
+    if (!S.data) return;
     const q = $('ridesSearch').value.trim();
     const f = $('ridesFilter').value;
     const rides = (S.data.rides || []).filter((r) => {
@@ -245,6 +265,7 @@
       : '';
   }
   function renderDrivers() {
+    if (!S.data) return;
     const q = $('driversSearch').value.trim();
     const f = $('driversFilter').value;
     const vf = $('driversVehicleFilter').value;
@@ -252,7 +273,7 @@
       const docs = T.docStatus(d);
       if (vf && (d.vehicleType || 'car') !== vf) return false;
       if (f === 'online' && d.status !== 'online') return false;
-      if (f === 'suspended' && d.status !== 'suspended') return false;
+      if (f === 'suspended' && !(d.suspended || d.status === 'suspended')) return false;
       if (f === 'banned' && !d.banned) return false;
       if (['pending', 'approved', 'rejected'].includes(f) && docs !== f) return false;
       if (!q) return true;
@@ -261,7 +282,7 @@
     $('driversTableBody').innerHTML = drivers.map((d) => {
       const docs = d.documents || {};
       const docStatus = T.docStatus(d);
-      const suspended = d.status === 'suspended';
+      const suspended = Boolean(d.suspended || d.status === 'suspended');
       const bike = d.vehicleType === 'motorbike';
       return `<tr class="${d.banned ? 'banned-row' : ''}">
         <td><span class="cell-main">${esc(d.name || '—')}</span> ${bannedBadge(d)}
@@ -275,7 +296,7 @@
         <td>${pill(docStatus)}
           <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || d.licenseNumber || 'لم تُرسل')}</span>
           <br><span class="cell-sub num">سنوية: ${esc(docs.registrationNumber || d.registrationNumber || 'لم تُرسل')}</span></td>
-        <td>${d.banned ? pill('banned') : pill(d.status || 'offline')}</td>
+        <td>${d.banned ? pill('banned') : suspended ? pill('suspended') : pill(d.status || 'offline')}</td>
         <td><div class="row-actions">
           <button class="mini-act" type="button" data-driver-edit="${esc(d.id)}">${icon('edit')}تعديل</button>
           ${docStatus !== 'approved' ? `<button class="mini-act" type="button" data-driver-act="approve-docs" data-id="${esc(d.id)}">${icon('check')}اعتماد المستندات</button>` : ''}
@@ -290,7 +311,7 @@
       </tr>`;
     }).join('');
     $('driversEmpty').innerHTML = drivers.length ? ''
-      : T.emptyState('wheel', 'لا سائقون مطابقون', 'سجّل أول سائق من زر «تسجيل سائق جديد» أو غيّر البحث والتصفية.');
+      : T.emptyState('wheel', 'لا سائقون مطابقون', 'سجّل أول سائق من زر «+ إضافة سائق» أعلاه أو غيّر البحث والتصفية.');
     $('driversTableBody').querySelectorAll('[data-driver-act]').forEach((el) => {
       el.addEventListener('click', () => driverAction(el.dataset.id, el.dataset.driverAct));
     });
@@ -317,6 +338,7 @@
     } catch (e) { toast(e.message); }
   }
   function renderPassengers() {
+    if (!S.data) return;
     const q = $('passengersSearch').value.trim();
     const f = $('passengersFilter').value;
     const list = (S.data.passengers || []).filter((u) => {
@@ -367,6 +389,7 @@
     ['airportFare', 'أجرة المطار الأساسية (اقتصادية)', '250'],
   ];
   function renderPricing() {
+    if (!S.data) return;
     const p = S.data.pricing || {};
     const cats = p.categories || {};
     $('pricingCats').innerHTML = Object.keys(T.CATEGORIES).map((c) => `
@@ -423,6 +446,7 @@
 
   /* ---------- العروض والتذاكر ---------- */
   function renderCoupons() {
+    if (!S.data) return;
     const list = S.data.coupons || [];
     $('couponsList').innerHTML = list.map((c) => `
       <div class="coupon-card">
@@ -471,6 +495,7 @@
     finally { $('btnCreateCoupon').disabled = false; }
   }
   function renderTickets() {
+    if (!S.data) return;
     const list = S.data.tickets || [];
     $('ticketsList').innerHTML = list.map((t) => `
       <div class="list-row" style="cursor:default;align-items:flex-start">
@@ -527,16 +552,22 @@
       });
       if (!res.ok) throw new Error('تعذّر تصدير الملف');
       const blob = await res.blob();
+      const file = new File([blob], 'wassalni-rides.csv', { type: 'text/csv' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'رحلات وصلني' });
+        toast('جاهز للمشاركة أو الحفظ في الملفات');
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'taxi-iraq-rides.csv';
+      a.download = 'wassalni-rides.csv';
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       toast('نُزّل ملف الرحلات');
-    } catch (e) { toast(e.message); }
+    } catch (e) { if (!e || e.name !== 'AbortError') toast(e.message); }
     finally { btn.disabled = false; }
   }
 
@@ -578,7 +609,9 @@
     T.bindImageFields($('entityFields'), () => S.token);
     $('entityMapWrap').classList.toggle('hidden', !mapPicker);
     $('entityModal').classList.add('on');
-    if (mapPicker) {
+    if (mapPicker && typeof L === 'undefined') {
+      $('entityMapWrap').querySelector('p').textContent = 'تعذّر تحميل الخريطة — أدخل خط العرض وخط الطول يدوياً في الحقول أعلاه.';
+    } else if (mapPicker) {
       setTimeout(() => {
         if (!S.entityMap) {
           S.entityMap = T.initMap('entityMap', [33.3152, 44.3661], 12);
@@ -750,6 +783,7 @@
 
   /* ---------- طلبات التوصيل ---------- */
   function renderOrders() {
+    if (!S.data) return;
     const q = $('ordersSearch').value.trim();
     const f = $('ordersFilter').value;
     const tf = $('ordersTypeFilter').value;
@@ -876,6 +910,7 @@
     </div>`;
   }
   function renderSourceAdmin(kind) {
+    if (!S.data) return;
     const isRest = kind === 'restaurant';
     const list = (isRest ? S.data.restaurants : S.data.stores) || [];
     const listEl = $(isRest ? 'restaurantsList' : 'storesList');
@@ -1026,7 +1061,7 @@
   function openItemForm(kind, entity, item) {
     const isRest = kind === 'restaurant';
     const edit = Boolean(item);
-    const sources = (isRest ? S.data.restaurants : S.data.stores) || [];
+    const sources = ((isRest ? S.data?.restaurants : S.data?.stores) || []);
     if (!entity && !sources.length) {
       toast(isRest ? 'أضف مطعماً أولاً ثم أضف أطباقه' : 'أضف متجراً أولاً ثم أضف منتجاته');
       openSourceForm(kind, null);
@@ -1077,6 +1112,7 @@
 
   /* ---------- حسابات التجار ---------- */
   function renderMerchants() {
+    if (!S.data) return;
     const settings = S.data.merchantSettings || {};
     const timeoutEl = $('approvalTimeoutMin');
     if (document.activeElement !== timeoutEl) timeoutEl.value = settings.approvalTimeoutMin || 10;
@@ -1125,8 +1161,8 @@
   function openMerchantForm(merchant) {
     const edit = Boolean(merchant);
     const options = [
-      ...(S.data.restaurants || []).map((r) => ['restaurant:' + r.id, 'مطعم: ' + (r.name || '—')]),
-      ...(S.data.stores || []).map((x) => ['market:' + x.id, 'سوبر ماركت: ' + (x.name || '—')]),
+      ...((S.data?.restaurants) || []).map((r) => ['restaurant:' + r.id, 'مطعم: ' + (r.name || '—')]),
+      ...((S.data?.stores) || []).map((x) => ['market:' + x.id, 'سوبر ماركت: ' + (x.name || '—')]),
     ];
     openEntityForm({
       title: edit ? `تعديل حساب ${merchant.name || ''}` : 'إضافة حساب تاجر',
@@ -1160,6 +1196,7 @@
 
   /* ---------- سجل الإجراءات الإدارية ---------- */
   function renderActions() {
+    if (!S.data) return;
     const list = S.data.adminActions || [];
     const actionLabels = {
       ban: 'حظر حساب', unban: 'رفع حظر', banned: 'حظر حساب', unbanned: 'رفع حظر',
@@ -1183,6 +1220,7 @@
   /* ---------- الدفع وسوبر كي ---------- */
   let superQiDirty = false;
   function renderPayments() {
+    if (!S.data) return;
     const cfg = (S.data.paymentSettings && S.data.paymentSettings.superqi) || {};
     $('superQiStatus').innerHTML = cfg.active
       ? `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>سوبر كي مفعّل للزبائن</b>البيئة: ${cfg.environment === 'production' ? 'الإنتاج' : 'Sandbox للاختبار'} — تظهر الطريقة في المشاوير والتوصيل.</div></div>`
@@ -1216,7 +1254,7 @@
       </div></td>
     </tr>`).join('');
     $('paymentsEmpty').innerHTML = list.length ? ''
-      : T.emptyState('card', 'لا مدفعات سوبر كي بعد', 'ستظهر هنا كل عملية دفع حقيقية بعد تفعيل البوابة.');
+      : T.emptyState('card', 'لا مدفوعات سوبر كي بعد', 'ستظهر هنا كل عملية دفع حقيقية بعد تفعيل البوابة.');
     $('paymentsTableBody').querySelectorAll('[data-pay-status]').forEach((el) =>
       el.addEventListener('click', () => paymentAction(el.dataset.payStatus, 'status')));
     $('paymentsTableBody').querySelectorAll('[data-pay-refund]').forEach((el) =>
@@ -1262,6 +1300,7 @@
   /* ---------- رسائل التحقق OTP ---------- */
   let smsDirty = false;
   function renderSms() {
+    if (!S.data) return;
     const cfg = S.data.smsSettings || {};
     $('smsStatus').innerHTML = cfg.required
       ? `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>كود التحقق ملزم الآن للزبون والسائق</b>القناة: ${cfg.channel === 'whatsapp' ? 'واتساب' + (cfg.fallbackSms ? ' مع بديل SMS' : '') : 'رسالة SMS'} — ولا يُنشأ حساب ذاتي دون كود صحيح، وتعمل استعادة كلمة السر بالكود.</div></div>`
@@ -1352,6 +1391,54 @@
     }
     if (name === 'overview' && S.map) setTimeout(() => { S.map.invalidateSize(); renderMap(); }, 80);
   }
+
+  /* ---------- إضافة اللوحة إلى الشاشة الرئيسية (آيفون أولاً) ---------- */
+  let deferredInstall = null;
+  const isStandalone = () => window.navigator.standalone === true
+    || window.matchMedia('(display-mode: standalone)').matches;
+  const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function refreshInstallButtons() {
+    const hide = isStandalone();
+    document.querySelectorAll('.install-admin-btn').forEach((el) => el.classList.toggle('hidden', hide));
+  }
+  async function openInstallGuide() {
+    if (deferredInstall) {
+      deferredInstall.prompt();
+      try { await deferredInstall.userChoice; } catch { /* أغلق المستخدم */ }
+      deferredInstall = null;
+      refreshInstallButtons();
+      return;
+    }
+    const ios = isIos();
+    $('installStepsIos').classList.toggle('hidden', !ios);
+    const note = $('installNoteOther');
+    if (ios) {
+      const inApp = /FBAN|FBAV|Instagram|Line\/|Twitter|WhatsApp/.test(navigator.userAgent);
+      note.textContent = inApp
+        ? 'تنبيه: أنت داخل متصفح تطبيق آخر. انسخ رابط اللوحة وافتحه في Safari أولاً، ثم اتبع الخطوات.'
+        : 'ملاحظة: تسجيل الدخول داخل الأيقونة الجديدة منفصل عن Safari، سجّل دخولك فيها مرة واحدة وستبقى جلستك محفوظة.';
+      note.classList.remove('hidden');
+    } else {
+      note.textContent = 'على أندرويد: افتح قائمة المتصفح (النقاط الثلاث) واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»، وستظهر أيقونة «وصلني إدارة» الكحلية.';
+      note.classList.remove('hidden');
+    }
+    $('installModal').classList.add('on');
+  }
+  function bindInstall() {
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; });
+    window.addEventListener('appinstalled', refreshInstallButtons);
+    ['btnInstallAdmin', 'btnInstallAdminLogin'].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener('click', openInstallGuide);
+    });
+    $('btnInstallClose').addEventListener('click', () => $('installModal').classList.remove('on'));
+    $('installModal').addEventListener('click', (e) => {
+      if (e.target === $('installModal')) $('installModal').classList.remove('on');
+    });
+    refreshInstallButtons();
+  }
+
   function bind() {
     $('formAdminLogin').addEventListener('submit', login);
     $('btnAdminLogout').addEventListener('click', logout);
@@ -1387,19 +1474,28 @@
     });
     $('btnNewRestaurant').addEventListener('click', () => openSourceForm('restaurant', null));
     $('btnNewStore').addEventListener('click', () => openSourceForm('market', null));
+    const dataReady = () => {
+      if (S.data) return true;
+      toast('جارٍ تحميل بيانات اللوحة… لحظة ثم أعد الضغط');
+      return false;
+    };
     $('btnNewMenuItem').addEventListener('click', () => {
+      if (!dataReady()) return;
       const e = (S.data.restaurants || []).find((x) => x.id === S.selectedRestaurant);
       if (e) openItemForm('restaurant', e, null);
     });
     $('btnNewProduct').addEventListener('click', () => {
+      if (!dataReady()) return;
       const e = (S.data.stores || []).find((x) => x.id === S.selectedStore);
       if (e) openItemForm('market', e, null);
     });
     $('btnQuickMenuItem').addEventListener('click', () => {
+      if (!dataReady()) return;
       const e = (S.data.restaurants || []).find((x) => x.id === S.selectedRestaurant);
       openItemForm('restaurant', e || null, null);
     });
     $('btnQuickProduct').addEventListener('click', () => {
+      if (!dataReady()) return;
       const e = (S.data.stores || []).find((x) => x.id === S.selectedStore);
       openItemForm('market', e || null, null);
     });
@@ -1421,7 +1517,7 @@
     $('superQiForm').addEventListener('submit', saveSuperQi);
     $('superQiForm').addEventListener('input', () => { superQiDirty = true; });
     $('smsForm').addEventListener('submit', saveSms);
-    $('smsForm').addEventListener('input', () => { smsDirty = true; renderSms(); });
+    $('smsForm').addEventListener('input', () => { smsDirty = true; });
     $('smsChannel').addEventListener('change', () => {
       $('smsFallback').disabled = $('smsChannel').value !== 'whatsapp';
     });
@@ -1436,6 +1532,8 @@
   }
   function init() {
     bind();
+    bindInstall();
+    setTimeout(() => T.hideBootSplash(), 9000); /* لا تعلق شاشة البداية أبداً */
     const saved = session.get('admin');
     if (saved && saved.token) {
       S.token = saved.token;

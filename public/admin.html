@@ -3,18 +3,25 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>وصلني — لوحة التحكم</title>
-<meta name="theme-color" content="#043f34">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<title>وصلني إدارة — لوحة التحكم</title>
+<meta name="theme-color" content="#081638">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وصلني إدارة">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest-admin.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/admin-apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/admin-192.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/icons/admin-splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/icons/admin-splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/icons/admin-splash-750x1334.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body class="admin-body">
 <div id="bootSplash" class="boot-splash" aria-hidden="true">
-  <div class="boot-logo"><span data-icon="brand"></span></div>
-  <div class="boot-name">وصلني</div>
+  <div class="boot-logo"><img src="/icons/admin-192.png" alt="" width="92" height="92"></div>
+  <div class="boot-name">وصلني إدارة</div>
   <div class="boot-spin"></div>
   <p>لحظة… نستعيد جلستك</p>
 </div>
@@ -24,7 +31,7 @@
 <section id="loginView" class="admin-login">
   <div class="admin-login-card">
     <div class="auth-hero">
-      <div class="auth-logo"><span data-icon="brand"></span></div>
+      <div class="auth-logo"><img src="/icons/admin-192.png" alt="" width="84" height="84"></div>
       <h2>لوحة تحكم وصلني</h2>
       <p class="sub">مراقبة حية للسيارات والرحلات، وإدارة الحسابات والتسعير</p>
     </div>
@@ -44,6 +51,8 @@
       </div>
       <button id="btnAdminLogin" class="btn btn-primary" type="submit">دخول اللوحة</button>
     </form>
+    <button id="btnInstallAdminLogin" class="btn btn-yellow install-admin-btn" type="button" style="margin-top:18px">
+      <span data-icon="download"></span>إضافة لوحة التحكم إلى الشاشة الرئيسية</button>
     <p class="small muted" style="text-align:center;margin-top:16px">
       <a href="/">تطبيق الراكب</a> • <a href="/driver.html">تطبيق السائق</a>
     </p>
@@ -54,8 +63,8 @@
 <div id="appView" class="admin-shell hidden">
   <aside class="admin-side">
     <div class="side-brand">
-      <span class="brand-mark"><span data-icon="brand"></span></span>
-      <span><b>وصلني</b><span>لوحة التحكم</span></span>
+      <span class="brand-mark"><img src="/icons/admin-192.png" alt="" width="44" height="44"></span>
+      <span><b>وصلني إدارة</b><span>لوحة التحكم</span></span>
     </div>
     <nav class="admin-nav" id="adminNav">
       <button type="button" data-section="overview" class="on"><span data-icon="gauge"></span><span class="lbl">نظرة عامة حية</span></button>
@@ -74,6 +83,7 @@
       <button type="button" data-section="tickets"><span data-icon="headset"></span><span class="lbl">تذاكر الدعم</span><span class="nav-count hidden" id="navOpenTickets"></span></button>
     </nav>
     <div class="side-foot">
+      <button id="btnInstallAdmin" class="install-admin-btn" type="button"><span data-icon="download"></span><span>إضافة إلى الشاشة الرئيسية</span></button>
       <button id="btnAdminLogout" type="button"><span data-icon="logout"></span><span>تسجيل الخروج</span></button>
     </div>
   </aside>
@@ -533,6 +543,29 @@
     <div style="display:flex;gap:10px;margin-top:6px">
       <button id="btnBanCancel" class="btn btn-ghost" type="button">إلغاء</button>
       <button id="btnBanConfirm" class="btn btn-danger" type="button">تنفيذ الحظر</button>
+    </div>
+  </div>
+</div>
+
+<!-- دليل إضافة اللوحة إلى آيفون -->
+<div id="installModal" class="modal-wrap" role="dialog" aria-label="إضافة لوحة التحكم إلى الشاشة الرئيسية">
+  <div class="modal">
+    <div class="sheet-handle"></div>
+    <div class="install-head">
+      <img src="/icons/admin-192.png" alt="" width="64" height="64">
+      <div><h2>وصلني إدارة على شاشتك</h2>
+      <p class="sub">أيقونة كحلية وذهبية مختلفة عن تطبيق الزبون، تفتح لوحة التحكم مباشرة بملء الشاشة.</p></div>
+    </div>
+    <ol class="install-steps" id="installStepsIos">
+      <li>تأكد أنك فتحت هذه الصفحة في متصفح <b>Safari</b> على آيفونك.</li>
+      <li>اضغط زر <b>المشاركة</b> <span data-icon="share"></span> أسفل الشاشة (مربع يخرج منه سهم للأعلى).</li>
+      <li>مرّر القائمة واضغط <b>«إضافة إلى الشاشة الرئيسية»</b>.</li>
+      <li>اترك الاسم <b>«وصلني إدارة»</b> واضغط <b>«إضافة»</b> أعلى الشاشة.</li>
+      <li>افتح الأيقونة الكحلية الجديدة من شاشتك وسجّل دخولك مرة واحدة؛ ستبقى جلستك محفوظة داخلها.</li>
+    </ol>
+    <p class="small muted hidden" id="installNoteOther" style="line-height:1.8;margin-top:12px"></p>
+    <div style="display:flex;gap:10px;margin-top:16px">
+      <button id="btnInstallClose" class="btn btn-primary" type="button">فهمت</button>
     </div>
   </div>
 </div>
