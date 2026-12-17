@@ -719,7 +719,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v15', swJs.includes('taxi-iraq-v15'));
+    check('كاش Service Worker أصبح v16', swJs.includes('taxi-iraq-v16'));
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
@@ -744,6 +744,34 @@ async function main() {
     const adminIconRes = await fetch(`http://127.0.0.1:${port}/icons/admin-apple-touch-icon.png`);
     check('أيقونة إدارة آيفون تُخدَم PNG', adminIconRes.ok
       && (adminIconRes.headers.get('content-type') || '').includes('image/png'));
+    const driverManifest = await (await fetch(`http://127.0.0.1:${port}/manifest-driver.webmanifest`)).json();
+    check('مانيفست سائق مستقل: وصلني سائق يبدأ من صفحته بأيقونة برتقالية وزر إضافة',
+      driverManifest.name === 'وصلني سائق' && driverManifest.start_url === '/driver.html'
+      && driverManifest.scope === '/driver.html'
+      && driverManifest.icons.some((i) => i.src === '/icons/driver-512.png')
+      && driverHtml.includes('rel="manifest" href="/manifest-driver.webmanifest"')
+      && driverHtml.includes('apple-mobile-web-app-title" content="وصلني سائق"')
+      && driverHtml.includes('apple-touch-icon" sizes="180x180" href="/icons/driver-apple-touch-icon.png"')
+      && driverHtml.includes('btnInstallDriver'));
+    const merchantPageHtml = await (await fetch(`http://127.0.0.1:${port}/merchant.html`)).text();
+    const merchantManifest = await (await fetch(`http://127.0.0.1:${port}/manifest-merchant.webmanifest`)).json();
+    check('مانيفست تاجر مستقل: وصلني تاجر يبدأ من صفحته بأيقونة بنفسجية وزر إضافة',
+      merchantManifest.name === 'وصلني تاجر' && merchantManifest.start_url === '/merchant.html'
+      && merchantManifest.scope === '/merchant.html'
+      && merchantManifest.icons.some((i) => i.src === '/icons/merchant-512.png')
+      && merchantPageHtml.includes('rel="manifest" href="/manifest-merchant.webmanifest"')
+      && merchantPageHtml.includes('apple-mobile-web-app-title" content="وصلني تاجر"')
+      && merchantPageHtml.includes('apple-touch-icon" sizes="180x180" href="/icons/merchant-apple-touch-icon.png"')
+      && merchantPageHtml.includes('btnInstallMerchant'));
+    const roleIconRes = await Promise.all([
+      fetch(`http://127.0.0.1:${port}/icons/driver-apple-touch-icon.png`),
+      fetch(`http://127.0.0.1:${port}/icons/merchant-apple-touch-icon.png`),
+    ]);
+    check('أيقونتا سائق وتاجر آيفون تُخدَمان PNG', roleIconRes.every((r) => r.ok
+      && (r.headers.get('content-type') || '').includes('image/png')));
+    check('عامل الخدمة: بديل تنقل دون اتصال لكل صفحة يرجع لصفحتها',
+      swJs.includes("'/driver.html', '/merchant.html'") && swJs.includes('manifest-driver.webmanifest')
+      && swJs.includes('manifest-merchant.webmanifest'));
     const adminJs = await (await fetch(`http://127.0.0.1:${port}/admin.js`)).text();
     const stylesCss = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('لوحة التحكم: أزرار إضافة بارزة وشبكة أقسام ظاهرة على الهاتف',

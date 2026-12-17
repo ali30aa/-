@@ -4,6 +4,10 @@
   const T = window.Taxi;
   const { $, esc, fmt, fmtNum, fmtDateTime, icon, toast, api, session } = T;
   T.hydrateIcons();
+  T.bindInstallGuide({
+    appName: 'وصلني تاجر', icon: '/icons/merchant-192.png',
+    colorDesc: 'بنفسجية بحقيبة ذهبية', buttonSelector: '.install-merchant-btn',
+  });
 
   const S = { token: null, merchant: null, sources: [], orders: [], sales: null, socket: null, seenPending: new Set(), itemCtx: null, sourceCtx: null };
 

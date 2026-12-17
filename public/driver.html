@@ -5,17 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>وصلني — تطبيق السائق</title>
 <meta name="description" content="تطبيق سائق وصلني: استقبل طلبات الركاب، تابع ملاحتك، واعرف أرباحك الحقيقية.">
-<meta name="theme-color" content="#043f34">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<meta name="theme-color" content="#3e1804">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="وصلني سائق">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest-driver.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/driver-apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/driver-192.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/icons/driver-splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/icons/driver-splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/icons/driver-splash-750x1334.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <div id="bootSplash" class="boot-splash" aria-hidden="true">
-  <div class="boot-logo"><span data-icon="brand"></span></div>
-  <div class="boot-name">وصلني</div>
+  <div class="boot-logo"><img src="/icons/driver-192.png" alt="" width="92" height="92"></div>
+  <div class="boot-name">وصلني سائق</div>
   <div class="boot-spin"></div>
   <p>لحظة… نستعيد جلستك</p>
 </div>
@@ -61,6 +68,8 @@
       <button id="btnDLogin" class="btn btn-primary" type="submit">دخول</button>
       <button id="btnForgotD" class="auth-link-btn hidden" type="button">نسيت كلمة السر؟</button>
     </form>
+    <button id="btnInstallDriver" class="btn btn-yellow install-driver-btn" type="button" style="margin-top:14px">
+      <span data-icon="download"></span>إضافة وصلني سائق إلى الشاشة الرئيسية</button>
     <form id="formResetD" class="hidden" autocomplete="on">
       <div id="dResetError" class="form-error" role="alert"></div>
       <p class="small muted" style="line-height:1.7;margin-bottom:12px">استعادة كلمة السر بكود تحقق يصلك إلى رقم هاتفك المسجل.</p>

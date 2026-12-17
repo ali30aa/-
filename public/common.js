@@ -866,6 +866,78 @@ window.Taxi = (() => {
     };
   }
 
+  /* ---------- إضافة التطبيق إلى الشاشة الرئيسية (آيفون أولاً) ---------- */
+  function bindInstallGuide({ appName, icon, colorDesc, buttonSelector }) {
+    let deferredInstall = null;
+    const isStandalone = () => window.navigator.standalone === true
+      || window.matchMedia('(display-mode: standalone)').matches;
+    const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent)
+      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    function refresh() {
+      document.querySelectorAll(buttonSelector)
+        .forEach((el) => el.classList.toggle('hidden', isStandalone()));
+    }
+    let modal = document.getElementById('installGuideModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'installGuideModal';
+      modal.className = 'modal-wrap';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-label', `إضافة ${appName} إلى الشاشة الرئيسية`);
+      modal.innerHTML = `
+        <div class="modal">
+          <div class="sheet-handle"></div>
+          <div class="install-head">
+            <img src="${icon}" alt="" width="64" height="64">
+            <div><h2>${appName} على شاشتك</h2>
+            <p class="sub">أيقونة ${colorDesc} مختلفة عن باقي تطبيقات وصلني، تفتح ${appName} مباشرة بملء الشاشة.</p></div>
+          </div>
+          <ol class="install-steps" id="installGuideStepsIos">
+            <li>تأكد أنك فتحت هذه الصفحة في متصفح <b>Safari</b> على آيفونك.</li>
+            <li>اضغط زر <b>المشاركة</b> أسفل الشاشة (مربع يخرج منه سهم للأعلى).</li>
+            <li>مرّر القائمة واضغط <b>«إضافة إلى الشاشة الرئيسية»</b>.</li>
+            <li>اترك الاسم <b>«${appName}»</b> واضغط <b>«إضافة»</b> أعلى الشاشة.</li>
+            <li>افتح الأيقونة الجديدة من شاشتك وسجّل دخولك مرة واحدة؛ ستبقى جلستك محفوظة داخلها.</li>
+          </ol>
+          <p class="small muted hidden" id="installGuideNote" style="line-height:1.8;margin-top:12px"></p>
+          <div style="display:flex;gap:10px;margin-top:16px">
+            <button id="btnInstallGuideClose" class="btn btn-primary" type="button">فهمت</button>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+      modal.querySelector('#btnInstallGuideClose')
+        .addEventListener('click', () => modal.classList.remove('on'));
+      modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('on'); });
+    }
+    async function open() {
+      if (deferredInstall) {
+        deferredInstall.prompt();
+        try { await deferredInstall.userChoice; } catch { /* أغلق المستخدم */ }
+        deferredInstall = null;
+        refresh();
+        return;
+      }
+      const ios = isIos();
+      modal.querySelector('#installGuideStepsIos').classList.toggle('hidden', !ios);
+      const note = modal.querySelector('#installGuideNote');
+      if (ios) {
+        const inApp = /FBAN|FBAV|Instagram|Line\/|Twitter|WhatsApp/.test(navigator.userAgent);
+        note.textContent = inApp
+          ? 'تنبيه: أنت داخل متصفح تطبيق آخر. انسخ رابط هذه الصفحة وافتحه في Safari أولاً، ثم اتبع الخطوات.'
+          : 'ملاحظة: تسجيل الدخول داخل الأيقونة الجديدة منفصل عن Safari، سجّل دخولك فيها مرة واحدة وستبقى جلستك محفوظة.';
+      } else {
+        note.textContent = `على أندرويد: افتح قائمة المتصفح (النقاط الثلاث) واختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»، وستظهر أيقونة «${appName}» ${colorDesc}.`;
+      }
+      note.classList.remove('hidden');
+      modal.classList.add('on');
+    }
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredInstall = e; });
+    window.addEventListener('appinstalled', refresh);
+    document.querySelectorAll(buttonSelector)
+      .forEach((el) => el.addEventListener('click', open));
+    refresh();
+  }
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
@@ -878,6 +950,6 @@ window.Taxi = (() => {
     haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
-    createOtpController, otpChannelLabel,
+    createOtpController, otpChannelLabel, bindInstallGuide,
   };
 })();

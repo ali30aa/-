@@ -1090,6 +1090,10 @@
   async function init() {
     initMap();
     bind();
+    T.bindInstallGuide({
+      appName: 'وصلني سائق', icon: '/icons/driver-192.png',
+      colorDesc: 'برتقالية داكنة بعجلة قيادة ذهبية', buttonSelector: '.install-driver-btn',
+    });
     loadOtpConfig();
     const saved = session.get('driver');
     if (saved && saved.token) {
