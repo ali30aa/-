@@ -53,10 +53,14 @@
     <nav class="admin-nav" id="adminNav">
       <button type="button" data-section="overview" class="on"><span data-icon="gauge"></span><span class="lbl">نظرة عامة حية</span></button>
       <button type="button" data-section="rides"><span data-icon="list"></span><span class="lbl">الرحلات</span><span class="nav-count hidden" id="navActiveRides"></span></button>
+      <button type="button" data-section="orders"><span data-icon="bag"></span><span class="lbl">طلبات التوصيل</span><span class="nav-count hidden" id="navActiveOrders"></span></button>
       <button type="button" data-section="drivers"><span data-icon="wheel"></span><span class="lbl">السائقون</span><span class="nav-count hidden" id="navPendingDocs"></span></button>
       <button type="button" data-section="passengers"><span data-icon="users"></span><span class="lbl">الركاب</span></button>
+      <button type="button" data-section="restaurants"><span data-icon="food"></span><span class="lbl">المطاعم والقوائم</span></button>
+      <button type="button" data-section="stores"><span data-icon="store"></span><span class="lbl">السوبر ماركت</span></button>
       <button type="button" data-section="pricing"><span data-icon="settings"></span><span class="lbl">التسعير</span></button>
       <button type="button" data-section="coupons"><span data-icon="ticket"></span><span class="lbl">العروض الترويجية</span></button>
+      <button type="button" data-section="actions"><span data-icon="list"></span><span class="lbl">سجل الإجراءات</span></button>
       <button type="button" data-section="tickets"><span data-icon="headset"></span><span class="lbl">تذاكر الدعم</span><span class="nav-count hidden" id="navOpenTickets"></span></button>
     </nav>
     <div class="side-foot">
@@ -124,6 +128,39 @@
       </div>
     </section>
 
+
+    <!-- طلبات التوصيل -->
+    <section id="secOrders" class="admin-sec">
+      <div class="card">
+        <div class="toolbar">
+          <div class="input-wrap"><span data-icon="search"></span>
+            <input id="ordersSearch" class="input" type="search" placeholder="ابحث بالمصدر أو الزبون أو السائق…"></div>
+          <select id="ordersFilter" class="input" aria-label="تصفية الطلبات حسب الحالة">
+            <option value="">كل الحالات</option>
+            <option value="active">النشطة الآن</option>
+            <option value="new">جديدة</option>
+            <option value="preparing">جارٍ التحضير</option>
+            <option value="ready">جاهزة</option>
+            <option value="assigned">مُسندة لسائق</option>
+            <option value="picked_up">استلمها السائق</option>
+            <option value="on_the_way">في الطريق</option>
+            <option value="delivered">مُسلّمة</option>
+            <option value="cancelled">ملغاة</option>
+          </select>
+          <select id="ordersTypeFilter" class="input" aria-label="تصفية حسب النوع">
+            <option value="">مطاعم وسوبر ماركت</option>
+            <option value="restaurant">مطاعم فقط</option>
+            <option value="market">سوبر ماركت فقط</option>
+          </select>
+        </div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>الوقت</th><th>المصدر</th><th>الزبون</th><th>الأصناف</th><th>المجموع</th><th>السائق</th><th>الحالة</th><th>إجراءات</th></tr></thead>
+          <tbody id="ordersTableBody"></tbody>
+        </table></div>
+        <div id="ordersEmpty"></div>
+      </div>
+    </section>
+
     <!-- السائقون -->
     <section id="secDrivers" class="admin-sec">
       <div class="card">
@@ -137,10 +174,18 @@
             <option value="approved">مستندات معتمدة</option>
             <option value="rejected">مستندات مرفوضة</option>
             <option value="suspended">موقوفون</option>
+            <option value="banned">محظورون</option>
           </select>
+          <select id="driversVehicleFilter" class="input" aria-label="تصفية حسب نوع المركبة">
+            <option value="">كل المركبات</option>
+            <option value="car">سيارات</option>
+            <option value="motorbike">دراجات</option>
+          </select>
+          <button id="btnNewDriver" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:20px">
+            <span data-icon="plus"></span>تسجيل سائق جديد</button>
         </div>
         <div class="table-wrap"><table class="tbl">
-          <thead><tr><th>السائق</th><th>السيارة واللوحة</th><th>الفئة</th><th>التقييم</th><th>المستندات</th><th>الحالة</th><th>إجراءات</th></tr></thead>
+          <thead><tr><th>السائق</th><th>المركبة واللوحة</th><th>الفئة</th><th>التقييم</th><th>المستندات</th><th>الحالة</th><th>إجراءات</th></tr></thead>
           <tbody id="driversTableBody"></tbody>
         </table></div>
         <div id="driversEmpty"></div>
@@ -153,12 +198,73 @@
         <div class="toolbar">
           <div class="input-wrap"><span data-icon="search"></span>
             <input id="passengersSearch" class="input" type="search" placeholder="ابحث باسم الراكب أو رقم هاتفه…"></div>
+          <select id="passengersFilter" class="input" aria-label="تصفية الركاب">
+            <option value="">كل الركاب</option>
+            <option value="banned">المحظورون</option>
+          </select>
         </div>
         <div class="table-wrap"><table class="tbl">
-          <thead><tr><th>الراكب</th><th>الهاتف</th><th>الرحلات</th><th>رصيد المحفظة</th><th>عضو منذ</th><th>إجراءات</th></tr></thead>
+          <thead><tr><th>الراكب</th><th>الهاتف</th><th>الرحلات</th><th>رصيد المحفظة</th><th>الحالة</th><th>عضو منذ</th><th>إجراءات</th></tr></thead>
           <tbody id="passengersTableBody"></tbody>
         </table></div>
         <div id="passengersEmpty"></div>
+      </div>
+    </section>
+
+
+    <!-- المطاعم والقوائم -->
+    <section id="secRestaurants" class="admin-sec">
+      <div class="card">
+        <div class="entity-head">
+          <h3>المطاعم المسجلة</h3>
+          <button id="btnNewRestaurant" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:20px">
+            <span data-icon="plus"></span>إضافة مطعم</button>
+        </div>
+        <div id="restaurantsList"></div>
+        <div id="restaurantsEmpty"></div>
+      </div>
+      <div class="card hidden" id="menuCard">
+        <div class="entity-head">
+          <h3 id="menuTitle">قائمة المطعم</h3>
+          <button id="btnNewMenuItem" class="btn btn-primary btn-sm" type="button" style="min-height:48px;padding-inline:18px;width:auto">
+            <span data-icon="plus"></span>إضافة صنف</button>
+        </div>
+        <div id="menuList"></div>
+        <div id="menuEmpty"></div>
+      </div>
+    </section>
+
+    <!-- السوبر ماركت والمنتجات -->
+    <section id="secStores" class="admin-sec">
+      <div class="card">
+        <div class="entity-head">
+          <h3>المتاجر المسجلة</h3>
+          <button id="btnNewStore" class="btn btn-yellow btn-sm" type="button" style="min-height:50px;padding-inline:20px">
+            <span data-icon="plus"></span>إضافة متجر</button>
+        </div>
+        <div id="storesList"></div>
+        <div id="storesEmpty"></div>
+      </div>
+      <div class="card hidden" id="productsCard">
+        <div class="entity-head">
+          <h3 id="productsTitle">منتجات المتجر</h3>
+          <button id="btnNewProduct" class="btn btn-primary btn-sm" type="button" style="min-height:48px;padding-inline:18px;width:auto">
+            <span data-icon="plus"></span>إضافة منتج</button>
+        </div>
+        <div id="productsList"></div>
+        <div id="productsEmpty"></div>
+      </div>
+    </section>
+
+    <!-- سجل الإجراءات الإدارية -->
+    <section id="secActions" class="admin-sec">
+      <div class="card">
+        <h3>سجل الإجراءات الإدارية</h3>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>الوقت</th><th>الإجراء</th><th>الهدف</th><th>السبب</th></tr></thead>
+          <tbody id="actionsTableBody"></tbody>
+        </table></div>
+        <div id="actionsEmpty"></div>
       </div>
     </section>
 
@@ -170,6 +276,11 @@
           <h3>تسعيرة الفئات (دينار عراقي)</h3>
           <p class="muted small" style="margin-bottom:14px;line-height:1.7">الأجرة = أجرة الانطلاق + (تسعيرة الكيلومتر × المسافة) + (تسعيرة الدقيقة × الوقت)، وبحد أدنى لكل فئة. تُقرَّب النتيجة لأقرب ٢٥٠ ديناراً وتظهر للراكب ثابتة قبل التأكيد.</p>
           <div id="pricingCats"></div>
+        </div>
+        <div class="card">
+          <h3>تسعير التوصيل (مطاعم وسوبر ماركت)</h3>
+          <p class="muted small" style="margin-bottom:14px;line-height:1.7">رسم التوصيل = الرسم الأساسي + (تسعيرة الكيلومتر × المسافة)، وبحد أدنى. عمولة المنصة نسبة من رسم التوصيل (٠٫٢ = ٢٠٪) والباقي ربح السائق. إن حدّدت رسم توصيل خاصاً لمطعم من قسم المطاعم يُستخدم بدل هذه التسعيرة.</p>
+          <div class="pricing-grid" id="pricingDelivery"></div>
         </div>
         <div class="card">
           <h3>عناصر التسعير العامة</h3>
@@ -230,6 +341,45 @@
     <div style="display:flex;gap:10px;margin-top:6px">
       <button id="btnWalletCancel" class="btn btn-ghost" type="button">إلغاء</button>
       <button id="btnWalletConfirm" class="btn btn-primary" type="button">تنفيذ التعديل</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- نموذج عام (سائق / مطعم / متجر / صنف / منتج) -->
+<div id="entityModal" class="modal-wrap" role="dialog" aria-label="نموذج">
+  <div class="modal modal-wide">
+    <div class="sheet-handle"></div>
+    <h2 id="entityModalTitle">—</h2>
+    <p class="sub" id="entityModalSub"></p>
+    <form id="entityForm" style="margin-top:16px">
+      <div id="entityFormError" class="form-error" role="alert"></div>
+      <div id="entityFields" class="form-grid"></div>
+      <div id="entityMapWrap" class="hidden" style="margin-top:14px">
+        <p class="small muted" style="margin-bottom:8px">انقر على الخريطة لتحديد الموقع، أو أدخل الإحداثيات يدوياً في الحقول أعلاه.</p>
+        <div id="entityMap" class="pick-map"></div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:18px">
+        <button id="btnEntityCancel" class="btn btn-ghost" type="button">إلغاء</button>
+        <button id="btnEntitySave" class="btn btn-primary" type="submit">حفظ</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- حظر / رفع حظر -->
+<div id="banModal" class="modal-wrap" role="dialog" aria-label="حظر حساب">
+  <div class="modal">
+    <div class="sheet-handle"></div>
+    <h2 id="banModalTitle">حظر حساب</h2>
+    <p class="sub" id="banModalSub"></p>
+    <div class="field" style="margin-top:16px" id="banReasonWrap">
+      <label for="banReason">سبب الحظر (يصل صاحب الحساب ويُحفظ في سجل الإجراءات)</label>
+      <input id="banReason" class="input" type="text" placeholder="مثال: إلغاءات متكررة وإساءة للركاب" maxlength="300">
+    </div>
+    <div style="display:flex;gap:10px;margin-top:6px">
+      <button id="btnBanCancel" class="btn btn-ghost" type="button">إلغاء</button>
+      <button id="btnBanConfirm" class="btn btn-danger" type="button">تنفيذ الحظر</button>
     </div>
   </div>
 </div>

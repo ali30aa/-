@@ -65,6 +65,16 @@ window.Taxi = (() => {
     dot: '<circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>',
     install: '<path d="M12 3v10M7.5 9L12 13.5 16.5 9"/><path d="M4 17.5V20a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 20v-2.5"/>',
     wheel: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M3.2 10.5h6.2M14.6 10.5h6.2M12 14.6V21"/>',
+    bike: '<circle cx="5.5" cy="16.5" r="3.6"/><circle cx="18.5" cy="16.5" r="3.6"/><path d="M5.5 16.5L9 9.5h4l2.2 4.2M13 9.5l2.6-4h2.9M9 9.5H6.2M12.5 16.5h6M15.2 13.7l3.3 2.8"/>',
+    food: '<path d="M4 17.5h16"/><path d="M5.5 17.5a6.5 6.5 0 0 1 13 0"/><path d="M12 8.2V6.4"/><circle cx="12" cy="5" r="1.3"/><path d="M3 20.5h18"/>',
+    store: '<path d="M4 10.5L5.2 4.5h13.6L20 10.5"/><path d="M4 10.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 13.2V20h13v-6.8"/><path d="M9.5 20v-4.5h5V20"/>',
+    basket: '<path d="M5 9.5h14l-1.6 9.2a2 2 0 0 1-2 1.6H8.6a2 2 0 0 1-2-1.6L5 9.5z"/><path d="M8.5 9.5L12 3.8l3.5 5.7M9.3 13.5v3.4M12 13.5v3.4M14.7 13.5v3.4"/>',
+    bag: '<path d="M5.5 8h13l-1 12.5h-11L5.5 8z"/><path d="M8.8 10.5V6.8a3.2 3.2 0 0 1 6.4 0v3.7"/>',
+    box: '<path d="M12 3l8.5 4.2v9.6L12 21l-8.5-4.2V7.2L12 3z"/><path d="M3.5 7.2L12 11.4l8.5-4.2M12 11.4V21"/>',
+    minus: '<path d="M5 12h14"/>',
+    image: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4.5 17.5l4.7-4.2 3.4 3 3-2.6 4 3.6"/>',
+    sliders: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2.1"/><circle cx="10" cy="12" r="2.1"/><circle cx="18" cy="17" r="2.1"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/><circle cx="12" cy="15.2" r="1.5" fill="currentColor" stroke="none"/>',
   };
   const icon = (name, cls = '') =>
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.dot}</svg>`;
@@ -99,19 +109,45 @@ window.Taxi = (() => {
     </svg>`;
   }
 
+  /* رسم دراجة نارية جانبي بألوان الهوية (لخدمة الدراجة وبطاقاتها) */
+  function bikeArt() {
+    return `<svg class="car-art bike-art" viewBox="0 0 216 84" aria-hidden="true">
+      <circle cx="42" cy="62" r="17" class="car-wheel"/><circle cx="42" cy="62" r="6" class="car-hub"/>
+      <circle cx="176" cy="62" r="17" class="car-wheel"/><circle cx="176" cy="62" r="6" class="car-hub"/>
+      <path d="M42 62 L78 34 L112 34 L140 54 L176 62" class="bike-frame"/>
+      <path d="M78 34 L96 58 L128 58 L112 34" class="bike-frame thin"/>
+      <path d="M60 30 L96 26 L104 34 L72 38 Z" class="car-body"/>
+      <path d="M118 30 L146 22 L158 30 L140 40 L122 40 Z" class="car-body"/>
+      <path d="M146 22 L162 10 L178 12" class="bike-frame"/>
+      <rect x="172" y="8" width="16" height="6" rx="3" class="car-light"/>
+      <rect x="30" y="34" width="34" height="9" rx="4.5" class="bike-seat"/>
+      <rect x="8" y="18" width="30" height="22" rx="5" class="bike-box"/>
+      <path d="M14 29h18" class="car-line"/>
+    </svg>`;
+  }
+
   const CATEGORIES = {
     economy: { name: 'اقتصادية', desc: 'الأوفر لتنقلاتك اليومية' },
     super: { name: 'سوبر', desc: 'سيارات أحدث وراحة أكثر' },
     plus: { name: 'بلس VIP', desc: 'واسعة وفاخرة للمشاوير المهمة' },
+    motorbike: { name: 'دراجة', desc: 'الأسرع داخل الزحام للمشاوير القصيرة' },
   };
+  const TAXI_CATEGORIES = ['economy', 'super', 'plus'];
+  const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : 'سيارة';
   const STATUS = {
     searching: 'جارٍ البحث عن سائق', no_driver: 'لا سائق متاح الآن', scheduled: 'رحلة مجدولة',
     accepted: 'قبل السائق رحلتك', arriving: 'السائق في الطريق إليك', arrived: 'السائق وصل',
     in_progress: 'الرحلة جارية', completed: 'اكتملت الرحلة', cancelled: 'أُلغيت الرحلة',
     open: 'مفتوحة', closed: 'مغلقة', online: 'متصل', offline: 'غير متصل', suspended: 'موقوف',
-    pending: 'قيد المراجعة', approved: 'معتمدة', rejected: 'مرفوضة',
+    pending: 'قيد المراجعة', approved: 'معتمدة', rejected: 'مرفوضة', banned: 'محظور',
+    /* حالات طلبات التوصيل */
+    new: 'طلب جديد', preparing: 'جارٍ التحضير', ready: 'جاهز للاستلام',
+    assigned: 'أُسند إلى سائق', picked_up: 'استلمه السائق', on_the_way: 'في الطريق إليك',
+    delivered: 'تم التسليم',
   };
   const statusLabel = (s) => STATUS[s] || s || '—';
+  const ORDER_ACTIVE = ['new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
+  const orderTypeLabel = (t) => (t === 'market' ? 'سوبر ماركت' : 'مطعم');
   const ratingText = (r) => (r === null || r === undefined || Number(r) === 0)
     ? '<span class="badge badge-new">جديد</span>'
     : `<span class="rating">${starIcon(true, 'ic-star')}${Number(r).toLocaleString('ar-IQ', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>`;
@@ -168,9 +204,15 @@ window.Taxi = (() => {
     className: 'pin-wrap', html: '<div class="pin-me"><span></span></div>',
     iconSize: [24, 24], iconAnchor: [12, 12],
   });
-  const driverMapIcon = (active) => L.divIcon({
-    className: 'pin-wrap', html: `<div class="pin-driver${active ? ' active' : ''}">${icon('car')}</div>`,
+  const driverMapIcon = (active, vehicleType) => L.divIcon({
+    className: 'pin-wrap',
+    html: `<div class="pin-driver${active ? ' active' : ''}">${icon(vehicleType === 'motorbike' ? 'bike' : 'car')}</div>`,
     iconSize: [38, 38], iconAnchor: [19, 19],
+  });
+  const sourceMapIcon = (type) => L.divIcon({
+    className: 'pin-wrap',
+    html: `<div class="pin-source">${icon(type === 'market' ? 'store' : 'food')}</div>`,
+    iconSize: [40, 40], iconAnchor: [20, 20],
   });
 
   function haversineKm(a, b) {
@@ -276,15 +318,89 @@ window.Taxi = (() => {
     return 'pending';
   }
 
+  /* مفتوح الآن؟ يعتمد على علم isOpen وساعات العمل إن وُجدت (HH:MM، وقد تعبر منتصف الليل) */
+  function isOpenNow(e) {
+    if (!e || e.active === false) return false;
+    if (e.isOpen === false) return false;
+    const { openTime, closeTime } = e;
+    if (!openTime || !closeTime || openTime === closeTime) return e.isOpen !== false;
+    const now = new Date();
+    const cur = now.getHours() * 60 + now.getMinutes();
+    const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+    const o = toMin(openTime); const c = toMin(closeTime);
+    return o < c ? (cur >= o && cur < c) : (cur >= o || cur < c);
+  }
+  const hoursLabel = (e) => (e && e.openTime && e.closeTime)
+    ? `من ${e.openTime} إلى ${e.closeTime}` : '';
+
+  /* حظر الحساب: اعرض رسالة الخادم وسجّل الخروج فوراً */
+  function onBanned(socket, logoutFn) {
+    if (!socket) return;
+    socket.on('account:banned', (payload) => {
+      const msg = (payload && (payload.error || payload.message || payload.reason))
+        || 'حُظر حسابك من إدارة تكسي العراق. تواصل مع الدعم للاستفسار.';
+      toast(msg, 9000);
+      try { logoutFn(false); } catch { /* الخروج يتم رغم أي خطأ */ }
+      toast(msg, 9000);
+    });
+  }
+
+  /* بطاقة تغيير كلمة السر المشتركة (راكب/سائق) */
+  function changePasswordHtml() {
+    return `<div class="card"><h3>${icon('lock')} تغيير كلمة السر</h3>
+      <div class="field"><label>كلمة السر الحالية</label>
+        <div class="input-wrap"><span>${icon('key')}</span>
+        <input class="input" type="password" data-pw-current autocomplete="current-password" placeholder="كلمة السر الحالية"></div></div>
+      <div class="field"><label>كلمة السر الجديدة</label>
+        <div class="input-wrap"><span>${icon('key')}</span>
+        <input class="input" type="password" data-pw-new autocomplete="new-password" placeholder="٦ أحرف على الأقل"></div></div>
+      <div class="field"><label>تأكيد كلمة السر الجديدة</label>
+        <div class="input-wrap"><span>${icon('key')}</span>
+        <input class="input" type="password" data-pw-confirm autocomplete="new-password" placeholder="أعد كتابة الجديدة"></div></div>
+      <button class="btn btn-primary" type="button" data-pw-save>${icon('check')} حفظ كلمة السر الجديدة</button>
+    </div>`;
+  }
+  function bindChangePassword(root, tokenFn) {
+    const btn = root.querySelector('[data-pw-save]');
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      const currentPassword = root.querySelector('[data-pw-current]').value;
+      const newPassword = root.querySelector('[data-pw-new]').value;
+      const confirmPw = root.querySelector('[data-pw-confirm]').value;
+      if (!currentPassword || !newPassword) { toast('أدخل كلمة السر الحالية والجديدة'); return; }
+      if (newPassword.length < 6) { toast('كلمة السر الجديدة ٦ أحرف على الأقل'); return; }
+      if (newPassword !== confirmPw) { toast('تأكيد كلمة السر لا يطابق الجديدة'); return; }
+      btn.disabled = true;
+      try {
+        await api('/api/auth/change-password', {
+          method: 'POST', body: { currentPassword, newPassword }, token: tokenFn(),
+        });
+        root.querySelectorAll('[data-pw-current],[data-pw-new],[data-pw-confirm]')
+          .forEach((el) => { el.value = ''; });
+        toast('غُيّرت كلمة السر بنجاح');
+      } catch (e) { toast(e.message); }
+      finally { btn.disabled = false; }
+    });
+  }
+
+  /* صورة من رابط الإدارة مع بديل أيقونة عند غيابها/فشلها — بلا صور وهمية */
+  function thumbHtml(url, iconName, cls = '') {
+    if (!url) return `<span class="thumb thumb-empty ${cls}">${icon(iconName)}</span>`;
+    return `<span class="thumb ${cls}"><img src="${esc(url)}" alt="" loading="lazy"
+      onerror="this.parentNode.classList.add('thumb-empty');this.remove()"></span>`;
+  }
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 
   return {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
-    icon, starIcon, hydrateIcons, carArt, CATEGORIES, statusLabel, ratingText,
-    toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon,
+    icon, starIcon, hydrateIcons, carArt, bikeArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
+    statusLabel, ORDER_ACTIVE, orderTypeLabel, ratingText,
+    toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon,
     haversineKm, route, searchPlaces, reverseName, geolocate, beep, shareText,
-    skeleton, emptyState, docStatus,
+    skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
+    changePasswordHtml, bindChangePassword, thumbHtml,
   };
 })();

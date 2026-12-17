@@ -34,7 +34,9 @@ const DEFAULT_PRICING = {
     economy: { base: 1000, perKm: 450, perMin: 50, min: 2000 },
     super: { base: 1250, perKm: 600, perMin: 70, min: 2500 },
     plus: { base: 1500, perKm: 800, perMin: 100, min: 3000 },
+    motorbike: { base: 750, perKm: 300, perMin: 35, min: 1500 },
   },
+  delivery: { baseFee: 1500, perKm: 250, minFee: 2000, commission: 0.15 },
   surge: 1,            // معامل الذروة
   commission: 0.15,    // عمولة المنصة من السائق
   intercityBase: 5000,
@@ -85,7 +87,24 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 function emptyDb() {
   return {
     users: [], drivers: [], rides: [], coupons: [], tickets: [], transactions: [],
+    restaurants: [], stores: [], orders: [], adminActions: [], revokedTokens: {},
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
+  };
+}
+
+/** دمج عميق آمن للتسعير: قيم محفوظة قديمة لا تمحو فئات/توصيلاً أُضيف لاحقاً. */
+function mergePricing(saved) {
+  const p = saved && typeof saved === 'object' ? saved : {};
+  const categories = {};
+  for (const [name, def] of Object.entries(DEFAULT_PRICING.categories)) {
+    categories[name] = { ...def, ...((p.categories && p.categories[name]) || {}) };
+  }
+  for (const [name, val] of Object.entries(p.categories || {})) {
+    if (!categories[name] && val && typeof val === 'object') categories[name] = { ...val };
+  }
+  return {
+    ...clone(DEFAULT_PRICING), ...p, categories,
+    delivery: { ...DEFAULT_PRICING.delivery, ...(p.delivery || {}) },
   };
 }
 
@@ -140,18 +159,49 @@ function migrateLegacy(db) {
 }
 
 function normalizeDb(db) {
-  for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions']) {
+  for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
+    'restaurants', 'stores', 'orders', 'adminActions']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
-  const p = db.pricing && typeof db.pricing === 'object' ? db.pricing : {};
-  db.pricing = {
-    ...clone(DEFAULT_PRICING), ...p,
-    categories: { ...clone(DEFAULT_PRICING.categories), ...(p.categories || {}) },
-  };
+  if (!db.revokedTokens || typeof db.revokedTokens !== 'object') db.revokedTokens = {};
+  db.pricing = mergePricing(db.pricing);
+  for (const u of db.users) {
+    u.banned = Boolean(u.banned);
+    if (u.banReason === undefined) u.banReason = null;
+    if (u.bannedAt === undefined) u.bannedAt = null;
+    if (u.bannedBy === undefined) u.bannedBy = null;
+    u.favorites = Array.isArray(u.favorites) ? u.favorites : [];
+    u.wallet = Number(u.wallet) || 0;
+  }
   // لا اتصال بعد إعادة التشغيل: كل السائقين غير متصلين حتى يتصلوا فعلياً
-  for (const d of db.drivers) d.status = 'offline';
-  for (const r of db.rides) r.offeredTo = null;
+  for (const d of db.drivers) {
+    d.status = 'offline';
+    if (!['car', 'motorbike'].includes(d.vehicleType)) d.vehicleType = 'car';
+    if (d.color === undefined) d.color = '';
+    if (d.city === undefined) d.city = '';
+    d.createdByAdmin = Boolean(d.createdByAdmin);
+    d.banned = Boolean(d.banned);
+    if (d.banReason === undefined) d.banReason = null;
+    if (d.bannedAt === undefined) d.bannedAt = null;
+    if (d.bannedBy === undefined) d.bannedBy = null;
+    if (!d.documents || typeof d.documents !== 'object') {
+      d.documents = { licenseNumber: '', registrationNumber: '', status: 'pending' };
+    }
+  }
+  for (const r of db.rides) {
+    r.offeredTo = null;
+    r.messages = Array.isArray(r.messages) ? r.messages : [];
+    r.triedDrivers = Array.isArray(r.triedDrivers) ? r.triedDrivers : [];
+  }
+  for (const rest of db.restaurants) rest.menu = Array.isArray(rest.menu) ? rest.menu : [];
+  for (const store of db.stores) store.products = Array.isArray(store.products) ? store.products : [];
+  for (const o of db.orders) {
+    o.offeredTo = null;
+    o.messages = Array.isArray(o.messages) ? o.messages : [];
+    o.triedDrivers = Array.isArray(o.triedDrivers) ? o.triedDrivers : [];
+    o.items = Array.isArray(o.items) ? o.items : [];
+  }
   return db;
 }
 
@@ -240,17 +290,25 @@ function accountOf(session) {
   if (session.kind === 'driver') return db.drivers.find((d) => d.id === session.id) || null;
   return null;
 }
+const BAN_MSG = 'حسابك محظور من الإدارة. تواصل مع الدعم للمراجعة';
 function requireAuth(roles) {
   return (req, res, next) => {
     const header = req.headers.authorization || '';
     const t = header.startsWith('Bearer ') ? header.slice(7) : null;
     const session = t ? db.sessions[t] : null;
-    if (!session) return res.status(401).json({ error: 'سجّل الدخول أولاً' });
+    if (!session) {
+      // جلسات المحظور حُذفت عند الحظر، لكن توكنه القديم يبقى معروفاً كمحظور (403 لا 401)
+      const revoked = t ? db.revokedTokens[t] : null;
+      const revokedAccount = revoked ? accountOf(revoked) : null;
+      if (revokedAccount && revokedAccount.banned) return res.status(403).json({ error: BAN_MSG });
+      return res.status(401).json({ error: 'سجّل الدخول أولاً' });
+    }
     if (roles && !roles.includes(session.kind)) return res.status(403).json({ error: 'ليس لديك صلاحية لهذا الإجراء' });
     req.sessionToken = t;
     req.session = session;
     req.account = accountOf(session);
     if (session.kind !== 'admin' && !req.account) return res.status(401).json({ error: 'سجّل الدخول أولاً' });
+    if (req.account && req.account.banned) return res.status(403).json({ error: BAN_MSG });
     next();
   };
 }
@@ -259,24 +317,34 @@ function requireAuth(roles) {
 function passengerView(u) {
   return {
     id: u.id, name: u.name, phone: u.phone, wallet: u.wallet || 0,
-    favorites: u.favorites || [], createdAt: u.createdAt,
+    favorites: u.favorites || [], banned: Boolean(u.banned),
+    banReason: u.banReason != null ? u.banReason : null, createdAt: u.createdAt,
   };
 }
 function driverEarnings(driverId) {
   const done = db.rides.filter((r) => r.driverId === driverId && r.status === 'completed');
+  const delivered = (db.orders || []).filter((o) => o.driverId === driverId && o.status === 'delivered');
   const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
   const net = (r) => r.total - (r.commission || Math.round(r.total * db.pricing.commission));
+  const orderNet = (o) => (o.driverEarning != null
+    ? o.driverEarning
+    : o.deliveryFee - Math.round(o.deliveryFee * db.pricing.delivery.commission));
+  const orderAt = (o) => o.deliveredAt || o.updatedAt || o.createdAt;
+  const inDay = (at, dayStart) => at >= dayStart && at < dayStart + 86400000;
   const daily = [];
   for (let d = 6; d >= 0; d--) {
     const dayStart = startToday.getTime() - d * 86400000;
-    const amount = done.filter((r) => r.createdAt >= dayStart && r.createdAt < dayStart + 86400000).reduce((s, r) => s + net(r), 0);
+    const amount = done.filter((r) => inDay(r.createdAt, dayStart)).reduce((s, r) => s + net(r), 0)
+      + delivered.filter((o) => inDay(orderAt(o), dayStart)).reduce((s, o) => s + orderNet(o), 0);
     daily.push({ day: new Date(dayStart).toLocaleDateString('ar-IQ', { weekday: 'short' }), amount });
   }
   return {
-    today: done.filter((r) => r.createdAt >= startToday.getTime()).reduce((s, r) => s + net(r), 0),
+    today: done.filter((r) => r.createdAt >= startToday.getTime()).reduce((s, r) => s + net(r), 0)
+      + delivered.filter((o) => orderAt(o) >= startToday.getTime()).reduce((s, o) => s + orderNet(o), 0),
     week: daily.reduce((s, x) => s + x.amount, 0),
-    total: done.reduce((s, r) => s + net(r), 0),
+    total: done.reduce((s, r) => s + net(r), 0) + delivered.reduce((s, o) => s + orderNet(o), 0),
     rides: done.length,
+    orders: delivered.length,
     daily,
   };
 }
@@ -284,15 +352,19 @@ function driverView(d) {
   const e = driverEarnings(d.id);
   return {
     id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, category: d.category,
+    vehicleType: d.vehicleType || 'car', color: d.color || '', city: d.city || '',
+    createdByAdmin: Boolean(d.createdByAdmin),
+    banned: Boolean(d.banned), banReason: d.banReason != null ? d.banReason : null,
     rating: d.rating != null ? d.rating : null, ratingsCount: d.ratingsCount || 0,
     wallet: d.wallet || 0, status: d.status, suspended: Boolean(d.suspended),
     lat: d.lat != null ? d.lat : null, lng: d.lng != null ? d.lng : null,
     documents: d.documents, earningsToday: e.today, earningsWeek: e.week, createdAt: d.createdAt,
   };
 }
-function recordTx(userId, amount, balanceAfter, type, reason, rideId) {
+function recordTx(userId, amount, balanceAfter, type, reason, rideId, orderId) {
   const tx = { id: id('tx'), userId, amount, balanceAfter, type, reason, createdAt: Date.now() };
   if (rideId) tx.rideId = rideId;
+  if (orderId) tx.orderId = orderId;
   db.transactions.push(tx);
   return tx;
 }
@@ -321,7 +393,10 @@ const CITIES = [
   { name: 'النجف', lat: 32.0259, lng: 44.3463 }, { name: 'كربلاء', lat: 32.616, lng: 44.0249 },
   { name: 'كركوك', lat: 35.4681, lng: 44.3922 }, { name: 'الحلة', lat: 32.4637, lng: 44.42 },
 ];
-app.get('/api/config', (_req, res) => res.json({ pricing: db.pricing, cities: CITIES }));
+app.get('/api/config', (_req, res) => res.json({
+  pricing: db.pricing, cities: CITIES,
+  coupons: db.coupons.filter((c) => c.active !== false),
+}));
 
 function findCoupon(code) {
   if (!code) return null;
@@ -350,7 +425,8 @@ app.post('/api/quote', (req, res) => {
 /* ---------- الدخول برقم هاتف + كلمة سر ---------- */
 const PHONE_RE = /^07\d{9}$/;
 const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
-const CATEGORIES = ['economy', 'super', 'plus'];
+const CATEGORIES = ['economy', 'super', 'plus', 'motorbike'];
+const VEHICLE_TYPES = ['car', 'motorbike'];
 
 app.post('/api/auth/register', (req, res) => {
   const b = req.body || {};
@@ -365,6 +441,7 @@ app.post('/api/auth/register', (req, res) => {
 
   const collection = role === 'driver' ? db.drivers : db.users;
   let account = collection.find((a) => a.phone === phone);
+  if (account && account.banned) return res.status(403).json({ error: BAN_MSG });
   if (account && account.passHash) {
     return res.status(400).json({ error: 'هذا الرقم مسجل مسبقاً، سجّل الدخول بدلاً من إنشاء حساب' });
   }
@@ -376,18 +453,32 @@ app.post('/api/auth/register', (req, res) => {
       if (b.car) account.car = String(b.car).slice(0, 60);
       if (b.plate) account.plate = String(b.plate).slice(0, 20);
       if (CATEGORIES.includes(b.category)) account.category = b.category;
+      if (VEHICLE_TYPES.includes(b.vehicleType)) account.vehicleType = b.vehicleType;
+      if (b.color) account.color = String(b.color).slice(0, 30);
+      if (b.city) account.city = String(b.city).slice(0, 40);
     }
   } else if (role === 'passenger') {
-    account = { id: id('u'), name, phone, salt, passHash, wallet: 0, favorites: [], createdAt: Date.now() };
+    account = {
+      id: id('u'), name, phone, salt, passHash, wallet: 0, favorites: [],
+      banned: false, banReason: null, bannedAt: null, bannedBy: null, createdAt: Date.now(),
+    };
     db.users.push(account);
   } else {
+    const vehicleType = VEHICLE_TYPES.includes(b.vehicleType) ? b.vehicleType : 'car';
     account = {
       id: id('d'), name, phone, salt, passHash,
       car: String(b.car || '').slice(0, 60), plate: String(b.plate || '').slice(0, 20),
-      category: CATEGORIES.includes(b.category) ? b.category : 'economy',
+      color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
+      vehicleType, createdByAdmin: false,
+      category: CATEGORIES.includes(b.category) ? b.category : (vehicleType === 'motorbike' ? 'motorbike' : 'economy'),
       rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
+      banned: false, banReason: null, bannedAt: null, bannedBy: null,
       lat: null, lng: null,
-      documents: { licenseNumber: '', registrationNumber: '', status: 'pending' },
+      documents: {
+        licenseNumber: String(b.licenseNumber || '').slice(0, 30),
+        registrationNumber: String(b.registrationNumber || '').slice(0, 30),
+        status: 'pending',
+      },
       createdAt: Date.now(),
     };
     db.drivers.push(account);
@@ -411,6 +502,7 @@ app.post('/api/auth/login', (req, res) => {
   if (!account || !verifyPassword(b.password || '', account)) {
     return res.status(401).json({ error: 'رقم الهاتف أو كلمة السر غير صحيحة' });
   }
+  if (account.banned) return res.status(403).json({ error: BAN_MSG });
   const t = issueSession(role, account.id);
   if (role === 'driver') return res.json({ ok: true, token: t, role, driver: driverView(account) });
   res.json({ ok: true, token: t, role, user: passengerView(account) });
@@ -422,6 +514,18 @@ app.get('/api/me', requireAuth(['passenger', 'driver']), (req, res) => {
 });
 app.post('/api/auth/logout', requireAuth(), (req, res) => {
   delete db.sessions[req.sessionToken];
+  saveDb();
+  res.json({ ok: true });
+});
+app.post('/api/auth/change-password', requireAuth(['passenger', 'driver']), (req, res) => {
+  const b = req.body || {};
+  if (!verifyPassword(b.currentPassword || '', req.account)) {
+    return res.status(401).json({ error: 'كلمة السر الحالية غير صحيحة' });
+  }
+  const newPassword = String(b.newPassword || '');
+  if (newPassword.length < 6) return res.status(400).json({ error: 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل' });
+  const { salt, passHash } = hashPassword(newPassword);
+  req.account.salt = salt; req.account.passHash = passHash;
   saveDb();
   res.json({ ok: true });
 });
@@ -480,11 +584,11 @@ app.get('/api/driver/history', requireAuth(['driver']), (req, res) => {
   const e = driverEarnings(req.account.id);
   const transactions = db.transactions.filter((t) => t.userId === req.account.id)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
-  res.json({ rides, earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides }, daily: e.daily, transactions });
+  res.json({ rides, earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders }, daily: e.daily, transactions });
 });
 app.get('/api/driver/earnings', requireAuth(['driver']), (req, res) => {
   const e = driverEarnings(req.account.id);
-  res.json({ earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides }, daily: e.daily, wallet: req.account.wallet || 0 });
+  res.json({ earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders }, daily: e.daily, wallet: req.account.wallet || 0 });
 });
 app.post('/api/driver/documents', requireAuth(['driver']), (req, res) => {
   const b = req.body || {};
@@ -504,6 +608,143 @@ app.post('/api/driver/documents', requireAuth(['driver']), (req, res) => {
   }
   saveDb(); broadcastAdmin();
   res.json({ ok: true, driver: driverView(d) });
+});
+
+/* ---------- تصفح المطاعم والسوبر ماركت (عام) ---------- */
+app.get('/api/restaurants', (_req, res) => {
+  res.json({ ok: true, restaurants: db.restaurants.filter((r) => r.active !== false) });
+});
+app.get('/api/restaurants/:id', (req, res) => {
+  const r = db.restaurants.find((x) => x.id === req.params.id && x.active !== false);
+  if (!r) return res.status(404).json({ error: 'المطعم غير موجود' });
+  res.json({ ok: true, restaurant: r });
+});
+app.get('/api/stores', (_req, res) => {
+  res.json({ ok: true, stores: db.stores.filter((s) => s.active !== false) });
+});
+app.get('/api/stores/:id', (req, res) => {
+  const s = db.stores.find((x) => x.id === req.params.id && x.active !== false);
+  if (!s) return res.status(404).json({ error: 'المتجر غير موجود' });
+  res.json({ ok: true, store: s });
+});
+
+/* ---------- طلبات التوصيل ---------- */
+app.post('/api/orders', requireAuth(['passenger']), (req, res) => {
+  const b = req.body || {};
+  const passenger = req.account; // requireAuth يرفض المحظور أصلاً
+  if (!['restaurant', 'market'].includes(b.type)) {
+    return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت' });
+  }
+  const source = b.type === 'restaurant'
+    ? db.restaurants.find((x) => x.id === b.sourceId)
+    : db.stores.find((x) => x.id === b.sourceId);
+  if (!source || source.active === false) {
+    return res.status(404).json({ error: b.type === 'restaurant' ? 'المطعم غير موجود أو غير مفعّل' : 'المتجر غير موجود أو غير مفعّل' });
+  }
+  if (source.isOpen === false) {
+    return res.status(400).json({ error: b.type === 'restaurant' ? 'المطعم مغلق حالياً' : 'المتجر مغلق حالياً' });
+  }
+  if (!Array.isArray(b.items) || !b.items.length) {
+    return res.status(400).json({ error: 'أضف صنفاً واحداً على الأقل إلى الطلب' });
+  }
+  const deliveryAddress = String(b.deliveryAddress || '').trim().slice(0, 200);
+  if (!deliveryAddress) return res.status(400).json({ error: 'أدخل عنوان التوصيل' });
+  const deliveryLat = b.deliveryLat != null ? Number(b.deliveryLat) : null;
+  const deliveryLng = b.deliveryLng != null ? Number(b.deliveryLng) : null;
+  if ((deliveryLat != null && (Number.isNaN(deliveryLat) || Math.abs(deliveryLat) > 90))
+    || (deliveryLng != null && (Number.isNaN(deliveryLng) || Math.abs(deliveryLng) > 180))) {
+    return res.status(400).json({ error: 'إحداثيات عنوان التوصيل غير صالحة' });
+  }
+  if (b.payment && !['cash', 'wallet'].includes(b.payment)) {
+    return res.status(400).json({ error: 'طريقة الدفع هذه غير متاحة حالياً، المتاح: نقدي أو محفظة' });
+  }
+  const payment = b.payment === 'wallet' ? 'wallet' : 'cash';
+  const catalog = b.type === 'restaurant' ? source.menu : source.products;
+  const items = [];
+  const wanted = new Map(); // itemId -> مجموع الكمية لفحص المخزون
+  for (const line of b.items) {
+    const qty = Number(line && line.qty);
+    if (!Number.isInteger(qty) || qty <= 0) return res.status(400).json({ error: 'كمية كل صنف يجب أن تكون عدداً صحيحاً موجباً' });
+    const item = catalog.find((x) => x.id === (line && line.itemId));
+    if (!item) return res.status(400).json({ error: 'أحد الأصناف المطلوبة غير موجود' });
+    if (item.available === false) return res.status(400).json({ error: `الصنف «${item.name}» غير متوفر حالياً` });
+    wanted.set(item.id, (wanted.get(item.id) || 0) + qty);
+    items.push({
+      itemId: item.id, name: item.name, price: item.price, qty,
+      note: String((line && line.note) || '').slice(0, 200),
+    });
+  }
+  if (b.type === 'market') {
+    for (const [itemId, qty] of wanted) {
+      const product = source.products.find((x) => x.id === itemId);
+      if (product.stock != null && product.stock < qty) {
+        return res.status(400).json({ error: `المخزون المتوفر من «${product.name}» لا يكفي لهذه الكمية` });
+      }
+    }
+  }
+  const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
+  if (source.minOrder && subtotal < source.minOrder) {
+    return res.status(400).json({ error: `الحد الأدنى للطلب من هذا المكان ${source.minOrder} دينار` });
+  }
+  let deliveryFee;
+  if (source.deliveryFee != null) {
+    deliveryFee = source.deliveryFee;
+  } else {
+    const d = db.pricing.delivery;
+    let roadKm = 0;
+    if (source.lat != null && source.lng != null && deliveryLat != null && deliveryLng != null) {
+      roadKm = haversineKm({ lat: source.lat, lng: source.lng }, { lat: deliveryLat, lng: deliveryLng }) * 1.35;
+    }
+    deliveryFee = Math.round(Math.max(d.minFee, d.baseFee + d.perKm * roadKm));
+  }
+  const total = subtotal + deliveryFee;
+  if (payment === 'wallet' && (passenger.wallet || 0) < total) {
+    return res.status(400).json({ error: 'رصيد المحفظة لا يكفي لقيمة هذا الطلب، اختر الدفع النقدي أو تواصل مع الإدارة' });
+  }
+  // خصم المخزون عند تأكيد الطلب
+  if (b.type === 'market') {
+    for (const [itemId, qty] of wanted) {
+      const product = source.products.find((x) => x.id === itemId);
+      if (product.stock != null) product.stock -= qty;
+    }
+  }
+  const commission = Math.round(deliveryFee * db.pricing.delivery.commission);
+  const o = {
+    id: id('o'), type: b.type, sourceId: source.id, sourceName: source.name,
+    sourceAddress: source.address || '', sourceLat: source.lat != null ? source.lat : null,
+    sourceLng: source.lng != null ? source.lng : null,
+    passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
+    items, subtotal, deliveryFee, total, payment,
+    deliveryAddress, deliveryLat, deliveryLng,
+    note: String(b.note || '').slice(0, 300),
+    status: 'new', driverId: null, driverName: null,
+    commission, driverEarning: deliveryFee - commission,
+    messages: [], triedDrivers: [], offeredTo: null, stockRestored: false,
+    createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  db.orders.push(o);
+  saveDb(); pushOrder(o);
+  res.json({ ok: true, order: publicOrder(o) });
+});
+app.get('/api/me/orders', requireAuth(['passenger']), (req, res) => {
+  const orders = db.orders.filter((o) => o.passengerId === req.account.id)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(publicOrder);
+  res.json({ ok: true, orders });
+});
+app.get('/api/driver/orders', requireAuth(['driver']), (req, res) => {
+  const orders = db.orders.filter((o) => o.driverId === req.account.id)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(publicOrder);
+  res.json({ ok: true, orders });
+});
+app.post('/api/orders/:id/cancel', requireAuth(['passenger']), (req, res) => {
+  const o = db.orders.find((x) => x.id === req.params.id);
+  if (!o) return res.status(404).json({ error: 'الطلب غير موجود' });
+  if (o.passengerId !== req.account.id) return res.status(403).json({ error: 'هذا ليس طلبك' });
+  if (o.status !== 'new') {
+    return res.status(400).json({ error: 'لا يمكن إلغاء الطلب بعد بدء تحضيره، تواصل مع الدعم' });
+  }
+  cancelOrder(o, 'ألغاه الزبون');
+  res.json({ ok: true, order: publicOrder(o) });
 });
 
 /* ---------- لوحة التحكم (كلها بمصادقة أدمن) ---------- */
@@ -530,6 +771,9 @@ function overview() {
       rides: dayRides.length, revenue: dayRides.reduce((s, r) => s + r.total, 0),
     });
   }
+  const ordersTodayList = db.orders.filter((o) => o.createdAt >= startToday.getTime());
+  const deliveredToday = db.orders.filter((o) => o.status === 'delivered'
+    && (o.deliveredAt || o.updatedAt || o.createdAt) >= startToday.getTime());
   return {
     kpis: {
       ridesToday: today.length,
@@ -542,6 +786,11 @@ function overview() {
       openTickets: db.tickets.filter((t) => t.status === 'open').length,
       completedRides: done.length,
       revenueTotal: done.reduce((s, r) => s + r.total, 0),
+      bannedDrivers: db.drivers.filter((d) => d.banned).length,
+      bannedPassengers: db.users.filter((u) => u.banned).length,
+      ordersToday: ordersTodayList.length,
+      deliveryRevenueToday: deliveredToday.reduce((s, o) => s + o.total, 0),
+      activeOrders: db.orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status)).length,
     },
     daily,
     drivers: db.drivers.map(driverView),
@@ -551,13 +800,23 @@ function overview() {
     coupons: db.coupons,
     tickets: db.tickets,
     transactions: [...db.transactions].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
+    restaurants: db.restaurants,
+    stores: db.stores,
+    orders: [...db.orders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(publicOrder),
+    adminActions: [...db.adminActions].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
   };
 }
 app.get('/api/admin/overview', (_req, res) => res.json(overview()));
 app.post('/api/admin/pricing', (req, res) => {
   const p = (req.body || {}).pricing;
-  if (!p || !p.categories) return res.status(400).json({ error: 'بيانات أسعار غير صالحة' });
-  db.pricing = { ...db.pricing, ...p, categories: { ...db.pricing.categories, ...p.categories } };
+  if (!p || typeof p !== 'object') return res.status(400).json({ error: 'بيانات أسعار غير صالحة' });
+  // دمج عميق: تعديل فئة أو التوصيل لا يمحو بقية الإعدادات
+  const categories = { ...db.pricing.categories };
+  for (const [name, val] of Object.entries(p.categories || {})) {
+    if (val && typeof val === 'object') categories[name] = { ...(categories[name] || {}), ...val };
+  }
+  db.pricing = mergePricing({ ...db.pricing, ...p, categories,
+    delivery: { ...db.pricing.delivery, ...(p.delivery || {}) } });
   saveDb(); broadcastAdmin();
   res.json({ ok: true, pricing: db.pricing });
 });
@@ -571,9 +830,282 @@ app.post('/api/admin/driver-status', (req, res) => {
   else if (action === 'reject-docs') { d.documents.status = 'rejected'; d.status = 'offline'; }
   else return res.status(400).json({ error: 'إجراء غير معروف' });
   saveDb(); broadcastAdmin(); broadcastNearby();
+  if (d.status === 'offline') advanceOffersFrom(d.id);
   emitTo('driver', d.id, 'driver:account', { driver: driverView(d) });
   res.json({ ok: true, driver: driverView(d) });
 });
+/* ---------- إدارة السائقين: تسجيل وتعديل من لوحة التحكم ---------- */
+function parseDriverBody(b, existing) {
+  const out = {};
+  const isNew = !existing;
+  if (isNew || b.name !== undefined) {
+    out.name = String(b.name || '').trim().slice(0, 40);
+    if (!out.name) return { error: 'أدخل اسم السائق' };
+  }
+  if (isNew || b.phone !== undefined) {
+    out.phone = cleanPhone(b.phone);
+    if (!PHONE_RE.test(out.phone)) return { error: 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً' };
+    const dup = db.drivers.find((d) => d.phone === out.phone && (!existing || d.id !== existing.id));
+    if (dup) return { error: 'يوجد سائق مسجل بهذا الرقم مسبقاً، لا يمكن تكرار رقم هاتف السائق', status: 409 };
+  }
+  if (isNew || (b.password !== undefined && b.password !== '')) {
+    const password = String(b.password || '');
+    if (password.length < 6) return { error: 'كلمة سر السائق قصيرة، يجب أن تكون 6 أحرف على الأقل' };
+    out.password = password;
+  }
+  if (b.vehicleType !== undefined) {
+    if (!VEHICLE_TYPES.includes(b.vehicleType)) return { error: 'نوع المركبة يجب أن يكون سيارة أو دراجة' };
+    out.vehicleType = b.vehicleType;
+  }
+  if (b.category !== undefined) {
+    if (!CATEGORIES.includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
+    out.category = b.category;
+  }
+  for (const [field, max] of [['car', 60], ['color', 30], ['plate', 20], ['city', 40],
+    ['licenseNumber', 30], ['registrationNumber', 30]]) {
+    if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
+  }
+  return { fields: out };
+}
+app.post('/api/admin/drivers', (req, res) => {
+  const parsed = parseDriverBody(req.body || {}, null);
+  if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
+  const f = parsed.fields;
+  const { salt, passHash } = hashPassword(f.password);
+  const vehicleType = f.vehicleType || 'car';
+  const d = {
+    id: id('d'), name: f.name, phone: f.phone, salt, passHash,
+    car: f.car || '', color: f.color || '', plate: f.plate || '', city: f.city || '',
+    vehicleType, createdByAdmin: true,
+    category: f.category || (vehicleType === 'motorbike' ? 'motorbike' : 'economy'),
+    rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
+    banned: false, banReason: null, bannedAt: null, bannedBy: null,
+    lat: null, lng: null,
+    // سائق أنشأته الإدارة: وثائقه معتمدة فوراً ويستطيع الدخول والاتصال مباشرة
+    documents: {
+      licenseNumber: f.licenseNumber || '', registrationNumber: f.registrationNumber || '',
+      status: 'approved',
+    },
+    createdAt: Date.now(),
+  };
+  db.drivers.push(d);
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, driver: driverView(d) });
+});
+app.put('/api/admin/drivers/:id', (req, res) => {
+  const d = db.drivers.find((x) => x.id === req.params.id);
+  if (!d) return res.status(404).json({ error: 'السائق غير موجود' });
+  const parsed = parseDriverBody(req.body || {}, d);
+  if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
+  const f = parsed.fields;
+  for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'color', 'plate', 'city']) {
+    if (f[field] !== undefined) d[field] = f[field];
+  }
+  if (f.vehicleType && f.category === undefined) {
+    if (f.vehicleType === 'motorbike') d.category = 'motorbike';
+    else if (d.category === 'motorbike') d.category = 'economy';
+  }
+  if (f.licenseNumber !== undefined) d.documents.licenseNumber = f.licenseNumber;
+  if (f.registrationNumber !== undefined) d.documents.registrationNumber = f.registrationNumber;
+  if (f.password) {
+    const { salt, passHash } = hashPassword(f.password);
+    d.salt = salt; d.passHash = passHash;
+    // إعادة تعيين كلمة السر من الإدارة تُلغي جلسات السائق القديمة
+    for (const [t, s] of Object.entries(db.sessions)) {
+      if (s.kind === 'driver' && s.id === d.id) delete db.sessions[t];
+    }
+    disconnectAccount('driver', d.id);
+  }
+  saveDb(); broadcastAdmin(); broadcastNearby();
+  emitTo('driver', d.id, 'driver:account', { driver: driverView(d) });
+  res.json({ ok: true, driver: driverView(d) });
+});
+
+/* ---------- الحظر ---------- */
+app.post('/api/admin/ban', (req, res) => {
+  const b = req.body || {};
+  if (!['driver', 'passenger'].includes(b.targetType)) {
+    return res.status(400).json({ error: 'حدّد نوع الحساب: سائق أو زبون' });
+  }
+  if (typeof b.banned !== 'boolean') return res.status(400).json({ error: 'حدّد الحظر أو رفع الحظر' });
+  const reason = String(b.reason || '').trim().slice(0, 300);
+  if (b.banned && !reason) return res.status(400).json({ error: 'سبب الحظر إلزامي' });
+  const account = b.targetType === 'driver'
+    ? db.drivers.find((d) => d.id === b.targetId)
+    : db.users.find((u) => u.id === b.targetId);
+  if (!account) return res.status(404).json({ error: b.targetType === 'driver' ? 'السائق غير موجود' : 'الزبون غير موجود' });
+  applyBan(b.targetType, account, b.banned, reason);
+  const view = b.targetType === 'driver' ? driverView(account) : passengerView(account);
+  const out = { ok: true, banned: account.banned, account: view };
+  if (b.targetType === 'driver') out.driver = view; else { out.passenger = view; out.user = view; }
+  res.json(out);
+});
+
+/* ---------- المطاعم والسوبر ماركت (الإدارة تنشئ، لا بيانات بذرة) ---------- */
+function parseSourceBody(b, existing, kind) {
+  const out = existing ? { ...existing } : {};
+  const isNew = !existing;
+  if (isNew || b.name !== undefined) {
+    out.name = String(b.name || '').trim().slice(0, 80);
+    if (!out.name) return { error: kind === 'restaurant' ? 'أدخل اسم المطعم' : 'أدخل اسم المتجر' };
+  }
+  for (const [field, max] of [['description', 300], ['category', 40], ['address', 160],
+    ['imageUrl', 500], ['openTime', 10], ['closeTime', 10]]) {
+    if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
+    else if (isNew && out[field] === undefined) out[field] = '';
+  }
+  for (const field of ['lat', 'lng']) {
+    if (b[field] !== undefined) {
+      if (b[field] === null || b[field] === '') out[field] = null;
+      else if (typeof Number(b[field]) !== 'number' || Number.isNaN(Number(b[field]))
+        || Math.abs(Number(b[field])) > (field === 'lat' ? 90 : 180)) {
+        return { error: 'إحداثيات الموقع غير صالحة' };
+      } else out[field] = Number(b[field]);
+    } else if (isNew && out[field] === undefined) out[field] = null;
+  }
+  if (b.minOrder !== undefined) {
+    const v = Number(b.minOrder);
+    if (Number.isNaN(v) || v < 0) return { error: 'الحد الأدنى للطلب يجب أن يكون مبلغاً غير سالب' };
+    out.minOrder = Math.round(v);
+  } else if (isNew) out.minOrder = 0;
+  if (b.deliveryFee !== undefined) {
+    if (b.deliveryFee === null || b.deliveryFee === '') out.deliveryFee = null; // null = حساب بالمسافة
+    else {
+      const v = Number(b.deliveryFee);
+      if (Number.isNaN(v) || v < 0) return { error: 'رسوم التوصيل يجب أن تكون مبلغاً غير سالب أو فارغة للحساب بالمسافة' };
+      out.deliveryFee = Math.round(v);
+    }
+  } else if (isNew) out.deliveryFee = null;
+  if (b.isOpen !== undefined) out.isOpen = Boolean(b.isOpen);
+  else if (isNew) out.isOpen = true;
+  if (b.active !== undefined) out.active = Boolean(b.active);
+  else if (isNew) out.active = true;
+  return { fields: out };
+}
+function parseMenuItemBody(b, existing) {
+  const out = existing ? { ...existing } : {};
+  const isNew = !existing;
+  if (isNew || b.name !== undefined) {
+    out.name = String(b.name || '').trim().slice(0, 80);
+    if (!out.name) return { error: 'أدخل اسم الصنف' };
+  }
+  if (isNew || b.price !== undefined) {
+    const v = Number(b.price);
+    if (Number.isNaN(v) || v <= 0) return { error: 'سعر الصنف يجب أن يكون مبلغاً موجباً' };
+    out.price = Math.round(v);
+  }
+  for (const [field, max] of [['description', 300], ['category', 40], ['imageUrl', 500], ['unit', 20]]) {
+    if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
+    else if (isNew && out[field] === undefined) out[field] = '';
+  }
+  if (b.available !== undefined) out.available = Boolean(b.available);
+  else if (isNew) out.available = true;
+  if (b.stock !== undefined) {
+    if (b.stock === null || b.stock === '') out.stock = null; // null = غير محدود
+    else {
+      const v = Number(b.stock);
+      if (!Number.isInteger(v) || v < 0) return { error: 'المخزون يجب أن يكون عدداً صحيحاً غير سالب أو فارغاً لغير المحدود' };
+      out.stock = v;
+    }
+  } else if (isNew && out.stock === undefined) out.stock = null;
+  return { fields: out };
+}
+function sourceCrud(kind) {
+  const collection = kind === 'restaurant' ? 'restaurants' : 'stores';
+  const key = kind === 'restaurant' ? 'restaurant' : 'store';
+  const notFound = kind === 'restaurant' ? 'المطعم غير موجود' : 'المتجر غير موجود';
+  app.post(`/api/admin/${collection}`, (req, res) => {
+    const parsed = parseSourceBody(req.body || {}, null, kind);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const src = {
+      ...parsed.fields, id: id(kind === 'restaurant' ? 'rest' : 'store'),
+      createdAt: Date.now(), updatedAt: Date.now(),
+    };
+    if (kind === 'restaurant') src.menu = []; else src.products = [];
+    db[collection].push(src);
+    saveDb(); broadcastAdmin();
+    res.json({ ok: true, [key]: src });
+  });
+  app.put(`/api/admin/${collection}/:id`, (req, res) => {
+    const src = db[collection].find((x) => x.id === req.params.id);
+    if (!src) return res.status(404).json({ error: notFound });
+    const parsed = parseSourceBody(req.body || {}, src, kind);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    Object.assign(src, parsed.fields, { id: src.id, updatedAt: Date.now() });
+    saveDb(); broadcastAdmin();
+    res.json({ ok: true, [key]: src });
+  });
+  app.delete(`/api/admin/${collection}/:id`, (req, res) => {
+    const before = db[collection].length;
+    db[collection] = db[collection].filter((x) => x.id !== req.params.id);
+    if (db[collection].length === before) return res.status(404).json({ error: notFound });
+    saveDb(); broadcastAdmin();
+    res.json({ ok: true });
+  });
+  const itemsKey = kind === 'restaurant' ? 'menu' : 'products';
+  const itemKey = kind === 'restaurant' ? 'item' : 'product';
+  const itemParam = kind === 'restaurant' ? 'itemId' : 'productId';
+  app.post(`/api/admin/${collection}/:id/${itemsKey}`, (req, res) => {
+    const src = db[collection].find((x) => x.id === req.params.id);
+    if (!src) return res.status(404).json({ error: notFound });
+    const parsed = parseMenuItemBody(req.body || {}, null);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const item = { ...parsed.fields, id: id(kind === 'restaurant' ? 'item' : 'prod') };
+    if (kind === 'restaurant') delete item.stock, delete item.unit;
+    src[itemsKey].push(item);
+    src.updatedAt = Date.now();
+    saveDb(); broadcastAdmin();
+    res.json({ ok: true, [itemKey]: item, [key]: src });
+  });
+  app.put(`/api/admin/${collection}/:id/${itemsKey}/:${itemParam}`, (req, res) => {
+    const src = db[collection].find((x) => x.id === req.params.id);
+    if (!src) return res.status(404).json({ error: notFound });
+    const item = src[itemsKey].find((x) => x.id === req.params[itemParam]);
+    if (!item) return res.status(404).json({ error: 'الصنف غير موجود' });
+    const parsed = parseMenuItemBody(req.body || {}, item);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    Object.assign(item, parsed.fields, { id: item.id });
+    if (kind === 'restaurant') delete item.stock, delete item.unit;
+    src.updatedAt = Date.now();
+    saveDb(); broadcastAdmin();
+    res.json({ ok: true, [itemKey]: item, [key]: src });
+  });
+  app.delete(`/api/admin/${collection}/:id/${itemsKey}/:${itemParam}`, (req, res) => {
+    const src = db[collection].find((x) => x.id === req.params.id);
+    if (!src) return res.status(404).json({ error: notFound });
+    const before = src[itemsKey].length;
+    src[itemsKey] = src[itemsKey].filter((x) => x.id !== req.params[itemParam]);
+    if (src[itemsKey].length === before) return res.status(404).json({ error: 'الصنف غير موجود' });
+    src.updatedAt = Date.now();
+    saveDb(); broadcastAdmin();
+    res.json({ ok: true, [key]: src });
+  });
+}
+sourceCrud('restaurant');
+sourceCrud('store');
+
+/* ---------- إدارة طلبات التوصيل ---------- */
+app.post('/api/admin/orders/:id/status', (req, res) => {
+  const o = db.orders.find((x) => x.id === req.params.id);
+  if (!o) return res.status(404).json({ error: 'الطلب غير موجود' });
+  const status = (req.body || {}).status;
+  if (!['preparing', 'ready', 'cancelled'].includes(status)) {
+    return res.status(400).json({ error: 'حالة الطلب المطلوبة غير صالحة من لوحة التحكم' });
+  }
+  const error = adminSetOrderStatus(o, status);
+  if (error) return res.status(400).json({ error });
+  res.json({ ok: true, order: publicOrder(o) });
+});
+app.post('/api/admin/orders/:id/assign', (req, res) => {
+  const o = db.orders.find((x) => x.id === req.params.id);
+  if (!o) return res.status(404).json({ error: 'الطلب غير موجود' });
+  const d = db.drivers.find((x) => x.id === (req.body || {}).driverId);
+  if (!d) return res.status(404).json({ error: 'السائق غير موجود' });
+  const error = assignOrderToDriver(o, d);
+  if (error) return res.status(400).json({ error });
+  res.json({ ok: true, order: publicOrder(o) });
+});
+
 function upsertCoupon(body) {
   const code = String(body.code || '').trim().toUpperCase();
   const percent = Number(body.percent);
@@ -654,9 +1186,12 @@ app.get('/api/admin/export.csv', (_req, res) => {
 /* ---------- الزمن الحقيقي والمطابقة الحقيقية ---------- */
 const sockets = new Map(); // socketId -> {role, id, name}
 const offerTimers = new Map(); // rideId -> timer عرض على سائق
+const orderOfferTimers = new Map(); // orderId -> timer عرض طلب توصيل على سائق
 const deadlineTimers = new Map(); // rideId -> timer مهلة البحث
 const scheduledTimers = new Map(); // rideId -> timer رحلة مجدولة
 const ACTIVE_STATUSES = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
+const ACTIVE_ORDER_STATUSES = ['new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
+const DRIVER_BUSY_ORDER_STATUSES = ['assigned', 'picked_up', 'on_the_way'];
 
 function socketsOf(role, accountId) {
   return [...sockets.entries()].filter(([, s]) => s.role === role && s.id === accountId).map(([sid]) => sid);
@@ -689,11 +1224,20 @@ function broadcastAdminThrottled() {
 }
 function nearbyDrivers() {
   return db.drivers
-    .filter((d) => d.status === 'online' && !d.suspended && d.lat != null && d.lng != null)
+    .filter((d) => d.status === 'online' && !d.suspended && !d.banned && d.lat != null && d.lng != null)
     .map((d) => ({
       id: d.id, name: d.name, lat: d.lat, lng: d.lng, category: d.category,
+      vehicleType: d.vehicleType || 'car', color: d.color || '',
       rating: d.rating != null ? d.rating : null, status: d.status,
     }));
+}
+function disconnectAccount(role, accountId, event, payload) {
+  for (const sid of socketsOf(role, accountId)) {
+    const sock = io.sockets.sockets.get(sid);
+    if (!sock) continue;
+    if (event) sock.emit(event, payload);
+    sock.disconnect(true);
+  }
 }
 function broadcastNearby() { io.emit('drivers:nearby', nearbyDrivers()); }
 
@@ -707,6 +1251,45 @@ function pushRide(r) {
   emitTo('passenger', r.passengerId, 'ride:update', { ride: publicRide(r) });
   if (r.driverId) emitTo('driver', r.driverId, 'ride:update', { ride: publicRide(r) });
   broadcastAdmin();
+}
+function publicOrder(o) {
+  const { triedDrivers, offeredTo, stockRestored, ...rest } = o;
+  const d = o.driverId ? db.drivers.find((x) => x.id === o.driverId) : null;
+  rest.driver = d ? {
+    id: d.id, name: d.name, phone: d.phone, vehicleType: d.vehicleType || 'car',
+    car: d.car, color: d.color || '', plate: d.plate,
+    rating: d.rating != null ? d.rating : null,
+    lat: d.lat != null ? d.lat : null, lng: d.lng != null ? d.lng : null,
+  } : null;
+  return rest;
+}
+function pushOrder(o) {
+  const payload = { order: publicOrder(o) };
+  emitTo('passenger', o.passengerId, 'order:update', payload);
+  if (o.driverId) emitTo('driver', o.driverId, 'order:update', payload);
+  io.to('admins').emit('order:update', payload);
+  broadcastAdmin();
+}
+function restoreOrderStock(o) {
+  if (o.type !== 'market' || o.stockRestored) return;
+  const store = db.stores.find((s) => s.id === o.sourceId);
+  if (store) {
+    for (const line of o.items) {
+      const product = store.products.find((x) => x.id === line.itemId);
+      if (product && product.stock != null) product.stock += line.qty;
+    }
+  }
+  o.stockRestored = true;
+}
+function cancelOrder(o, reason) {
+  clearTimer(orderOfferTimers, o.id);
+  o.offeredTo = null;
+  o.status = 'cancelled';
+  o.cancelReason = reason || '';
+  o.updatedAt = Date.now();
+  restoreOrderStock(o); // الإلغاء قبل الاستلام يعيد المخزون
+  saveDb(); pushOrder(o);
+  matchSearching(); matchReadyOrders();
 }
 function clearTimer(map, rideId) {
   if (map.has(rideId)) { clearTimeout(map.get(rideId)); map.delete(rideId); }
@@ -742,16 +1325,24 @@ function setStatus(r, status) {
   r.etaMin = rideEta(r); // arrived = 0، in_progress = نحو الوجهة، منتهية = null
   if (status === 'completed') completeRide(r);
   saveDb(); pushRide(r); broadcastNearby();
-  if (status === 'completed' || status === 'cancelled') matchSearching();
+  if (status === 'completed' || status === 'cancelled') { matchSearching(); matchReadyOrders(); }
 }
 
+function driverBusy(d) {
+  return db.rides.some((x) => x.driverId === d.id && ACTIVE_STATUSES.includes(x.status) && x.status !== 'searching')
+    || db.orders.some((x) => x.driverId === d.id && DRIVER_BUSY_ORDER_STATUSES.includes(x.status));
+}
 function eligibleDrivers(r) {
+  // رحلة دراجة لسائقي الدراجات فقط، ورحلات السيارات لسائقي السيارات فقط
+  const wantedVehicle = r.category === 'motorbike' ? 'motorbike' : 'car';
   return db.drivers
-    .filter((d) => d.status === 'online' && !d.suspended
+    .filter((d) => d.status === 'online' && !d.suspended && !d.banned
+      && (d.vehicleType || 'car') === wantedVehicle
       && d.documents && d.documents.status === 'approved'
       && socketsOf('driver', d.id).length > 0
       && !r.triedDrivers.includes(d.id)
-      && !db.rides.some((x) => x.driverId === d.id && ACTIVE_STATUSES.includes(x.status) && x.status !== 'searching'))
+      && !db.orders.some((x) => x.status === 'ready' && x.offeredTo === d.id)
+      && !driverBusy(d))
     .sort((a, b) => {
       const catA = a.category === r.category ? 0 : 1;
       const catB = b.category === r.category ? 0 : 1;
@@ -814,6 +1405,193 @@ function matchSearching() {
     if (r.status === 'searching' && !r.offeredTo) offerNext(r);
   }
 }
+
+/* ---------- مطابقة طلبات التوصيل مع السائقين ---------- */
+function eligibleOrderDrivers(o) {
+  return db.drivers
+    .filter((d) => d.status === 'online' && !d.suspended && !d.banned
+      && d.documents && d.documents.status === 'approved'
+      && socketsOf('driver', d.id).length > 0
+      && !o.triedDrivers.includes(d.id)
+      && !db.rides.some((x) => x.status === 'searching' && x.offeredTo === d.id)
+      && !driverBusy(d))
+    .sort((a, b) => {
+      const src = { lat: o.sourceLat, lng: o.sourceLng };
+      const distA = a.lat != null && src.lat != null ? haversineKm(a, src) : Infinity;
+      const distB = b.lat != null && src.lat != null ? haversineKm(b, src) : Infinity;
+      return distA - distB;
+    });
+}
+function offerNextOrder(o) {
+  if (o.status !== 'ready' || o.driverId) return;
+  const candidates = eligibleOrderDrivers(o);
+  if (!candidates.length) { o.offeredTo = null; saveDb(); return; }
+  const d = candidates[0];
+  o.offeredTo = d.id;
+  saveDb();
+  emitTo('driver', d.id, 'order:offer', { order: publicOrder(o) });
+  clearTimer(orderOfferTimers, o.id);
+  orderOfferTimers.set(o.id, setTimeout(() => {
+    orderOfferTimers.delete(o.id);
+    if (o.status === 'ready' && o.offeredTo === d.id) {
+      o.triedDrivers.push(d.id); // لم يرد خلال المهلة: التالي
+      o.offeredTo = null;
+      offerNextOrder(o);
+    }
+  }, OFFER_TIMEOUT_MS));
+}
+function matchReadyOrders() {
+  for (const o of db.orders) {
+    if (o.status === 'ready' && !o.driverId && !o.offeredTo) offerNextOrder(o);
+  }
+}
+function advanceOffersFrom(driverId) {
+  for (const r of db.rides) {
+    if (r.status === 'searching' && r.offeredTo === driverId) {
+      clearTimer(offerTimers, r.id);
+      r.offeredTo = null;
+      offerNext(r);
+    }
+  }
+  for (const o of db.orders) {
+    if (o.status === 'ready' && o.offeredTo === driverId) {
+      clearTimer(orderOfferTimers, o.id);
+      o.offeredTo = null;
+      offerNextOrder(o);
+    }
+  }
+}
+function adminSetOrderStatus(o, status) {
+  if (status === 'preparing') {
+    if (o.status !== 'new') return 'لا يمكن بدء التحضير إلا لطلب جديد';
+  } else if (status === 'ready') {
+    if (o.status !== 'preparing') return 'لا يمكن جعل الطلب جاهزاً إلا بعد التحضير';
+  } else if (status === 'cancelled') {
+    if (!['new', 'preparing', 'ready', 'assigned'].includes(o.status)) {
+      return 'لا يمكن إلغاء الطلب في هذه المرحلة';
+    }
+    cancelOrder(o, 'ألغته الإدارة');
+    return null;
+  }
+  o.status = status;
+  o.updatedAt = Date.now();
+  saveDb(); pushOrder(o);
+  if (status === 'ready') offerNextOrder(o);
+  return null;
+}
+function assignOrderToDriver(o, d) {
+  if (!['ready', 'preparing'].includes(o.status)) return 'لا يمكن إسناد الطلب إلا وهو قيد التحضير أو جاهز';
+  if (d.banned) return 'هذا السائق محظور ولا يمكن إسناد طلب إليه';
+  if (d.suspended) return 'هذا السائق موقوف ولا يمكن إسناد طلب إليه';
+  if (!d.documents || d.documents.status !== 'approved') return 'وثائق هذا السائق غير معتمدة';
+  clearTimer(orderOfferTimers, o.id);
+  o.offeredTo = null;
+  o.driverId = d.id; o.driverName = d.name;
+  o.status = 'assigned';
+  o.updatedAt = Date.now();
+  saveDb(); pushOrder(o); // order:update إشعار الإسناد للسائق والزبون والإدارة
+  return null;
+}
+function settleDeliveredOrder(o) {
+  o.commission = Math.round(o.deliveryFee * db.pricing.delivery.commission);
+  o.driverEarning = o.deliveryFee - o.commission;
+  o.deliveredAt = Date.now();
+  if (o.payment === 'wallet') {
+    const passenger = db.users.find((u) => u.id === o.passengerId);
+    if (passenger) {
+      passenger.wallet = (passenger.wallet || 0) - o.total;
+      const tx = recordTx(passenger.id, -o.total, passenger.wallet, 'order_payment', 'قيمة طلب توصيل', null, o.id);
+      emitTo('passenger', passenger.id, 'wallet:update', { wallet: passenger.wallet, transaction: tx });
+    }
+    const driver = db.drivers.find((d) => d.id === o.driverId);
+    if (driver) {
+      driver.wallet = (driver.wallet || 0) + o.driverEarning;
+      const tx = recordTx(driver.id, o.driverEarning, driver.wallet, 'order_earning', 'أرباح توصيل طلب بعد العمولة', null, o.id);
+      emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
+    }
+  }
+  // الدفع النقدي: لا حركة في المحفظة
+}
+/* ---------- الحظر وآثاره الفورية ---------- */
+function applyBan(targetType, account, banned, reason) {
+  account.banned = banned;
+  account.banReason = banned ? reason : null;
+  account.bannedAt = banned ? Date.now() : null;
+  account.bannedBy = banned ? ADMIN_USER : null;
+  db.adminActions.push({
+    id: id('act'), action: banned ? 'ban' : 'unban', targetType,
+    targetId: account.id, targetName: account.name,
+    reason: reason || '', admin: ADMIN_USER, createdAt: Date.now(),
+  });
+  if (!banned) {
+    saveDb(); broadcastAdmin(); broadcastNearby();
+    return;
+  }
+  // حذف جلسات المحظور فوراً (تبقى توكناته معروفة كمحظورة لرد 403)
+  for (const [t, s] of Object.entries(db.sessions)) {
+    if (s.kind === targetType && s.id === account.id) {
+      db.revokedTokens[t] = { kind: s.kind, id: s.id, at: Date.now() };
+      delete db.sessions[t];
+    }
+  }
+  if (targetType === 'driver') {
+    account.status = 'offline';
+    for (const r of db.rides) {
+      if (r.status === 'searching' && r.offeredTo === account.id) {
+        clearTimer(offerTimers, r.id);
+        r.triedDrivers.push(account.id);
+        r.offeredTo = null;
+        offerNext(r);
+      } else if (r.driverId === account.id && ['accepted', 'arriving', 'arrived'].includes(r.status)) {
+        // تعود الرحلة للبحث عن سائق آخر ويُشعَر الزبون
+        r.triedDrivers.push(account.id);
+        r.driverId = null; r.driverName = null; r.driver = null;
+        startSearch(r, true);
+      } else if (r.driverId === account.id && r.status === 'in_progress') {
+        clearRideTimers(r.id);
+        r.offeredTo = null;
+        r.cancelReason = 'أُلغيت من الإدارة';
+        setStatus(r, 'cancelled'); // دون خصم محفظة: الخصم عند الإتمام فقط
+      }
+    }
+    for (const o of db.orders) {
+      if (o.status === 'ready' && o.offeredTo === account.id) {
+        clearTimer(orderOfferTimers, o.id);
+        o.triedDrivers.push(account.id);
+        o.offeredTo = null;
+        offerNextOrder(o);
+      } else if (o.driverId === account.id && DRIVER_BUSY_ORDER_STATUSES.includes(o.status)) {
+        // يعود الطلب جاهزاً لإعادة الإسناد ويُشعَر الزبون
+        o.triedDrivers.push(account.id);
+        o.driverId = null; o.driverName = null;
+        o.status = 'ready';
+        o.updatedAt = Date.now();
+        saveDb(); pushOrder(o);
+        offerNextOrder(o);
+      }
+    }
+  } else {
+    for (const r of db.rides) {
+      if (r.passengerId === account.id && ['searching', 'scheduled'].includes(r.status)) {
+        clearRideTimers(r.id);
+        r.offeredTo = null;
+        r.status = 'cancelled';
+        r.cancelReason = 'أُلغيت من الإدارة';
+        r.updatedAt = Date.now();
+        saveDb(); pushRide(r); // يُشعَر السائق إن وُجد
+      }
+    }
+    for (const o of db.orders) {
+      if (o.passengerId === account.id && ['new', 'preparing'].includes(o.status)) {
+        cancelOrder(o, 'أُلغي من الإدارة'); // يعيد المخزون
+      }
+    }
+  }
+  saveDb(); broadcastAdmin(); broadcastNearby();
+  // فصل سوكيتات المحظور بعد إرسال الإشعار
+  disconnectAccount(targetType, account.id, 'account:banned', { error: BAN_MSG });
+}
+
 function dispatchScheduled(r) {
   if (r.status !== 'scheduled') return;
   if (r.payment === 'wallet') {
@@ -845,10 +1623,22 @@ io.on('connection', (socket) => {
     const reply = replyOf(ack);
     const session = p.token ? db.sessions[p.token] : null;
     if (!session) {
+      const revoked = p.token ? db.revokedTokens[p.token] : null;
+      const revokedAccount = revoked ? accountOf(revoked) : null;
+      if (revokedAccount && revokedAccount.banned) {
+        socket.emit('account:banned', { error: BAN_MSG });
+        socket.emit('auth:error', { error: BAN_MSG, status: 403 });
+        return reply({ ok: false, error: BAN_MSG, status: 403 });
+      }
       socket.emit('auth:error', { error: 'جلسة غير صالحة، سجّل الدخول' });
       return reply({ ok: false, error: 'جلسة غير صالحة، سجّل الدخول' });
     }
     const account = accountOf(session);
+    if (account && account.banned) {
+      socket.emit('account:banned', { error: BAN_MSG });
+      socket.emit('auth:error', { error: BAN_MSG, status: 403 });
+      return reply({ ok: false, error: BAN_MSG, status: 403 });
+    }
     const identity = {
       role: session.kind, id: session.id,
       name: account ? account.name : (session.kind === 'admin' ? 'الإدارة' : ''),
@@ -863,6 +1653,8 @@ io.on('connection', (socket) => {
     if (session.kind === 'passenger') {
       const active = db.rides.find((r) => r.passengerId === session.id && [...ACTIVE_STATUSES, 'scheduled'].includes(r.status));
       if (active) socket.emit('ride:update', { ride: publicRide(active) });
+      const activeOrder = db.orders.find((o) => o.passengerId === session.id && ACTIVE_ORDER_STATUSES.includes(o.status));
+      if (activeOrder) socket.emit('order:update', { order: publicOrder(activeOrder) });
     }
     if (session.kind === 'driver') {
       const active = db.rides.find((r) => r.driverId === session.id && ACTIVE_STATUSES.includes(r.status));
@@ -877,6 +1669,10 @@ io.on('connection', (socket) => {
           },
         });
       }
+      const activeOrder = db.orders.find((o) => o.driverId === session.id && DRIVER_BUSY_ORDER_STATUSES.includes(o.status));
+      if (activeOrder) socket.emit('order:update', { order: publicOrder(activeOrder) });
+      const orderOffer = db.orders.find((o) => o.status === 'ready' && o.offeredTo === session.id);
+      if (orderOffer) socket.emit('order:offer', { order: publicOrder(orderOffer) });
     }
     reply({ ok: true, role: identity.role, id: identity.id });
   });
@@ -889,6 +1685,7 @@ io.on('connection', (socket) => {
     if (!s || s.role !== 'driver') return reply({ ok: false, error: 'سجّل الدخول كسائق أولاً' });
     const d = db.drivers.find((x) => x.id === s.id);
     if (!d) return reply({ ok: false, error: 'الحساب غير موجود' });
+    if (d.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
     if (d.suspended) return reply({ ok: false, error: 'حسابك موقوف من الإدارة، تواصل مع الدعم' });
     if (!d.documents || d.documents.status !== 'approved') {
       return reply({
@@ -903,6 +1700,7 @@ io.on('connection', (socket) => {
     saveDb(); broadcastNearby(); broadcastAdmin();
     reply({ ok: true, driver: driverView(d) });
     matchSearching(); // رحلات تنتظر سائقاً قد تجد هذا السائق الآن
+    matchReadyOrders(); // وطلبات توصيل جاهزة تنتظر سائقاً
   });
   socket.on('driver:offline', (_p, ack) => {
     const reply = replyOf(ack);
@@ -932,19 +1730,15 @@ io.on('connection', (socket) => {
         rideId: active.id, lat: p.lat, lng: p.lng, etaMin: active.etaMin,
       });
     }
+    const activeOrder = db.orders.find((o) => o.driverId === d.id && DRIVER_BUSY_ORDER_STATUSES.includes(o.status));
+    if (activeOrder) {
+      emitTo('passenger', activeOrder.passengerId, 'driver:location', {
+        orderId: activeOrder.id, lat: p.lat, lng: p.lng,
+      });
+    }
     broadcastNearby();
     if (d.status === 'online') broadcastAdminThrottled(); // مراقبة حية في اللوحة
   });
-
-  function advanceOffersFrom(driverId) {
-    for (const r of db.rides) {
-      if (r.status === 'searching' && r.offeredTo === driverId) {
-        clearTimer(offerTimers, r.id);
-        r.offeredTo = null;
-        offerNext(r);
-      }
-    }
-  }
 
   socket.on('ride:request', (p = {}, ack) => {
     const reply = replyOf(ack);
@@ -952,6 +1746,7 @@ io.on('connection', (socket) => {
     if (!s || s.role !== 'passenger') return reply({ ok: false, error: 'سجّل الدخول كراكب أولاً' });
     const passenger = db.users.find((u) => u.id === s.id);
     if (!passenger) return reply({ ok: false, error: 'الحساب غير موجود' });
+    if (passenger.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
     if (!p.from || !p.to || typeof p.from.lat !== 'number' || typeof p.to.lat !== 'number') {
       return reply({ ok: false, error: 'حدّد نقطة الانطلاق والوجهة' });
     }
@@ -1008,13 +1803,15 @@ io.on('connection', (socket) => {
     if (!r || !d || r.status !== 'searching' || r.offeredTo !== d.id) {
       return reply({ ok: false, error: 'الرحلة لم تعد متاحة' });
     }
+    if (d.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
     clearTimer(offerTimers, r.id);
     clearTimer(deadlineTimers, r.id);
     r.offeredTo = null;
     r.driverId = d.id; r.driverName = d.name;
     r.driver = {
       id: d.id, name: d.name, rating: d.rating != null ? d.rating : null,
-      car: d.car, plate: d.plate, phone: d.phone, lat: d.lat, lng: d.lng,
+      car: d.car, color: d.color || '', plate: d.plate, phone: d.phone,
+      vehicleType: d.vehicleType || 'car', lat: d.lat, lng: d.lng,
     };
     setStatus(r, 'accepted');
     reply({ ok: true, ride: publicRide(r) });
@@ -1040,6 +1837,8 @@ io.on('connection', (socket) => {
     if (!r || !s || s.role !== 'driver' || r.driverId !== s.id) {
       return reply({ ok: false, error: 'هذه ليست رحلتك' });
     }
+    const drv = db.drivers.find((x) => x.id === s.id);
+    if (drv && drv.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
     const order = ['accepted', 'arriving', 'arrived', 'in_progress', 'completed'];
     if (!order.includes(p.status) || order.indexOf(p.status) <= order.indexOf(r.status)) {
       return reply({ ok: false, error: 'انتقال حالة غير صالح' });
@@ -1108,6 +1907,76 @@ io.on('connection', (socket) => {
     if (r.driverId) emitTo('driver', r.driverId, 'chat', msg);
   });
 
+  socket.on('order:accept', (p = {}, ack) => {
+    const reply = replyOf(ack);
+    const s = me();
+    const o = db.orders.find((x) => x.id === p.orderId);
+    const d = s && s.role === 'driver' ? db.drivers.find((x) => x.id === s.id) : null;
+    if (!o || !d || o.status !== 'ready' || o.offeredTo !== d.id) {
+      return reply({ ok: false, error: 'الطلب لم يعد متاحاً' });
+    }
+    if (d.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
+    clearTimer(orderOfferTimers, o.id);
+    o.offeredTo = null;
+    o.driverId = d.id; o.driverName = d.name;
+    o.status = 'assigned';
+    o.updatedAt = Date.now();
+    saveDb(); pushOrder(o);
+    reply({ ok: true, order: publicOrder(o) });
+  });
+  socket.on('order:reject', (p = {}, ack) => {
+    const reply = replyOf(ack);
+    const s = me();
+    const o = db.orders.find((x) => x.id === p.orderId);
+    if (!o || !s || s.role !== 'driver' || o.status !== 'ready' || o.offeredTo !== s.id) {
+      return reply({ ok: false, error: 'الطلب لم يعد متاحاً' });
+    }
+    clearTimer(orderOfferTimers, o.id);
+    o.triedDrivers.push(s.id);
+    o.offeredTo = null;
+    saveDb();
+    offerNextOrder(o);
+    reply({ ok: true });
+  });
+  socket.on('order:status', (p = {}, ack) => {
+    const reply = replyOf(ack);
+    const s = me();
+    const o = db.orders.find((x) => x.id === p.orderId);
+    if (!o || !s || s.role !== 'driver' || o.driverId !== s.id) {
+      return reply({ ok: false, error: 'هذا ليس طلبك' });
+    }
+    const d = db.drivers.find((x) => x.id === s.id);
+    if (d && d.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
+    const next = { assigned: 'picked_up', picked_up: 'on_the_way', on_the_way: 'delivered' };
+    if (next[o.status] !== p.status) {
+      return reply({ ok: false, error: 'انتقال حالة غير صالح، اتبع تسلسل التوصيل' });
+    }
+    o.status = p.status;
+    o.updatedAt = Date.now();
+    if (p.status === 'delivered') settleDeliveredOrder(o);
+    saveDb(); pushOrder(o); broadcastNearby();
+    if (p.status === 'delivered') { matchSearching(); matchReadyOrders(); }
+    reply({ ok: true, order: publicOrder(o) });
+  });
+  socket.on('order:message', (p = {}, ack) => {
+    const reply = replyOf(ack);
+    const s = me();
+    const o = db.orders.find((x) => x.id === p.orderId);
+    if (!o || !s || !p.text) return reply({ ok: false, error: 'الطلب غير موجود' });
+    const isPassenger = s.role === 'passenger' && o.passengerId === s.id;
+    const isDriver = s.role === 'driver' && o.driverId === s.id;
+    if (!isPassenger && !isDriver) return reply({ ok: false, error: 'هذا ليس طلبك' });
+    const msg = {
+      orderId: o.id, from: s.name || (s.role === 'driver' ? 'السائق' : 'الزبون'),
+      fromRole: s.role, text: String(p.text).slice(0, 500), at: Date.now(),
+    };
+    o.messages.push(msg); saveDb();
+    const payload = { ...msg, message: msg, order: publicOrder(o) };
+    emitTo('passenger', o.passengerId, 'order:message', payload);
+    if (o.driverId) emitTo('driver', o.driverId, 'order:message', payload);
+    reply({ ok: true, message: msg });
+  });
+
   socket.on('disconnect', () => {
     const s = me();
     sockets.delete(socket.id);
@@ -1138,8 +2007,11 @@ for (const r of db.rides) {
     }
   }
 }
-// شبكة أمان: رحلة بحث بلا عرض (سائق تحرر أو عاد) تُعرض من جديد دورياً
-setInterval(matchSearching, 10000).unref();
+for (const o of db.orders) {
+  if (o.status === 'ready' && !o.driverId) offerNextOrder(o);
+}
+// شبكة أمان: رحلة بحث أو طلب جاهز بلا عرض (سائق تحرر أو عاد) يُعرض من جديد دورياً
+setInterval(() => { matchSearching(); matchReadyOrders(); }, 10000).unref();
 
 if (require.main === module) {
   server.listen(PORT, () => console.log(`تكسي العراق يعمل على المنفذ ${PORT} — http://localhost:${PORT}`));

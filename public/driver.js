@@ -7,10 +7,11 @@
 
   const S = {
     token: null, driver: null, socket: null, map: null, online: false,
-    loc: null, watchId: null, lastEmit: 0, ride: null, offer: null,
+    loc: null, watchId: null, lastEmit: 0, ride: null, offer: null, offerKind: 'ride',
     offerTimer: null, chatUnread: 0, markers: {}, earnings: null,
+    order: null, orders: [], orderChatUnread: 0, chatCtx: 'ride',
   };
-  const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD'];
+  const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
   function showStage(id) {
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
     requestAnimationFrame(() => {
@@ -31,13 +32,27 @@
     if (S.markers[key]) { S.map.removeLayer(S.markers[key]); delete S.markers[key]; }
   }
   let navSeq = 0;
+  function navTarget() {
+    if (S.order && T.ORDER_ACTIVE.includes(S.order.status)) {
+      return ['picked_up', 'on_the_way'].includes(S.order.status)
+        ? { lat: S.order.deliveryLat, lng: S.order.deliveryLng, label: 'الزبون' }
+        : { lat: S.order.sourceLat, lng: S.order.sourceLng, label: S.order.sourceName || 'المصدر' };
+    }
+    if (S.ride) {
+      const t = S.ride.status === 'in_progress' ? S.ride.to : S.ride.from;
+      return { ...t, label: S.ride.status === 'in_progress' ? 'الوجهة' : 'الراكب' };
+    }
+    return null;
+  }
   async function drawNavRoute() {
-    const ride = S.ride;
-    if (!ride || !S.loc) return;
-    const target = ride.status === 'in_progress' ? ride.to : ride.from;
+    const target = navTarget();
+    if (!target || typeof target.lat !== 'number' || !S.loc) return;
+    const ride = S.ride; const order = S.order;
     const seq = ++navSeq;
     const r = await T.route(S.loc, target);
-    if (seq !== navSeq || !S.ride || S.ride.id !== ride.id) return;
+    if (seq !== navSeq) return;
+    if (order && (!S.order || S.order.id !== order.id)) return;
+    if (!order && ride && (!S.ride || S.ride.id !== ride.id)) return;
     if (S.markers.nav) S.map.removeLayer(S.markers.nav);
     if (S.markers.navCase) S.map.removeLayer(S.markers.navCase);
     S.markers.navCase = L.polyline(r.coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
@@ -46,15 +61,19 @@
       dashArray: r.estimated ? '2 9' : null,
     }).addTo(S.map);
     S.map.fitBounds(L.latLngBounds(r.coords).pad(0.2), { animate: true });
-    const eta = typeof ride.etaMin === 'number' ? Math.max(1, Math.round(ride.etaMin)) : Math.max(1, r.durationMin);
-    $('rideStageSub').textContent = ride.status === 'in_progress'
-      ? `إلى الوجهة: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`
-      : ride.status === 'arrived'
-        ? 'بانتظار الراكب عند نقطة الانطلاق'
-        : `إلى الراكب: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`;
+    const eta = ride && typeof ride.etaMin === 'number' ? Math.max(1, Math.round(ride.etaMin)) : Math.max(1, r.durationMin);
+    if (order) {
+      $('orderStageSubD').textContent = `إلى ${target.label}: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`;
+    } else if (ride) {
+      $('rideStageSub').textContent = ride.status === 'in_progress'
+        ? `إلى الوجهة: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`
+        : ride.status === 'arrived'
+          ? 'بانتظار الراكب عند نقطة الانطلاق'
+          : `إلى الراكب: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`;
+    }
   }
   function clearNav() {
-    ['nav', 'navCase', 'pickup', 'dropoff'].forEach(clearMarker);
+    ['nav', 'navCase', 'pickup', 'dropoff', 'source', 'delivery'].forEach(clearMarker);
   }
 
   /* ---------- جلسة ومصادقة ---------- */
@@ -67,7 +86,19 @@
     $('ratingBadge').innerHTML = T.ratingText(driver.rating);
     $('dDrawerName').textContent = driver.name || 'سائق';
     $('dDrawerAvatar').textContent = (driver.name || 'س').trim().charAt(0);
-    $('dDrawerCar').textContent = [driver.car, driver.plate, T.CATEGORIES[driver.category]?.name].filter(Boolean).join(' • ');
+    $('dDrawerCar').textContent = [T.vehicleLabel(driver), driver.car, driver.color, driver.plate].filter(Boolean).join(' • ');
+    const bike = driver.vehicleType === 'motorbike';
+    $('vehicleCard').innerHTML = `<div class="vehicle-card">
+      <span class="vc-ic">${icon(bike ? 'bike' : 'car')}</span>
+      <div style="flex:1;min-width:0">
+        <span class="vehicle-badge">${icon(bike ? 'bike' : 'car')}${T.vehicleLabel(driver)}</span>
+        <div class="bold" style="margin-top:5px">${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</div>
+        <div class="muted small">${esc([driver.plate, driver.city, T.CATEGORIES[driver.category]?.name].filter(Boolean).join(' • '))}</div>
+      </div>
+    </div>`;
+    $('homeHintD').textContent = bike
+      ? 'عند الاتصال تصلك مشاوير الدراجة وطلبات توصيل المطاعم والسوبر ماركت القريبة، مع تنبيه صوتي واهتزاز.'
+      : 'عند الاتصال يظهر موقعك للركاب القريبين وتصلك طلبات المشاوير والتوصيل هنا مع تنبيه صوتي واهتزاز.';
     renderDocsBanner();
   }
   function renderDocsBanner() {
@@ -111,6 +142,7 @@
     $('statusPill').classList.remove('hidden');
     connectSocket();
     loadEarnings();
+    loadDriverOrders(true);
     locateOnce();
   }
   async function authSubmit(kind, ev) {
@@ -133,8 +165,10 @@
         ? { role: 'driver', phone, password }
         : {
           role: 'driver', name: $('dRegName').value.trim(), phone, password,
-          car: $('dRegCar').value.trim(), plate: $('dRegPlate').value.trim(),
-          category: $('dRegCategory').value,
+          vehicleType: $('dRegVehicleType').value,
+          car: $('dRegCar').value.trim(), color: $('dRegColor').value.trim(),
+          city: $('dRegCity').value.trim(), plate: $('dRegPlate').value.trim(),
+          category: $('dRegVehicleType').value === 'motorbike' ? 'motorbike' : $('dRegCategory').value,
         };
       const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
       S.token = data.token;
@@ -154,7 +188,7 @@
     if (S.online) setOnline(false);
     if (callServer && S.token) api('/api/auth/logout', { method: 'POST', token: S.token }).catch(() => {});
     session.clear('driver');
-    S.token = null; S.driver = null; S.ride = null;
+    S.token = null; S.driver = null; S.ride = null; S.order = null; S.orders = [];
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     closeDrawer(); closePanel();
     $('statusPill').classList.add('hidden');
@@ -166,7 +200,7 @@
     try {
       const p = await T.geolocate();
       S.loc = { lat: p.lat, lng: p.lng };
-      setMarker('me', [p.lat, p.lng], T.driverMapIcon(true));
+      setMarker('me', [p.lat, p.lng], T.driverMapIcon(true, S.driver && S.driver.vehicleType));
       S.map.flyTo([p.lat, p.lng], 13, { duration: .8 });
       return p;
     } catch { return null; }
@@ -176,15 +210,18 @@
     const now = Date.now();
     if (!force && now - S.lastEmit < 4000) return;
     S.lastEmit = now;
-    S.socket.emit('driver:location', { lat: S.loc.lat, lng: S.loc.lng });
+    const payload = { lat: S.loc.lat, lng: S.loc.lng };
+    if (S.ride) payload.rideId = S.ride.id;
+    if (S.order) payload.orderId = S.order.id;
+    S.socket.emit('driver:location', payload);
   }
   function startWatch() {
     if (!navigator.geolocation || S.watchId !== null) return;
     S.watchId = navigator.geolocation.watchPosition((p) => {
       S.loc = { lat: p.coords.latitude, lng: p.coords.longitude };
-      setMarker('me', [S.loc.lat, S.loc.lng], T.driverMapIcon(true));
+      setMarker('me', [S.loc.lat, S.loc.lng], T.driverMapIcon(true, S.driver && S.driver.vehicleType));
       emitLocation();
-      if (S.ride) drawNavRouteThrottled();
+      if (S.ride || S.order) drawNavRouteThrottled();
     }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
   function stopWatch() {
@@ -203,7 +240,7 @@
     sw.setAttribute('aria-checked', S.online ? 'true' : 'false');
     $('onlineStateText').textContent = S.online ? 'أنت متصل الآن' : 'أنت غير متصل';
     $('onlineStateSub').textContent = S.online
-      ? 'تصلك طلبات الركاب القريبين — أبقِ هذه الصفحة مفتوحة'
+      ? 'تصلك طلبات المشاوير والتوصيل القريبة — أبقِ هذه الصفحة مفتوحة'
       : 'اضغط للاتصال واستقبال الطلبات القريبة';
     $('statusPillText').textContent = S.online ? 'متصل — بانتظار طلب' : 'غير متصل';
     $('driverSub').textContent = S.online
@@ -259,36 +296,48 @@
       S.socket.emit('register', { token: S.token });
       if (S.online) S.socket.emit('driver:online', S.loc || {}, () => {});
     });
+    T.onBanned(S.socket, logout);
     S.socket.on('ride:offer', ({ ride }) => { if (ride) showOffer(ride); });
     S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
+    S.socket.on('order:offer', (payload) => {
+      const order = payload && (payload.order || payload);
+      if (order && order.id) showOrderOffer(order);
+    });
+    S.socket.on('order:update', (payload) => {
+      const order = payload && (payload.order || payload);
+      if (order && order.id) onOrderUpdate(order);
+    });
+    S.socket.on('order:message', (payload) => {
+      const m = payload && (payload.message || payload);
+      if (!m || !m.text || !S.order) return;
+      const orderId = payload.orderId || m.orderId;
+      if (orderId !== S.order.id) return;
+      const msg = {
+        text: m.text,
+        fromRole: m.fromRole || m.senderRole || (m.from === 'driver' ? 'driver' : 'passenger'),
+        at: m.at || m.createdAt || Date.now(),
+      };
+      S.order.messages = Array.isArray(S.order.messages) ? S.order.messages : [];
+      if (!S.order.messages.some((x) => x.at === msg.at && x.text === msg.text)) S.order.messages.push(msg);
+      if (S.chatCtx === 'order' && $('chatPanelD').classList.contains('on')) appendChat(msg);
+      else if (msg.fromRole !== 'driver') {
+        S.orderChatUnread += 1; renderOrderChatBadgeD(); T.beep(1);
+      }
+    });
     S.socket.on('chat', (msg) => {
       if (!S.ride || msg.rideId !== S.ride.id) return;
-      appendChat(msg);
+      if (S.chatCtx === 'ride') appendChat(msg);
       if (!$('chatPanelD').classList.contains('on') && msg.fromRole !== 'driver') {
         S.chatUnread += 1; renderChatBadge();
         T.beep(1);
       }
     });
   }
-  function showOffer(ride) {
-    if (S.ride && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(S.ride.status)) return;
-    S.offer = ride;
-    $('offerFrom').textContent = ride.from.name;
-    $('offerTo').textContent = ride.to.name;
-    $('offerFare').textContent = fmt(ride.total);
-    $('offerPayment').textContent = ride.payment === 'wallet'
-      ? 'الأجرة الثابتة — تُخصم من محفظة الراكب'
-      : 'الأجرة الثابتة — نقداً من الراكب';
-    const bits = [
-      T.CATEGORIES[ride.category]?.name,
-      ride.pickupDistanceKm != null ? `الراكب يبعد ${fmtKm(ride.pickupDistanceKm)}` : null,
-      typeof ride.etaMin === 'number' ? `الوصول إليه نحو ${fmtNum(Math.max(1, Math.round(ride.etaMin)))} دقيقة` : null,
-      `المشوار ${fmtKm(ride.distanceKm)} • ${fmtNum(ride.durationMin)} دقيقة`,
-      ride.airport ? 'رحلة مطار' : ride.intercity ? 'بين المحافظات' : null,
-    ].filter(Boolean);
-    $('offerMeta').textContent = bits.join(' • ');
-    setMarker('pickup', [ride.from.lat, ride.from.lng], T.originIcon());
-    setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
+  function busyNow() {
+    return (S.ride && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(S.ride.status))
+      || (S.order && T.ORDER_ACTIVE.includes(S.order.status));
+  }
+  function startOfferCountdown() {
     $('offerModal').classList.add('on');
     T.beep(3);
     let left = 20;
@@ -305,17 +354,106 @@
     clearTimeout(S.offerTimer);
     tick();
   }
+  function orderItemsHtml(order) {
+    const items = order.items || [];
+    if (!items.length) return '';
+    return items.map((i) => `<div class="oi"><span>${fmtNum(i.qty || 1)} × ${esc(i.name)}
+      ${i.note ? `<span class="note">${esc(i.note)}</span>` : ''}</span>
+      <b>${fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('');
+  }
+  function showOffer(ride) {
+    if (busyNow()) return;
+    S.offer = ride;
+    S.offerKind = 'ride';
+    document.querySelector('.offer-card').classList.remove('order-offer');
+    $('offerKind').classList.add('hidden');
+    $('offerItems').classList.add('hidden');
+    $('offerTitle').textContent = ride.category === 'motorbike' ? 'طلب مشوار دراجة جديد' : 'طلب رحلة جديد';
+    $('offerFromLabel').textContent = 'نقطة انطلاق الراكب';
+    $('offerToLabel').textContent = 'الوجهة';
+    $('btnAcceptOffer').textContent = 'قبول الرحلة';
+    $('offerFrom').textContent = ride.from.name;
+    $('offerTo').textContent = ride.to.name;
+    $('offerFare').textContent = fmt(ride.total);
+    $('offerPayment').textContent = ride.payment === 'wallet'
+      ? 'الأجرة الثابتة — تُخصم من محفظة الراكب'
+      : 'الأجرة الثابتة — نقداً من الراكب';
+    const bits = [
+      T.CATEGORIES[ride.category]?.name,
+      ride.pickupDistanceKm != null ? `الراكب يبعد ${fmtKm(ride.pickupDistanceKm)}` : null,
+      typeof ride.etaMin === 'number' ? `الوصول إليه نحو ${fmtNum(Math.max(1, Math.round(ride.etaMin)))} دقيقة` : null,
+      `المشوار ${fmtKm(ride.distanceKm)} • ${fmtNum(ride.durationMin)} دقيقة`,
+      ride.airport ? 'رحلة مطار' : ride.intercity ? 'بين المحافظات' : null,
+    ].filter(Boolean);
+    $('offerMeta').textContent = bits.join(' • ');
+    setMarker('pickup', [ride.from.lat, ride.from.lng], T.originIcon());
+    setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
+    startOfferCountdown();
+  }
+  function showOrderOffer(order) {
+    if (busyNow()) return;
+    S.offer = order;
+    S.offerKind = 'order';
+    document.querySelector('.offer-card').classList.add('order-offer');
+    const kind = $('offerKind');
+    kind.classList.remove('hidden');
+    kind.innerHTML = `${icon(order.type === 'market' ? 'store' : 'food')} طلب توصيل ${T.orderTypeLabel(order.type)}`;
+    $('offerTitle').textContent = 'طلب توصيل جديد';
+    $('offerFromLabel').textContent = 'الاستلام من';
+    $('offerToLabel').textContent = 'التسليم إلى الزبون';
+    $('btnAcceptOffer').textContent = 'قبول التوصيل';
+    $('offerFrom').textContent = [order.sourceName, order.sourceAddress].filter(Boolean).join(' — ');
+    $('offerTo').textContent = [order.passengerName, order.deliveryAddress].filter(Boolean).join(' — ');
+    const earning = order.driverEarning != null ? order.driverEarning : order.deliveryFee;
+    $('offerFare').textContent = fmt(earning);
+    $('offerPayment').textContent = `ربحك من التوصيل • رسم التوصيل ${fmt(order.deliveryFee)}`
+      + (order.payment === 'wallet' ? ' • مدفوع من محفظة الزبون' : ` • تستلم نقداً ${fmt(order.total)} من الزبون`);
+    const distBits = [];
+    if (S.loc && typeof order.sourceLat === 'number') {
+      distBits.push(`المصدر يبعد عنك ${fmtKm(T.haversineKm(S.loc, { lat: order.sourceLat, lng: order.sourceLng }))}`);
+    }
+    if (typeof order.sourceLat === 'number' && typeof order.deliveryLat === 'number') {
+      distBits.push(`مسافة التوصيل ${fmtKm(T.haversineKm(
+        { lat: order.sourceLat, lng: order.sourceLng },
+        { lat: order.deliveryLat, lng: order.deliveryLng }))}`);
+    }
+    distBits.push(`${fmtNum((order.items || []).reduce((sum, i) => sum + (i.qty || 1), 0))} أصناف`);
+    if (order.note) distBits.push(`ملاحظة: ${order.note}`);
+    $('offerMeta').textContent = distBits.join(' • ');
+    const box = $('offerItems');
+    box.innerHTML = orderItemsHtml(order);
+    box.classList.toggle('hidden', !box.innerHTML);
+    if (typeof order.sourceLat === 'number') {
+      setMarker('source', [order.sourceLat, order.sourceLng], T.sourceMapIcon(order.type));
+    }
+    if (typeof order.deliveryLat === 'number') {
+      setMarker('delivery', [order.deliveryLat, order.deliveryLng], T.destIcon());
+    }
+    startOfferCountdown();
+  }
   function hideOffer() {
     clearTimeout(S.offerTimer);
     $('offerModal').classList.remove('on');
     S.offer = null;
     if (!S.ride) { clearMarker('pickup'); clearMarker('dropoff'); }
+    if (!S.order) { clearMarker('source'); clearMarker('delivery'); }
   }
   function acceptOffer() {
     if (!S.offer) return;
-    const rideId = S.offer.id;
+    const id = S.offer.id;
+    const kind = S.offerKind;
+    const offerSnapshot = S.offer;
     $('btnAcceptOffer').disabled = true;
-    S.socket.emit('ride:accept', { rideId }, (ack) => {
+    if (kind === 'order') {
+      S.socket.emit('order:accept', { orderId: id }, (ack) => {
+        $('btnAcceptOffer').disabled = false;
+        hideOffer();
+        if (!ack || ack.ok === false) { toast((ack && ack.error) || 'طلب التوصيل لم يعد متاحاً'); return; }
+        onOrderUpdate(ack.order || { ...offerSnapshot, status: 'assigned' });
+      });
+      return;
+    }
+    S.socket.emit('ride:accept', { rideId: id }, (ack) => {
       $('btnAcceptOffer').disabled = false;
       hideOffer();
       if (!ack || ack.ok === false) { toast((ack && ack.error) || 'الرحلة لم تعد متاحة'); return; }
@@ -323,7 +461,13 @@
     });
   }
   function rejectOffer() {
-    if (S.offer) S.socket.emit('ride:reject', { rideId: S.offer.id });
+    if (S.offer) {
+      if (S.offerKind === 'order') {
+        S.socket.emit('order:reject', { orderId: S.offer.id }, () => {});
+      } else {
+        S.socket.emit('ride:reject', { rideId: S.offer.id });
+      }
+    }
     hideOffer();
   }
 
@@ -383,6 +527,104 @@
     }
   }
 
+  /* ---------- طلب توصيل نشط ---------- */
+  const ORDER_NEXT = {
+    assigned: ['picked_up', 'استلمت الطلب من المصدر'],
+    ready: ['picked_up', 'استلمت الطلب من المصدر'],
+    preparing: ['picked_up', 'استلمت الطلب من المصدر'],
+    new: ['picked_up', 'استلمت الطلب من المصدر'],
+    picked_up: ['on_the_way', 'أنا في الطريق إلى الزبون'],
+    on_the_way: ['delivered', 'تم التسليم للزبون'],
+  };
+  function renderOrderChatBadgeD() {
+    const b = $('orderChatBadgeD');
+    b.classList.toggle('hidden', !S.orderChatUnread);
+    b.textContent = fmtNum(S.orderChatUnread);
+  }
+  function onOrderUpdate(order) {
+    if (!order || !order.id) return;
+    const prev = S.order && S.order.id === order.id ? S.order.status : null;
+    if (!T.ORDER_ACTIVE.includes(order.status)) {
+      if (S.order && S.order.id === order.id) {
+        clearNav();
+        S.order = null;
+        if (order.status === 'delivered') {
+          toast(`تم تسليم الطلب — ربحك ${fmt(order.driverEarning != null ? order.driverEarning : order.deliveryFee)}`);
+        } else if (prev && prev !== 'cancelled') toast('أُلغي طلب التوصيل');
+        showStage('stageHomeD');
+        loadEarnings();
+        loadDriverOrders(false);
+      }
+      return;
+    }
+    S.order = order;
+    hideOffer();
+    const toCustomer = ['picked_up', 'on_the_way'].includes(order.status);
+    $('orderStageTitleD').textContent = {
+      new: 'طلب توصيل — توجه للاستلام', preparing: 'طلبك يُحضَّر — توجه للمصدر',
+      ready: 'الطلب جاهز — استلمه من المصدر', assigned: 'توجه لاستلام الطلب',
+      picked_up: 'استلمت الطلب', on_the_way: 'في الطريق إلى الزبون',
+    }[order.status] || 'طلب توصيل نشط';
+    $('orderStageSubD').textContent = toCustomer
+      ? 'سلّم الطلب للزبون عند عنوان التوصيل'
+      : `استلم الطلب من ${order.sourceName || 'المصدر'} ثم توجه للزبون`;
+    const stepIdx = toCustomer ? (order.status === 'on_the_way' ? 1 : 1) : 0;
+    $('orderStepsD').innerHTML = [
+      ['الاستلام من المصدر', 'bag'], ['في الطريق للزبون', 'bike'], ['تم التسليم', 'flag'],
+    ].map(([label, ic], i) => `
+      <div class="step ${i < stepIdx ? 'done' : i === stepIdx ? 'now' : ''}">
+        <span class="step-dot">${icon(i < stepIdx ? 'check' : ic)}</span>${label}
+      </div>`).join('');
+    $('orderCustomer').textContent = order.passengerName || 'الزبون';
+    $('orderCustomerAvatar').textContent = (order.passengerName || 'ز').trim().charAt(0);
+    $('orderMetaD').textContent = [
+      T.orderTypeLabel(order.type),
+      order.payment === 'wallet' ? 'مدفوع محفظة' : `نقداً — استلم ${fmt(order.total)}`,
+      `رسم التوصيل ${fmt(order.deliveryFee)}`,
+    ].join(' • ');
+    $('orderEarningD').textContent = fmt(order.driverEarning != null ? order.driverEarning : order.deliveryFee);
+    $('orderSourceD').textContent = [order.sourceName, order.sourceAddress].filter(Boolean).join(' — ');
+    $('orderDeliveryD').textContent = order.deliveryAddress || '—';
+    $('orderItemsD').innerHTML = orderItemsHtml(order)
+      + (order.note ? `<div class="oi"><span>ملاحظة الزبون: ${esc(order.note)}</span></div>` : '');
+    const target = navTarget();
+    if (target && typeof target.lat === 'number') {
+      $('btnNavOrder').href = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
+      $('btnNavOrder').style.opacity = '1'; $('btnNavOrder').style.pointerEvents = 'auto';
+    } else {
+      $('btnNavOrder').removeAttribute('href');
+      $('btnNavOrder').style.opacity = '.45'; $('btnNavOrder').style.pointerEvents = 'none';
+    }
+    const call = $('btnCallCustomer');
+    if (order.phone) { call.href = 'tel:' + order.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
+    else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
+    const next = ORDER_NEXT[order.status];
+    $('btnOrderAction').textContent = next ? next[1] : '—';
+    $('btnOrderAction').disabled = !next;
+    if (typeof order.sourceLat === 'number') {
+      setMarker('source', [order.sourceLat, order.sourceLng], T.sourceMapIcon(order.type));
+    }
+    if (typeof order.deliveryLat === 'number') {
+      setMarker('delivery', [order.deliveryLat, order.deliveryLng], T.destIcon());
+    }
+    showStage('stageOrderD');
+    navThrottle = 0;
+    drawNavRoute();
+    emitLocation(true);
+  }
+  async function loadDriverOrders(restoreActive) {
+    try {
+      const data = await api('/api/driver/orders', { token: S.token });
+      S.orders = data.orders || [];
+      const done = S.orders.filter((o) => o.status === 'delivered');
+      $('ordersDoneStat').textContent = fmtNum(done.length);
+      if (restoreActive && !S.order && !S.ride) {
+        const active = S.orders.find((o) => T.ORDER_ACTIVE.includes(o.status));
+        if (active) onOrderUpdate(active);
+      }
+    } catch { /* سجل الطلبات يُحدّث لاحقاً */ }
+  }
+
   /* ---------- أرباح ---------- */
   async function loadEarnings() {
     try {
@@ -414,11 +656,12 @@
   }
   function openChat() {
     if (!S.ride) return;
+    S.chatCtx = 'ride';
     $('chatNameD').textContent = S.ride.passengerName || 'الراكب';
     $('chatAvatarD').textContent = (S.ride.passengerName || 'ر').trim().charAt(0);
-    if (!$('chatMessagesD').children.length && Array.isArray(S.ride.messages)) {
-      S.ride.messages.forEach(appendChat);
-    }
+    $('chatSubD').textContent = 'مراسلة داخل الرحلة';
+    $('chatMessagesD').innerHTML = '';
+    if (Array.isArray(S.ride.messages)) S.ride.messages.forEach(appendChat);
     $('chatQuickD').innerHTML = QUICK_REPLIES.map((q) => `<button class="chip" type="button"><span>${esc(q)}</span></button>`).join('');
     $('chatQuickD').querySelectorAll('.chip').forEach((el) => {
       el.addEventListener('click', () => sendChat(el.textContent.trim()));
@@ -427,10 +670,37 @@
     $('chatPanelD').classList.add('on');
     setTimeout(() => $('chatInputD').focus(), 350);
   }
+  function openOrderChat() {
+    if (!S.order) return;
+    S.chatCtx = 'order';
+    $('chatNameD').textContent = S.order.passengerName || 'الزبون';
+    $('chatAvatarD').textContent = (S.order.passengerName || 'ز').trim().charAt(0);
+    $('chatSubD').textContent = `طلب توصيل من ${S.order.sourceName || ''}`;
+    $('chatMessagesD').innerHTML = '';
+    (S.order.messages || []).forEach((m) => appendChat({
+      text: m.text,
+      fromRole: m.fromRole || m.senderRole || (m.from === 'driver' ? 'driver' : 'passenger'),
+      at: m.at || m.createdAt,
+    }));
+    const replies = ['استلمت طلبك وأنا في الطريق', 'وصلت، أنا عند العنوان', 'دقيقة وأصل', 'أين أقف بالضبط؟'];
+    $('chatQuickD').innerHTML = replies.map((q) => `<button class="chip" type="button"><span>${esc(q)}</span></button>`).join('');
+    $('chatQuickD').querySelectorAll('.chip').forEach((el) => {
+      el.addEventListener('click', () => sendChat(el.textContent.trim()));
+    });
+    S.orderChatUnread = 0; renderOrderChatBadgeD();
+    $('chatPanelD').classList.add('on');
+    setTimeout(() => $('chatInputD').focus(), 350);
+  }
   function sendChat(text) {
     const t = (text || '').trim();
-    if (!t || !S.ride || !S.socket) return;
-    S.socket.emit('chat', { rideId: S.ride.id, text: t });
+    if (!t || !S.socket) return;
+    if (S.chatCtx === 'order') {
+      if (!S.order) return;
+      S.socket.emit('order:message', { orderId: S.order.id, text: t });
+    } else {
+      if (!S.ride) return;
+      S.socket.emit('chat', { rideId: S.ride.id, text: t });
+    }
     $('chatInputD').value = '';
   }
 
@@ -448,7 +718,11 @@
   const PANELS = {
     async earnings(body) {
       try {
-        const data = await api('/api/driver/history', { token: S.token });
+        const [data, ordersData] = await Promise.all([
+          api('/api/driver/history', { token: S.token }),
+          api('/api/driver/orders', { token: S.token }).catch(() => ({ orders: [] })),
+        ]);
+        S.orders = ordersData.orders || S.orders;
         S.earnings = data;
         const e = data.earnings || {};
         const rides = data.rides || [];
@@ -463,6 +737,21 @@
             <div class="amount">${fmt(e.today || 0)}</div>
             <p class="note">الصافي بعد عمولة المنصة. أسبوعك: ${fmt(e.week || 0)} • مجموعك الكلي: ${fmt(e.total || 0)}</p>
           </div>
+          ${(() => {
+            const delivered = (S.orders || []).filter((o) => o.status === 'delivered');
+            const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
+            const earnOf = (o) => (o.driverEarning != null ? o.driverEarning : o.deliveryFee) || 0;
+            const deliveryToday = delivered
+              .filter((o) => new Date(o.createdAt).getTime() >= startToday.getTime())
+              .reduce((sum, o) => sum + earnOf(o), 0);
+            const deliveryTotal = delivered.reduce((sum, o) => sum + earnOf(o), 0);
+            return `<div class="card"><h3>أرباح التوصيل</h3>
+              <div class="fare-line"><span>طلبات توصيل منجزة</span><b>${fmtNum(delivered.length)}</b></div>
+              <div class="fare-line"><span>أرباح توصيل اليوم</span><b>${fmt(deliveryToday)}</b></div>
+              <div class="fare-line total"><span>مجموع أرباح التوصيل</span><b>${fmt(deliveryTotal)}</b></div>
+              <p class="small muted" style="margin-top:8px;line-height:1.7">صافي أرباحك أعلاه من الخادم، وأرباح التوصيل هنا من سجل طلباتك المسلّمة.</p>
+            </div>`;
+          })()}
           <div class="card"><h3>آخر سبعة أيام (صافي)</h3>
             ${daily.length ? `<div class="bars">${daily.map((d, i) => `
               <div class="bar-col"><span class="bar-val">${d.amount ? fmtNum(d.amount) : ''}</span>
@@ -489,6 +778,32 @@
           </div>`;
         loadEarnings();
       } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل أرباحك', e.message)}</div>`; }
+    },
+    async orders(body) {
+      try {
+        const data = await api('/api/driver/orders', { token: S.token });
+        S.orders = data.orders || [];
+        const list = S.orders;
+        const delivered = list.filter((o) => o.status === 'delivered');
+        const earnOf = (o) => (o.driverEarning != null ? o.driverEarning : o.deliveryFee) || 0;
+        body.innerHTML = `
+          <div class="wallet-hero">
+            <div class="lbl">${icon('bag')} أرباحك من التوصيل</div>
+            <div class="amount">${fmt(delivered.reduce((s, o) => s + earnOf(o), 0))}</div>
+            <p class="note">${fmtNum(delivered.length)} طلب توصيل مسلّم من أصل ${fmtNum(list.length)} طلب أُسند إليك.</p>
+          </div>
+          <div class="card"><h3>سجل طلبات التوصيل</h3>
+          ${list.length ? list.map((o) => `
+            <div class="list-row" style="cursor:default">
+              <span class="row-ic ${o.type === 'market' ? 'yellow' : ''}">${icon(o.type === 'market' ? 'store' : 'food')}</span>
+              <span class="row-main"><span class="row-title">${esc(o.sourceName || T.orderTypeLabel(o.type))} ← ${esc(o.passengerName || 'زبون')}</span>
+              <br><span class="row-sub">${fmtDateTime(o.createdAt)} • ${fmtNum((o.items || []).reduce((s, i) => s + (i.qty || 1), 0))} أصناف • ${o.payment === 'wallet' ? 'محفظة' : 'نقداً'}</span></span>
+              <span class="row-end"><b class="num">+${fmt(earnOf(o))}</b><br>
+              <span class="status-pill st-${esc(o.status)}"><i></i>${T.statusLabel(o.status)}</span></span>
+            </div>`).join('')
+            : T.emptyState('bag', 'لا طلبات توصيل بعد', 'عند اتصالك ستصلك طلبات المطاعم والسوبر ماركت القريبة، وستظهر هنا بعد إسنادها إليك.')}
+          </div>`;
+      } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل طلباتك', e.message)}</div>`; }
     },
     documents(body) {
       const render = () => {
@@ -550,14 +865,18 @@
           <div class="muted num">${esc(d.phone || '')}</div></div>
           <span style="margin-inline-start:auto">${T.ratingText(d.rating)}</span>
         </div>
-        <div class="fare-line"><span>السيارة</span><b>${esc(d.car || '—')}</b></div>
+        <div class="fare-line"><span>نوع المركبة</span><span class="vehicle-badge">${icon(d.vehicleType === 'motorbike' ? 'bike' : 'car')}${T.vehicleLabel(d)}</span></div>
+        <div class="fare-line"><span>المركبة</span><b>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}</b></div>
         <div class="fare-line"><span>رقم اللوحة</span><b class="num">${esc(d.plate || '—')}</b></div>
+        ${d.city ? `<div class="fare-line"><span>المدينة</span><b>${esc(d.city)}</b></div>` : ''}
         <div class="fare-line"><span>الفئة</span><b>${T.CATEGORIES[d.category]?.name || d.category || '—'}</b></div>
         <div class="fare-line"><span>حالة المستندات</span><span class="status-pill st-${status}"><i></i>${T.statusLabel(status)}</span></div>
         <div class="fare-line"><span>حالة الاتصال</span><b>${S.online ? 'متصل' : 'غير متصل'}</b></div>
         ${d.createdAt ? `<div class="fare-line"><span>انضممت في</span><b>${T.fmtDate(d.createdAt)}</b></div>` : ''}
       </div>
+      ${T.changePasswordHtml()}
       <button class="btn btn-danger" type="button" data-act="logout">${icon('logout')} تسجيل الخروج</button>`;
+      T.bindChangePassword(body, () => S.token);
       body.querySelector('[data-act="logout"]').addEventListener('click', () => { closePanel(); logout(); });
     },
   };
@@ -579,7 +898,7 @@
     $('btnLogoutD').addEventListener('click', () => logout());
     document.querySelectorAll('[data-panel-d]').forEach((el) => {
       el.addEventListener('click', () => {
-        const titles = { earnings: 'أرباحي ورحلاتي', documents: 'مستنداتي', account: 'حسابي' };
+        const titles = { earnings: 'أرباحي ورحلاتي', orders: 'سجل طلبات التوصيل', documents: 'مستنداتي', account: 'حسابي' };
         openPanel(titles[el.dataset.panelD], PANELS[el.dataset.panelD]);
       });
     });
@@ -603,6 +922,23 @@
       S.socket.emit('ride:cancel', { rideId: S.ride.id });
     });
     $('btnChatD').addEventListener('click', openChat);
+    $('btnChatOrderD').addEventListener('click', openOrderChat);
+    $('btnOrderAction').addEventListener('click', () => {
+      if (!S.order) return;
+      const next = ORDER_NEXT[S.order.status];
+      if (!next) return;
+      $('btnOrderAction').disabled = true;
+      S.socket.emit('order:status', { orderId: S.order.id, status: next[0] }, (ack) => {
+        $('btnOrderAction').disabled = false;
+        if (ack && ack.ok === false) { toast(ack.error || 'تعذّر تحديث حالة الطلب'); return; }
+        if (ack && ack.order) onOrderUpdate(ack.order);
+      });
+    });
+    $('dRegVehicleType').addEventListener('change', (ev) => {
+      const bike = ev.target.value === 'motorbike';
+      $('dRegCategory').value = bike ? 'motorbike' : 'economy';
+      $('dRegCategory').disabled = bike;
+    });
     $('btnChatCloseD').addEventListener('click', () => $('chatPanelD').classList.remove('on'));
     $('chatFormD').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInputD').value); });
     window.addEventListener('resize', () => {

@@ -74,9 +74,28 @@
         </div>
       </div>
       <div class="field">
-        <label for="dRegCar">السيارة (النوع واللون)</label>
+        <label for="dRegVehicleType">نوع المركبة</label>
+        <select id="dRegVehicleType" class="input">
+          <option value="car">سيارة — مشاوير تكسي وتوصيل</option>
+          <option value="motorbike">دراجة نارية — مشاوير دراجة وتوصيل</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="dRegCar">المركبة (الموديل)</label>
         <div class="input-wrap"><span data-icon="car"></span>
-          <input id="dRegCar" class="input" type="text" placeholder="مثال: هيونداي إلنترا بيضاء" required>
+          <input id="dRegCar" class="input" type="text" placeholder="مثال: هيونداي إلنترا / هوندا CG" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dRegColor">لون المركبة</label>
+        <div class="input-wrap"><span data-icon="sliders"></span>
+          <input id="dRegColor" class="input" type="text" placeholder="مثال: أبيض" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dRegCity">المدينة</label>
+        <div class="input-wrap"><span data-icon="pin"></span>
+          <input id="dRegCity" class="input" type="text" placeholder="مثال: بغداد" required>
         </div>
       </div>
       <div class="field">
@@ -91,6 +110,7 @@
           <option value="economy">اقتصادية — الأوفر للتنقل اليومي</option>
           <option value="super">سوبر — سيارات أحدث</option>
           <option value="plus">بلس VIP — واسعة وفاخرة</option>
+          <option value="motorbike">دراجة — مشاوير دراجة وتوصيل</option>
         </select>
       </div>
       <button id="btnDRegister" class="btn btn-primary" type="submit">إنشاء حساب السائق</button>
@@ -112,6 +132,7 @@
       <span id="ratingBadge"></span>
     </div>
     <div id="docsBanner"></div>
+    <div id="vehicleCard"></div>
     <button id="onlineSwitch" class="online-switch" type="button" role="switch" aria-checked="false">
       <span class="switch-track"><span class="switch-knob"><span data-icon="power"></span></span></span>
       <span>
@@ -119,10 +140,11 @@
         <span class="os-sub" id="onlineStateSub">اضغط للاتصال واستقبال الطلبات القريبة</span>
       </span>
     </button>
-    <div class="stat-row">
+    <div class="stat-row stat-row-4">
       <div class="stat"><div class="stat-val" id="earnToday">—</div><div class="stat-lbl">صافي اليوم</div></div>
       <div class="stat"><div class="stat-val" id="earnWeek">—</div><div class="stat-lbl">صافي الأسبوع</div></div>
       <div class="stat"><div class="stat-val" id="ridesToday">—</div><div class="stat-lbl">رحلات مكتملة</div></div>
+      <div class="stat"><div class="stat-val" id="ordersDoneStat">—</div><div class="stat-lbl">طلبات توصيل منجزة</div></div>
     </div>
     <p class="small muted" style="display:flex;gap:8px;align-items:flex-start;line-height:1.7">
       <span data-icon="info"></span>
@@ -154,13 +176,39 @@
     <button id="btnRideAction" class="btn btn-yellow" type="button" style="margin-bottom:10px">—</button>
     <button id="btnCancelRideD" class="btn btn-danger" type="button">إلغاء الرحلة</button>
   </section>
+
+  <!-- طلب توصيل نشط -->
+  <section id="stageOrderD" class="stage">
+    <h2 id="orderStageTitleD">طلب توصيل نشط</h2>
+    <p class="sub" id="orderStageSubD"></p>
+    <div class="steps" id="orderStepsD" style="grid-template-columns:repeat(3,1fr)"></div>
+    <div class="driver-card">
+      <div id="orderCustomerAvatar" class="avatar yellow">ز</div>
+      <div class="driver-info">
+        <div class="driver-name"><span id="orderCustomer">الزبون</span></div>
+        <div class="driver-car" id="orderMetaD">—</div>
+      </div>
+      <div class="confirm-price"><div class="lbl">ربحك</div><div class="val" id="orderEarningD">—</div></div>
+    </div>
+    <div class="offer-route" style="margin:0 0 13px">
+      <div class="or-row"><span class="rf-dot from" style="margin-top:5px"></span><span><span class="muted small">الاستلام من</span><br><b id="orderSourceD">—</b></span></div>
+      <div class="or-row"><span class="rf-dot to" style="margin-top:5px"></span><span><span class="muted small">التسليم إلى</span><br><b id="orderDeliveryD">—</b></span></div>
+    </div>
+    <div id="orderItemsD" class="order-items-box"></div>
+    <div class="action-row" style="grid-template-columns:repeat(3,1fr)">
+      <a id="btnNavOrder" class="action-btn" href="#" target="_blank" rel="noopener"><span data-icon="nav"></span>ملاحة خارجية</a>
+      <a id="btnCallCustomer" class="action-btn" href="#"><span data-icon="phone"></span>اتصال</a>
+      <button id="btnChatOrderD" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="orderChatBadgeD" class="unread hidden">٠</span></button>
+    </div>
+    <button id="btnOrderAction" class="btn btn-yellow" type="button">—</button>
+  </section>
 </main>
 
 <!-- طلب وارد -->
 <div id="offerModal" class="modal-wrap offer-wrap" role="dialog" aria-label="طلب رحلة جديد">
   <div class="offer-card">
     <div class="offer-head">
-      <h2>طلب رحلة جديد</h2>
+      <div><span class="offer-kind hidden" id="offerKind"></span><h2 id="offerTitle">طلب رحلة جديد</h2></div>
       <div class="count-ring" id="offerRing">
         <svg width="56" height="56" viewBox="0 0 56 56">
           <circle class="ring-bg" cx="28" cy="28" r="24" fill="none" stroke-width="5"></circle>
@@ -177,10 +225,11 @@
     </div>
     <div class="offer-route">
       <div class="or-row"><span class="rf-dot from" style="margin-top:5px"></span>
-        <span><span class="muted small">نقطة انطلاق الراكب</span><br><b id="offerFrom">—</b></span></div>
+        <span><span class="muted small" id="offerFromLabel">نقطة انطلاق الراكب</span><br><b id="offerFrom">—</b></span></div>
       <div class="or-row"><span class="rf-dot to" style="margin-top:5px"></span>
-        <span><span class="muted small">الوجهة</span><br><b id="offerTo">—</b></span></div>
+        <span><span class="muted small" id="offerToLabel">الوجهة</span><br><b id="offerTo">—</b></span></div>
     </div>
+    <div id="offerItems" class="order-items-box offer-items hidden"></div>
     <div class="offer-actions">
       <button id="btnRejectOffer" class="btn btn-danger" type="button">رفض</button>
       <button id="btnAcceptOffer" class="btn btn-primary" type="button">قبول الرحلة</button>
@@ -199,6 +248,7 @@
   </div>
   <nav>
     <button class="drawer-item" data-panel-d="earnings" type="button"><span data-icon="chart"></span>أرباحي ورحلاتي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel-d="orders" type="button"><span data-icon="bag"></span>سجل طلبات التوصيل<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel-d="documents" type="button"><span data-icon="doc"></span>مستنداتي<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel-d="account" type="button"><span data-icon="user"></span>حسابي<span class="chev" data-icon="back"></span></button>
     <a class="drawer-item" href="/"><span data-icon="car"></span>تطبيق الراكب<span class="chev" data-icon="back"></span></a>
@@ -222,7 +272,7 @@
     <div id="chatAvatarD" class="avatar yellow">ر</div>
     <div style="flex:1;min-width:0">
       <div class="bold" id="chatNameD">الراكب</div>
-      <div class="small muted">مراسلة داخل الرحلة</div>
+      <div class="small muted" id="chatSubD">مراسلة داخل الرحلة</div>
     </div>
     <button id="btnChatCloseD" class="icon-btn" aria-label="إغلاق المراسلة"><span data-icon="x"></span></button>
   </div>

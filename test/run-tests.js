@@ -111,7 +111,7 @@ async function main() {
     const health = await waitHealth(port);
     check('healthz يرد ok وuptime فقط', health.ok === true && typeof health.uptime === 'number' && Object.keys(health).length === 2);
     const config = await req('GET', '/api/config');
-    check('config فيه pricing وcities فقط بلا كوبونات', Boolean(config.json.pricing && config.json.cities) && !('coupons' in config.json));
+    check('config فيه pricing وcities وعروض مفعّلة فقط للرئيسية', Boolean(config.json.pricing && config.json.cities) && Array.isArray(config.json.coupons) && config.json.coupons.every((c) => c.active !== false));
 
     const qEco = await req('POST', '/api/quote', { distanceKm: 1, durationMin: 3, category: 'economy' });
     check('اقتصادي: الحد الأدنى 2000', qEco.json.total === 2000, JSON.stringify(qEco.json));
@@ -328,6 +328,487 @@ async function main() {
     const meAfterLogout = await req('GET', '/api/me', undefined, loginAgain.json.token);
     check('التوكن لا يعمل بعد الخروج', meAfterLogout.status === 401);
     pSock2.close();
+
+    console.log('— دراجة وتوصيل وحظر: إعداد وسائقون من الإدارة —');
+    const adminAgain = await req('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+    const aTok2 = adminAgain.json.token;
+    const passAgain = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07701234567', password: 'secret1' });
+    const pTok2 = passAgain.json.token;
+    const pSock3 = await connect(port, pTok2);
+    const qBike = await req('POST', '/api/quote', { distanceKm: 1, durationMin: 3, category: 'motorbike' });
+    check('دراجة: الحد الأدنى 1500', qBike.json.total === 1500 && qBike.json.category === 'motorbike', JSON.stringify(qBike.json));
+    const config2 = await req('GET', '/api/config');
+    check('config فيه تسعير الدراجة والتوصيل',
+      config2.json.pricing.categories.motorbike.base === 750
+      && config2.json.pricing.delivery.baseFee === 1500
+      && config2.json.pricing.delivery.commission === 0.15);
+    const pricingPatch = await req('POST', '/api/admin/pricing', { pricing: { delivery: { commission: 0.2 } } }, aTok2);
+    check('تحديث تسعير التوصيل جزئياً لا يمحو الدراجة',
+      pricingPatch.json.pricing.delivery.commission === 0.2
+      && pricingPatch.json.pricing.categories.motorbike.base === 750
+      && pricingPatch.json.pricing.delivery.baseFee === 1500);
+    await req('POST', '/api/admin/pricing', { pricing: { delivery: { commission: 0.15 } } }, aTok2);
+    const unauthDriver = await req('POST', '/api/admin/drivers', { name: 'x', phone: '07909999999', password: 'secret9' });
+    check('إنشاء سائق بلا توكن أدمن: 401', unauthDriver.status === 401);
+    const unauthDriverP = await req('POST', '/api/admin/drivers', { name: 'x', phone: '07909999999', password: 'secret9' }, pTok2);
+    check('إنشاء سائق بتوكن راكب: 403', unauthDriverP.status === 403);
+    const unauthBan = await req('POST', '/api/admin/ban', { targetType: 'driver', targetId: 'x', banned: true, reason: 'r' });
+    check('الحظر بلا توكن أدمن: 401', unauthBan.status === 401);
+    const unauthRest = await req('POST', '/api/admin/restaurants', { name: 'x' }, pTok2);
+    check('إنشاء مطعم بتوكن راكب: 403', unauthRest.status === 403);
+    const unauthStore = await req('POST', '/api/admin/stores', { name: 'x' });
+    check('إنشاء متجر بلا توكن: 401', unauthStore.status === 401);
+    const unauthOrderStatus = await req('POST', '/api/admin/orders/x/status', { status: 'ready' }, pTok2);
+    check('حالة طلب بتوكن راكب: 403', unauthOrderStatus.status === 403);
+
+    const carCreate = await req('POST', '/api/admin/drivers', {
+      name: 'سائق سيارة إدارة', phone: '07901111111', password: 'driverpass1',
+      vehicleType: 'car', category: 'economy', car: 'هيونداي إلنترا', color: 'أبيض',
+      plate: 'بغداد 111', licenseNumber: 'LIC-C1', registrationNumber: 'REG-C1', city: 'بغداد',
+    }, aTok2);
+    check('الإدارة تنشئ سائق سيارة معتمداً فوراً',
+      carCreate.status === 200 && carCreate.json.driver.documents.status === 'approved'
+      && carCreate.json.driver.vehicleType === 'car' && carCreate.json.driver.createdByAdmin === true
+      && carCreate.json.driver.color === 'أبيض' && carCreate.json.driver.city === 'بغداد'
+      && carCreate.json.driver.banned === false);
+    const carDriverId = carCreate.json.driver.id;
+    const bikeCreate = await req('POST', '/api/admin/drivers', {
+      name: 'سائق دراجة إدارة', phone: '07902222222', password: 'bikepass1',
+      vehicleType: 'motorbike', category: 'motorbike', car: 'دراجة هوندا', color: 'أحمر',
+      plate: 'بغداد 222', licenseNumber: 'LIC-B1', registrationNumber: 'REG-B1', city: 'بغداد',
+    }, aTok2);
+    check('الإدارة تنشئ سائق دراجة معتمداً فوراً',
+      bikeCreate.status === 200 && bikeCreate.json.driver.vehicleType === 'motorbike'
+      && bikeCreate.json.driver.documents.status === 'approved');
+    const bikeDriverId = bikeCreate.json.driver.id;
+    const dupDriverPhone = await req('POST', '/api/admin/drivers', {
+      name: 'مكرر', phone: '07901111111', password: 'driverpass1', vehicleType: 'car',
+    }, aTok2);
+    check('تكرار هاتف سائق: 409 برسالة واضحة', dupDriverPhone.status === 409 && /سائق/.test(dupDriverPhone.json.error));
+    const badDriverPhone = await req('POST', '/api/admin/drivers', {
+      name: 'رقم خاطئ', phone: '123', password: 'driverpass1',
+    }, aTok2);
+    check('هاتف سائق غير عراقي يُرفض', badDriverPhone.status === 400);
+    const shortDriverPass = await req('POST', '/api/admin/drivers', {
+      name: 'قصير', phone: '07904444444', password: '123',
+    }, aTok2);
+    check('كلمة سر سائق قصيرة تُرفض', shortDriverPass.status === 400);
+
+    const carLogin = await req('POST', '/api/auth/login', { role: 'driver', phone: '07901111111', password: 'driverpass1' });
+    const bikeLogin = await req('POST', '/api/auth/login', { role: 'driver', phone: '07902222222', password: 'bikepass1' });
+    check('سائقا الإدارة يدخلان مباشرة', carLogin.status === 200 && bikeLogin.status === 200);
+    let carSock = await connect(port, carLogin.json.token);
+    let bikeSock = await connect(port, bikeLogin.json.token);
+    const nearbyBikeWait = waitEvent(pSock3, 'drivers:nearby',
+      (list) => list.some((d) => d.id === bikeDriverId && d.vehicleType === 'motorbike'), 6000);
+    const carOnline = await emitAck(carSock, 'driver:online', { lat: 33.312, lng: 44.385 });
+    const bikeOnline = await emitAck(bikeSock, 'driver:online', { lat: 33.311, lng: 44.388 });
+    check('سائقا الإدارة يتصلان فوراً دون مراجعة وثائق', carOnline.ok === true && bikeOnline.ok === true);
+    const nearbyBike = await nearbyBikeWait;
+    check('nearbyDrivers يشمل vehicleType للدراجة', nearbyBike.some((d) => d.id === bikeDriverId && d.vehicleType === 'motorbike'));
+
+    const carEdit = await req('PUT', `/api/admin/drivers/${carDriverId}`, { color: 'أسود', city: 'البصرة', car: 'كيا K5' }, aTok2);
+    check('الإدارة تعدّل بيانات السائق', carEdit.status === 200 && carEdit.json.driver.color === 'أسود'
+      && carEdit.json.driver.city === 'البصرة' && carEdit.json.driver.car === 'كيا K5');
+    const carEditDup = await req('PUT', `/api/admin/drivers/${carDriverId}`, { phone: '07902222222' }, aTok2);
+    check('تعديل هاتف سائق لرقم سائق آخر: 409', carEditDup.status === 409);
+    await req('PUT', `/api/admin/drivers/${carDriverId}`, { password: 'newdriverpass' }, aTok2);
+    const carOldLogin = await req('POST', '/api/auth/login', { role: 'driver', phone: '07901111111', password: 'driverpass1' });
+    check('كلمة سر السائق القديمة لا تعمل بعد إعادة التعيين', carOldLogin.status === 401);
+    const carNewLogin = await req('POST', '/api/auth/login', { role: 'driver', phone: '07901111111', password: 'newdriverpass' });
+    check('السائق يدخل بكلمة السر الجديدة من الإدارة', carNewLogin.status === 200);
+    carSock = await connect(port, carNewLogin.json.token);
+    await emitAck(carSock, 'driver:online', { lat: 33.312, lng: 44.385 });
+
+    const selfBike = await req('POST', '/api/auth/register', {
+      role: 'driver', name: 'دراجة ذاتي', phone: '07903333333', password: 'selfpass1',
+      vehicleType: 'motorbike', color: 'أزرق', city: 'النجف', car: 'دراجة', plate: 'نجف 1',
+    });
+    check('تسجيل سائق ذاتي يقبل vehicleType/color/city ووثائقه pending',
+      selfBike.status === 200 && selfBike.json.driver.vehicleType === 'motorbike'
+      && selfBike.json.driver.color === 'أزرق' && selfBike.json.driver.city === 'النجف'
+      && selfBike.json.driver.documents.status === 'pending');
+
+    console.log('— تغيير كلمة السر —');
+    const p2Reg = await req('POST', '/api/auth/register', { role: 'passenger', name: 'زبون ثانٍ', phone: '07703333333', password: 'pass2pass' });
+    const p2Id = p2Reg.json.user.id;
+    const changeWrong = await req('POST', '/api/auth/change-password', { currentPassword: 'wrong', newPassword: 'pass2new' }, p2Reg.json.token);
+    check('تغيير كلمة سر بحالية خاطئة يُرفض', changeWrong.status === 401);
+    const changeOk = await req('POST', '/api/auth/change-password', { currentPassword: 'pass2pass', newPassword: 'pass2new' }, p2Reg.json.token);
+    check('تغيير كلمة السر ينجح', changeOk.status === 200 && changeOk.json.ok === true);
+    const p2OldLogin = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07703333333', password: 'pass2pass' });
+    check('كلمة السر القديمة لا تعمل بعد التغيير', p2OldLogin.status === 401);
+    const p2Login = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07703333333', password: 'pass2new' });
+    check('الدخول بكلمة السر الجديدة يعمل', p2Login.status === 200);
+    let p2Token = p2Login.json.token;
+
+    console.log('— مشوار دراجة لا يصل لسائق سيارة —');
+    const offerFlags = { carMotorbike: false, bikeCar: false };
+    carSock.on('ride:offer', (d) => { if (d.ride.category === 'motorbike') offerFlags.carMotorbike = true; });
+    bikeSock.on('ride:offer', (d) => { if (d.ride.category !== 'motorbike') offerFlags.bikeCar = true; });
+    const bikeOfferWait = waitEvent(bikeSock, 'ride:offer', (d) => d.ride.category === 'motorbike');
+    const bikeRide = await emitAck(pSock3, 'ride:request', { from: FROM, to: TO, category: 'motorbike', payment: 'cash' });
+    check('طلب مشوار دراجة يُقبل بسعر الدراجة', bikeRide.ok === true && bikeRide.ride.category === 'motorbike' && bikeRide.ride.total >= 1500);
+    const bikeOffer = await bikeOfferWait;
+    check('عرض الدراجة يصل سائق الدراجة', bikeOffer.ride.id === bikeRide.ride.id);
+    await sleep(600);
+    check('عرض الدراجة لا يصل سائق السيارة', offerFlags.carMotorbike === false);
+    await emitAck(bikeSock, 'ride:reject', { rideId: bikeRide.ride.id });
+    const bikeRideCancel = await emitAck(pSock3, 'ride:cancel', { rideId: bikeRide.ride.id });
+    check('إلغاء مشوار الدراجة بعد الرفض', bikeRideCancel.ok === true);
+    const carOfferWait = waitEvent(carSock, 'ride:offer', (d) => d.ride.category === 'economy');
+    const carRide = await emitAck(pSock3, 'ride:request', { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+    const carOffer = await carOfferWait;
+    check('عرض السيارة يصل سائق السيارة', carOffer.ride.id === carRide.ride.id);
+    await sleep(400);
+    check('عرض السيارة لا يصل سائق الدراجة', offerFlags.bikeCar === false);
+    await emitAck(pSock3, 'ride:cancel', { rideId: carRide.ride.id });
+
+    console.log('— مطعم وطلب توصيل بدورة كاملة ودفع محفظة —');
+    await req('POST', '/api/admin/wallet-adjust', { userId: me.json.user.id, amount: 30000, reason: 'شحن لاختبار التوصيل' }, aTok2);
+    const walletBeforeOrder = (await req('GET', '/api/me', undefined, pTok2)).json.user.wallet;
+    const restCreate = await req('POST', '/api/admin/restaurants', {
+      name: 'مطعم اختبار', description: 'مشويات', category: 'مشويات', address: 'الكرادة',
+      lat: 33.31, lng: 44.39, imageUrl: '', openTime: '10:00', closeTime: '23:00',
+      minOrder: 8000, deliveryFee: null, isOpen: true, active: true,
+    }, aTok2);
+    check('الإدارة تنشئ مطعماً بقائمة فارغة', restCreate.status === 200
+      && Array.isArray(restCreate.json.restaurant.menu) && restCreate.json.restaurant.menu.length === 0);
+    const restId = restCreate.json.restaurant.id;
+    const dish = await req('POST', `/api/admin/restaurants/${restId}/menu`, {
+      name: 'كباب', description: 'نفر كباب', price: 5000, category: 'مشويات', available: true,
+    }, aTok2);
+    check('الإدارة تضيف طبقاً للمطعم', dish.status === 200 && dish.json.item.price === 5000);
+    const dishId = dish.json.item.id;
+    const drink = await req('POST', `/api/admin/restaurants/${restId}/menu`, {
+      name: 'عصير', price: 1000, category: 'مشروبات', available: false,
+    }, aTok2);
+    const badDish = await req('POST', `/api/admin/restaurants/${restId}/menu`, { name: 'مجاني', price: 0 }, aTok2);
+    check('طبق بسعر غير موجب يُرفض', badDish.status === 400);
+    const restList = await req('GET', '/api/restaurants');
+    check('المطاعم تظهر للتصفح العام', restList.json.restaurants.some((r) => r.id === restId));
+    const restDetail = await req('GET', `/api/restaurants/${restId}`);
+    check('تفاصيل المطعم مع القائمة', restDetail.json.restaurant.menu.length === 2);
+    const belowMin = await req('POST', '/api/orders', {
+      type: 'restaurant', sourceId: restId, items: [{ itemId: dishId, qty: 1 }],
+      deliveryAddress: 'الكرادة قرب الجسر', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'wallet',
+    }, pTok2);
+    check('طلب دون الحد الأدنى يُرفض', belowMin.status === 400 && /الحد الأدنى/.test(belowMin.json.error));
+    const unavailableOrder = await req('POST', '/api/orders', {
+      type: 'restaurant', sourceId: restId, items: [{ itemId: drink.json.item.id, qty: 9 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'cash',
+    }, pTok2);
+    check('طلب صنف غير متوفر يُرفض', unavailableOrder.status === 400 && /غير متوفر/.test(unavailableOrder.json.error));
+    const order1 = await req('POST', '/api/orders', {
+      type: 'restaurant', sourceId: restId, items: [{ itemId: dishId, qty: 2, note: 'بدون بصل' }],
+      deliveryAddress: 'الكرادة قرب الجسر', deliveryLat: 33.31, deliveryLng: 44.39,
+      payment: 'wallet', note: 'اتصل عند الوصول',
+    }, pTok2);
+    check('إنشاء طلب مطعم: subtotal ورسوم مسافة وtotal صحيحة',
+      order1.status === 200 && order1.json.order.status === 'new'
+      && order1.json.order.subtotal === 10000 && order1.json.order.deliveryFee === 2000
+      && order1.json.order.total === 12000 && order1.json.order.sourceName === 'مطعم اختبار'
+      && order1.json.order.driver === null && order1.json.order.items[0].name === 'كباب');
+    const order1Id = order1.json.order.id;
+    const readyEarly = await req('POST', `/api/admin/orders/${order1Id}/status`, { status: 'ready' }, aTok2);
+    check('جاهز قبل التحضير انتقال غير صالح', readyEarly.status === 400);
+    const preparing = await req('POST', `/api/admin/orders/${order1Id}/status`, { status: 'preparing' }, aTok2);
+    check('الإدارة تبدأ تحضير الطلب', preparing.status === 200 && preparing.json.order.status === 'preparing');
+    const cancelLate = await req('POST', `/api/orders/${order1Id}/cancel`, {}, pTok2);
+    check('الزبون لا يلغي بعد بدء التحضير', cancelLate.status === 400);
+    await emitAck(carSock, 'driver:offline', {});
+    const orderOfferWait = waitEvent(bikeSock, 'order:offer', (d) => d.order.id === order1Id);
+    const ready = await req('POST', `/api/admin/orders/${order1Id}/status`, { status: 'ready' }, aTok2);
+    check('الطلب يصبح جاهزاً', ready.status === 200 && ready.json.order.status === 'ready');
+    const orderOffer = await orderOfferWait;
+    check('عرض الطلب الجاهز يصل سائق الدراجة المؤهل', orderOffer.order.id === order1Id);
+    const orderAccept = await emitAck(bikeSock, 'order:accept', { orderId: order1Id });
+    check('السائق يقبل طلب التوصيل', orderAccept.ok === true && orderAccept.order.status === 'assigned'
+      && orderAccept.order.driver.vehicleType === 'motorbike');
+    const skipStatus = await emitAck(bikeSock, 'order:status', { orderId: order1Id, status: 'delivered' });
+    check('تخطي مراحل التوصيل يُرفض', skipStatus.ok === false);
+    const deliveredWait = waitEvent(pSock3, 'order:update', (d) => d.order.id === order1Id && d.order.status === 'delivered');
+    for (const status of ['picked_up', 'on_the_way', 'delivered']) {
+      const ack = await emitAck(bikeSock, 'order:status', { orderId: order1Id, status });
+      check('مرحلة توصيل ' + status, ack.ok === true && ack.order.status === status);
+    }
+    const delivered = await deliveredWait;
+    check('الزبون يستلم تحديث التسليم مع العمولة وأجر السائق',
+      delivered.order.commission === 300 && delivered.order.driverEarning === 1700);
+    const walletAfterOrder = (await req('GET', '/api/me', undefined, pTok2)).json.user.wallet;
+    check('قيمة طلب المحفظة خُصمت عند التسليم', walletAfterOrder === walletBeforeOrder - 12000);
+    const bikeMe = await req('GET', '/api/me', undefined, bikeLogin.json.token);
+    check('أجر التوصيل أُودع في محفظة السائق', bikeMe.json.driver.wallet === 1700);
+    const bikeEarnings = await req('GET', '/api/driver/earnings', undefined, bikeLogin.json.token);
+    check('أرباح السائق تشمل الطلب المسلم وعدده',
+      bikeEarnings.json.earnings.orders === 1 && bikeEarnings.json.earnings.total === 1700);
+    const myOrders = await req('GET', '/api/me/orders', undefined, pTok2);
+    check('طلب الزبون في قائمته مسلماً', myOrders.json.orders.some((o) => o.id === order1Id && o.status === 'delivered'));
+    const bikeOrders = await req('GET', '/api/driver/orders', undefined, bikeLogin.json.token);
+    check('طلب السائق في قائمته', bikeOrders.json.orders.some((o) => o.id === order1Id));
+    const orderTxs = await req('GET', '/api/me/transactions', undefined, pTok2);
+    check('معاملة order_payment مسجلة برقم الطلب',
+      orderTxs.json.transactions.some((t) => t.type === 'order_payment' && t.orderId === order1Id && t.amount === -12000));
+
+    console.log('— سوبر ماركت ومخزون وإسناد يدوي ودردشة طلب —');
+    const storeCreate = await req('POST', '/api/admin/stores', {
+      name: 'سوبر اختبار', description: 'مواد غذائية', address: 'الكرادة',
+      lat: 33.31, lng: 44.39, deliveryFee: 1000, minOrder: 0, isOpen: true, active: true,
+    }, aTok2);
+    check('الإدارة تنشئ متجراً بمنتجات فارغة', storeCreate.status === 200 && storeCreate.json.store.products.length === 0);
+    const storeId = storeCreate.json.store.id;
+    const product = await req('POST', `/api/admin/stores/${storeId}/products`, {
+      name: 'حليب', category: 'ألبان', price: 1500, unit: 'علبة', available: true, stock: 5,
+    }, aTok2);
+    check('الإدارة تضيف منتجاً بمخزون', product.status === 200 && product.json.product.stock === 5);
+    const productId = product.json.product.id;
+    const storeOrder = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 2 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.315, deliveryLng: 44.385, payment: 'cash',
+    }, pTok2);
+    check('طلب سوبر ماركت نقدي برسوم المتجر المحددة',
+      storeOrder.status === 200 && storeOrder.json.order.subtotal === 3000
+      && storeOrder.json.order.deliveryFee === 1000 && storeOrder.json.order.total === 4000);
+    let storeDetail = await req('GET', `/api/stores/${storeId}`);
+    check('المخزون خُصم عند تأكيد الطلب', storeDetail.json.store.products[0].stock === 3);
+    const storeCancel = await req('POST', `/api/orders/${storeOrder.json.order.id}/cancel`, {}, pTok2);
+    check('الزبون يلغي طلباً جديداً', storeCancel.status === 200 && storeCancel.json.order.status === 'cancelled');
+    storeDetail = await req('GET', `/api/stores/${storeId}`);
+    check('الإلغاء يعيد المخزون', storeDetail.json.store.products[0].stock === 5);
+    const tooMuch = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 6 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.315, deliveryLng: 44.385, payment: 'cash',
+    }, pTok2);
+    check('طلب يتجاوز المخزون يُرفض', tooMuch.status === 400 && /المخزون/.test(tooMuch.json.error));
+    const storeOrder2 = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.315, deliveryLng: 44.385, payment: 'cash',
+    }, pTok2);
+    const storeOrder2Id = storeOrder2.json.order.id;
+    await req('POST', `/api/admin/orders/${storeOrder2Id}/status`, { status: 'preparing' }, aTok2);
+    await emitAck(carSock, 'driver:online', { lat: 33.312, lng: 44.385 });
+    const manualAssign = await req('POST', `/api/admin/orders/${storeOrder2Id}/assign`, { driverId: carDriverId }, aTok2);
+    check('إسناد يدوي من الإدارة أثناء التحضير',
+      manualAssign.status === 200 && manualAssign.json.order.status === 'assigned'
+      && manualAssign.json.order.driverId === carDriverId);
+    const orderChatWait = waitEvent(carSock, 'order:message', (m) => m.orderId === storeOrder2Id);
+    pSock3.emit('order:message', { orderId: storeOrder2Id, text: 'أنا عند الباب' });
+    const orderChat = await orderChatWait;
+    check('دردشة الطلب تصل السائق المسند', orderChat.text === 'أنا عند الباب' && orderChat.fromRole === 'passenger');
+    const orderLocWait = waitEvent(pSock3, 'driver:location', (d) => d.orderId === storeOrder2Id);
+    carSock.emit('driver:location', { lat: 33.311, lng: 44.388 });
+    const orderLoc = await orderLocWait;
+    check('تتبع موقع سائق الطلب يصل الزبون', orderLoc.lat === 33.311);
+    const adminCancelAssigned = await req('POST', `/api/admin/orders/${storeOrder2Id}/status`, { status: 'cancelled' }, aTok2);
+    check('الإدارة تلغي طلباً مسنداً قبل الاستلام', adminCancelAssigned.status === 200
+      && adminCancelAssigned.json.order.status === 'cancelled');
+    storeDetail = await req('GET', `/api/stores/${storeId}`);
+    check('إلغاء الإدارة يعيد المخزون أيضاً', storeDetail.json.store.products[0].stock === 5);
+    const assignDelivered = await req('POST', `/api/admin/orders/${order1Id}/assign`, { driverId: carDriverId }, aTok2);
+    check('إسناد طلب مسلم يُرفض', assignDelivered.status === 400);
+
+    console.log('— تعديل وحذف مطاعم وقوائم ورفض عرض طلب —');
+    const restEdit = await req('PUT', `/api/admin/restaurants/${restId}`, { description: 'مشويات عراقية' }, aTok2);
+    check('تعديل مطعم جزئياً يحفظ بقية الحقول', restEdit.json.restaurant.description === 'مشويات عراقية'
+      && restEdit.json.restaurant.minOrder === 8000 && restEdit.json.restaurant.menu.length === 2);
+    const dishEdit = await req('PUT', `/api/admin/restaurants/${restId}/menu/${drink.json.item.id}`, { price: 1250 }, aTok2);
+    check('تعديل طبق في القائمة', dishEdit.json.item.price === 1250 && dishEdit.json.item.available === false);
+    const inactiveRest = await req('POST', '/api/admin/restaurants', { name: 'مطعم معطل', active: false, isOpen: true }, aTok2);
+    const restList2 = await req('GET', '/api/restaurants');
+    check('المطعم غير المفعّل لا يظهر للتصفح', !restList2.json.restaurants.some((r) => r.id === inactiveRest.json.restaurant.id));
+    const inactiveDetail = await req('GET', `/api/restaurants/${inactiveRest.json.restaurant.id}`);
+    check('تفاصيل مطعم غير مفعّل: 404', inactiveDetail.status === 404);
+    const deleteInactive = await req('DELETE', `/api/admin/restaurants/${inactiveRest.json.restaurant.id}`, undefined, aTok2);
+    check('حذف مطعم من الإدارة', deleteInactive.status === 200);
+    const tempProduct = await req('POST', `/api/admin/stores/${storeId}/products`, { name: 'مؤقت', price: 500, stock: null }, aTok2);
+    check('منتج بمخزون غير محدود', tempProduct.json.product.stock === null);
+    const deleteProduct = await req('DELETE', `/api/admin/stores/${storeId}/products/${tempProduct.json.product.id}`, undefined, aTok2);
+    check('حذف منتج من المتجر', deleteProduct.status === 200 && deleteProduct.json.store.products.length === 1);
+    carSock.emit('driver:location', { lat: 33.35, lng: 44.45 }); // سيارة بعيدة عن المتجر
+    bikeSock.emit('driver:location', { lat: 33.311, lng: 44.388 }); // دراجة قريبة
+    await sleep(200);
+    const rejectOrder = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.315, deliveryLng: 44.385, payment: 'cash',
+    }, pTok2);
+    const rejectOrderId = rejectOrder.json.order.id;
+    await req('POST', `/api/admin/orders/${rejectOrderId}/status`, { status: 'preparing' }, aTok2);
+    const firstOfferWait = waitEvent(bikeSock, 'order:offer', (d) => d.order.id === rejectOrderId);
+    await req('POST', `/api/admin/orders/${rejectOrderId}/status`, { status: 'ready' }, aTok2);
+    await firstOfferWait;
+    const secondOfferWait = waitEvent(carSock, 'order:offer', (d) => d.order.id === rejectOrderId);
+    const rejectAck = await emitAck(bikeSock, 'order:reject', { orderId: rejectOrderId });
+    check('رفض السائق عرض الطلب', rejectAck.ok === true);
+    const secondOffer = await secondOfferWait;
+    check('عرض الطلب ينتقل للسائق التالي بعد الرفض', secondOffer.order.id === rejectOrderId);
+    const secondAccept = await emitAck(carSock, 'order:accept', { orderId: rejectOrderId });
+    check('السائق التالي يقبل الطلب', secondAccept.ok === true && secondAccept.order.driverId === carDriverId);
+    await req('POST', `/api/admin/orders/${rejectOrderId}/status`, { status: 'cancelled' }, aTok2);
+    storeDetail = await req('GET', `/api/stores/${storeId}`);
+    check('مخزون طلب الرفض عاد بعد الإلغاء', storeDetail.json.store.products[0].stock === 5);
+    carSock.emit('driver:location', { lat: 33.312, lng: 44.385 });
+
+    console.log('— حظر زبون ورفعه —');
+    const p2Sock = await connect(port, p2Token);
+    const banNoReason = await req('POST', '/api/admin/ban', { targetType: 'passenger', targetId: p2Id, banned: true }, aTok2);
+    check('حظر بلا سبب يُرفض', banNoReason.status === 400);
+    const p2BannedWait = waitEvent(p2Sock, 'account:banned');
+    const p2DisconnectWait = waitEvent(p2Sock, 'disconnect', null, 6000);
+    const banP2 = await req('POST', '/api/admin/ban', { targetType: 'passenger', targetId: p2Id, banned: true, reason: 'مخالفة اختبار' }, aTok2);
+    check('الإدارة تحظر الزبون', banP2.status === 200 && banP2.json.passenger.banned === true
+      && banP2.json.passenger.banReason === 'مخالفة اختبار');
+    const p2Banned = await p2BannedWait;
+    check('المحظور يستلم account:banned بالرسالة الموحدة',
+      p2Banned.error === 'حسابك محظور من الإدارة. تواصل مع الدعم للمراجعة');
+    await p2DisconnectWait;
+    check('سوكيت الزبون المحظور فُصل', p2Sock.connected === false);
+    const p2BannedLogin = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07703333333', password: 'pass2new' });
+    check('دخول المحظور: 403 بالرسالة الموحدة', p2BannedLogin.status === 403
+      && p2BannedLogin.json.error === 'حسابك محظور من الإدارة. تواصل مع الدعم للمراجعة');
+    const p2BannedMe = await req('GET', '/api/me', undefined, p2Token);
+    check('توكن المحظور القديم: 403', p2BannedMe.status === 403);
+    const p2BannedOrder = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'cash',
+    }, p2Token);
+    check('الزبون المحظور لا يطلب توصيلاً', p2BannedOrder.status === 403);
+    let p2SocketRejected = false;
+    try { const s = await connect(port, p2Token); s.close(); } catch { p2SocketRejected = true; }
+    check('سوكيت register للمحظور يُرفض', p2SocketRejected);
+    const ovBan = await req('GET', '/api/admin/overview', undefined, aTok2);
+    check('overview يعرض المحظورين وسجل إجراءات الإدارة والمطاعم والطلبات',
+      ovBan.json.kpis.bannedPassengers === 1 && ovBan.json.kpis.ordersToday >= 3
+      && ovBan.json.kpis.deliveryRevenueToday === 12000
+      && ovBan.json.restaurants.length === 1 && ovBan.json.stores.length === 1
+      && ovBan.json.orders.length >= 3
+      && ovBan.json.adminActions.some((a) => a.action === 'ban' && a.targetId === p2Id && a.reason === 'مخالفة اختبار'));
+    const unbanP2 = await req('POST', '/api/admin/ban', { targetType: 'passenger', targetId: p2Id, banned: false }, aTok2);
+    check('رفع حظر الزبون', unbanP2.status === 200 && unbanP2.json.passenger.banned === false);
+    const p2LoginAgain = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07703333333', password: 'pass2new' });
+    check('الزبون يدخل بعد رفع الحظر', p2LoginAgain.status === 200);
+    p2Token = p2LoginAgain.json.token;
+    const p2Sock2 = await connect(port, p2Token);
+    const p2Scheduled = await emitAck(p2Sock2, 'ride:request', {
+      from: FROM, to: TO, category: 'economy', payment: 'cash',
+      scheduledAt: new Date(Date.now() + 180000).toISOString(),
+    });
+    const p2Order = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 2 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.315, deliveryLng: 44.385, payment: 'cash',
+    }, p2Token);
+    check('زبون له رحلة مجدولة وطلب جديد قبل الحظر',
+      p2Scheduled.ok === true && p2Order.status === 200);
+    await req('POST', '/api/admin/ban', { targetType: 'passenger', targetId: p2Id, banned: true, reason: 'حظر مع نشاط قائم' }, aTok2);
+    const ovBanActive = await req('GET', '/api/admin/overview', undefined, aTok2);
+    check('حظر الزبون يلغي رحلته المجدولة وطلبه الجديد',
+      ovBanActive.json.rides.some((r) => r.id === p2Scheduled.ride.id && r.status === 'cancelled')
+      && ovBanActive.json.orders.some((o) => o.id === p2Order.json.order.id && o.status === 'cancelled'));
+    storeDetail = await req('GET', `/api/stores/${storeId}`);
+    check('حظر الزبون يعيد مخزون طلبه الملغي', storeDetail.json.store.products[0].stock === 5);
+    await req('POST', '/api/admin/ban', { targetType: 'passenger', targetId: p2Id, banned: false }, aTok2);
+    const p2LoginFinal = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07703333333', password: 'pass2new' });
+    p2Token = p2LoginFinal.json.token;
+
+    console.log('— حظر سائق متصل ورفعه —');
+    const bikeBannedWait = waitEvent(bikeSock, 'account:banned');
+    const banBike = await req('POST', '/api/admin/ban', { targetType: 'driver', targetId: bikeDriverId, banned: true, reason: 'شكاوى متكررة' }, aTok2);
+    check('الإدارة تحظر سائق الدراجة المتصل', banBike.status === 200 && banBike.json.driver.banned === true
+      && banBike.json.driver.status === 'offline');
+    await bikeBannedWait;
+    await sleep(300);
+    check('سوكيت السائق المحظور فُصل', bikeSock.connected === false);
+    const bikeBannedLogin = await req('POST', '/api/auth/login', { role: 'driver', phone: '07902222222', password: 'bikepass1' });
+    check('دخول السائق المحظور: 403', bikeBannedLogin.status === 403);
+    offerFlags.carMotorbike = false;
+    const bannedBikeRide = await emitAck(pSock3, 'ride:request', { from: FROM, to: TO, category: 'motorbike', payment: 'cash' });
+    await sleep(700);
+    check('مشوار دراجة بلا عروض أثناء حظر سائق الدراجة',
+      bannedBikeRide.ok === true && bannedBikeRide.ride.status === 'searching' && offerFlags.carMotorbike === false);
+    await emitAck(pSock3, 'ride:cancel', { rideId: bannedBikeRide.ride.id });
+    const ovBanDriver = await req('GET', '/api/admin/overview', undefined, aTok2);
+    check('overview يحسب السائقين المحظورين', ovBanDriver.json.kpis.bannedDrivers === 1);
+    await req('POST', '/api/admin/ban', { targetType: 'driver', targetId: bikeDriverId, banned: false }, aTok2);
+    const bikeLoginAgain = await req('POST', '/api/auth/login', { role: 'driver', phone: '07902222222', password: 'bikepass1' });
+    check('السائق يدخل بعد رفع الحظر', bikeLoginAgain.status === 200);
+    bikeSock = await connect(port, bikeLoginAgain.json.token);
+    const bikeOnlineAgain = await emitAck(bikeSock, 'driver:online', { lat: 33.311, lng: 44.388 });
+    check('السائق يتصل بعد رفع الحظر', bikeOnlineAgain.ok === true);
+    const bikeOfferWait2 = waitEvent(bikeSock, 'ride:offer', (d) => d.ride.category === 'motorbike');
+    const bikeRide2 = await emitAck(pSock3, 'ride:request', { from: FROM, to: TO, category: 'motorbike', payment: 'cash' });
+    const bikeOffer2 = await bikeOfferWait2;
+    check('العروض تعود لسائق الدراجة بعد رفع الحظر', bikeOffer2.ride.id === bikeRide2.ride.id);
+    await emitAck(pSock3, 'ride:cancel', { rideId: bikeRide2.ride.id });
+
+    console.log('— حظر سائق أثناء رحلة وطلب نشطين —');
+    const carOfferWait2 = waitEvent(carSock, 'ride:offer', (d) => d.ride.category === 'economy');
+    const activeRide = await emitAck(pSock3, 'ride:request', { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+    await carOfferWait2;
+    await emitAck(carSock, 'ride:accept', { rideId: activeRide.ride.id });
+    const backToSearchWait = waitEvent(pSock3, 'ride:update',
+      (d) => d.ride.id === activeRide.ride.id && d.ride.status === 'searching' && !d.ride.driverId);
+    await req('POST', '/api/admin/ban', { targetType: 'driver', targetId: carDriverId, banned: true, reason: 'حظر أثناء رحلة' }, aTok2);
+    const backToSearch = await backToSearchWait;
+    check('حظر سائق قبل بدء الرحلة يعيدها للبحث ويشعر الزبون', backToSearch.ride.status === 'searching');
+    await emitAck(pSock3, 'ride:cancel', { rideId: activeRide.ride.id });
+    await req('POST', '/api/admin/ban', { targetType: 'driver', targetId: carDriverId, banned: false }, aTok2);
+    const carLoginAgain = await req('POST', '/api/auth/login', { role: 'driver', phone: '07901111111', password: 'newdriverpass' });
+    carSock = await connect(port, carLoginAgain.json.token);
+    await emitAck(carSock, 'driver:offline', {});
+
+    const storeOrder3 = await req('POST', '/api/orders', {
+      type: 'market', sourceId: storeId, items: [{ itemId: productId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.315, deliveryLng: 44.385, payment: 'cash',
+    }, pTok2);
+    const storeOrder3Id = storeOrder3.json.order.id;
+    await req('POST', `/api/admin/orders/${storeOrder3Id}/status`, { status: 'preparing' }, aTok2);
+    const orderOfferWait3 = waitEvent(bikeSock, 'order:offer', (d) => d.order.id === storeOrder3Id);
+    await req('POST', `/api/admin/orders/${storeOrder3Id}/status`, { status: 'ready' }, aTok2);
+    await orderOfferWait3;
+    await emitAck(bikeSock, 'order:accept', { orderId: storeOrder3Id });
+    await emitAck(bikeSock, 'order:status', { orderId: storeOrder3Id, status: 'picked_up' });
+    const orderBackWait = waitEvent(pSock3, 'order:update',
+      (d) => d.order.id === storeOrder3Id && d.order.status === 'ready' && !d.order.driverId);
+    await req('POST', '/api/admin/ban', { targetType: 'driver', targetId: bikeDriverId, banned: true, reason: 'حظر أثناء توصيل' }, aTok2);
+    const orderBack = await orderBackWait;
+    check('حظر سائق التوصيل يعيد الطلب جاهزاً لإعادة الإسناد', orderBack.order.status === 'ready');
+    const cancelReadyOrder = await req('POST', `/api/admin/orders/${storeOrder3Id}/status`, { status: 'cancelled' }, aTok2);
+    check('إلغاء الطلب العائد جاهزاً', cancelReadyOrder.status === 200);
+    storeDetail = await req('GET', `/api/stores/${storeId}`);
+    check('مخزون الطلب الملغي بعد الحظر عاد كاملاً', storeDetail.json.store.products[0].stock === 5);
+    await req('POST', '/api/admin/ban', { targetType: 'driver', targetId: bikeDriverId, banned: false }, aTok2);
+    const bikeLoginFinal = await req('POST', '/api/auth/login', { role: 'driver', phone: '07902222222', password: 'bikepass1' });
+    bikeSock = await connect(port, bikeLoginFinal.json.token);
+    await emitAck(bikeSock, 'driver:online', { lat: 33.311, lng: 44.388 });
+
+    console.log('— بقاء الجديد بعد إعادة التشغيل —');
+    await req('POST', '/api/admin/ban', { targetType: 'passenger', targetId: p2Id, banned: true, reason: 'حظر لبقاء البيانات' }, aTok2);
+    pSock3.close(); carSock.close(); bikeSock.close();
+    await stopServer(server);
+    server = startServer(port, dbPath);
+    await waitHealth(port);
+    const adminFinal = await req('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+    const ovFinal = await req('GET', '/api/admin/overview', undefined, adminFinal.json.token);
+    check('المطاعم والمتاجر والطلبات وسجل الإدارة باقية بعد إعادة التشغيل',
+      ovFinal.json.restaurants.length === 1 && ovFinal.json.stores.length === 1
+      && ovFinal.json.orders.length >= 4 && ovFinal.json.adminActions.length >= 5
+      && ovFinal.json.kpis.bannedPassengers === 1);
+    check('سائق الدراجة وبياناته باقية بعد إعادة التشغيل',
+      ovFinal.json.drivers.some((d) => d.id === bikeDriverId && d.vehicleType === 'motorbike'
+        && d.documents.status === 'approved' && d.createdByAdmin === true));
+    const restAfter = await req('GET', `/api/restaurants/${restId}`);
+    check('قائمة المطعم باقية بعد إعادة التشغيل', restAfter.json.restaurant.menu.length === 2);
+    const storeAfter = await req('GET', `/api/stores/${storeId}`);
+    check('مخزون المتجر باقٍ بعد إعادة التشغيل', storeAfter.json.store.products[0].stock === 5);
+    const passFinal = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07701234567', password: 'secret1' });
+    const ordersAfter = await req('GET', '/api/me/orders', undefined, passFinal.json.token);
+    check('طلبات الزبون باقية بعد إعادة التشغيل',
+      ordersAfter.json.orders.some((o) => o.id === order1Id && o.status === 'delivered'));
+    const p2BannedAfter = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07703333333', password: 'pass2new' });
+    check('حظر الزبون باقٍ بعد إعادة التشغيل', p2BannedAfter.status === 403);
+    await req('POST', '/api/admin/ban', { targetType: 'passenger', targetId: p2Id, banned: false }, adminFinal.json.token);
+    const p2AfterUnban = await req('POST', '/api/auth/login', { role: 'passenger', phone: '07703333333', password: 'pass2new' });
+    check('رفع الحظر يعمل بعد إعادة التشغيل', p2AfterUnban.status === 200);
+
     await stopServer(server);
     server = null;
   } finally {
@@ -343,7 +824,9 @@ async function main() {
       { id: 'u-old', name: 'راكب قديم حقيقي', phone: '07711111111', wallet: 5000, createdAt: Date.now() - 86400000 },
       { id: 'u-fake', name: 'راكب وهمي', phone: '07722222222', wallet: 9999, createdAt: Date.now(), [F]: true },
     ],
-    drivers: [],
+    drivers: [
+      { id: 'd-old', name: 'سائق قديم حقيقي', phone: '07811111111', car: 'سيدان', plate: 'بغداد 9', category: 'economy', wallet: 0, createdAt: Date.now() - 86400000 },
+    ],
     rides: [
       { id: 'r-fake', passengerId: 'u-fake', driverId: 'sim-1', status: 'completed', total: 5000, commission: 750, category: 'economy', payment: 'cash', from: place('أ'), to: place('ب'), messages: [], createdAt: Date.now(), [F]: true },
       { id: 'r-real', passengerId: 'u-old', passengerName: 'راكب قديم حقيقي', driverId: 'd-gone', driverName: 'سائق', status: 'completed', total: 4000, commission: 600, category: 'economy', payment: 'cash', from: place('الكرادة'), to: place('المنصور'), messages: [], createdAt: Date.now() },
@@ -352,7 +835,8 @@ async function main() {
     tickets: [{ id: 't-se' + 'ed-1', name: 'وهمي', phone: '07722222222', message: '؟', status: 'open', createdAt: Date.now() }],
     sessions: { oldtoken: { kind: 'passenger', id: 'u-old', createdAt: Date.now() } },
     ['ot' + 'ps']: { '07711111111': { code: '1234', expires: Date.now() + 60000 } },
-    pricing: null,
+    // تسعير محفوظ قديم بلا دراجة ولا توصيل: الدمج العميق يضيفهما ويحفظ المعدّل
+    pricing: { categories: { economy: { base: 1111, perKm: 450, perMin: 50, min: 2000 } }, surge: 1, commission: 0.15 },
   }));
   const port2 = port + 1;
   let legacy = startServer(port2, legacyPath);
@@ -364,6 +848,18 @@ async function main() {
     check('الركاب الوهميون حُذفوا والحقيقي باقٍ', ov.json.kpis.passengers === 1 && ov.json.passengers[0].id === 'u-old');
     check('الرحلات الوهمية حُذفت والحقيقية باقية', ov.json.rides.length === 1 && ov.json.rides[0].id === 'r-real');
     check('الكوبونات والتذاكر الافتتاحية حُذفت', ov.json.coupons.length === 0 && ov.json.tickets.length === 0);
+    check('الترحيل يضيف مطاعم ومتاجر وطلبات وسجل إدارة فارغة بلا بذرة',
+      ov.json.restaurants.length === 0 && ov.json.stores.length === 0
+      && ov.json.orders.length === 0 && ov.json.adminActions.length === 0
+      && ov.json.kpis.bannedDrivers === 0 && ov.json.kpis.activeOrders === 0);
+    check('سائق قديم يرحّل vehicleType=car وغير محظور',
+      ov.json.drivers.length === 1 && ov.json.drivers[0].vehicleType === 'car'
+      && ov.json.drivers[0].banned === false && ov.json.drivers[0].createdByAdmin === false);
+    const legacyConfig = await req2('GET', '/api/config');
+    check('دمج التسعير القديم يحفظ الاقتصادي المعدّل ويضيف الدراجة والتوصيل',
+      legacyConfig.json.pricing.categories.economy.base === 1111
+      && legacyConfig.json.pricing.categories.motorbike.min === 1500
+      && legacyConfig.json.pricing.delivery.minFee === 2000);
     const oldSession = await req2('GET', '/api/me', undefined, 'oldtoken');
     check('جلسات النسخة القديمة أُلغيت', oldSession.status === 401);
     const claim = await req2('POST', '/api/auth/register', { role: 'passenger', name: 'راكب قديم حقيقي', phone: '07711111111', password: 'newpass1' });

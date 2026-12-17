@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body class="map-hidden">
 <div id="map" class="map-full" aria-label="خريطة"></div>
 
 <header class="topbar">
@@ -32,6 +32,76 @@
     <button id="btnPickConfirm" class="btn btn-primary">تأكيد النقطة</button>
   </div>
 </div>
+
+
+<!-- الشاشة الرئيسية (أول ما يراه الزبون بعد الدخول — بلا خريطة) -->
+<section id="homeScreen" class="home-screen hidden" aria-label="الشاشة الرئيسية">
+  <div class="home-scroll">
+    <header class="home-head">
+      <button id="btnMenuHome" class="fab" aria-label="القائمة"><span data-icon="menu"></span></button>
+      <div class="home-hello">
+        <h2 id="homeGreeting">أهلاً بك</h2>
+        <p class="sub" id="homeSub">مشاوير وتوصيل — اختر خدمتك</p>
+      </div>
+      <button id="homeWalletChip" class="home-wallet" type="button">
+        <span data-icon="wallet"></span><span id="homeWallet">—</span>
+      </button>
+    </header>
+
+    <button id="btnWhereTo" class="where-to home-search" type="button">
+      <span data-icon="search"></span><span>إلى أين تريد الذهاب؟</span><span class="hint">ابحث أو اختر على الخريطة</span>
+    </button>
+
+    <div class="service-grid service-grid-6" role="tablist" aria-label="الخدمات">
+      <button class="service-card" type="button" data-service="taxi">
+        <span class="svc-ic"><span data-icon="car"></span></span>تكسي<span class="svc-sub">سيارة بسعر ثابت</span>
+      </button>
+      <button class="service-card" type="button" data-service="motorbike">
+        <span class="svc-ic"><span data-icon="bike"></span></span>دراجة<span class="svc-sub">أسرع بالزحام</span>
+      </button>
+      <button class="service-card" type="button" data-service="restaurant">
+        <span class="svc-ic"><span data-icon="food"></span></span>توصيل مطاعم<span class="svc-sub">أكل لبابك</span>
+      </button>
+      <button class="service-card" type="button" data-service="market">
+        <span class="svc-ic"><span data-icon="store"></span></span>سوبر ماركت<span class="svc-sub">مقاضي البيت</span>
+      </button>
+      <button class="service-card" type="button" data-service="intercity">
+        <span class="svc-ic"><span data-icon="road"></span></span>بين المحافظات<span class="svc-sub">مشاوير طويلة</span>
+      </button>
+      <button class="service-card" type="button" data-service="airport">
+        <span class="svc-ic"><span data-icon="plane"></span></span>المطار<span class="svc-sub">من / إلى المطار</span>
+      </button>
+    </div>
+
+    <div id="activeOrderSlot"></div>
+    <div id="homeCartSlot"></div>
+
+    <div id="offersSection" class="hidden">
+      <p class="section-label"><span data-icon="ticket"></span>عروض الإدارة</p>
+      <div id="offersList"></div>
+    </div>
+
+    <div id="favSection" class="hidden">
+      <p class="section-label"><span data-icon="heart"></span>أماكني المفضلة</p>
+      <div id="favChips" class="chips"></div>
+    </div>
+    <div id="recentSection" class="hidden">
+      <p class="section-label"><span data-icon="history"></span>وجهات سابقة</p>
+      <div id="recentList" class="home-card"></div>
+    </div>
+
+    <p class="small muted home-drivers-note">
+      <span data-icon="info"></span><span id="homeDriversText">جارٍ التحقق من السائقين المتصلين قربك…</span>
+    </p>
+  </div>
+
+  <nav class="bottom-nav" aria-label="التنقل الرئيسي">
+    <button type="button" data-nav="home" class="on"><span data-icon="home"></span>الرئيسية</button>
+    <button type="button" data-nav="orders"><span data-icon="bag"></span>طلباتي</button>
+    <button type="button" data-nav="wallet"><span data-icon="wallet"></span>المحفظة</button>
+    <button type="button" data-nav="account"><span data-icon="user"></span>حسابي</button>
+  </nav>
+</section>
 
 <main id="sheet" class="sheet">
   <div class="sheet-handle" aria-hidden="true"></div>
@@ -89,31 +159,6 @@
     <p class="small muted" style="text-align:center;margin-top:16px">هل أنت سائق؟ <a href="/driver.html" class="bold">افتح تطبيق السائق</a></p>
   </section>
 
-  <!-- الرئيسية -->
-  <section id="stageHome" class="stage">
-    <h2 id="homeGreeting">وين رايح اليوم؟</h2>
-    <p class="sub" id="homeSub">اختر وجهتك وسنعرض لك السعر الثابت قبل التأكيد</p>
-    <button id="btnWhereTo" class="where-to" type="button">
-      <span data-icon="search"></span><span>إلى أين تريد الذهاب؟</span><span class="hint">ابحث أو اختر على الخريطة</span>
-    </button>
-    <div class="quick-row">
-      <button id="quickScheduled" class="quick" type="button"><span data-icon="calendar"></span>رحلة مجدولة</button>
-      <button id="quickIntercity" class="quick" type="button"><span data-icon="road"></span>بين المحافظات</button>
-      <button id="quickAirport" class="quick" type="button"><span data-icon="plane"></span>من / إلى المطار</button>
-    </div>
-    <div id="favSection" class="hidden">
-      <p class="section-label"><span data-icon="heart"></span>أماكني المفضلة</p>
-      <div id="favChips" class="chips"></div>
-    </div>
-    <div id="recentSection" class="hidden">
-      <p class="section-label"><span data-icon="history"></span>وجهات سابقة</p>
-      <div id="recentList"></div>
-    </div>
-    <p id="homeDriversNote" class="small muted" style="margin-top:16px;display:flex;gap:8px;align-items:center">
-      <span data-icon="info"></span><span id="homeDriversText">جارٍ التحقق من السائقين المتصلين قربك…</span>
-    </p>
-  </section>
-
   <!-- اختيار الوجهة -->
   <section id="stageSearch" class="stage">
     <div class="stage-head">
@@ -149,7 +194,7 @@
   <section id="stageOptions" class="stage">
     <div class="stage-head">
       <button id="btnOptBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
-      <div class="grow"><h2>اختر فئة الرحلة</h2><p class="sub">السعر ثابت — تدفع ما تراه هنا</p></div>
+      <div class="grow"><h2 id="optTitle">اختر فئة الرحلة</h2><p class="sub" id="optSub">السعر ثابت — تدفع ما تراه هنا</p></div>
     </div>
     <div id="optRouteSummary" class="route-summary"></div>
     <div id="catList" class="cat-list"></div>
@@ -273,6 +318,95 @@
       <button id="btnSkipRate" class="btn btn-ghost" type="button">تخطي</button>
     </div>
   </section>
+
+  <!-- قائمة المطاعم / المتاجر -->
+  <section id="stageSources" class="stage">
+    <div class="stage-head">
+      <button id="btnSourcesBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <div class="grow"><h2 id="sourcesTitle">المطاعم</h2><p class="sub" id="sourcesSub"></p></div>
+      <button id="btnSourcesCart" class="icon-btn hidden" aria-label="السلة"><span data-icon="basket"></span></button>
+    </div>
+    <div class="input-wrap src-search"><span data-icon="search"></span>
+      <input id="sourcesSearch" class="input" type="search" placeholder="ابحث بالاسم أو الصنف…" autocomplete="off">
+    </div>
+    <div id="sourcesCats" class="filter-chips"></div>
+    <div id="sourcesList"></div>
+  </section>
+
+  <!-- صفحة مطعم / متجر -->
+  <section id="stageSource" class="stage">
+    <div class="stage-head">
+      <button id="btnSourceBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <div class="grow"><h2 id="sourceName">—</h2><p class="sub" id="sourceSub"></p></div>
+    </div>
+    <div id="sourceHero"></div>
+    <div id="sourceInfo"></div>
+    <div class="input-wrap src-search"><span data-icon="search"></span>
+      <input id="sourceSearch" class="input" type="search" placeholder="ابحث في القائمة…" autocomplete="off">
+    </div>
+    <div id="sourceCats" class="filter-chips"></div>
+    <div id="sourceItems"></div>
+    <button id="btnCartBar" class="cart-bar hidden" type="button">
+      <span data-icon="basket"></span>
+      <span><b id="cartBarCount">السلة فارغة</b><br><span class="small" id="cartBarHint">راجع طلبك وأكّده</span></span>
+      <span class="cart-total" id="cartBarTotal"></span>
+    </button>
+  </section>
+
+  <!-- السلة وتأكيد الطلب -->
+  <section id="stageCheckout" class="stage">
+    <div class="stage-head">
+      <button id="btnCheckoutBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <div class="grow"><h2>سلة الطلب</h2><p class="sub" id="checkoutSub"></p></div>
+    </div>
+    <div id="cartLines"></div>
+    <p class="section-label" style="margin-top:16px"><span data-icon="pin"></span>عنوان التوصيل</p>
+    <div class="addr-actions">
+      <button id="btnAddrGps" class="btn btn-ghost" type="button"><span data-icon="target"></span>موقعي الحالي</button>
+      <button id="btnAddrPick" class="btn btn-ghost" type="button"><span data-icon="map"></span>اختر على الخريطة</button>
+    </div>
+    <div class="field">
+      <div class="input-wrap"><span data-icon="home"></span>
+        <input id="deliveryAddress" class="input" type="text" placeholder="العنوان بالتفصيل: الحي، الشارع، أقرب نقطة دالة" autocomplete="off">
+      </div>
+      <p class="small muted" id="deliveryCoordsNote" style="margin-top:7px"></p>
+    </div>
+    <div class="field">
+      <label for="orderNote">ملاحظة عامة للطلب (اختيارية)</label>
+      <input id="orderNote" class="input" type="text" placeholder="مثال: اتصل عند الوصول" maxlength="300">
+    </div>
+    <p class="section-label"><span data-icon="wallet"></span>طريقة الدفع</p>
+    <div class="pay-row">
+      <button id="orderPayCash" class="pay-card on" type="button">
+        <span data-icon="cash"></span>
+        <span><span class="pay-name">نقداً</span><br><span class="pay-sub">عند استلام الطلب</span></span>
+      </button>
+      <button id="orderPayWallet" class="pay-card" type="button">
+        <span data-icon="wallet"></span>
+        <span><span class="pay-name">المحفظة</span><br><span class="pay-sub" id="orderWalletNote">الرصيد: —</span></span>
+      </button>
+    </div>
+    <div id="orderTotals" class="fare-box"></div>
+    <div class="confirm-bar" style="margin-top:13px">
+      <div class="confirm-price"><div class="lbl">المجموع</div><div class="val" id="orderConfirmTotal">—</div></div>
+      <button id="btnPlaceOrder" class="btn btn-yellow" type="button">تأكيد الطلب</button>
+    </div>
+  </section>
+
+  <!-- تتبع طلب التوصيل -->
+  <section id="stageOrder" class="stage">
+    <h2 id="orderStatusTitle">طلبك قيد المعالجة</h2>
+    <p class="sub" id="orderStatusSub"></p>
+    <div class="steps steps-6" id="orderSteps"></div>
+    <div id="orderDriverSlot"></div>
+    <div id="orderSummary" class="order-items-box"></div>
+    <div class="action-row" id="orderActions">
+      <a id="btnCallOrderDriver" class="action-btn" href="#" aria-label="اتصال بالسائق"><span data-icon="phone"></span>اتصال</a>
+      <button id="btnOrderChat" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="orderChatBadge" class="unread hidden">٠</span></button>
+      <button id="btnOrderHome" class="action-btn" type="button"><span data-icon="home"></span>الرئيسية</button>
+    </div>
+    <button id="btnCancelOrder" class="btn btn-danger hidden" type="button" style="margin-top:12px">إلغاء الطلب</button>
+  </section>
 </main>
 
 <!-- القائمة الجانبية -->
@@ -287,6 +421,7 @@
   <nav>
     <button class="drawer-item" data-panel="account" type="button"><span data-icon="user"></span>حسابي<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="history" type="button"><span data-icon="history"></span>رحلاتي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="orders" type="button"><span data-icon="bag"></span>طلباتي (توصيل)<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="wallet" type="button"><span data-icon="wallet"></span>محفظتي ومعاملاتي<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="favorites" type="button"><span data-icon="heart"></span>أماكني المفضلة<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="support" type="button"><span data-icon="headset"></span>الدعم<span class="chev" data-icon="back"></span></button>

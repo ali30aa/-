@@ -8,10 +8,13 @@
   const S = {
     token: null, data: null, socket: null, map: null, mapLayer: null,
     nearby: [], walletUser: null, section: 'overview', pricingDirty: false,
+    entityCtx: null, entityMap: null, entityMarker: null, banCtx: null,
+    selectedRestaurant: null, selectedStore: null, menuCache: {}, productsCache: {},
   };
   const TITLES = {
-    overview: 'نظرة عامة حية', rides: 'الرحلات', drivers: 'السائقون',
-    passengers: 'الركاب', pricing: 'التسعير', coupons: 'العروض الترويجية', tickets: 'تذاكر الدعم',
+    overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
+    passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'السوبر ماركت والمنتجات',
+    pricing: 'التسعير', coupons: 'العروض الترويجية', actions: 'سجل الإجراءات الإدارية', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
   const pill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.statusLabel(status)}</span>`;
@@ -79,6 +82,12 @@
       if (payload && payload.overview) { S.data = payload.overview; renderAll(); }
       else loadOverview();
     });
+    T.onBanned(S.socket, logout);
+    let orderReloadTimer = null;
+    S.socket.on('order:update', () => {
+      clearTimeout(orderReloadTimer);
+      orderReloadTimer = setTimeout(loadOverview, 600);
+    });
     S.socket.on('drivers:nearby', (payload) => {
       S.nearby = Array.isArray(payload) ? payload : (payload.drivers || []);
       renderMap();
@@ -93,8 +102,12 @@
     renderMap();
     renderRecent();
     renderRides();
+    renderOrders();
     renderDrivers();
     renderPassengers();
+    renderRestaurants();
+    renderStores();
+    renderActions();
     if (!S.pricingDirty) renderPricing();
     renderCoupons();
     renderTickets();
@@ -107,6 +120,7 @@
     const open = (d.tickets || []).filter((t) => t.status === 'open').length;
     const set = (id, n) => { const el = $(id); el.textContent = fmtNum(n); el.classList.toggle('hidden', !n); };
     set('navActiveRides', active);
+    set('navActiveOrders', (d.orders || []).filter((o) => T.ORDER_ACTIVE.includes(o.status)).length);
     set('navPendingDocs', pending);
     set('navOpenTickets', open);
     $('overviewTicketsNote').innerHTML = open
@@ -122,6 +136,11 @@
       ['wheel', 'سائقون متصلون الآن', fmtNum(k.driversOnline ?? S.nearby.length), ''],
       ['users', 'ركاب مسجلون', fmtNum(k.passengers ?? (S.data.passengers || []).length), 'yellow'],
       ['nav', 'رحلات نشطة الآن', fmtNum(k.activeRides ?? (S.data.rides || []).filter((r) => ACTIVE.includes(r.status)).length), ''],
+      ['bag', 'طلبات توصيل اليوم', fmtNum(k.ordersToday || 0), 'yellow'],
+      ['food', 'إيرادات التوصيل اليوم', fmt(k.deliveryRevenueToday || 0), ''],
+      ['clock', 'طلبات توصيل نشطة', fmtNum(k.activeOrders ?? (S.data.orders || []).filter((o) => T.ORDER_ACTIVE.includes(o.status)).length), ''],
+      ['ban', 'سائقون محظورون', fmtNum(k.bannedDrivers ?? (S.data.drivers || []).filter((x) => x.banned).length), 'yellow'],
+      ['ban', 'زبائن محظورون', fmtNum(k.bannedPassengers ?? (S.data.passengers || []).filter((x) => x.banned).length), ''],
     ];
     $('kpiGrid').innerHTML = cards.map(([ic, lbl, val, cls]) => `
       <div class="kpi ${cls}"><div class="kpi-ic">${icon(ic)}</div>
@@ -147,7 +166,7 @@
     const bounds = [];
     drivers.forEach((d) => {
       if (typeof d.lat !== 'number' || typeof d.lng !== 'number') return;
-      L.marker([d.lat, d.lng], { icon: T.driverMapIcon(true) })
+      L.marker([d.lat, d.lng], { icon: T.driverMapIcon(true, d.vehicleType) })
         .bindPopup(`<b>${esc(d.name || 'سائق')}</b><br>${esc(T.CATEGORIES[d.category]?.name || '')}${d.plate ? ' • ' + esc(d.plate) : ''}`)
         .addTo(S.mapLayer);
       bounds.push([d.lat, d.lng]);
@@ -210,44 +229,68 @@
     $('ridesEmpty').innerHTML = rides.length ? ''
       : T.emptyState('search', 'لا رحلات مطابقة', 'غيّر كلمة البحث أو تصفية الحالة.');
   }
+  function bannedBadge(u) {
+    return u && u.banned
+      ? `<span class="badge badge-banned">${icon('ban')}محظور</span>${u.banReason ? `<br><span class="cell-sub">${esc(u.banReason)}</span>` : ''}`
+      : '';
+  }
   function renderDrivers() {
     const q = $('driversSearch').value.trim();
     const f = $('driversFilter').value;
+    const vf = $('driversVehicleFilter').value;
     const drivers = (S.data.drivers || []).filter((d) => {
       const docs = T.docStatus(d);
+      if (vf && (d.vehicleType || 'car') !== vf) return false;
       if (f === 'online' && d.status !== 'online') return false;
       if (f === 'suspended' && d.status !== 'suspended') return false;
+      if (f === 'banned' && !d.banned) return false;
       if (['pending', 'approved', 'rejected'].includes(f) && docs !== f) return false;
       if (!q) return true;
-      return [d.name, d.phone, d.plate, d.car].some((v) => v && String(v).includes(q));
+      return [d.name, d.phone, d.plate, d.car, d.city].some((v) => v && String(v).includes(q));
     });
     $('driversTableBody').innerHTML = drivers.map((d) => {
       const docs = d.documents || {};
       const docStatus = T.docStatus(d);
       const suspended = d.status === 'suspended';
-      return `<tr>
-        <td><span class="cell-main">${esc(d.name || '—')}</span><br><span class="cell-sub num">${esc(d.phone || '')}</span></td>
-        <td>${esc(d.car || '—')}<br><span class="cell-sub num">${esc(d.plate || '')}</span></td>
+      const bike = d.vehicleType === 'motorbike';
+      return `<tr class="${d.banned ? 'banned-row' : ''}">
+        <td><span class="cell-main">${esc(d.name || '—')}</span> ${bannedBadge(d)}
+          <br><span class="cell-sub num">${esc(d.phone || '')}</span>
+          ${d.city ? `<br><span class="cell-sub">${esc(d.city)}</span>` : ''}</td>
+        <td><span class="vehicle-badge">${icon(bike ? 'bike' : 'car')}${T.vehicleLabel(d)}</span>
+          <br>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}
+          <br><span class="cell-sub num">${esc(d.plate || '')}</span></td>
         <td>${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}</td>
         <td>${T.ratingText(d.rating)}</td>
         <td>${pill(docStatus)}
-          <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || 'لم تُرسل')}</span>
-          <br><span class="cell-sub num">سنوية: ${esc(docs.registrationNumber || 'لم تُرسل')}</span></td>
-        <td>${pill(d.status || 'offline')}</td>
+          <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || d.licenseNumber || 'لم تُرسل')}</span>
+          <br><span class="cell-sub num">سنوية: ${esc(docs.registrationNumber || d.registrationNumber || 'لم تُرسل')}</span></td>
+        <td>${d.banned ? pill('banned') : pill(d.status || 'offline')}</td>
         <td><div class="row-actions">
+          <button class="mini-act" type="button" data-driver-edit="${esc(d.id)}">${icon('edit')}تعديل</button>
           ${docStatus !== 'approved' ? `<button class="mini-act" type="button" data-driver-act="approve-docs" data-id="${esc(d.id)}">${icon('check')}اعتماد المستندات</button>` : ''}
           ${docStatus === 'pending' ? `<button class="mini-act danger" type="button" data-driver-act="reject-docs" data-id="${esc(d.id)}">${icon('x')}رفض المستندات</button>` : ''}
           ${suspended
             ? `<button class="mini-act" type="button" data-driver-act="activate" data-id="${esc(d.id)}">${icon('power')}تفعيل الحساب</button>`
             : `<button class="mini-act warn" type="button" data-driver-act="suspend" data-id="${esc(d.id)}">${icon('ban')}إيقاف الحساب</button>`}
+          ${d.banned
+            ? `<button class="mini-act" type="button" data-unban="driver" data-id="${esc(d.id)}" data-name="${esc(d.name || '')}">${icon('check')}رفع الحظر</button>`
+            : `<button class="mini-act danger" type="button" data-ban="driver" data-id="${esc(d.id)}" data-name="${esc(d.name || '')}">${icon('ban')}حظر السائق</button>`}
         </div></td>
       </tr>`;
     }).join('');
     $('driversEmpty').innerHTML = drivers.length ? ''
-      : T.emptyState('wheel', 'لا سائقون مطابقون', 'حسابات السائقين المسجلة ستظهر هنا لاعتماد مستنداتها وإدارتها.');
+      : T.emptyState('wheel', 'لا سائقون مطابقون', 'سجّل أول سائق من زر «تسجيل سائق جديد» أو غيّر البحث والتصفية.');
     $('driversTableBody').querySelectorAll('[data-driver-act]').forEach((el) => {
       el.addEventListener('click', () => driverAction(el.dataset.id, el.dataset.driverAct));
     });
+    $('driversTableBody').querySelectorAll('[data-driver-edit]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const d = (S.data.drivers || []).find((x) => x.id === el.dataset.driverEdit);
+        if (d) openDriverForm(d);
+      });
+    });
+    bindBanButtons($('driversTableBody'));
   }
   async function driverAction(driverId, action) {
     const labels = {
@@ -265,16 +308,23 @@
   }
   function renderPassengers() {
     const q = $('passengersSearch').value.trim();
-    const list = (S.data.passengers || []).filter((u) =>
-      !q || [u.name, u.phone].some((v) => v && String(v).includes(q)));
-    $('passengersTableBody').innerHTML = list.map((u) => `<tr>
-      <td><span class="cell-main">${esc(u.name || '—')}</span></td>
+    const f = $('passengersFilter').value;
+    const list = (S.data.passengers || []).filter((u) => {
+      if (f === 'banned' && !u.banned) return false;
+      return !q || [u.name, u.phone].some((v) => v && String(v).includes(q));
+    });
+    $('passengersTableBody').innerHTML = list.map((u) => `<tr class="${u.banned ? 'banned-row' : ''}">
+      <td><span class="cell-main">${esc(u.name || '—')}</span> ${bannedBadge(u)}</td>
       <td class="num">${esc(u.phone || '—')}</td>
       <td class="num">${fmtNum(u.rides ?? 0)}</td>
       <td class="num"><b>${fmt(u.wallet || 0)}</b></td>
+      <td>${u.banned ? pill('banned') : '<span class="badge">نشط</span>'}</td>
       <td>${u.createdAt ? fmtDate(u.createdAt) : '—'}</td>
       <td><div class="row-actions">
         <button class="mini-act yellow" type="button" data-wallet="${esc(u.id)}" data-name="${esc(u.name || '')}" data-balance="${u.wallet || 0}">${icon('wallet')}شحن / تعديل المحفظة</button>
+        ${u.banned
+          ? `<button class="mini-act" type="button" data-unban="passenger" data-id="${esc(u.id)}" data-name="${esc(u.name || '')}">${icon('check')}رفع الحظر</button>`
+          : `<button class="mini-act danger" type="button" data-ban="passenger" data-id="${esc(u.id)}" data-name="${esc(u.name || '')}">${icon('ban')}حظر الزبون</button>`}
       </div></td>
     </tr>`).join('');
     $('passengersEmpty').innerHTML = list.length ? ''
@@ -290,6 +340,7 @@
         setTimeout(() => $('walletAmount').focus(), 300);
       });
     });
+    bindBanButtons($('passengersTableBody'));
   }
 
   /* ---------- التسعير ---------- */
@@ -314,10 +365,20 @@
         <div class="field" style="margin:0"><label>${label}</label>
         <input class="input num" type="number" min="0" step="50" data-price-cat="${c}" data-price-key="${key}"
           value="${cats[c]?.[key] ?? ''}"></div>`).join('')}</div>`).join('');
+    const del = p.delivery || {};
+    const DELIVERY_FIELDS = [
+      ['baseFee', 'الرسم الأساسي للتوصيل', '250'],
+      ['perKm', 'تسعيرة كيلومتر التوصيل', '10'],
+      ['minFee', 'الحد الأدنى لرسم التوصيل', '250'],
+      ['commission', 'عمولة المنصة من رسم التوصيل (٠٫٢ = ٢٠٪)', '0.01'],
+    ];
+    $('pricingDelivery').innerHTML = DELIVERY_FIELDS.map(([key, label, step]) => `
+      <div class="field" style="margin:0"><label>${label}</label>
+      <input class="input num" type="number" min="0" step="${step}" data-price-delivery="${key}" value="${del[key] ?? ''}"></div>`).join('');
     $('pricingGeneral').innerHTML = GENERAL_FIELDS.map(([key, label, step]) => `
       <div class="field" style="margin:0"><label>${label}</label>
       <input class="input num" type="number" min="0" step="${step}" data-price-general="${key}" value="${p[key] ?? ''}"></div>`).join('');
-    document.querySelectorAll('[data-price-cat],[data-price-general]').forEach((el) => {
+    document.querySelectorAll('[data-price-cat],[data-price-general],[data-price-delivery]').forEach((el) => {
       el.addEventListener('input', () => { S.pricingDirty = true; });
     });
   }
@@ -331,6 +392,10 @@
     });
     document.querySelectorAll('[data-price-general]').forEach((el) => {
       pricing[el.dataset.priceGeneral] = Number(el.value) || 0;
+    });
+    pricing.delivery = {};
+    document.querySelectorAll('[data-price-delivery]').forEach((el) => {
+      pricing.delivery[el.dataset.priceDelivery] = Number(el.value) || 0;
     });
     const btn = $('btnSavePricing');
     btn.disabled = true;
@@ -465,6 +530,500 @@
     finally { btn.disabled = false; }
   }
 
+  /* ---------- نموذج عام مع منتقي موقع على الخريطة ---------- */
+  function openEntityForm({ title, sub, fields, values = {}, mapPicker = false, saveLabel = 'حفظ', onSave }) {
+    S.entityCtx = { fields, onSave };
+    $('entityModalTitle').textContent = title;
+    $('entityModalSub').textContent = sub || '';
+    $('entityFormError').classList.remove('on');
+    $('btnEntitySave').textContent = saveLabel;
+    $('entityFields').innerHTML = fields.map((f) => {
+      const v = values[f.key];
+      if (f.type === 'checkbox') {
+        return `<label class="check-row"><input type="checkbox" data-ef="${f.key}" ${v ? 'checked' : ''}>${esc(f.label)}</label>`;
+      }
+      if (f.type === 'select') {
+        return `<div class="field ${f.span ? 'span-2' : ''}"><label>${esc(f.label)}</label>
+          <select class="input" data-ef="${f.key}">
+            ${f.options.map(([val, lbl]) => `<option value="${esc(val)}" ${String(v ?? '') === String(val) ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
+          </select></div>`;
+      }
+      if (f.type === 'textarea') {
+        return `<div class="field span-2"><label>${esc(f.label)}</label>
+          <textarea class="input" data-ef="${f.key}" placeholder="${esc(f.placeholder || '')}">${esc(v ?? '')}</textarea></div>`;
+      }
+      return `<div class="field ${f.span ? 'span-2' : ''}"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>
+        <input class="input ${f.ltr ? 'ltr' : ''}" data-ef="${f.key}" type="${f.type || 'text'}"
+          ${f.step ? `step="${f.step}"` : ''} ${f.min != null ? `min="${f.min}"` : ''}
+          placeholder="${esc(f.placeholder || '')}" value="${esc(v ?? '')}" autocomplete="off"></div>`;
+    }).join('');
+    $('entityMapWrap').classList.toggle('hidden', !mapPicker);
+    $('entityModal').classList.add('on');
+    if (mapPicker) {
+      setTimeout(() => {
+        if (!S.entityMap) {
+          S.entityMap = T.initMap('entityMap', [33.3152, 44.3661], 12);
+          S.entityMap.on('click', (ev) => setEntityCoords(ev.latlng.lat, ev.latlng.lng));
+        }
+        S.entityMap.invalidateSize();
+        const lat = Number(values.lat); const lng = Number(values.lng);
+        if (lat && lng) {
+          S.entityMap.setView([lat, lng], 14);
+          setEntityMarker(lat, lng);
+        } else {
+          S.entityMap.setView([33.3152, 44.3661], 11);
+          if (S.entityMarker) { S.entityMap.removeLayer(S.entityMarker); S.entityMarker = null; }
+        }
+      }, 120);
+    }
+    const first = $('entityFields').querySelector('input,select,textarea');
+    if (first) setTimeout(() => first.focus(), 250);
+  }
+  function setEntityMarker(lat, lng) {
+    if (S.entityMarker) S.entityMarker.setLatLng([lat, lng]);
+    else S.entityMarker = L.marker([lat, lng], { icon: T.destIcon() }).addTo(S.entityMap);
+  }
+  function setEntityCoords(lat, lng) {
+    const latEl = $('entityFields').querySelector('[data-ef="lat"]');
+    const lngEl = $('entityFields').querySelector('[data-ef="lng"]');
+    if (latEl) latEl.value = lat.toFixed(6);
+    if (lngEl) lngEl.value = lng.toFixed(6);
+    setEntityMarker(lat, lng);
+  }
+  function closeEntityForm() {
+    $('entityModal').classList.remove('on');
+    S.entityCtx = null;
+  }
+  async function submitEntityForm(ev) {
+    ev.preventDefault();
+    if (!S.entityCtx) return;
+    const values = {};
+    for (const f of S.entityCtx.fields) {
+      const el = $('entityFields').querySelector(`[data-ef="${f.key}"]`);
+      if (!el) continue;
+      if (f.type === 'checkbox') values[f.key] = el.checked;
+      else if (f.type === 'number') values[f.key] = el.value === '' ? undefined : Number(el.value);
+      else values[f.key] = el.value.trim();
+      if (f.required && (values[f.key] === '' || values[f.key] === undefined)) {
+        const err = $('entityFormError');
+        err.textContent = `حقل «${f.label}» مطلوب`;
+        err.classList.add('on');
+        el.focus();
+        return;
+      }
+    }
+    const btn = $('btnEntitySave');
+    btn.disabled = true;
+    try {
+      await S.entityCtx.onSave(values);
+      closeEntityForm();
+    } catch (e) {
+      const err = $('entityFormError');
+      err.textContent = e.message;
+      err.classList.add('on');
+    } finally { btn.disabled = false; }
+  }
+
+  /* ---------- حظر / رفع حظر ---------- */
+  function bindBanButtons(root) {
+    root.querySelectorAll('[data-ban],[data-unban]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const banned = el.hasAttribute('data-ban');
+        S.banCtx = {
+          targetType: banned ? el.dataset.ban : el.dataset.unban,
+          targetId: el.dataset.id,
+          name: el.dataset.name || '',
+          banned,
+        };
+        const who = S.banCtx.targetType === 'driver' ? 'السائق' : 'الزبون';
+        $('banModalTitle').textContent = banned ? `حظر ${who}` : `رفع حظر ${who}`;
+        $('banModalSub').textContent = banned
+          ? `سيُحظر «${S.banCtx.name}» فوراً: يُسجَّل خروجه من التطبيق ولا يستطيع الدخول أو الطلب حتى ترفع الحظر.`
+          : `سيستطيع «${S.banCtx.name}» الدخول واستخدام التطبيق من جديد فوراً.`;
+        $('banReasonWrap').classList.toggle('hidden', !banned);
+        $('banReason').value = '';
+        $('btnBanConfirm').textContent = banned ? 'تنفيذ الحظر' : 'رفع الحظر';
+        $('btnBanConfirm').className = banned ? 'btn btn-danger' : 'btn btn-primary';
+        $('banModal').classList.add('on');
+        if (banned) setTimeout(() => $('banReason').focus(), 250);
+      });
+    });
+  }
+  async function confirmBan() {
+    if (!S.banCtx) return;
+    const reason = $('banReason').value.trim();
+    if (S.banCtx.banned && !reason) { toast('اذكر سبب الحظر — يصل صاحب الحساب ويُحفظ في السجل'); return; }
+    $('btnBanConfirm').disabled = true;
+    try {
+      await api('/api/admin/ban', {
+        method: 'POST', token: S.token,
+        body: {
+          targetType: S.banCtx.targetType, targetId: S.banCtx.targetId,
+          banned: S.banCtx.banned, reason: reason || undefined,
+        },
+      });
+      toast(S.banCtx.banned ? `حُظر «${S.banCtx.name}»` : `رُفع الحظر عن «${S.banCtx.name}»`);
+      $('banModal').classList.remove('on');
+      S.banCtx = null;
+      loadOverview();
+    } catch (e) { toast(e.message); }
+    finally { $('btnBanConfirm').disabled = false; }
+  }
+
+  /* ---------- تسجيل / تعديل سائق من اللوحة ---------- */
+  function openDriverForm(driver) {
+    const edit = Boolean(driver);
+    const docs = (driver && driver.documents) || {};
+    openEntityForm({
+      title: edit ? `تعديل السائق ${driver.name || ''}` : 'تسجيل سائق جديد',
+      sub: edit
+        ? 'عدّل بيانات السائق — اترك كلمة السر فارغة إن لم ترد تغييرها.'
+        : 'أنشئ حساب السائق بنفسك وأعطه رقم هاتفه وكلمة السر للدخول إلى تطبيق السائق.',
+      saveLabel: edit ? 'حفظ التعديلات' : 'تسجيل السائق',
+      fields: [
+        { key: 'name', label: 'الاسم الكامل', required: true, placeholder: 'مثال: مصطفى جاسم' },
+        { key: 'phone', label: 'رقم الهاتف', type: 'tel', required: true, ltr: true, placeholder: '07xxxxxxxxx' },
+        { key: 'password', label: edit ? 'كلمة سر جديدة (اختيارية)' : 'كلمة السر', type: 'password', required: !edit, placeholder: '٦ أحرف على الأقل' },
+        {
+          key: 'vehicleType', label: 'نوع المركبة', type: 'select',
+          options: [['car', 'سيارة — تكسي وتوصيل'], ['motorbike', 'دراجة نارية — مشاوير دراجة وتوصيل']],
+        },
+        {
+          key: 'category', label: 'الفئة', type: 'select',
+          options: [['economy', 'اقتصادية'], ['super', 'سوبر'], ['plus', 'بلس VIP'], ['motorbike', 'دراجة']],
+        },
+        { key: 'car', label: 'المركبة (الموديل)', required: true, placeholder: 'مثال: هيونداي إلنترا / هوندا CG' },
+        { key: 'color', label: 'اللون', placeholder: 'مثال: أبيض' },
+        { key: 'plate', label: 'رقم اللوحة', required: true, placeholder: 'مثال: بغداد 48213' },
+        { key: 'licenseNumber', label: 'رقم إجازة السوق', ltr: true },
+        { key: 'registrationNumber', label: 'رقم سنوية المركبة', ltr: true },
+        { key: 'city', label: 'المدينة', placeholder: 'مثال: بغداد' },
+      ],
+      values: edit ? {
+        ...driver,
+        licenseNumber: docs.licenseNumber || driver.licenseNumber || '',
+        registrationNumber: docs.registrationNumber || driver.registrationNumber || '',
+        password: '',
+      } : { vehicleType: 'car', category: 'economy' },
+      onSave: async (v) => {
+        if (!/^07\d{9}$/.test(v.phone.replace(/[\s-]/g, ''))) {
+          throw new Error('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً');
+        }
+        if (v.vehicleType === 'motorbike') v.category = 'motorbike';
+        if (edit && !v.password) delete v.password;
+        if (edit) {
+          await api(`/api/admin/drivers/${encodeURIComponent(driver.id)}`,
+            { method: 'PUT', body: v, token: S.token });
+          toast(`حُدّثت بيانات السائق ${v.name}`);
+        } else {
+          await api('/api/admin/drivers', { method: 'POST', body: v, token: S.token });
+          toast(`سُجّل السائق ${v.name} — يستطيع الدخول الآن برقم هاتفه`);
+        }
+        loadOverview();
+      },
+    });
+  }
+
+  /* ---------- طلبات التوصيل ---------- */
+  function renderOrders() {
+    const q = $('ordersSearch').value.trim();
+    const f = $('ordersFilter').value;
+    const tf = $('ordersTypeFilter').value;
+    const orders = (S.data.orders || []).filter((o) => {
+      if (tf && o.type !== tf) return false;
+      if (f === 'active' && !T.ORDER_ACTIVE.includes(o.status)) return false;
+      if (f && f !== 'active' && o.status !== f) return false;
+      if (!q) return true;
+      return [o.sourceName, o.passengerName, o.driverName, o.phone, o.deliveryAddress]
+        .some((v) => v && String(v).includes(q));
+    });
+    const assignable = (S.data.drivers || []).filter((d) => !d.banned);
+    $('ordersTableBody').innerHTML = orders.map((o) => {
+      const items = o.items || [];
+      const canAssign = ['new', 'preparing', 'ready', 'assigned'].includes(o.status);
+      return `<tr>
+        <td class="num">${fmtDateTime(o.createdAt)}</td>
+        <td><span class="badge ${o.type === 'market' ? 'badge-new' : ''}">${icon(o.type === 'market' ? 'store' : 'food')}${T.orderTypeLabel(o.type)}</span>
+          <br><span class="cell-main">${esc(o.sourceName || '—')}</span>
+          ${o.sourceAddress ? `<br><span class="cell-sub">${esc(o.sourceAddress)}</span>` : ''}</td>
+        <td><span class="cell-main">${esc(o.passengerName || '—')}</span>
+          ${o.phone ? `<br><span class="cell-sub num">${esc(o.phone)}</span>` : ''}
+          <br><span class="cell-sub">${esc(o.deliveryAddress || '')}</span></td>
+        <td>${items.map((i) => `${fmtNum(i.qty || 1)} × ${esc(i.name)}`).join('<br>') || '—'}
+          ${o.note ? `<br><span class="cell-sub">ملاحظة: ${esc(o.note)}</span>` : ''}</td>
+        <td class="num"><b>${fmt(o.total)}</b>
+          <br><span class="cell-sub">أصناف ${fmt(o.subtotal)} + توصيل ${fmt(o.deliveryFee)}</span>
+          <br><span class="cell-sub">${o.payment === 'wallet' ? 'محفظة' : 'نقداً'}${o.commission ? ` • عمولة ${fmt(o.commission)}` : ''}</span></td>
+        <td>${esc(o.driverName || (o.driver && o.driver.name) || 'لم يُسند بعد')}</td>
+        <td>${pill(o.status)}</td>
+        <td><div class="row-actions">
+          ${o.status === 'new' ? `<button class="mini-act" type="button" data-order-status="preparing" data-id="${esc(o.id)}">${icon('clock')}بدء التحضير</button>` : ''}
+          ${o.status === 'preparing' ? `<button class="mini-act" type="button" data-order-status="ready" data-id="${esc(o.id)}">${icon('check')}الطلب جاهز</button>` : ''}
+          ${T.ORDER_ACTIVE.includes(o.status) ? `<button class="mini-act danger" type="button" data-order-status="cancelled" data-id="${esc(o.id)}">${icon('x')}إلغاء الطلب</button>` : ''}
+          ${canAssign ? `<span class="assign-row">
+            <select class="input" data-assign-select="${esc(o.id)}" aria-label="اختر سائقاً للإسناد">
+              <option value="">إسناد إلى سائق…</option>
+              ${assignable.map((d) => `<option value="${esc(d.id)}" ${o.driverId === d.id ? 'selected' : ''}>${esc(d.name)} — ${T.vehicleLabel(d)}${d.status === 'online' ? ' • متصل' : ' • غير متصل'}</option>`).join('')}
+            </select>
+            <button class="mini-act yellow" type="button" data-assign="${esc(o.id)}">${icon('bike')}إسناد</button>
+          </span>` : ''}
+        </div></td>
+      </tr>`;
+    }).join('');
+    $('ordersEmpty').innerHTML = orders.length ? ''
+      : T.emptyState('bag', 'لا طلبات توصيل مطابقة',
+        'طلبات الزبائن من المطاعم والسوبر ماركت ستظهر هنا حية فور وصولها لإدارتها وإسنادها للسائقين.');
+    $('ordersTableBody').querySelectorAll('[data-order-status]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const status = el.dataset.orderStatus;
+        const labels = {
+          preparing: 'بدء تحضير هذا الطلب؟', ready: 'تعليم الطلب كجاهز للاستلام؟',
+          cancelled: 'إلغاء هذا الطلب؟ سيُبلَّغ الزبون والسائق فوراً.',
+        };
+        if (!confirm(labels[status] || 'تنفيذ؟')) return;
+        el.disabled = true;
+        try {
+          await api(`/api/admin/orders/${encodeURIComponent(el.dataset.id)}/status`,
+            { method: 'POST', body: { status }, token: S.token });
+          toast('حُدّثت حالة الطلب');
+          loadOverview();
+        } catch (e) { toast(e.message); el.disabled = false; }
+      });
+    });
+    $('ordersTableBody').querySelectorAll('[data-assign]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const select = $('ordersTableBody').querySelector(`[data-assign-select="${el.dataset.assign}"]`);
+        const driverId = select && select.value;
+        if (!driverId) { toast('اختر سائقاً من القائمة أولاً'); return; }
+        el.disabled = true;
+        try {
+          await api(`/api/admin/orders/${encodeURIComponent(el.dataset.assign)}/assign`,
+            { method: 'POST', body: { driverId }, token: S.token });
+          toast('أُسند الطلب إلى السائق');
+          loadOverview();
+        } catch (e) { toast(e.message); el.disabled = false; }
+      });
+    });
+  }
+
+  /* ---------- مطاعم / متاجر وقوائمها ---------- */
+  const sourceFields = (kind) => [
+    { key: 'name', label: kind === 'restaurant' ? 'اسم المطعم' : 'اسم المتجر', required: true },
+    { key: 'category', label: 'التصنيف', placeholder: kind === 'restaurant' ? 'مثال: مشويات، بيتزا، أكلات عراقية' : 'مثال: مواد غذائية، خضار وفواكه' },
+    { key: 'description', label: 'وصف', type: 'textarea', placeholder: 'وصف قصير يظهر للزبائن' },
+    { key: 'address', label: 'العنوان', span: true, placeholder: 'الحي، الشارع، أقرب نقطة دالة' },
+    { key: 'lat', label: 'خط العرض (lat)', type: 'number', step: 'any', ltr: true },
+    { key: 'lng', label: 'خط الطول (lng)', type: 'number', step: 'any', ltr: true },
+    { key: 'imageUrl', label: 'رابط الصورة', span: true, ltr: true, placeholder: 'https://…' },
+    { key: 'openTime', label: 'وقت الفتح', type: 'time' },
+    { key: 'closeTime', label: 'وقت الإغلاق', type: 'time' },
+    { key: 'minOrder', label: 'الحد الأدنى للطلب (د.ع)', type: 'number', min: 0, step: 250 },
+    { key: 'deliveryFee', label: 'رسم توصيل خاص (اختياري — فارغ = تسعيرة التوصيل العامة)', type: 'number', min: 0, step: 250 },
+    { key: 'isOpen', label: 'مفتوح الآن لاستقبال الطلبات', type: 'checkbox' },
+    { key: 'active', label: 'مفعّل ويظهر للزبائن', type: 'checkbox' },
+  ];
+  function sourceRowHtml(e, kind) {
+    const open = T.isOpenNow(e);
+    return `<div class="list-row" style="cursor:default;align-items:flex-start">
+      ${T.thumbHtml(e.imageUrl, kind === 'restaurant' ? 'food' : 'store', 'thumb-sm')}
+      <span class="row-main">
+        <span class="row-title">${esc(e.name || '—')}</span>
+        ${e.active === false ? ' <span class="badge badge-grey">غير مفعّل</span>' : ''}
+        <span class="open-badge ${open ? '' : 'closed'}"><i></i>${open ? 'مفتوح الآن' : 'مغلق الآن'}</span>
+        <br><span class="row-sub">${esc([e.category, e.address, T.hoursLabel(e)].filter(Boolean).join(' • '))}</span>
+        <br><span class="row-sub">${e.minOrder ? `الحد الأدنى ${fmt(e.minOrder)}` : 'بلا حد أدنى'}${e.deliveryFee != null ? ` • رسم التوصيل ${fmt(e.deliveryFee)}` : ' • رسم التوصيل بالتسعيرة العامة'}</span>
+      </span>
+      <span class="row-actions">
+        <button class="mini-act" type="button" data-src-items="${esc(e.id)}">${icon('list')}${kind === 'restaurant' ? 'القائمة' : 'المنتجات'}</button>
+        <button class="mini-act" type="button" data-src-edit="${esc(e.id)}">${icon('edit')}تعديل</button>
+        <button class="mini-act danger" type="button" data-src-del="${esc(e.id)}">${icon('trash')}حذف</button>
+      </span>
+    </div>`;
+  }
+  function renderSourceAdmin(kind) {
+    const isRest = kind === 'restaurant';
+    const list = (isRest ? S.data.restaurants : S.data.stores) || [];
+    const listEl = $(isRest ? 'restaurantsList' : 'storesList');
+    const emptyEl = $(isRest ? 'restaurantsEmpty' : 'storesEmpty');
+    listEl.innerHTML = list.map((e) => sourceRowHtml(e, kind)).join('');
+    emptyEl.innerHTML = list.length ? ''
+      : T.emptyState(isRest ? 'food' : 'store',
+        isRest ? 'لا مطاعم مسجلة بعد' : 'لا متاجر مسجلة بعد',
+        isRest
+          ? 'أضف أول مطعم حقيقي بقائمته وأسعاره، وسيظهر للزبائن فور تفعيله.'
+          : 'أضف أول متجر حقيقي بمنتجاته وأسعاره ومخزونه، وسيظهر للزبائن فور تفعيله.');
+    listEl.querySelectorAll('[data-src-edit]').forEach((el) => el.addEventListener('click', () => {
+      const e = list.find((x) => x.id === el.dataset.srcEdit);
+      if (e) openSourceForm(kind, e);
+    }));
+    listEl.querySelectorAll('[data-src-del]').forEach((el) => el.addEventListener('click', async () => {
+      const e = list.find((x) => x.id === el.dataset.srcDel);
+      if (!confirm(`حذف «${e ? e.name : ''}» نهائياً مع ${isRest ? 'قائمته' : 'منتجاته'}؟`)) return;
+      try {
+        await api(`/api/admin/${isRest ? 'restaurants' : 'stores'}/${encodeURIComponent(el.dataset.srcDel)}`,
+          { method: 'DELETE', token: S.token });
+        toast('حُذف بنجاح');
+        if (isRest && S.selectedRestaurant === el.dataset.srcDel) {
+          S.selectedRestaurant = null; $('menuCard').classList.add('hidden');
+        }
+        if (!isRest && S.selectedStore === el.dataset.srcDel) {
+          S.selectedStore = null; $('productsCard').classList.add('hidden');
+        }
+        loadOverview();
+      } catch (err) { toast(err.message); }
+    }));
+    listEl.querySelectorAll('[data-src-items]').forEach((el) => el.addEventListener('click', () => {
+      const e = list.find((x) => x.id === el.dataset.srcItems);
+      if (e) openSourceItems(kind, e);
+    }));
+  }
+  function renderRestaurants() { renderSourceAdmin('restaurant'); }
+  function renderStores() { renderSourceAdmin('market'); }
+  function openSourceForm(kind, entity) {
+    const isRest = kind === 'restaurant';
+    const edit = Boolean(entity);
+    openEntityForm({
+      title: edit ? `تعديل ${entity.name || ''}` : (isRest ? 'إضافة مطعم جديد' : 'إضافة متجر جديد'),
+      sub: 'البيانات الحقيقية فقط — تظهر للزبائن كما تكتبها هنا.',
+      fields: sourceFields(kind),
+      mapPicker: true,
+      values: edit ? { ...entity, isOpen: entity.isOpen !== false, active: entity.active !== false } : { isOpen: true, active: true },
+      onSave: async (v) => {
+        const base = `/api/admin/${isRest ? 'restaurants' : 'stores'}`;
+        if (edit) await api(`${base}/${encodeURIComponent(entity.id)}`, { method: 'PUT', body: v, token: S.token });
+        else await api(base, { method: 'POST', body: v, token: S.token });
+        toast(edit ? 'حُفظت التعديلات' : 'أُضيف بنجاح ويظهر للزبائن الآن');
+        loadOverview();
+      },
+    });
+  }
+  async function fetchSourceItems(kind, entity) {
+    const isRest = kind === 'restaurant';
+    const embedded = isRest ? entity.menu : entity.products;
+    if (Array.isArray(embedded)) return embedded;
+    const data = await api(`/${isRest ? 'api/restaurants' : 'api/stores'}/${encodeURIComponent(entity.id)}`,
+      { token: S.token });
+    const full = data.restaurant || data.store || data;
+    return full.menu || full.products || data.menu || data.products || [];
+  }
+  async function openSourceItems(kind, entity) {
+    const isRest = kind === 'restaurant';
+    if (isRest) S.selectedRestaurant = entity.id; else S.selectedStore = entity.id;
+    const card = $(isRest ? 'menuCard' : 'productsCard');
+    card.classList.remove('hidden');
+    $(isRest ? 'menuTitle' : 'productsTitle').textContent =
+      isRest ? `قائمة ${entity.name || 'المطعم'}` : `منتجات ${entity.name || 'المتجر'}`;
+    const listEl = $(isRest ? 'menuList' : 'productsList');
+    listEl.innerHTML = T.skeleton(3);
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    try {
+      const items = await fetchSourceItems(kind, entity);
+      if (isRest) S.menuCache[entity.id] = items; else S.productsCache[entity.id] = items;
+      renderSourceItems(kind, entity, items);
+    } catch (e) {
+      listEl.innerHTML = T.emptyState('alert', 'تعذّر تحميل الأصناف', e.message);
+    }
+  }
+  function renderSourceItems(kind, entity, items) {
+    const isRest = kind === 'restaurant';
+    const listEl = $(isRest ? 'menuList' : 'productsList');
+    const emptyEl = $(isRest ? 'menuEmpty' : 'productsEmpty');
+    listEl.innerHTML = items.map((i) => `
+      <div class="list-row" style="cursor:default">
+        ${T.thumbHtml(i.imageUrl, isRest ? 'food' : 'box', 'thumb-sm')}
+        <span class="row-main">
+          <span class="row-title">${esc(i.name || 'صنف')}</span>
+          ${i.available === false ? ' <span class="badge badge-danger">غير متوفر</span>' : ''}
+          ${!isRest && typeof i.stock === 'number' ? ` <span class="badge ${i.stock <= 0 ? 'badge-danger' : i.stock <= 5 ? 'badge-warn' : ''}">المخزون ${fmtNum(i.stock)}</span>` : ''}
+          <br><span class="row-sub">${esc([i.category, i.description, i.unit].filter(Boolean).join(' • '))}</span>
+        </span>
+        <span class="row-end"><b class="num">${fmt(i.price)}</b></span>
+        <span class="row-actions">
+          <button class="mini-act" type="button" data-item-edit="${esc(i.id)}">${icon('edit')}تعديل</button>
+          <button class="mini-act danger" type="button" data-item-del="${esc(i.id)}">${icon('trash')}حذف</button>
+        </span>
+      </div>`).join('');
+    emptyEl.innerHTML = items.length ? ''
+      : T.emptyState(isRest ? 'food' : 'box',
+        isRest ? 'القائمة فارغة' : 'لا منتجات بعد',
+        'أضف الأصناف الحقيقية بأسعارها من زر الإضافة أعلاه.');
+    listEl.querySelectorAll('[data-item-edit]').forEach((el) => el.addEventListener('click', () => {
+      const item = items.find((x) => x.id === el.dataset.itemEdit);
+      if (item) openItemForm(kind, entity, item);
+    }));
+    listEl.querySelectorAll('[data-item-del]').forEach((el) => el.addEventListener('click', async () => {
+      const item = items.find((x) => x.id === el.dataset.itemDel);
+      if (!confirm(`حذف «${item ? item.name : ''}»؟`)) return;
+      try {
+        const base = isRest
+          ? `/api/admin/restaurants/${encodeURIComponent(entity.id)}/menu/${encodeURIComponent(el.dataset.itemDel)}`
+          : `/api/admin/stores/${encodeURIComponent(entity.id)}/products/${encodeURIComponent(el.dataset.itemDel)}`;
+        await api(base, { method: 'DELETE', token: S.token });
+        toast('حُذف الصنف');
+        openSourceItems(kind, entity);
+        loadOverview();
+      } catch (err) { toast(err.message); }
+    }));
+  }
+  function openItemForm(kind, entity, item) {
+    const isRest = kind === 'restaurant';
+    const edit = Boolean(item);
+    const fields = isRest ? [
+      { key: 'name', label: 'اسم الصنف', required: true },
+      { key: 'category', label: 'القسم', placeholder: 'مثال: مشويات، مقبلات، حلويات' },
+      { key: 'description', label: 'وصف', type: 'textarea' },
+      { key: 'price', label: 'السعر (د.ع)', type: 'number', required: true, min: 0, step: 250 },
+      { key: 'imageUrl', label: 'رابط الصورة', span: true, ltr: true, placeholder: 'https://…' },
+      { key: 'available', label: 'متوفر للطلب الآن', type: 'checkbox' },
+    ] : [
+      { key: 'name', label: 'اسم المنتج', required: true },
+      { key: 'category', label: 'القسم', placeholder: 'مثال: ألبان، خضار، منظفات' },
+      { key: 'price', label: 'السعر (د.ع)', type: 'number', required: true, min: 0, step: 250 },
+      { key: 'unit', label: 'الوحدة', placeholder: 'مثال: كغم، علبة، لتر' },
+      { key: 'stock', label: 'المخزون المتوفر', type: 'number', min: 0, step: 1 },
+      { key: 'imageUrl', label: 'رابط الصورة', span: true, ltr: true, placeholder: 'https://…' },
+      { key: 'available', label: 'متوفر للطلب الآن', type: 'checkbox' },
+    ];
+    openEntityForm({
+      title: edit ? `تعديل ${item.name || ''}` : (isRest ? 'إضافة صنف للقائمة' : 'إضافة منتج'),
+      sub: `في ${entity.name || ''}`,
+      fields,
+      values: edit ? { ...item, available: item.available !== false } : { available: true },
+      onSave: async (v) => {
+        const base = isRest
+          ? `/api/admin/restaurants/${encodeURIComponent(entity.id)}/menu`
+          : `/api/admin/stores/${encodeURIComponent(entity.id)}/products`;
+        if (edit) await api(`${base}/${encodeURIComponent(item.id)}`, { method: 'PUT', body: v, token: S.token });
+        else await api(base, { method: 'POST', body: v, token: S.token });
+        toast(edit ? 'حُفظت التعديلات' : 'أُضيف الصنف');
+        openSourceItems(kind, entity);
+        loadOverview();
+      },
+    });
+  }
+
+  /* ---------- سجل الإجراءات الإدارية ---------- */
+  function renderActions() {
+    const list = S.data.adminActions || [];
+    const actionLabels = {
+      ban: 'حظر حساب', unban: 'رفع حظر', banned: 'حظر حساب', unbanned: 'رفع حظر',
+      driver_created: 'تسجيل سائق', driver_updated: 'تعديل سائق',
+      restaurant_created: 'إضافة مطعم', store_created: 'إضافة متجر',
+      order_assigned: 'إسناد طلب', order_status: 'تغيير حالة طلب',
+      pricing_updated: 'تحديث التسعير', wallet_adjust: 'تعديل محفظة',
+    };
+    const targetLabels = { driver: 'سائق', passenger: 'زبون', restaurant: 'مطعم', store: 'متجر', order: 'طلب' };
+    $('actionsTableBody').innerHTML = list.map((a) => `<tr>
+      <td class="num">${fmtDateTime(a.createdAt)}</td>
+      <td><span class="cell-main">${esc(actionLabels[a.action] || a.action || 'إجراء')}</span></td>
+      <td>${esc(targetLabels[a.targetType] || a.targetType || '')}${a.targetName ? ` — ${esc(a.targetName)}` : ''}</td>
+      <td>${esc(a.reason || '—')}</td>
+    </tr>`).join('');
+    $('actionsEmpty').innerHTML = list.length ? ''
+      : T.emptyState('list', 'لا إجراءات مسجلة بعد',
+        'الحظر ورفعه وتسجيل السائقين وغيرها من إجراءات اللوحة ستُحفظ هنا بوقتها وسببها.');
+  }
+
   /* ---------- تنقل وربط ---------- */
   function switchSection(name) {
     S.section = name;
@@ -490,6 +1049,32 @@
     $('driversSearch').addEventListener('input', renderDrivers);
     $('driversFilter').addEventListener('change', renderDrivers);
     $('passengersSearch').addEventListener('input', renderPassengers);
+    $('passengersFilter').addEventListener('change', renderPassengers);
+    $('driversVehicleFilter').addEventListener('change', renderDrivers);
+    $('ordersSearch').addEventListener('input', renderOrders);
+    $('ordersFilter').addEventListener('change', renderOrders);
+    $('ordersTypeFilter').addEventListener('change', renderOrders);
+    $('btnNewDriver').addEventListener('click', () => openDriverForm(null));
+    $('btnNewRestaurant').addEventListener('click', () => openSourceForm('restaurant', null));
+    $('btnNewStore').addEventListener('click', () => openSourceForm('market', null));
+    $('btnNewMenuItem').addEventListener('click', () => {
+      const e = (S.data.restaurants || []).find((x) => x.id === S.selectedRestaurant);
+      if (e) openItemForm('restaurant', e, null);
+    });
+    $('btnNewProduct').addEventListener('click', () => {
+      const e = (S.data.stores || []).find((x) => x.id === S.selectedStore);
+      if (e) openItemForm('market', e, null);
+    });
+    $('entityForm').addEventListener('submit', submitEntityForm);
+    $('btnEntityCancel').addEventListener('click', closeEntityForm);
+    $('entityModal').addEventListener('click', (e) => {
+      if (e.target === $('entityModal')) closeEntityForm();
+    });
+    $('btnBanCancel').addEventListener('click', () => $('banModal').classList.remove('on'));
+    $('banModal').addEventListener('click', (e) => {
+      if (e.target === $('banModal')) $('banModal').classList.remove('on');
+    });
+    $('btnBanConfirm').addEventListener('click', confirmBan);
     $('pricingForm').addEventListener('submit', savePricing);
     $('btnCreateCoupon').addEventListener('click', createCoupon);
     $('btnWalletCancel').addEventListener('click', () => $('walletModal').classList.remove('on'));
