@@ -771,15 +771,15 @@
         <td>${items.map((i) => `${fmtNum(i.qty || 1)} × ${esc(i.name)}`).join('<br>') || '—'}
           ${o.note ? `<br><span class="cell-sub">ملاحظة: ${esc(o.note)}</span>` : ''}</td>
         <td class="num"><b>${fmt(o.total)}</b>
-          <br><span class="cell-sub">أصناف ${fmt(o.subtotal)} + توصيل ${fmt(o.deliveryFee)}</span>
-          <br><span class="cell-sub">${o.payment === 'wallet' ? 'محفظة' : 'نقداً'}${o.commission ? ` • عمولة ${fmt(o.commission)}` : ''}</span></td>
+          <br><span class="cell-sub">أصناف ${fmt(o.subtotal)} + ${o.priceIncludesDelivery ? 'التوصيل مشمول في الأسعار' : `توصيل ${fmt(o.deliveryFee)}`}</span>
+          <br><span class="cell-sub">${o.payment === 'wallet' ? 'محفظة' : o.payment === 'superqi' ? 'سوبر كي' : 'نقداً'}${o.commission ? ` • عمولة ${fmt(o.commission)}` : ''}</span></td>
         <td>${esc(o.driverName || (o.driver && o.driver.name) || 'لم يُسند بعد')}</td>
         <td>${orderPill(o.status)}${o.merchantStatus ? `<br><span class="cell-sub">موافقة التاجر: ${o.merchantStatus === 'pending' ? 'بانتظار الرد' : o.merchantStatus === 'accepted' ? 'وافق' : o.merchantStatus === 'rejected' ? 'رفض' : 'انتهت المهلة'}</span>` : ''}</td>
         <td><div class="row-actions">
           ${o.status === 'pending_merchant' ? `<button class="mini-act" type="button" data-order-status="accepted" data-id="${esc(o.id)}">${icon('check')}موافقة الإدارة نيابة عن التاجر</button>` : ''}
           ${['accepted', 'new'].includes(o.status) ? `<button class="mini-act" type="button" data-order-status="preparing" data-id="${esc(o.id)}">${icon('clock')}بدء التحضير</button>` : ''}
           ${o.status === 'preparing' ? `<button class="mini-act" type="button" data-order-status="ready" data-id="${esc(o.id)}">${icon('check')}الطلب جاهز</button>` : ''}
-          ${T.ORDER_ACTIVE.includes(o.status) ? `<button class="mini-act danger" type="button" data-order-status="cancelled" data-id="${esc(o.id)}">${icon('x')}إلغاء الطلب</button>` : ''}
+          ${['awaiting_payment','pending_merchant','accepted','new','preparing','ready','assigned','at_source'].includes(o.status) ? `<button class="mini-act danger" type="button" data-order-status="cancelled" data-id="${esc(o.id)}">${icon('x')}إلغاء الطلب</button>` : ''}
           ${canAssign ? `<span class="assign-row">
             <select class="input" data-assign-select="${esc(o.id)}" aria-label="اختر سائقاً للإسناد">
               <option value="">${assignable.length ? 'إسناد إلى سائق دلفري (دراجة)…' : 'لا يوجد سائق دراجة (دلفري) مسجل بعد'}</option>
@@ -840,6 +840,9 @@
     { key: 'closeTime', label: 'وقت الإغلاق', type: 'time' },
     { key: 'minOrder', label: 'الحد الأدنى للطلب (د.ع)', type: 'number', min: 0, step: 250 },
     { key: 'deliveryFee', label: 'رسم توصيل خاص (اختياري — فارغ = تسعيرة التوصيل العامة)', type: 'number', min: 0, step: 250 },
+    { key: 'instagram', label: 'إنستغرام (@المعرّف أو رابط الصفحة)', placeholder: '@my.restaurant', ltr: true },
+    { key: 'shopKind', label: 'نوع النشاط (إن كان غير مطعم/سوبر ماركت)', placeholder: 'مثال: صيدلية' },
+    { key: 'priceIncludesDelivery', label: 'الأسعار تشمل التوصيل (لا رسم إضافي على الزبون)', type: 'checkbox' },
     { key: 'isOpen', label: 'مفتوح الآن لاستقبال الطلبات', type: 'checkbox' },
     { key: 'active', label: 'مفعّل ويظهر للزبائن', type: 'checkbox' },
   ];
@@ -849,12 +852,18 @@
       ${T.thumbHtml(e.imageUrl, kind === 'restaurant' ? 'food' : 'store', 'thumb-sm')}
       <span class="row-main">
         <span class="row-title">${esc(e.name || '—')}</span>
+        ${e.approvalStatus === 'pending' ? ' <span class="approval-badge">أنشأه تاجر — بانتظار موافقتك</span>'
+          : e.approvalStatus === 'rejected' ? ' <span class="approval-badge rejected">مرفوض</span>' : ''}
+        ${e.priceIncludesDelivery ? ' <span class="incl-badge">الأسعار تشمل التوصيل</span>' : ''}
+        ${e.instagram ? ` <a class="ig-btn" href="${esc(e.instagramUrl || ('https://www.instagram.com/' + e.instagram + '/'))}" target="_blank" rel="noopener">${icon('instagram')}@${esc(e.instagram)}</a>` : ''}
         ${e.active === false ? ' <span class="badge badge-grey">غير مفعّل</span>' : ''}
         <span class="open-badge ${open ? '' : 'closed'}"><i></i>${open ? 'مفتوح الآن' : 'مغلق الآن'}</span>
         <br><span class="row-sub">${esc([e.category, e.address, T.hoursLabel(e)].filter(Boolean).join(' • '))}</span>
         <br><span class="row-sub">${e.minOrder ? `الحد الأدنى ${fmt(e.minOrder)}` : 'بلا حد أدنى'}${e.deliveryFee != null ? ` • رسم التوصيل ${fmt(e.deliveryFee)}` : ' • رسم التوصيل بالتسعيرة العامة'}</span>
       </span>
       <span class="row-actions">
+        ${e.approvalStatus === 'pending' ? `<button class="mini-act yellow" type="button" data-src-approve="${esc(e.id)}">${icon('check')}اعتماد وإظهار للزبائن</button>
+        <button class="mini-act danger" type="button" data-src-reject="${esc(e.id)}">${icon('x')}رفض</button>` : ''}
         <button class="mini-act" type="button" data-src-items="${esc(e.id)}">${icon('list')}${kind === 'restaurant' ? 'القائمة' : 'المنتجات'}</button>
         <button class="mini-act" type="button" data-src-edit="${esc(e.id)}">${icon('edit')}تعديل</button>
         <button class="mini-act danger" type="button" data-src-del="${esc(e.id)}">${icon('trash')}حذف</button>
@@ -873,6 +882,25 @@
         isRest
           ? 'أضف أول مطعم حقيقي بقائمته وأسعاره، وسيظهر للزبائن فور تفعيله.'
           : 'أضف أول متجر حقيقي بمنتجاته وأسعاره ومخزونه، وسيظهر للزبائن فور تفعيله.');
+    listEl.querySelectorAll('[data-src-approve],[data-src-reject]').forEach((el) => el.addEventListener('click', async () => {
+      const approve = el.hasAttribute('data-src-approve');
+      const srcId = approve ? el.dataset.srcApprove : el.dataset.srcReject;
+      let reason = '';
+      if (!approve) {
+        reason = prompt('سبب رفض المتجر (يصل التاجر ليعدّل بياناته):', '');
+        if (reason === null) return;
+      }
+      el.disabled = true;
+      try {
+        await api(`/api/admin/${isRest ? 'restaurants' : 'stores'}/${encodeURIComponent(srcId)}`, {
+          method: 'PUT', token: S.token,
+          body: approve ? { approvalStatus: 'approved' }
+            : { approvalStatus: 'rejected', approvalRejectReason: reason.trim() },
+        });
+        toast(approve ? 'اعتُمد المتجر وصار يظهر للزبائن' : 'رُفض المتجر وأُبلغ التاجر بالسبب');
+        loadOverview();
+      } catch (err) { toast(err.message); el.disabled = false; }
+    }));
     listEl.querySelectorAll('[data-src-edit]').forEach((el) => el.addEventListener('click', () => {
       const e = list.find((x) => x.id === el.dataset.srcEdit);
       if (e) openSourceForm(kind, e);
@@ -908,7 +936,10 @@
       sub: 'البيانات الحقيقية فقط — تظهر للزبائن كما تكتبها هنا.',
       fields: sourceFields(kind),
       mapPicker: true,
-      values: edit ? { ...entity, isOpen: entity.isOpen !== false, active: entity.active !== false } : { isOpen: true, active: true },
+      values: edit ? { ...entity, instagram: entity.instagram ? '@' + entity.instagram : '',
+        priceIncludesDelivery: Boolean(entity.priceIncludesDelivery),
+        isOpen: entity.isOpen !== false, active: entity.active !== false }
+        : { isOpen: true, active: true, priceIncludesDelivery: false },
       onSave: async (v) => {
         const base = `/api/admin/${isRest ? 'restaurants' : 'stores'}`;
         if (edit) await api(`${base}/${encodeURIComponent(entity.id)}`, { method: 'PUT', body: v, token: S.token });

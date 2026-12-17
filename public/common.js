@@ -76,6 +76,7 @@ window.Taxi = (() => {
     image: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M4.5 17.5l4.7-4.2 3.4 3 3-2.6 4 3.6"/>',
     sliders: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2.1"/><circle cx="10" cy="12" r="2.1"/><circle cx="18" cy="17" r="2.1"/>',
     lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/><circle cx="12" cy="15.2" r="1.5" fill="currentColor" stroke="none"/>',
+    instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1.15" fill="currentColor" stroke="none"/>',
   };
   const icon = (name, cls = '') =>
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.dot}</svg>`;
@@ -356,19 +357,22 @@ window.Taxi = (() => {
     open: 'مفتوحة', closed: 'مغلقة', online: 'متصل', offline: 'غير متصل', suspended: 'موقوف',
     pending: 'قيد المراجعة', approved: 'معتمدة', rejected: 'مرفوضة', banned: 'محظور',
     /* حالات طلبات التوصيل */
-    new: 'طلب جديد', pending_merchant: 'بانتظار موافقة المطعم/المتجر', accepted: 'وافق المطعم/المتجر', preparing: 'جارٍ التحضير', ready: 'جاهز للاستلام',
-    assigned: 'أُسند إلى سائق', picked_up: 'استلمه السائق', on_the_way: 'في الطريق إليك',
-    delivered: 'تم التسليم',
+    new: 'تم استلام الطلب', pending_merchant: 'بانتظار موافقة المطعم/المتجر', accepted: 'جاري تحضير الطلب', preparing: 'جاري تحضير الطلب', ready: 'في انتظار الدلفري',
+    assigned: 'الدلفري في طريقه إلى المصدر', at_source: 'وصل الدلفري إلى المصدر',
+    picked_up: 'استلم الدلفري الطلب', on_the_way: 'الطلب في طريقه إليك', at_customer: 'وصل الدلفري إليك',
+    delivered: 'تم التوصيل',
   };
   const statusLabel = (s) => STATUS[s] || s || '—';
   const ORDER_STATUS = {
     awaiting_payment: 'بانتظار إتمام الدفع', pending_merchant: 'بانتظار موافقة المطعم/المتجر',
-    accepted: 'وافق المطعم/المتجر', new: 'طلب جديد', preparing: 'جارٍ التحضير',
-    ready: 'جاهز للاستلام', assigned: 'أُسند إلى سائق الدلفري', picked_up: 'استلمه سائق الدلفري',
-    on_the_way: 'في الطريق إليك', delivered: 'تم التسليم', cancelled: 'أُلغي الطلب',
+    accepted: 'جاري تحضير الطلب', new: 'تم استلام الطلب', preparing: 'جاري تحضير الطلب',
+    ready: 'في انتظار الدلفري', assigned: 'الدلفري في طريقه إلى المصدر',
+    at_source: 'وصل الدلفري إلى المصدر', picked_up: 'استلم الدلفري الطلب',
+    on_the_way: 'الطلب في طريقه إليك', at_customer: 'وصل الدلفري إليك',
+    delivered: 'تم التوصيل', cancelled: 'أُلغي الطلب',
   };
   const orderStatusLabel = (s) => ORDER_STATUS[s] || STATUS[s] || s || '—';
-  const ORDER_ACTIVE = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing', 'ready', 'assigned', 'picked_up', 'on_the_way'];
+  const ORDER_ACTIVE = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing', 'ready', 'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'];
   const paymentLabel = (p) => ({ cash: 'نقداً', wallet: 'المحفظة', superqi: 'سوبر كي' }[p] || p || 'نقداً');
   const orderTypeLabel = (t) => (t === 'market' ? 'سوبر ماركت' : 'مطعم');
   const ratingText = (r) => (r === null || r === undefined || Number(r) === 0)
@@ -437,6 +441,21 @@ window.Taxi = (() => {
     html: `<div class="pin-source">${icon(type === 'market' ? 'store' : 'food')}</div>`,
     iconSize: [40, 40], iconAnchor: [20, 20],
   });
+  const homeMapIcon = () => L.divIcon({
+    className: 'pin-wrap',
+    html: `<div class="pin-home">${icon('home')}</div>`,
+    iconSize: [42, 42], iconAnchor: [21, 21],
+  });
+  /* روابط ملاحة خارجية بإحداثيات دقيقة: Waze وGoogle Maps وApple Maps */
+  function mapLinks(lat, lng) {
+    if (typeof lat !== 'number' || typeof lng !== 'number') return null;
+    const ll = `${lat},${lng}`;
+    return {
+      waze: `https://waze.com/ul?ll=${ll}&navigate=yes`,
+      google: `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=driving`,
+      apple: `https://maps.apple.com/?daddr=${ll}&dirflg=d`,
+    };
+  }
 
   function haversineKm(a, b) {
     const R = 6371, dLat = (b.lat - a.lat) * Math.PI / 180, dLng = (b.lng - a.lng) * Math.PI / 180;
@@ -461,6 +480,33 @@ window.Taxi = (() => {
     } catch {
       const d = haversineKm(from, to) * 1.35;
       return { distanceKm: d, durationMin: Math.max(2, Math.round(d / 32 * 60)), coords: [[from.lat, from.lng], [to.lat, to.lng]], estimated: true };
+    }
+  }
+
+  /* مسار OSRM عبر نقاط متعددة (دلفري ← مطعم ← بيت الزبون) مع رجوع آمن */
+  async function routeThrough(points) {
+    const pts = (points || []).filter((pt) => pt && typeof pt.lat === 'number' && typeof pt.lng === 'number');
+    if (pts.length < 2) return null;
+    try {
+      const coords = pts.map((pt) => `${pt.lng},${pt.lat}`).join(';');
+      const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`);
+      const data = await res.json();
+      const r = data.routes && data.routes[0];
+      if (!r) throw new Error('no route');
+      return {
+        distanceKm: r.distance / 1000,
+        durationMin: Math.max(1, Math.round(r.duration / 60)),
+        coords: r.geometry.coordinates.map(([lng, lat]) => [lat, lng]),
+        estimated: false,
+      };
+    } catch {
+      let d = 0;
+      const coords = [];
+      for (let i = 0; i < pts.length; i++) {
+        coords.push([pts[i].lat, pts[i].lng]);
+        if (i > 0) d += haversineKm(pts[i - 1], pts[i]) * 1.35;
+      }
+      return { distanceKm: d, durationMin: Math.max(2, Math.round(d / 30 * 60)), coords, estimated: true };
     }
   }
 
@@ -721,8 +767,8 @@ window.Taxi = (() => {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
-    toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon,
-    haversineKm, route, searchPlaces, reverseName, geolocate, beep, shareText,
+    toast, session, api, initMap, originIcon, destIcon, meIcon, driverMapIcon, sourceMapIcon, homeMapIcon, mapLinks,
+    haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
   };

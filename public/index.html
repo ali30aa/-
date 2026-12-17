@@ -405,14 +405,25 @@
 
   <!-- تتبع طلب التوصيل -->
   <section id="stageOrder" class="stage">
-    <h2 id="orderStatusTitle">طلبك قيد المعالجة</h2>
-    <p class="sub" id="orderStatusSub"></p>
-    <div class="steps steps-6" id="orderSteps"></div>
+    <div class="order-track-head">
+      <div>
+        <h2 id="orderStatusTitle">طلبك قيد المعالجة</h2>
+        <p class="sub" id="orderStatusSub"></p>
+      </div>
+      <span class="live-chip" id="orderLiveChip"><i></i>مباشر</span>
+    </div>
+    <div class="order-eta-card" id="orderEtaCard"></div>
+    <div class="map-legend" id="orderMapLegend" aria-label="دليل الخريطة"></div>
+    <div class="order-timeline" id="orderSteps" aria-label="مراحل الطلب"></div>
     <div id="orderDriverSlot"></div>
-    <div id="orderSummary" class="order-items-box"></div>
+    <details class="order-details" id="orderDetails">
+      <summary>تفاصيل الطلب والمبلغ والدفع</summary>
+      <div id="orderSummary" class="order-items-box"></div>
+    </details>
     <div class="action-row" id="orderActions">
-      <a id="btnCallOrderDriver" class="action-btn" href="#" aria-label="اتصال بالسائق"><span data-icon="phone"></span>اتصال</a>
+      <a id="btnCallOrderDriver" class="action-btn" href="#" aria-label="اتصال بالدلفري"><span data-icon="phone"></span>اتصال</a>
       <button id="btnOrderChat" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="orderChatBadge" class="unread hidden">٠</span></button>
+      <button id="btnShareOrder" class="action-btn" type="button"><span data-icon="share"></span>مشاركة الحالة</button>
       <button id="btnOrderHome" class="action-btn" type="button"><span data-icon="home"></span>الرئيسية</button>
     </div>
     <button id="btnCancelOrder" class="btn btn-danger hidden" type="button" style="margin-top:12px">إلغاء الطلب</button>

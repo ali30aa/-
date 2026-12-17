@@ -513,19 +513,39 @@ async function main() {
     check('الطلب يصبح جاهزاً', ready.status === 200 && ready.json.order.status === 'ready');
     const orderOffer = await orderOfferWait;
     check('عرض الطلب الجاهز يصل سائق الدراجة المؤهل', orderOffer.order.id === order1Id);
+    check('خصوصية العرض: لا موقع دقيق ولا هاتف ولا عنوان زبون قبل قبول الدلفري',
+      orderOffer.order.deliveryLat === null && orderOffer.order.deliveryLng === null
+      && orderOffer.order.phone === null && !/الكرادة قرب الجسر/.test(orderOffer.order.deliveryAddress)
+      && typeof orderOffer.order.deliveryDistanceKm === 'number'
+      && typeof orderOffer.order.pickupDistanceKm === 'number');
     const orderAccept = await emitAck(bikeSock, 'order:accept', { orderId: order1Id });
     check('السائق يقبل طلب التوصيل', orderAccept.ok === true && orderAccept.order.status === 'assigned'
       && orderAccept.order.driver.vehicleType === 'motorbike');
+    check('بعد القبول يظهر للدلفري المسند موقع الزبون وعنوانه وهاتفه',
+      orderAccept.order.deliveryLat === 33.31 && orderAccept.order.deliveryLng === 44.39
+      && /الكرادة قرب الجسر/.test(orderAccept.order.deliveryAddress) && Boolean(orderAccept.order.phone));
+    check('خط زمني وETA عند قبول الدلفري (باتجاه المطعم)',
+      orderAccept.order.timeline.some((t) => t.status === 'pending_merchant' && t.at)
+      && orderAccept.order.timeline.some((t) => t.status === 'preparing' && t.at)
+      && orderAccept.order.timeline.some((t) => t.status === 'ready' && t.at)
+      && orderAccept.order.timeline.some((t) => t.status === 'assigned' && t.at)
+      && typeof orderAccept.order.etaMin === 'number' && orderAccept.order.etaAt > Date.now());
     const skipStatus = await emitAck(bikeSock, 'order:status', { orderId: order1Id, status: 'delivered' });
     check('تخطي مراحل التوصيل يُرفض', skipStatus.ok === false);
     const deliveredWait = waitEvent(pSock3, 'order:update', (d) => d.order.id === order1Id && d.order.status === 'delivered');
-    for (const status of ['picked_up', 'on_the_way', 'delivered']) {
+    for (const status of ['at_source', 'picked_up', 'on_the_way', 'at_customer', 'delivered']) {
       const ack = await emitAck(bikeSock, 'order:status', { orderId: order1Id, status });
       check('مرحلة توصيل ' + status, ack.ok === true && ack.order.status === status);
     }
     const delivered = await deliveredWait;
     check('الزبون يستلم تحديث التسليم مع العمولة وأجر السائق',
       delivered.order.commission === 300 && delivered.order.driverEarning === 1700);
+    check('طوابع كل مراحل التتبع محفوظة عند التسليم',
+      ['preparingAt', 'readyAt', 'assignedAt', 'driverAtSourceAt', 'pickedUpAt',
+        'onTheWayAt', 'driverAtCustomerAt', 'deliveredAt']
+        .every((k) => typeof delivered.order[k] === 'number')
+      && delivered.order.timeline.map((t) => t.status).join(',')
+        .includes('at_source,picked_up,on_the_way,at_customer,delivered'));
     const walletAfterOrder = (await req('GET', '/api/me', undefined, pTok2)).json.user.wallet;
     check('قيمة طلب المحفظة خُصمت عند التسليم', walletAfterOrder === walletBeforeOrder - 12000);
     const bikeMe = await req('GET', '/api/me', undefined, bikeLogin.json.token);
@@ -537,6 +557,9 @@ async function main() {
     check('طلب الزبون في قائمته مسلماً', myOrders.json.orders.some((o) => o.id === order1Id && o.status === 'delivered'));
     const bikeOrders = await req('GET', '/api/driver/orders', undefined, bikeLogin.json.token);
     check('طلب السائق في قائمته', bikeOrders.json.orders.some((o) => o.id === order1Id));
+    check('خصوصية بعد التسليم: موقع الزبون الدقيق يختفي من قائمة الدلفري',
+      bikeOrders.json.orders.find((o) => o.id === order1Id).deliveryLat === null
+      && bikeOrders.json.orders.find((o) => o.id === order1Id).phone === null);
     const orderTxs = await req('GET', '/api/me/transactions', undefined, pTok2);
     check('معاملة order_payment مسجلة برقم الطلب',
       orderTxs.json.transactions.some((t) => t.type === 'order_payment' && t.orderId === order1Id && t.amount === -12000));
@@ -592,7 +615,8 @@ async function main() {
     const orderLocWait = waitEvent(pSock3, 'driver:location', (d) => d.orderId === storeOrder2Id);
     bikeSock.emit('driver:location', { lat: 33.311, lng: 44.388 });
     const orderLoc = await orderLocWait;
-    check('تتبع موقع سائق الطلب يصل الزبون', orderLoc.lat === 33.311);
+    check('تتبع موقع سائق الطلب يصل الزبون مع ETA محدّث',
+      orderLoc.lat === 33.311 && typeof orderLoc.etaMin === 'number' && orderLoc.etaAt > Date.now());
     const adminCancelAssigned = await req('POST', `/api/admin/orders/${storeOrder2Id}/status`, { status: 'cancelled' }, aTok2);
     check('الإدارة تلغي طلباً مسنداً قبل الاستلام', adminCancelAssigned.status === 200
       && adminCancelAssigned.json.order.status === 'cancelled');
@@ -691,7 +715,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v11', swJs.includes('taxi-iraq-v11'));
+    check('كاش Service Worker أصبح v12', swJs.includes('taxi-iraq-v12'));
     const manifestJson = await (await fetch(`http://127.0.0.1:${port}/manifest.webmanifest`)).json();
     const driverHtml = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
     const adminHtml = await (await fetch(`http://127.0.0.1:${port}/admin.html`)).text();
@@ -1013,6 +1037,7 @@ async function main() {
     await req('POST', `/api/admin/orders/${storeOrder3Id}/status`, { status: 'ready' }, aTok2);
     await orderOfferWait3;
     await emitAck(bikeSock, 'order:accept', { orderId: storeOrder3Id });
+    await emitAck(bikeSock, 'order:status', { orderId: storeOrder3Id, status: 'at_source' });
     await emitAck(bikeSock, 'order:status', { orderId: storeOrder3Id, status: 'picked_up' });
     const orderBackWait = waitEvent(pSock3, 'order:update',
       (d) => d.order.id === storeOrder3Id && d.order.status === 'ready' && !d.order.driverId);
@@ -1102,6 +1127,24 @@ async function main() {
     // طلب يصل للمطعم أولاً: رفض مع سبب، ثم طلب يُقبل ويُحضَّر ويُسلَّم بسائق دراجة
     const merchantHtml = await (await fetch(`http://127.0.0.1:${port}/merchant.html`)).text();
     const commonJs2 = await (await fetch(`http://127.0.0.1:${port}/common.js`)).text();
+    const driverJs2 = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
+    const appJs2 = await (await fetch(`http://127.0.0.1:${port}/app.js`)).text();
+    const driverHtml2 = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
+    check('تتبع الزبون الاحترافي: خط مراحل ونصوص عربية وخريطة مسار وETA',
+      appJs2.includes('جاري تحضير الطلب') && appJs2.includes('في انتظار الدلفري')
+      && appJs2.includes('الطلب في طريقه إليك') && appJs2.includes('order-timeline')
+      || (appJs2.includes('جاري تحضير الطلب') && appJs2.includes('drawOrderRoute')
+        && appJs2.includes('routeThrough') && appJs2.includes('orderEtaCard')));
+    check('روابط خرائط الدلفري Waze وGoogle وApple بإحداثيات صحيحة',
+      commonJs2.includes('https://waze.com/ul?ll=') && commonJs2.includes('&navigate=yes')
+      && commonJs2.includes('google.com/maps/dir/?api=1&destination=')
+      && commonJs2.includes('maps.apple.com/?daddr=')
+      && driverHtml2.includes('btnNavWaze') && driverHtml2.includes('btnNavGoogle')
+      && driverHtml2.includes('btnNavApple') && driverJs2.includes('mapLinks'));
+    check('مراحل الدلفري: وصلت للمصدر، استلمت، وصلت للزبون، تم التسليم',
+      driverJs2.includes('وصلت إلى') && driverJs2.includes('استلمت الطلب')
+      && driverJs2.includes('وصلت إلى الزبون') && driverJs2.includes('تم التسليم للزبون')
+      && driverJs2.includes('at_source') && driverJs2.includes('at_customer'));
     check('صفحة التاجر موجودة بزر استوديو الصور في المكوّن المشترك',
       merchantHtml.includes('حساب المطعم / السوبر ماركت') && merchantHtml.includes('طلبات واردة')
       && commonJs2.includes('اختيار صورة من الاستوديو') && commonJs2.includes('accept="image/*"'));
@@ -1165,12 +1208,33 @@ async function main() {
     const merchantReady = await req('POST', `/api/merchant/orders/${acceptOrderId}/status`,
       { status: 'ready' }, mRestTok);
     check('المطعم يعلّم الطلب جاهزاً للاستلام', merchantReady.json.order.status === 'ready');
-    await bikeMerchantOfferWait;
+    const bikeMerchantOffer = await bikeMerchantOfferWait;
     await sleep(400);
     check('عرض التوصيل يصل سائق الدراجة لا السيارة', carOrderOffer === false);
-    await emitAck(bikeSock, 'order:accept', { orderId: acceptOrderId });
-    for (const status of ['picked_up', 'on_the_way', 'delivered']) {
-      await emitAck(bikeSock, 'order:status', { orderId: acceptOrderId, status });
+    check('عرض طلب المطعم لا يكشف موقع الزبون قبل القبول',
+      bikeMerchantOffer.order.deliveryLat === null && bikeMerchantOffer.order.phone === null);
+    const custAssignedWait = waitEvent(pSock3, 'order:update',
+      (d) => d.order.id === acceptOrderId && d.order.status === 'assigned');
+    const merchantOrderAccept = await emitAck(bikeSock, 'order:accept', { orderId: acceptOrderId });
+    const custAssigned = await custAssignedWait;
+    check('الزبون يرى قبول الدلفري واتجاهه للمطعم مع موقعه وETA',
+      custAssigned.order.driverId === bikeDriverId
+      && custAssigned.order.driverLastLocation
+      && typeof custAssigned.order.etaMin === 'number'
+      && merchantOrderAccept.order.deliveryLat === 33.31);
+    const custLocWait = waitEvent(pSock3, 'driver:location',
+      (d) => d.orderId === acceptOrderId && d.lat === 33.3125);
+    bikeSock.emit('driver:location', { lat: 33.3125, lng: 44.3875 });
+    const custLoc = await custLocWait;
+    check('موقع الدلفري المتحرك يصل خريطة الزبون مع ETA',
+      custLoc.lng === 44.3875 && typeof custLoc.etaMin === 'number' && custLoc.status === 'assigned');
+    for (const status of ['at_source', 'picked_up', 'on_the_way', 'at_customer', 'delivered']) {
+      const custWait = waitEvent(pSock3, 'order:update',
+        (d) => d.order.id === acceptOrderId && d.order.status === status);
+      const ack = await emitAck(bikeSock, 'order:status', { orderId: acceptOrderId, status });
+      const custUpdate = await custWait;
+      check('الزبون يرى مرحلة ' + status + ' لحظياً مع طابعها',
+        ack.ok === true && custUpdate.order.timeline.some((t) => t.status === status && t.at));
     }
     const merchantSales = await req('GET', '/api/merchant/orders', undefined, mRestTok);
     check('مبيعات التاجر الحقيقية بعد التسليم',
@@ -1188,6 +1252,149 @@ async function main() {
     check('التاجر يدخل بعد رفع الحظر', merchantLoginAgain.status === 200);
     mRestSock.close();
 
+    console.log('— التاجر ينشئ متجره: موافقة إدارة، إنستغرام، سعر شامل التوصيل، زر التوفر —');
+    const mTok3 = merchantLoginAgain.json.token;
+    const badIg = await req('POST', '/api/merchant/sources', {
+      type: 'restaurant', name: 'مطعم إنستغرام خاطئ', instagram: 'not a handle!!',
+    }, mTok3);
+    check('معرّف إنستغرام غير صالح يُرفض عند إنشاء المتجر', badIg.status === 400);
+    const ownRest = await req('POST', '/api/merchant/sources', {
+      type: 'restaurant', name: 'مطعم التاجر نفسه', category: 'مشويات',
+      description: 'أنشأه التاجر من تطبيقه', address: 'الكرادة — شارع رئيسي',
+      lat: 33.312, lng: 44.388, imageUrl: uploadedUrl,
+      openTime: '10:00', closeTime: '23:00', minOrder: 0, deliveryFee: 2000,
+      instagram: 'https://www.instagram.com/My.Restaurant.iq/?hl=ar',
+      priceIncludesDelivery: true, isOpen: true,
+    }, mTok3);
+    const ownRestId = ownRest.json.source && ownRest.json.source.id;
+    check('التاجر ينشئ مطعمه بنفسه ويُربط بحسابه بانتظار موافقة الإدارة',
+      ownRest.status === 200 && ownRest.json.source.approvalStatus === 'pending'
+      && ownRest.json.source.createdByMerchantId === merchantId
+      && ownRest.json.source.instagram === 'my.restaurant.iq'
+      && ownRest.json.source.instagramUrl === 'https://www.instagram.com/my.restaurant.iq/');
+    const ownMe = await req('GET', '/api/merchant/me', undefined, mTok3);
+    check('المطعم الجديد ظاهر في حساب التاجر بحالة الانتظار',
+      ownMe.json.sources.some((x) => x.id === ownRestId && x.approvalStatus === 'pending'));
+    const publicBefore = await req('GET', '/api/restaurants');
+    const detailBefore = await req('GET', `/api/restaurants/${ownRestId}`);
+    check('المطعم بانتظار الموافقة لا يظهر للزبائن ولا يُفتح',
+      !publicBefore.json.restaurants.some((r) => r.id === ownRestId) && detailBefore.status === 404);
+    const ownDish = await req('POST', `/api/merchant/sources/restaurant/${ownRestId}/items`, {
+      name: 'قوزي التاجر', category: 'رئيسي', description: 'سعره شامل التوصيل',
+      price: 12000, imageUrl: uploadedUrl, available: true,
+    }, mTok3);
+    const ownDishId = ownDish.json.item.id;
+    check('التاجر يضيف طبقاً بصورة وسعر حدده بنفسه أثناء انتظار الموافقة',
+      ownDish.status === 200 && ownDish.json.item.price === 12000
+      && ownDish.json.item.imageUrl === uploadedUrl);
+    const orderPendingSource = await req('POST', '/api/orders', {
+      type: 'restaurant', sourceId: ownRestId, items: [{ itemId: ownDishId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'cash',
+    }, pTok2);
+    check('لا طلب من مطعم لم تعتمده الإدارة بعد', orderPendingSource.status === 404);
+    const approveOwn = await req('PUT', `/api/admin/restaurants/${ownRestId}`,
+      { approvalStatus: 'approved' }, aTok2);
+    check('الإدارة تعتمد مطعم التاجر', approveOwn.status === 200
+      && approveOwn.json.restaurant.approvalStatus === 'approved');
+    const publicAfter = await req('GET', `/api/restaurants/${ownRestId}`);
+    check('بعد الاعتماد يظهر للزبون مع إنستغرام وخيار السعر الشامل',
+      publicAfter.status === 200 && publicAfter.json.restaurant.instagram === 'my.restaurant.iq'
+      && publicAfter.json.restaurant.priceIncludesDelivery === true
+      && publicAfter.json.restaurant.menu[0].available === true);
+    // زر التوفر: إطفاء ثم تفعيل، وينعكس فوراً عند الزبون
+    const sourceUpdatedWait = waitEvent(pSock3, 'source:updated', (d) => d.sourceId === ownRestId);
+    const toggleOff = await req('PUT',
+      `/api/merchant/sources/restaurant/${ownRestId}/items/${ownDishId}/available`,
+      { available: false }, mTok3);
+    const sourceUpdated = await sourceUpdatedWait;
+    check('إطفاء زر التوفر يصل الزبون لحظياً عبر السوكيت',
+      toggleOff.status === 200 && toggleOff.json.item.available === false
+      && sourceUpdated.type === 'restaurant');
+    const custSeesOff = await req('GET', `/api/restaurants/${ownRestId}`);
+    const searchOff = await search('قوزي التاجر');
+    check('الصنف المطفأ يظهر غير متوفر عند الزبون ويختفي من البحث',
+      custSeesOff.json.restaurant.menu[0].available === false
+      && !searchOff.some((r) => r.type === 'dish' && r.itemId === ownDishId));
+    const orderOff = await req('POST', '/api/orders', {
+      type: 'restaurant', sourceId: ownRestId, items: [{ itemId: ownDishId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'cash',
+    }, pTok2);
+    check('الصنف غير المتوفر لا يمكن طلبه (حتى لو كان في سلة زبون)',
+      orderOff.status === 400 && /غير متوفر/.test(orderOff.json.error));
+    const toggleOn = await req('PUT',
+      `/api/merchant/sources/restaurant/${ownRestId}/items/${ownDishId}/available`,
+      { available: true }, mTok3);
+    check('تفعيل زر التوفر يعيد الصنف قابلاً للطلب', toggleOn.json.item.available === true);
+    // فاتورة السعر الشامل: لا رسم إضافي، والدلفري يأخذ أجره من الأساس
+    const bikeEarnBefore = await req('GET', '/api/driver/earnings', undefined, bikeLoginFinal.json.token);
+    const inclOrder = await req('POST', '/api/orders', {
+      type: 'restaurant', sourceId: ownRestId, items: [{ itemId: ownDishId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'cash',
+    }, pTok2);
+    check('فاتورة شامل التوصيل: المجموع = الأصناف فقط بلا ازدواج رسم',
+      inclOrder.status === 200 && inclOrder.json.order.subtotal === 12000
+      && inclOrder.json.order.deliveryFee === 0 && inclOrder.json.order.deliveryFeeBase === 2000
+      && inclOrder.json.order.priceIncludesDelivery === true
+      && inclOrder.json.order.total === 12000
+      && inclOrder.json.order.commission === 300 && inclOrder.json.order.driverEarning === 1700);
+    const inclOrderId = inclOrder.json.order.id;
+    await req('POST', `/api/merchant/orders/${inclOrderId}/accept`, {}, mTok3);
+    await req('POST', `/api/merchant/orders/${inclOrderId}/status`, { status: 'preparing' }, mTok3);
+    const inclOfferWait = waitEvent(bikeSock, 'order:offer', (d) => d.order.id === inclOrderId);
+    await req('POST', `/api/merchant/orders/${inclOrderId}/status`, { status: 'ready' }, mTok3);
+    await inclOfferWait;
+    await emitAck(bikeSock, 'order:accept', { orderId: inclOrderId });
+    for (const status of ['at_source', 'picked_up', 'on_the_way', 'at_customer', 'delivered']) {
+      await emitAck(bikeSock, 'order:status', { orderId: inclOrderId, status });
+    }
+    const bikeEarnAfter = await req('GET', '/api/driver/earnings', undefined, bikeLoginFinal.json.token);
+    check('أجر الدلفري في السعر الشامل يُودع محفظته بعد العمولة رغم الدفع النقدي',
+      bikeEarnAfter.json.wallet === bikeEarnBefore.json.wallet + 1700);
+    // التاجر يعدّل متجره: التوصيل يُضاف عند الطلب + إنستغرام بصيغة @
+    const editOwn = await req('PUT', `/api/merchant/sources/restaurant/${ownRestId}`, {
+      priceIncludesDelivery: false, instagram: '@New.Handle',
+    }, mTok3);
+    check('التاجر يعدّل بيانات متجره وإنستغرام وخيار التوصيل بنفسه',
+      editOwn.status === 200 && editOwn.json.source.priceIncludesDelivery === false
+      && editOwn.json.source.instagram === 'new.handle'
+      && editOwn.json.source.approvalStatus === 'approved');
+    const exclOrder = await req('POST', '/api/orders', {
+      type: 'restaurant', sourceId: ownRestId, items: [{ itemId: ownDishId, qty: 1 }],
+      deliveryAddress: 'الكرادة', deliveryLat: 33.31, deliveryLng: 44.39, payment: 'cash',
+    }, pTok2);
+    check('فاتورة غير الشامل: رسم التوصيل يُضاف مرة واحدة فقط',
+      exclOrder.json.order.deliveryFee === 2000 && exclOrder.json.order.total === 14000
+      && exclOrder.json.order.priceIncludesDelivery === false);
+    await req('POST', `/api/orders/${exclOrder.json.order.id}/cancel`, {}, pTok2);
+    // نوع «غيره»: صيدلية، رفض ثم تعديل يعيدها للمراجعة ثم اعتماد
+    const pharmacy = await req('POST', '/api/merchant/sources', {
+      type: 'other', shopKind: 'صيدلية', name: 'صيدلية التاجر', category: 'صيدلية',
+      address: 'المنصور', lat: 33.32, lng: 44.35, isOpen: true,
+    }, mStoreTok);
+    const pharmacyId = pharmacy.json.source.id;
+    check('التاجر ينشئ متجراً من نوع «غيره» (صيدلية)',
+      pharmacy.status === 200 && pharmacy.json.source.type === 'market'
+      && pharmacy.json.source.shopKind === 'صيدلية'
+      && pharmacy.json.source.approvalStatus === 'pending');
+    const rejectPharmacy = await req('PUT', `/api/admin/stores/${pharmacyId}`,
+      { approvalStatus: 'rejected', approvalRejectReason: 'أضف صورة واجهة المتجر' }, aTok2);
+    check('الإدارة ترفض متجر التاجر مع سبب', rejectPharmacy.json.store.approvalStatus === 'rejected');
+    const editPharmacy = await req('PUT', `/api/merchant/sources/market/${pharmacyId}`,
+      { imageUrl: uploadedUrl }, mStoreTok);
+    check('تعديل التاجر بعد الرفض يعيد متجره لمراجعة الإدارة',
+      editPharmacy.json.source.approvalStatus === 'pending'
+      && editPharmacy.json.source.approvalRejectReason === null);
+    await req('PUT', `/api/admin/stores/${pharmacyId}`, { approvalStatus: 'approved' }, aTok2);
+    const pharmacyPublic = await req('GET', `/api/stores/${pharmacyId}`);
+    check('الصيدلية المعتمدة تظهر للزبائن بنوع نشاطها',
+      pharmacyPublic.status === 200 && pharmacyPublic.json.store.shopKind === 'صيدلية');
+    const merchantJs2 = await (await fetch(`http://127.0.0.1:${port}/merchant.js`)).text();
+    check('واجهة التاجر: إنشاء متجر وزر توفر صغير وإنستغرام وسعر شامل',
+      merchantJs2.includes('إنشاء متجر / مطعم') && merchantJs2.includes('avail-switch')
+      && merchantJs2.includes('بانتظار موافقة الإدارة') && merchantJs2.includes('أسعاري تشمل التوصيل')
+      && merchantJs2.includes('صفحة إنستغرام') && appJs2.includes('ig-btn')
+      && appJs2.includes('التوصيل مشمول في الأسعار') && appJs2.includes('source:updated'));
+
     console.log('— بقاء الجديد بعد إعادة التشغيل —');
     await req('POST', '/api/admin/ban', { targetType: 'passenger', targetId: p2Id, banned: true, reason: 'حظر لبقاء البيانات' }, aTok2);
     pSock3.close(); carSock.close(); bikeSock.close();
@@ -1197,7 +1404,7 @@ async function main() {
     const adminFinal = await req('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
     const ovFinal = await req('GET', '/api/admin/overview', undefined, adminFinal.json.token);
     check('المطاعم والمتاجر والطلبات وسجل الإدارة باقية بعد إعادة التشغيل',
-      ovFinal.json.restaurants.length === 1 && ovFinal.json.stores.length === 1
+      ovFinal.json.restaurants.length === 2 && ovFinal.json.stores.length === 2
       && ovFinal.json.orders.length >= 4 && ovFinal.json.adminActions.length >= 5
       && ovFinal.json.kpis.bannedPassengers === 1);
     check('سائق الدراجة وبياناته باقية بعد إعادة التشغيل',
@@ -1218,8 +1425,13 @@ async function main() {
     check('رفع الحظر يعمل بعد إعادة التشغيل', p2AfterUnban.status === 200);
     check('حسابات التجار وربطهم ومهلة الموافقة باقية بعد إعادة التشغيل',
       ovFinal.json.merchants.length === 2
-      && ovFinal.json.merchants.some((m) => m.id === merchantId && m.sources[0].id === restId)
+      && ovFinal.json.merchants.some((m) => m.id === merchantId
+        && m.sources.some((x) => x.id === restId)
+        && m.sources.some((x) => x.approvalStatus === 'approved'))
       && ovFinal.json.merchantSettings.approvalTimeoutMin === 15);
+    check('متجر التاجر المعتمد وإنستغرام باقيان بعد إعادة التشغيل',
+      ovFinal.json.restaurants.some((r) => r.instagram === 'new.handle'
+        && r.approvalStatus === 'approved' && r.createdByMerchantId === merchantId));
     const merchantAfter = await req('POST', '/api/auth/login', { role: 'merchant', phone: '07801111111', password: 'merchant1' });
     check('التاجر يدخل بعد إعادة التشغيل ويرى طلباته',
       merchantAfter.status === 200);

@@ -181,7 +181,7 @@
   <section id="stageOrderD" class="stage">
     <h2 id="orderStageTitleD">طلب توصيل نشط</h2>
     <p class="sub" id="orderStageSubD"></p>
-    <div class="steps" id="orderStepsD" style="grid-template-columns:repeat(3,1fr)"></div>
+    <div class="steps steps-5" id="orderStepsD"></div>
     <div class="driver-card">
       <div id="orderCustomerAvatar" class="avatar yellow">ز</div>
       <div class="driver-info">
@@ -195,9 +195,16 @@
       <div class="or-row"><span class="rf-dot to" style="margin-top:5px"></span><span><span class="muted small">التسليم إلى</span><br><b id="orderDeliveryD">—</b></span></div>
     </div>
     <div id="orderItemsD" class="order-items-box"></div>
-    <div class="action-row" style="grid-template-columns:repeat(3,1fr)">
-      <a id="btnNavOrder" class="action-btn" href="#" target="_blank" rel="noopener"><span data-icon="nav"></span>ملاحة خارجية</a>
-      <a id="btnCallCustomer" class="action-btn" href="#"><span data-icon="phone"></span>اتصال</a>
+    <div class="maps-box">
+      <div class="maps-title"><span data-icon="nav"></span><span id="orderMapsTitle">افتح موقع الاستلام في خرائط</span></div>
+      <div class="maps-row">
+        <a id="btnNavWaze" class="map-app-btn waze" href="#" target="_blank" rel="noopener">Waze</a>
+        <a id="btnNavGoogle" class="map-app-btn google" href="#" target="_blank" rel="noopener">Google Maps</a>
+        <a id="btnNavApple" class="map-app-btn apple" href="#" target="_blank" rel="noopener">Apple Maps</a>
+      </div>
+    </div>
+    <div class="action-row" style="grid-template-columns:repeat(2,1fr)">
+      <a id="btnCallCustomer" class="action-btn" href="#"><span data-icon="phone"></span>اتصال بالزبون</a>
       <button id="btnChatOrderD" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="orderChatBadgeD" class="unread hidden">٠</span></button>
     </div>
     <button id="btnOrderAction" class="btn btn-yellow" type="button">—</button>

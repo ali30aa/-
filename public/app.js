@@ -16,7 +16,7 @@
     service: 'taxi', config: null,
     sources: [], sourcesType: 'restaurant', sourcesCat: '', source: null, sourceCat: '',
     cart: null, deliveryPlace: null, orderPayment: 'cash',
-    order: null, orderDriverLoc: null, orderChatUnread: 0, chatCtx: 'ride', sessionExpiresAt: null, superQiEnabled: false,
+    order: null, orderDriverLoc: null, orderChatUnread: 0, orderDismissedId: null, chatCtx: 'ride', sessionExpiresAt: null, superQiEnabled: false,
   };
 
   /* ---------- مراحل البطاقة ---------- */
@@ -97,9 +97,18 @@
       if (S.picking) updatePickAddr();
     });
   }
-  function setMarker(key, latlng, ic) {
-    if (S.markers[key]) { S.markers[key].setLatLng(latlng); return S.markers[key]; }
-    S.markers[key] = L.marker(latlng, { icon: ic }).addTo(S.map);
+  function setMarker(key, latlng, ic, label) {
+    if (S.markers[key]) {
+      S.markers[key].setLatLng(latlng);
+      if (ic) S.markers[key].setIcon(ic);
+    } else {
+      S.markers[key] = L.marker(latlng, { icon: ic }).addTo(S.map);
+    }
+    if (label) {
+      S.markers[key].bindTooltip(label, {
+        permanent: true, direction: 'top', offset: [0, -18], className: 'map-label',
+      });
+    }
     return S.markers[key];
   }
   function clearMarker(key) {
@@ -227,6 +236,7 @@
     S.order = null; S.cart = null; S.source = null;
     $('activeOrderSlot').innerHTML = '';
     clearMarker('driver'); clearMarker('orderDriver'); clearMarker('source'); clearMarker('delivery');
+    clearMarker('orderRoute'); clearMarker('orderRouteCase'); clearMarker('orderExpected');
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     closeDrawer(); closePanel();
     $('nearbyPill').classList.add('hidden');
@@ -244,6 +254,16 @@
     });
     T.onBanned(S.socket, logout);
     S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
+    S.socket.on('source:updated', (payload) => {
+      // التاجر فعّل/أطفأ صنفاً أو عدّل متجره: ينعكس فوراً دون تحديث يدوي
+      if (!payload) return;
+      if (S.source && S.source.id === payload.sourceId
+        && ['stageSource', 'stageCheckout'].includes(currentStage)) {
+        refreshOpenSource();
+      } else if (currentStage === 'stageSources' && S.sourcesType === payload.type) {
+        openSources(S.sourcesType, { category: S.sourcesCat });
+      }
+    });
     S.socket.on('order:update', (payload) => {
       const order = payload && (payload.order || payload);
       if (order && order.id) onOrderUpdate(order);
@@ -261,9 +281,15 @@
     S.socket.on('driver:location', (p) => {
       if (p.orderId && S.order && p.orderId === S.order.id) {
         S.orderDriverLoc = { lat: p.lat, lng: p.lng };
+        if (typeof p.etaMin === 'number') {
+          S.order.etaMin = p.etaMin; S.order.etaAt = p.etaAt;
+          S.order.routeDistanceKm = p.routeDistanceKm; S.order.etaEstimated = p.etaEstimated;
+        }
         const vt = S.order.driver && S.order.driver.vehicleType;
-        setMarker('orderDriver', [p.lat, p.lng], T.driverMapIcon(true, vt));
+        setMarker('orderDriver', [p.lat, p.lng], T.driverMapIcon(true, vt), 'الدلفري');
         updateOrderEta();
+        drawOrderRouteThrottled();
+        followOrderDriver();
         return;
       }
       if (!S.ride || p.rideId !== S.ride.id) return;
@@ -1145,7 +1171,9 @@
     if (e.address) bits.push(`<span>${icon('pin')}${esc(e.address)}</span>`);
     if (T.hoursLabel(e)) bits.push(`<span>${icon('clock')}${esc(T.hoursLabel(e))}</span>`);
     if (e.minOrder) bits.push(`<span>${icon('basket')}الحد الأدنى ${fmt(e.minOrder)}</span>`);
-    if (e.deliveryFee != null) bits.push(`<span>${icon('bike')}التوصيل ${fmt(e.deliveryFee)}</span>`);
+    if (e.priceIncludesDelivery) bits.push(`<span>${icon('bike')}التوصيل مشمول في الأسعار</span>`);
+    else if (e.deliveryFee != null) bits.push(`<span>${icon('bike')}التوصيل ${fmt(e.deliveryFee)}</span>`);
+    if (e.instagram) bits.push(`<span>${icon('instagram')}@${esc(e.instagram)}</span>`);
     if (typeof e.lat === 'number' && S.from) {
       bits.push(`<span>${icon('nav')}يبعد ${fmtKm(T.haversineKm(S.from, e))}</span>`);
     }
@@ -1221,6 +1249,34 @@
     $('btnSourcesCart').classList.toggle('hidden', !n);
   }
 
+  async function refreshOpenSource() {
+    if (!S.source) return;
+    try {
+      const type = S.source.type;
+      const data = await api(
+        (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/') + encodeURIComponent(S.source.id),
+        { token: S.token });
+      const entity = data.restaurant || data.store || data;
+      const items = entity.menu || entity.products || [];
+      S.source = { ...entity, items, type };
+      if (S.cart && S.cart.sourceId === S.source.id) {
+        S.cart.source = S.source;
+        let becameUnavailable = false;
+        for (const line of S.cart.items.values()) {
+          const fresh = items.find((i) => i.id === line.item.id);
+          line.unavailable = !fresh || !itemAvailable(fresh);
+          if (fresh) line.item.price = fresh.price;
+          if (line.unavailable) becameUnavailable = true;
+        }
+        if (becameUnavailable && currentStage === 'stageCheckout') {
+          toast('صنف في سلتك أصبح غير متوفر — احذفه للمتابعة', 5200);
+        }
+      }
+      if (currentStage === 'stageSource') renderSource();
+      if (currentStage === 'stageCheckout') renderCheckout();
+    } catch { /* التحديث الحي اختياري */ }
+  }
+
   /* ---------- صفحة المصدر (قائمة / منتجات) ---------- */
   async function openSource(id, opts = {}) {
     const type = opts.type || S.sourcesType;
@@ -1284,6 +1340,8 @@
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
         ${openBadge(e)}
         ${e.category ? `<span class="badge badge-grey">${esc(e.category)}</span>` : ''}
+        ${e.priceIncludesDelivery ? '<span class="incl-badge">التوصيل مشمول في الأسعار</span>' : ''}
+        ${e.instagram ? `<a class="ig-btn" href="${esc(e.instagramUrl || ('https://www.instagram.com/' + e.instagram + '/'))}" target="_blank" rel="noopener">${icon('instagram')}@${esc(e.instagram)}</a>` : ''}
       </div>
       ${e.description ? `<p class="muted" style="line-height:1.7">${esc(e.description)}</p>` : ''}
       ${sourceMetaHtml(e)}
@@ -1343,7 +1401,7 @@
       <div class="mi-main">
         <div class="mi-name">${esc(i.name || 'صنف')}</div>
         ${i.description ? `<div class="mi-desc">${esc(i.description)}</div>` : ''}
-        <div class="mi-price">${fmt(i.price)}${i.unit ? ` <span class="muted small">/ ${esc(i.unit)}</span>` : ''}${stockNote}</div>
+        <div class="mi-price">${fmt(i.price)}${i.unit ? ` <span class="muted small">/ ${esc(i.unit)}</span>` : ''}${stockNote}${S.source.priceIncludesDelivery ? ' <span class="muted small">شامل التوصيل</span>' : ''}</div>
         ${avail ? '' : `<div class="mi-desc" style="color:var(--danger);font-weight:700">${typeof i.stock === 'number' && i.stock <= 0 ? 'نفدت الكمية' : 'غير متوفر حالياً'}</div>`}
       </div>
       ${!avail ? '' : qty > 0 ? `
@@ -1419,6 +1477,7 @@
   function deliveryFeeEstimate() {
     const src = S.cart && S.cart.source;
     if (!src) return { fee: null, estimated: true };
+    if (src.priceIncludesDelivery) return { fee: 0, estimated: false, included: true };
     if (src.deliveryFee != null) return { fee: Number(src.deliveryFee) || 0, estimated: false };
     const d = S.config && S.config.pricing && S.config.pricing.delivery;
     if (!d) return { fee: null, estimated: true };
@@ -1439,6 +1498,7 @@
     }
     showStage('stageCheckout');
     renderCheckout();
+    refreshOpenSource(); // تحقق حي من التوفر والأسعار قبل التأكيد
   }
   function renderCheckout() {
     const cart = S.cart;
@@ -1453,10 +1513,12 @@
     const src = cart.source;
     $('checkoutSub').textContent = `من ${cart.sourceName || ''} • ${T.orderTypeLabel(cart.type)}`;
     $('cartLines').innerHTML = [...cart.items.values()].map((l) => `
-      <div class="cart-line">
+      <div class="cart-line ${l.unavailable ? 'unavailable-line' : ''}">
         <div class="mi-main">
           <div class="mi-name">${esc(l.item.name)}</div>
           <div class="mi-desc">${fmt(l.item.price)}${l.item.unit ? ' / ' + esc(l.item.unit) : ''}</div>
+          ${l.unavailable ? `<div class="unavail-note">هذا الصنف أصبح غير متوفر — احذفه للمتابعة
+            <button class="mini-act danger" type="button" data-cremove="${esc(l.item.id)}">${icon('trash')}حذف من السلة</button></div>` : ''}
           <input class="input cart-note" type="text" maxlength="200" data-note="${esc(l.item.id)}"
             placeholder="ملاحظة على هذا الصنف (اختيارية)" value="${esc(l.note || '')}">
         </div>
@@ -1473,6 +1535,12 @@
       el.addEventListener('input', () => {
         const line = S.cart && S.cart.items.get(el.dataset.note);
         if (line) line.note = el.value;
+      }));
+    $('cartLines').querySelectorAll('[data-cremove]').forEach((el) =>
+      el.addEventListener('click', () => {
+        if (S.cart) S.cart.items.delete(el.dataset.cremove);
+        if (!cartCount()) S.cart = null;
+        renderCheckout(); renderCartBar(); renderSourcesCartBtn();
       }));
     $('cartLines').querySelectorAll('[data-cinc],[data-cdec]').forEach((el) =>
       el.addEventListener('click', () => {
@@ -1493,14 +1561,16 @@
     const balance = (S.user && S.user.wallet) || 0;
     $('orderWalletNote').textContent = 'الرصيد: ' + fmt(balance);
     const subtotal = cartSubtotal();
-    const { fee, estimated } = deliveryFeeEstimate();
+    const { fee, estimated, included } = deliveryFeeEstimate();
+    const hasUnavailable = [...cart.items.values()].some((l) => l.unavailable);
     const total = fee != null ? subtotal + fee : null;
     const min = src.minOrder || 0;
     const belowMin = min && subtotal < min;
     const open = T.isOpenNow(src);
     $('orderTotals').innerHTML = [
       ['مجموع الأصناف', fmt(subtotal)],
-      ['رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''), fee != null ? fmt(fee) : 'يُحسب عند التأكيد'],
+      [included ? 'رسم التوصيل (مشمول في أسعار المتجر)' : 'رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''),
+        included ? 'مشمول — 0 د.ع إضافية' : fee != null ? fmt(fee) : 'يُحسب عند التأكيد'],
       belowMin ? [`الحد الأدنى للطلب`, `<span class="disc">${fmt(min)} — ينقصك ${fmt(min - subtotal)}</span>`] : null,
       !open ? ['حالة المصدر', '<span class="disc">مغلق الآن</span>'] : null,
     ].filter(Boolean).map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
@@ -1508,8 +1578,9 @@
       + (estimated ? '<p class="small muted" style="margin-top:7px">رسم التوصيل تقديري هنا — المجموع النهائي يؤكده الخادم عند إنشاء الطلب ويظهر في التتبع.</p>' : '');
     $('orderConfirmTotal').textContent = total != null ? fmt(total) : '—';
     const insufficient = S.orderPayment === 'wallet' && total != null && balance < total;
-    $('btnPlaceOrder').disabled = Boolean(belowMin) || !open || insufficient;
-    $('btnPlaceOrder').textContent = !open ? 'المصدر مغلق الآن'
+    $('btnPlaceOrder').disabled = Boolean(belowMin) || !open || insufficient || hasUnavailable;
+    $('btnPlaceOrder').textContent = hasUnavailable ? 'احذف الصنف غير المتوفر أولاً'
+      : !open ? 'المصدر مغلق الآن'
       : belowMin ? 'أكمل الحد الأدنى أولاً'
         : insufficient ? 'رصيد المحفظة لا يكفي' : 'تأكيد الطلب';
   }
@@ -1552,19 +1623,61 @@
       toast(e.message, 5200);
       btn.disabled = false;
       btn.innerHTML = old;
+      await refreshOpenSource(); // يعلّم الصنف الذي أصبح غير متوفر في السلة بوضوح
       renderCheckout();
     }
   }
 
   /* ---------- تتبع طلب التوصيل ---------- */
   const ORDER_STEPS = [
-    ['pending_merchant', 'موافقة المطعم/المتجر', 'clock'], ['accepted', 'تمت الموافقة', 'check'], ['preparing', 'التحضير', 'clock'], ['ready', 'جاهز', 'bag'],
-    ['picked_up', 'استلمه السائق', 'bike'], ['on_the_way', 'في الطريق', 'nav'], ['delivered', 'تم التسليم', 'flag'],
+    ['received', 'تم استلام الطلب', 'check'],
+    ['pending_merchant', 'بانتظار موافقة المطعم/المتجر', 'clock'],
+    ['preparing', 'جاري تحضير الطلب', 'food'],
+    ['ready', 'في انتظار الدلفري', 'bag'],
+    ['assigned', 'الدلفري في طريقه إلى المطعم/المتجر', 'bike'],
+    ['picked_up', 'استلم الدلفري الطلب', 'box'],
+    ['on_the_way', 'الطلب في طريقه إليك', 'nav'],
+    ['delivered', 'تم التوصيل', 'flag'],
   ];
   function orderStepIndex(status) {
-    if (status === 'assigned') return 3;
-    const i = ORDER_STEPS.findIndex(([s]) => s === status);
-    return i < 0 ? 0 : i;
+    return {
+      awaiting_payment: 0, new: 1, pending_merchant: 1, accepted: 2, preparing: 2,
+      ready: 3, assigned: 4, at_source: 4, picked_up: 5, on_the_way: 6,
+      at_customer: 6, delivered: 7, cancelled: -1,
+    }[status] ?? 0;
+  }
+  function orderStageAt(o, step) {
+    const tl = Array.isArray(o.timeline) ? o.timeline : [];
+    const find = (...stats) => {
+      const hit = [...tl].reverse().find((t) => stats.includes(t.status));
+      return hit ? hit.at : null;
+    };
+    return {
+      received: o.createdAt,
+      pending_merchant: find('pending_merchant', 'awaiting_payment') || o.createdAt,
+      preparing: o.preparingAt || o.merchantDecisionAt || find('accepted', 'preparing'),
+      ready: o.readyAt || find('ready'),
+      assigned: o.assignedAt || find('assigned', 'at_source'),
+      picked_up: o.pickedUpAt || find('picked_up'),
+      on_the_way: o.onTheWayAt || o.driverAtCustomerAt || find('on_the_way', 'at_customer'),
+      delivered: o.deliveredAt || find('delivered'),
+    }[step] || null;
+  }
+  function orderSourceWord(o) { return o.type === 'market' ? 'السوبر ماركت' : 'المطعم'; }
+  function orderTitle(o) {
+    const src = orderSourceWord(o);
+    return {
+      awaiting_payment: 'بانتظار إتمام الدفع بسوبر كي',
+      pending_merchant: `بانتظار موافقة ${src}`,
+      accepted: 'جاري تحضير الطلب', preparing: 'جاري تحضير الطلب',
+      new: 'تم استلام طلبك', ready: 'في انتظار الدلفري',
+      assigned: `الدلفري في طريقه إلى ${src}`,
+      at_source: `وصل الدلفري إلى ${src}`,
+      picked_up: 'استلم الدلفري طلبك',
+      on_the_way: 'الطلب في طريقه إليك',
+      at_customer: 'وصل الدلفري إليك',
+      delivered: 'تم توصيل طلبك', cancelled: 'أُلغي الطلب',
+    }[o.status] || 'طلبك';
   }
   function normalizeOrderMsg(payload) {
     if (!payload) return null;
@@ -1589,22 +1702,24 @@
       || T.ORDER_ACTIVE.includes(order.status);
     if (!isMine) return;
     S.order = order;
-    if (order.driver && typeof order.driver.lat === 'number') {
-      S.orderDriverLoc = { lat: order.driver.lat, lng: order.driver.lng };
-    }
+    const loc = order.driverLastLocation
+      || (order.driver && typeof order.driver.lat === 'number' ? order.driver : null);
+    if (loc && typeof loc.lat === 'number') S.orderDriverLoc = { lat: loc.lat, lng: loc.lng };
     renderActiveOrderBanner();
     const showing = currentStage === 'stageOrder';
     const inFoodFlow = ['stageSources', 'stageSource', 'stageCheckout'].includes(currentStage);
-    if (forceShow || showing || (inFoodFlow && prev !== order.status && T.ORDER_ACTIVE.includes(order.status))) {
-      renderOrderStage(forceShow || prev === null);
+    if (forceShow) S.orderDismissedId = null;
+    if (forceShow || showing || (inFoodFlow && prev !== order.status && T.ORDER_ACTIVE.includes(order.status))
+      || (prev === null && T.ORDER_ACTIVE.includes(order.status) && S.orderDismissedId !== order.id)) {
+      renderOrderStage(forceShow || prev === null || prev !== order.status);
       showStage('stageOrder');
     }
     if (prev && prev !== order.status) {
-      if (order.status === 'delivered') { toast('تم تسليم طلبك، بالعافية'); T.beep(2); refreshMe(); }
-      if (order.status === 'accepted') { toast('وافق المطعم/المتجر على طلبك'); T.beep(1); }
-      if (order.status === 'cancelled') toast(order.cancelReason || 'أُلغي الطلب', 6000);
-      if (order.status === 'on_the_way') toast('طلبك في الطريق إليك');
-      if (order.status === 'ready') toast('طلبك جاهز وبانتظار السائق');
+      toast(order.status === 'cancelled'
+        ? (order.cancelReason || 'أُلغي الطلب') : orderTitle(order),
+      order.status === 'cancelled' ? 6000 : 3600);
+      T.beep(order.status === 'delivered' ? 2 : 1);
+      if (order.status === 'delivered') refreshMe();
     }
     if (S.chatCtx === 'order' && $('chatPanel').classList.contains('on')
       && Array.isArray(order.messages)) {
@@ -1613,37 +1728,105 @@
         .filter(Boolean).forEach(appendChat);
     }
   }
+  let orderRouteSeq = 0;
+  let orderRouteThrottle = 0;
+  let orderExpectedCache = { key: '', coords: null };
+  function orderMapPoints(o) {
+    const source = typeof o.sourceLat === 'number' ? { lat: o.sourceLat, lng: o.sourceLng } : null;
+    const home = typeof o.deliveryLat === 'number' ? { lat: o.deliveryLat, lng: o.deliveryLng } : null;
+    const driver = S.orderDriverLoc && T.ORDER_ACTIVE.includes(o.status) && o.driverId
+      ? { lat: S.orderDriverLoc.lat, lng: S.orderDriverLoc.lng } : null;
+    return { source, home, driver };
+  }
+  async function drawOrderRoute() {
+    const o = S.order;
+    if (!o || currentStage !== 'stageOrder') return;
+    const { source, home, driver } = orderMapPoints(o);
+    const seq = ++orderRouteSeq;
+    // مسار متوقع خفيف من المصدر إلى البيت دائماً
+    if (source && home) {
+      const key = `${o.id}:${source.lat},${source.lng}->${home.lat},${home.lng}`;
+      if (orderExpectedCache.key !== key) {
+        const expected = await T.routeThrough([source, home]);
+        if (seq !== orderRouteSeq || !S.order || S.order.id !== o.id) return;
+        orderExpectedCache = { key, coords: expected ? expected.coords : null };
+      }
+      if (S.markers.orderExpected) S.map.removeLayer(S.markers.orderExpected);
+      if (orderExpectedCache.coords) {
+        S.markers.orderExpected = L.polyline(orderExpectedCache.coords, {
+          color: '#7fb8a8', weight: 4, opacity: .65, dashArray: '2 8', lineJoin: 'round',
+        }).addTo(S.map);
+      }
+    }
+    // مسار حي يمر بموقع الدلفري الحالي: دلفري ← مصدر ← بيت، ثم دلفري ← بيت
+    const livePts = driver
+      ? (['picked_up', 'on_the_way', 'at_customer'].includes(o.status)
+        ? [driver, home] : [driver, source, home]).filter(Boolean)
+      : [source, home].filter(Boolean);
+    if (livePts.length < 2) return;
+    const live = await T.routeThrough(livePts);
+    if (seq !== orderRouteSeq || !S.order || S.order.id !== o.id || !live) return;
+    if (S.markers.orderRoute) S.map.removeLayer(S.markers.orderRoute);
+    if (S.markers.orderRouteCase) S.map.removeLayer(S.markers.orderRouteCase);
+    S.markers.orderRouteCase = L.polyline(live.coords, {
+      color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round',
+    }).addTo(S.map);
+    S.markers.orderRoute = L.polyline(live.coords, {
+      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
+      dashArray: live.estimated ? '2 9' : null,
+    }).addTo(S.map);
+  }
+  function drawOrderRouteThrottled() {
+    const now = Date.now();
+    if (now - orderRouteThrottle < 10000) return;
+    orderRouteThrottle = now;
+    drawOrderRoute();
+  }
+  function followOrderDriver() {
+    // كاميرا هادئة: لا تتحرك إلا إذا خرج الدلفري من إطار الخريطة الحالي
+    if (!S.orderDriverLoc || currentStage !== 'stageOrder' || !S.map) return;
+    const pt = L.latLng(S.orderDriverLoc.lat, S.orderDriverLoc.lng);
+    if (!S.map.getBounds().pad(-0.18).contains(pt)) {
+      S.map.panTo(pt, { animate: true, duration: .8 });
+    }
+  }
   function renderOrderStage(fitMap = false) {
     const o = S.order;
     if (!o) return;
-    const titles = {
-      awaiting_payment: 'بانتظار إتمام الدفع بسوبر كي',
-      pending_merchant: 'بانتظار موافقة المطعم/المتجر', accepted: 'وافق المطعم/المتجر على طلبك',
-      new: 'استلمنا طلبك', preparing: 'جارٍ تحضير طلبك', ready: 'طلبك جاهز',
-      assigned: 'أُسند طلبك إلى سائق', picked_up: 'استلم السائق طلبك',
-      on_the_way: 'طلبك في الطريق إليك', delivered: 'تم تسليم طلبك', cancelled: 'أُلغي الطلب',
-    };
-    $('orderStatusTitle').textContent = titles[o.status] || 'طلبك';
+    const srcWord = orderSourceWord(o);
+    $('orderStatusTitle').textContent = orderTitle(o);
+    $('orderLiveChip').classList.toggle('hidden', !T.ORDER_ACTIVE.includes(o.status));
     const idx = orderStepIndex(o.status);
-    $('orderSteps').innerHTML = ORDER_STEPS.map(([s, label, ic], i) => `
-      <div class="step ${o.status === 'delivered' || i < idx ? 'done' : i === idx ? 'now' : ''}">
-        <span class="step-dot">${icon(o.status === 'delivered' || i < idx ? 'check' : ic)}</span>${label}
-      </div>`).join('');
+    $('orderSteps').innerHTML = (o.status === 'cancelled'
+      ? `<div class="order-cancelled">${icon('alert')}<div><b>أُلغي هذا الطلب</b>
+          <span>${esc(o.cancelReason || 'أُلغي الطلب')}${o.cancelledAt ? ` • ${fmtTime(o.cancelledAt)}` : ''}</span></div></div>`
+      : '') + ORDER_STEPS.map(([s, label, ic], i) => {
+        const at = orderStageAt(o, s);
+        const state = o.status === 'delivered' || i < idx ? 'done' : i === idx ? 'now' : '';
+        const text = s === 'pending_merchant' ? `بانتظار موافقة ${srcWord}`
+          : s === 'assigned' ? `الدلفري في طريقه إلى ${srcWord}` : label;
+        return `<div class="otl-step ${state}">
+          <span class="otl-dot">${icon(state === 'done' ? 'check' : ic)}</span>
+          <span class="otl-text"><b>${text}</b>
+          ${at && state ? `<span class="otl-time num">${fmtTime(at)}</span>` : ''}</span>
+        </div>`;
+      }).join('');
     const d = o.driver || {};
     const hasDriver = Boolean(o.driverId || d.name || o.driverName);
     $('orderDriverSlot').innerHTML = hasDriver ? `
       <div class="driver-card">
-        <div class="avatar">${esc((d.name || o.driverName || 'س').trim().charAt(0))}</div>
+        <div class="avatar">${esc((d.name || o.driverName || 'د').trim().charAt(0))}</div>
         <div class="driver-info">
-          <div class="driver-name"><span>${esc(d.name || o.driverName || 'السائق')}</span>${T.ratingText(d.rating)}</div>
-          <div class="driver-car">${esc([d.vehicleType ? T.vehicleLabel(d) : null, d.car, d.color].filter(Boolean).join(' • ') || 'سائق التوصيل')}</div>
+          <div class="driver-name"><span>${esc(d.name || o.driverName || 'الدلفري')}</span>${T.ratingText(d.rating)}</div>
+          <div class="driver-car">${esc([d.vehicleType ? T.vehicleLabel(d) : 'دراجة نارية', d.car, d.color].filter(Boolean).join(' • '))}</div>
           ${d.plate ? `<span class="plate num">${esc(d.plate)}</span>` : ''}
         </div>
         <div class="confirm-price"><div class="lbl">المجموع</div><div class="val">${fmt(o.total)}</div></div>
       </div>` : `
-      <div class="banner banner-info">${icon('clock')}<div>
-        <b>لم يُسند سائق بعد</b>
-        ${o.status === 'cancelled' ? 'هذا الطلب ملغي.' : o.status === 'delivered' ? 'اكتمل هذا الطلب.' : 'سيظهر اسم السائق وموقعه هنا فور إسناد الطلب إليه.'}
+      <div class="banner banner-info">${icon('bike')}<div>
+        <b>${o.status === 'ready' ? 'في انتظار الدلفري' : 'الدلفري لم يُسند بعد'}</b>
+        ${o.status === 'cancelled' ? 'هذا الطلب ملغي.' : o.status === 'delivered' ? 'اكتمل هذا الطلب.'
+          : 'سيظهر اسم الدلفري ودراجته وموقعه الحي هنا فور قبوله الطلب.'}
       </div></div>`;
     const items = o.items || [];
     $('orderSummary').innerHTML = `
@@ -1654,57 +1837,84 @@
         ${i.note ? `<span class="note">${esc(i.note)}</span>` : ''}</span>
         <b>${fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('')}
       <div class="oi"><span>مجموع الأصناف</span><b>${fmt(o.subtotal)}</b></div>
-      <div class="oi"><span>رسم التوصيل</span><b>${fmt(o.deliveryFee)}</b></div>
+      <div class="oi"><span>رسم التوصيل</span><b>${o.priceIncludesDelivery ? 'مشمول في الأسعار' : fmt(o.deliveryFee)}</b></div>
       <div class="oi"><span><b>المجموع</b> • ${o.payment === 'superqi' ? 'سوبر كي' : o.payment === 'wallet' ? 'المحفظة' : 'نقداً عند الاستلام'}</span><b>${fmt(o.total)}</b></div>
       <div class="oi"><span>التوصيل إلى: ${esc(o.deliveryAddress || '—')}
         ${o.note ? `<span class="note">ملاحظة: ${esc(o.note)}</span>` : ''}</span></div>`;
     const call = $('btnCallOrderDriver');
-    if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
-    else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
+    if (d.phone && T.ORDER_ACTIVE.includes(o.status)) {
+      call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto';
+    } else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
     $('btnOrderChat').style.opacity = hasDriver ? '1' : '.45';
     $('btnCancelOrder').classList.toggle('hidden', !['pending_merchant', 'accepted', 'new', 'awaiting_payment'].includes(o.status));
-    /* علامات الخريطة: المصدر، عنوان التوصيل، السائق */
-    if (typeof o.sourceLat === 'number') setMarker('source', [o.sourceLat, o.sourceLng], T.sourceMapIcon(o.type));
+    /* علامات الخريطة: المصدر، بيت الزبون، الدلفري الحي */
+    const { source, home, driver } = orderMapPoints(o);
+    if (source) setMarker('source', [source.lat, source.lng], T.sourceMapIcon(o.type), o.sourceName || srcWord);
     else clearMarker('source');
-    if (typeof o.deliveryLat === 'number') setMarker('delivery', [o.deliveryLat, o.deliveryLng], T.destIcon());
+    if (home) setMarker('delivery', [home.lat, home.lng], T.homeMapIcon(), 'بيتك');
     else clearMarker('delivery');
-    if (S.orderDriverLoc && T.ORDER_ACTIVE.includes(o.status)) {
-      setMarker('orderDriver', [S.orderDriverLoc.lat, S.orderDriverLoc.lng], T.driverMapIcon(true, d.vehicleType));
-    } else if (!T.ORDER_ACTIVE.includes(o.status)) clearMarker('orderDriver');
+    if (driver) setMarker('orderDriver', [driver.lat, driver.lng], T.driverMapIcon(true, d.vehicleType), 'الدلفري');
+    else clearMarker('orderDriver');
+    $('orderMapLegend').innerHTML = [
+      source ? `<span>${icon(o.type === 'market' ? 'store' : 'food')}${esc(o.sourceName || srcWord)}</span>` : '',
+      driver ? `<span>${icon('bike')}الدلفري مباشرة</span>` : '',
+      home ? `<span>${icon('home')}بيتك</span>` : '',
+    ].filter(Boolean).join('');
     if (fitMap) {
-      const pts = [];
-      if (typeof o.sourceLat === 'number') pts.push([o.sourceLat, o.sourceLng]);
-      if (typeof o.deliveryLat === 'number') pts.push([o.deliveryLat, o.deliveryLng]);
-      if (S.orderDriverLoc) pts.push([S.orderDriverLoc.lat, S.orderDriverLoc.lng]);
-      if (pts.length > 1) S.map.fitBounds(L.latLngBounds(pts).pad(0.25), { animate: true });
+      const pts = [source, home, driver].filter(Boolean).map((pt) => [pt.lat, pt.lng]);
+      if (pts.length > 1) S.map.fitBounds(L.latLngBounds(pts).pad(0.28), { animate: true });
       else if (pts.length === 1) S.map.flyTo(pts[0], 14);
     }
     updateOrderEta();
+    orderRouteThrottle = 0;
+    drawOrderRoute();
   }
   function updateOrderEta() {
     const o = S.order;
     if (!o || currentStage !== 'stageOrder') return;
-    const base = `${esc(o.sourceName || '')} • ${T.orderStatusLabel(o.status)}`;
-    if (S.orderDriverLoc && typeof o.deliveryLat === 'number'
-      && ['picked_up', 'on_the_way', 'assigned'].includes(o.status)) {
-      const km = T.haversineKm(S.orderDriverLoc, { lat: o.deliveryLat, lng: o.deliveryLng });
-      const eta = Math.max(1, Math.round(km * 1.35 / 30 * 60));
-      $('orderStatusSub').textContent = `${o.sourceName || ''} • السائق يبعد ${fmtKm(km)} — الوصول نحو ${fmtNum(eta)} دقيقة`;
-      return;
+    const srcWord = orderSourceWord(o);
+    const etaCard = $('orderEtaCard');
+    if (typeof o.etaMin === 'number' && T.ORDER_ACTIVE.includes(o.status)) {
+      const etaAt = o.etaAt || (Date.now() + o.etaMin * 60000);
+      const beforeReady = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing'].includes(o.status);
+      etaCard.innerHTML = `
+        <span class="eta-ic">${icon('clock')}</span>
+        <span class="eta-main"><b>${o.status === 'at_customer' ? 'الدلفري عند بابك الآن'
+          : beforeReady ? `زمن التوصيل المتوقع بعد الجاهزية نحو ${fmtNum(Math.max(1, Math.round(o.etaMin)))} دقيقة`
+          : `الوصول المتوقع نحو ${fmtTime(etaAt)}`}</b>
+        <span>${o.status === 'at_customer' ? 'استلم طلبك من الدلفري'
+          : beforeReady ? `من ${o.sourceName || srcWord} إلى بيتك${typeof o.routeDistanceKm === 'number' ? ` • ${fmtKm(o.routeDistanceKm)}` : ''}${o.etaEstimated ? ' • تقديري' : ' • من مسار الطريق'}`
+          : `بعد نحو ${fmtNum(Math.max(1, Math.round(o.etaMin)))} دقيقة${typeof o.routeDistanceKm === 'number' ? ` • المسافة المتبقية ${fmtKm(o.routeDistanceKm)}` : ''}${o.etaEstimated ? ' • تقديري' : ' • من مسار الطريق'}`}</span></span>`;
+      etaCard.classList.remove('hidden');
+    } else {
+      etaCard.innerHTML = '';
+      etaCard.classList.add('hidden');
     }
     $('orderStatusSub').textContent = {
-      awaiting_payment: `${o.sourceName || ''} • أتمم الدفع ليصل طلبك إلى المصدر`,
-      pending_merchant: `${o.sourceName || ''} • طلبك وصل إلى المطعم/المتجر وبانتظار موافقته — يمكنك الإلغاء قبل بدء التحضير`,
-      accepted: `${o.sourceName || ''} • وافق المطعم/المتجر وسيبدأ التحضير`,
-      new: `${o.sourceName || ''} • بانتظار موافقة المطعم/المتجر`,
-      preparing: `${o.sourceName || ''} • طلبك يُحضَّر الآن`,
-      ready: `${o.sourceName || ''} • جاهز وبانتظار استلام السائق`,
-      assigned: `${o.sourceName || ''} • السائق في طريقه لاستلام طلبك`,
-      picked_up: `${o.sourceName || ''} • استلم السائق طلبك`,
-      on_the_way: `${o.sourceName || ''} • في الطريق إلى عنوانك`,
-      delivered: `${o.sourceName || ''} • اكتمل الطلب`,
+      awaiting_payment: `${o.sourceName || ''} • أتمم الدفع ليصل طلبك إلى ${srcWord}`,
+      pending_merchant: `${o.sourceName || ''} • وصل طلبك إلى ${srcWord} وبانتظار موافقته`,
+      accepted: `${o.sourceName || ''} • وافق ${srcWord} وجاري تحضير طلبك`,
+      new: `${o.sourceName || ''} • بانتظار موافقة ${srcWord}`,
+      preparing: `${o.sourceName || ''} • جاري تحضير طلبك الآن`,
+      ready: `${o.sourceName || ''} • اكتمل التحضير، في انتظار الدلفري`,
+      assigned: `${o.sourceName || ''} • الدلفري في طريقه إلى ${srcWord} لاستلام طلبك`,
+      at_source: `${o.sourceName || ''} • وصل الدلفري إلى ${srcWord} ويستلم طلبك`,
+      picked_up: `${o.sourceName || ''} • استلم الدلفري طلبك وانطلق إليك`,
+      on_the_way: `${o.sourceName || ''} • الطلب في طريقه إليك، تابع الدلفري على الخريطة`,
+      at_customer: `${o.sourceName || ''} • الدلفري وصل، استلم طلبك`,
+      delivered: `${o.sourceName || ''} • تم توصيل طلبك، بالعافية`,
       cancelled: `${o.sourceName || ''} • ${o.cancelReason || 'أُلغي هذا الطلب'}`,
-    }[o.status] || base;
+    }[o.status] || `${o.sourceName || ''} • ${T.orderStatusLabel(o.status)}`;
+  }
+  async function shareOrderStatus() {
+    const o = S.order;
+    if (!o) return;
+    const eta = typeof o.etaMin === 'number' && T.ORDER_ACTIVE.includes(o.status)
+      ? ` — الوصول المتوقع نحو ${fmtTime(o.etaAt || Date.now() + o.etaMin * 60000)}` : '';
+    const result = await T.shareText('حالة طلبي في وصلني',
+      `طلبي من ${o.sourceName || orderSourceWord(o)} في وصلني: ${orderTitle(o)}${eta}.`);
+    if (result === 'copied') toast('نُسخت حالة الطلب، الصقها أين تشاء');
+    else if (result === 'failed') toast('تعذّرت مشاركة حالة الطلب');
   }
   async function cancelOrder() {
     if (!S.order) return;
@@ -1760,8 +1970,8 @@
       const orders = data.orders || [];
       const active = orders.find((o) => T.ORDER_ACTIVE.includes(o.status));
       if (active && (!S.order || S.order.id === active.id)) {
-        S.order = active;
-        renderActiveOrderBanner();
+        // استعادة التتبع كاملاً عند إعادة فتح التطبيق
+        onOrderUpdate(active, true);
       }
     } catch { /* البانر اختياري */ }
   }
@@ -1871,8 +2081,12 @@
     $('orderPaySuperQi').addEventListener('click', () => { S.orderPayment = 'superqi'; renderCheckout(); });
     $('btnPlaceOrder').addEventListener('click', placeOrder);
     $('btnOrderChat').addEventListener('click', openOrderChat);
+    $('btnShareOrder').addEventListener('click', shareOrderStatus);
     $('btnCancelOrder').addEventListener('click', cancelOrder);
-    $('btnOrderHome').addEventListener('click', showHome);
+    $('btnOrderHome').addEventListener('click', () => {
+      if (S.order) S.orderDismissedId = S.order.id;
+      showHome();
+    });
     $('btnSearchBack').addEventListener('click', () => showHome());
     $('btnOptBack').addEventListener('click', () => showStage('stageSearch'));
     $('inputFrom').addEventListener('input', () => onSearchInput('from'));

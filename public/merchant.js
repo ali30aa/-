@@ -5,7 +5,7 @@
   const { $, esc, fmt, fmtNum, fmtDateTime, icon, toast, api, session } = T;
   T.hydrateIcons();
 
-  const S = { token: null, merchant: null, sources: [], orders: [], sales: null, socket: null, seenPending: new Set(), itemCtx: null };
+  const S = { token: null, merchant: null, sources: [], orders: [], sales: null, socket: null, seenPending: new Set(), itemCtx: null, sourceCtx: null };
 
   async function login(ev) {
     ev.preventDefault();
@@ -91,7 +91,8 @@
     if (!S.merchant) return;
     $('merchantName').textContent = S.merchant.name || 'حساب التاجر';
     $('merchantSourcesLine').textContent = (S.merchant.sources || [])
-      .map((x) => x.name).join(' • ') || 'لا مصدر مربوط بعد — تواصل مع الإدارة';
+      .map((x) => x.name + (x.approvalStatus === 'pending' ? ' (بانتظار الموافقة)' : '')).join(' • ')
+      || 'أنشئ متجرك أو مطعمك من تبويب «متجري والقائمة»';
     const sales = S.sales || {};
     const pending = S.orders.filter((o) => o.status === 'pending_merchant').length;
     const cards = [
@@ -133,7 +134,9 @@
         <div class="small" style="margin-top:8px;line-height:1.8">
           الزبون: <b>${esc(o.passengerName || '—')}</b>${o.phone ? ` • <a href="tel:${esc(o.phone)}" class="num">${esc(o.phone)}</a>` : ''}<br>
           العنوان: ${esc(o.deliveryAddress || '—')}${o.note ? `<br>ملاحظة: ${esc(o.note)}` : ''}<br>
-          الأصناف ${fmt(o.subtotal)} + توصيل ${fmt(o.deliveryFee)} = <b>${fmt(o.total)}</b>
+          الأصناف ${fmt(o.subtotal)} + ${o.priceIncludesDelivery
+            ? 'التوصيل مشمول في أسعارك (لا يدفع الزبون رسماً إضافياً)'
+            : `توصيل ${fmt(o.deliveryFee)}`} = <b>${fmt(o.total)}</b>
           • الدفع: ${T.paymentLabel(o.payment)}${o.payment === 'cash' ? ' عند الاستلام' : ''}
           ${o.driverName ? `<br>سائق الدلفري: <b>${esc(o.driverName)}</b>` : ''}
           ${o.cancelReason ? `<br><span class="muted">${esc(o.cancelReason)}</span>` : ''}
@@ -182,14 +185,31 @@
     } catch (e) { toast(e.message); btn.disabled = false; }
   }
 
+  function approvalBadge(src) {
+    if (src.approvalStatus === 'pending') {
+      return '<span class="approval-badge">بانتظار موافقة الإدارة — جهّز قائمتك وصورك الآن</span>';
+    }
+    if (src.approvalStatus === 'rejected') {
+      return `<span class="approval-badge rejected">مرفوض من الإدارة${src.approvalRejectReason ? ': ' + esc(src.approvalRejectReason) : ''} — عدّل البيانات ليُعاد للمراجعة</span>`;
+    }
+    return '<span class="approval-badge ok">معتمد ويظهر للزبائن</span>';
+  }
   function renderSources() {
     const wrap = $('merchantSources');
+    const createCard = `<div class="card">
+      <div class="entity-head"><h3>${icon('store')} متاجري ومطاعمي</h3>
+        <button class="btn btn-yellow btn-sm" type="button" id="btnMerchantCreateSource">${icon('plus')} + إنشاء متجر / مطعم</button>
+      </div>
+      <p class="small muted" style="line-height:1.8">أنشئ متجرك بنفسك: الاسم والنوع والعنوان والموقع والصورة وساعات العمل وصفحة إنستغرام.
+      يُربط بحسابك فوراً، ويظهر للزبائن بعد موافقة الإدارة — وبانتظارها جهّز قائمتك وأسعارك وصورك.</p>
+    </div>`;
     if (!S.sources.length) {
-      wrap.innerHTML = `<div class="card">${T.emptyState('store', 'لا مطعم أو متجر مربوط بحسابك',
-        'تواصل مع إدارة وصلني لربط مطعمك أو متجرك بحسابك، وبعدها تدير قائمتك وصورك من هنا.')}</div>`;
+      wrap.innerHTML = createCard + `<div class="card">${T.emptyState('store', 'لا متجر في حسابك بعد',
+        'اضغط «+ إنشاء متجر / مطعم» وأضف بياناته، ثم أضف أطباقك أو منتجاتك بصورها من الاستوديو.')}</div>`;
+      $('btnMerchantCreateSource').addEventListener('click', () => openSourceForm(null));
       return;
     }
-    wrap.innerHTML = S.sources.map((src) => {
+    wrap.innerHTML = createCard + S.sources.map((src) => {
       const isRest = src.type === 'restaurant';
       const items = (isRest ? src.menu : src.products) || [];
       return `<div class="card">
@@ -197,12 +217,19 @@
           <h3>${T.thumbHtml(src.imageUrl, isRest ? 'food' : 'store', 'thumb-sm')} ${esc(src.name || '')}</h3>
           <span class="open-badge ${src.isOpen !== false ? '' : 'closed'}"><i></i>${src.isOpen !== false ? 'مفتوح الآن' : 'مغلق الآن'}</span>
         </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          ${approvalBadge(src)}
+          ${src.priceIncludesDelivery ? '<span class="incl-badge">أسعارك تشمل التوصيل</span>' : '<span class="incl-badge">التوصيل يُضاف عند الطلب</span>'}
+          ${src.instagram ? `<a class="ig-btn" href="${esc(src.instagramUrl || ('https://www.instagram.com/' + src.instagram + '/'))}" target="_blank" rel="noopener">${icon('instagram')}@${esc(src.instagram)}</a>` : ''}
+        </div>
         <div style="display:flex;gap:9px;flex-wrap:wrap;margin-bottom:12px">
           <button class="btn ${src.isOpen !== false ? 'btn-danger' : 'btn-primary'} btn-sm" type="button"
             data-m-open="${esc(src.type)}:${esc(src.id)}" data-open="${src.isOpen !== false ? '0' : '1'}">
             ${icon('power')} ${src.isOpen !== false ? 'إغلاق استقبال الطلبات' : 'فتح استقبال الطلبات'}</button>
           <button class="btn btn-yellow btn-sm" type="button" data-m-add-item="${esc(src.type)}:${esc(src.id)}">
             ${icon('plus')} + إضافة ${isRest ? 'طبق' : 'منتج'}</button>
+          <button class="btn btn-outline btn-sm" type="button" data-m-edit-source="${esc(src.type)}:${esc(src.id)}">
+            ${icon('edit')} تعديل بيانات المتجر</button>
         </div>
         <div>${items.map((i) => `
           <div class="list-row" style="cursor:default">
@@ -210,8 +237,14 @@
             <span class="row-main"><span class="row-title">${esc(i.name || '')}</span>
               ${i.available === false ? ' <span class="badge badge-danger">غير متوفر</span>' : ''}
               <br><span class="row-sub">${esc([i.category, i.description, i.unit].filter(Boolean).join(' • '))}</span></span>
-            <span class="row-end"><b class="num">${fmt(i.price)}</b></span>
+            <span class="row-end"><b class="num">${fmt(i.price)}</b>
+              ${src.priceIncludesDelivery ? '<br><span class="small muted">شامل التوصيل</span>' : ''}</span>
             <span class="row-actions">
+              <button class="avail-switch ${i.available !== false ? 'on' : ''}" type="button"
+                data-m-avail="${esc(src.type)}:${esc(src.id)}:${esc(i.id)}" data-avail="${i.available !== false ? '0' : '1'}"
+                aria-pressed="${i.available !== false}" title="زر التوفر: فعّله ليُطلب الصنف أو أطفئه">
+                <span class="as-track"><span class="as-knob"></span></span>${i.available !== false ? 'متوفر' : 'غير متوفر'}
+              </button>
               <button class="mini-act" type="button" data-m-edit-item="${esc(src.type)}:${esc(src.id)}:${esc(i.id)}">${icon('edit')}تعديل والصورة</button>
               <button class="mini-act danger" type="button" data-m-del-item="${esc(src.type)}:${esc(src.id)}:${esc(i.id)}">${icon('trash')}حذف</button>
             </span>
@@ -226,6 +259,23 @@
         await api(`/api/merchant/sources/${type}/${encodeURIComponent(id)}/open`,
           { method: 'PUT', body: { isOpen: el.dataset.open === '1' }, token: S.token });
         toast(el.dataset.open === '1' ? 'فُتح استقبال الطلبات' : 'أُغلق استقبال الطلبات');
+        loadAll();
+      } catch (e) { toast(e.message); el.disabled = false; }
+    }));
+    const createBtn = $('btnMerchantCreateSource');
+    if (createBtn) createBtn.addEventListener('click', () => openSourceForm(null));
+    wrap.querySelectorAll('[data-m-edit-source]').forEach((el) => el.addEventListener('click', () => {
+      const [type, id] = el.dataset.mEditSource.split(':');
+      openSourceForm(S.sources.find((x) => x.id === id && x.type === type));
+    }));
+    wrap.querySelectorAll('[data-m-avail]').forEach((el) => el.addEventListener('click', async () => {
+      const [type, id, itemId] = el.dataset.mAvail.split(':');
+      const available = el.dataset.avail === '1';
+      el.disabled = true;
+      try {
+        await api(`/api/merchant/sources/${type}/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/available`,
+          { method: 'PUT', body: { available }, token: S.token });
+        toast(available ? 'فُعّل الصنف — صار متوفراً ويمكن للزبون طلبه' : 'أُطفئ الصنف — يظهر للزبون غير متوفر ولا يُطلب');
         loadAll();
       } catch (e) { toast(e.message); el.disabled = false; }
     }));
@@ -267,8 +317,11 @@
         <input class="input" data-mf="category" value="${esc(v.category || '')}" placeholder="مثال: ${isRest ? 'مشويات' : 'ألبان'}"></div>
       <div class="field span-2"><label>وصف</label>
         <textarea class="input" data-mf="description">${esc(v.description || '')}</textarea></div>
-      <div class="field"><label>السعر (د.ع) *</label>
-        <input class="input num" data-mf="price" type="number" min="0" step="250" value="${v.price ?? ''}" required></div>
+      <div class="field"><label>السعر الذي تحدده أنت (د.ع) *</label>
+        <input class="input num" data-mf="price" type="number" min="0" step="250" value="${v.price ?? ''}" required>
+        <span class="small muted">${src.priceIncludesDelivery
+          ? 'أسعار متجرك تشمل التوصيل — لن يُضاف أي رسم توصيل على الزبون'
+          : 'التوصيل يُضاف على الزبون عند الطلب فوق هذا السعر'}</span></div>
       ${isRest ? '' : `<div class="field"><label>الوحدة</label>
         <input class="input" data-mf="unit" value="${esc(v.unit || '')}" placeholder="كغم / علبة / لتر"></div>
       <div class="field"><label>المخزون</label>
@@ -313,12 +366,125 @@
     } finally { btn.disabled = false; }
   }
 
+  /* إنشاء/تعديل متجر التاجر بنفسه */
+  function openSourceForm(src) {
+    const edit = Boolean(src);
+    S.sourceCtx = { src };
+    $('merchantSourceTitle').textContent = edit ? `تعديل ${src.name || 'المتجر'}` : '+ إنشاء متجر / مطعم جديد';
+    $('merchantSourceSub').textContent = edit
+      ? 'عدّل بيانات متجرك وصورته وإنستغرام وخيار التوصيل — تنعكس فوراً عند الزبون.'
+      : 'يُربط بحسابك تلقائياً ويظهر للزبائن بعد موافقة الإدارة. جهّز قائمتك أثناء الانتظار.';
+    $('merchantSourceError').classList.remove('on');
+    const v = src || { isOpen: true, priceIncludesDelivery: false };
+    const typeVal = edit ? (src.type === 'restaurant' ? 'restaurant' : (src.shopKind ? 'other' : 'market')) : 'restaurant';
+    $('merchantSourceFields').innerHTML = `
+      ${edit ? '' : `<div class="field"><label>نوع المتجر *</label>
+        <select class="input" data-sf="type">
+          <option value="restaurant" ${typeVal === 'restaurant' ? 'selected' : ''}>مطعم</option>
+          <option value="market" ${typeVal === 'market' ? 'selected' : ''}>سوبر ماركت</option>
+          <option value="other" ${typeVal === 'other' ? 'selected' : ''}>غيره (صيدلية، حلويات، خضار…)</option>
+        </select></div>
+      <div class="field"><label>نوع النشاط إن اخترت «غيره»</label>
+        <input class="input" data-sf="shopKind" value="${esc(v.shopKind || '')}" placeholder="مثال: صيدلية"></div>`}
+      ${edit && v.shopKind ? `<div class="field"><label>نوع النشاط</label>
+        <input class="input" data-sf="shopKind" value="${esc(v.shopKind || '')}"></div>` : ''}
+      <div class="field"><label>اسم المتجر / المطعم *</label>
+        <input class="input" data-sf="name" value="${esc(v.name || '')}" required></div>
+      <div class="field"><label>التصنيف</label>
+        <input class="input" data-sf="category" value="${esc(v.category || '')}" placeholder="مثال: مشويات / مواد غذائية"></div>
+      <div class="field span-2"><label>وصف يظهر للزبائن</label>
+        <textarea class="input" data-sf="description">${esc(v.description || '')}</textarea></div>
+      <div class="field span-2"><label>العنوان</label>
+        <input class="input" data-sf="address" value="${esc(v.address || '')}" placeholder="الحي، الشارع، أقرب نقطة دالة"></div>
+      <div class="field"><label>خط العرض (lat)</label>
+        <input class="input num ltr" data-sf="lat" type="number" step="any" value="${v.lat ?? ''}"></div>
+      <div class="field"><label>خط الطول (lng)</label>
+        <input class="input num ltr" data-sf="lng" type="number" step="any" value="${v.lng ?? ''}"></div>
+      <div class="field span-2">
+        <button class="btn btn-outline btn-sm" type="button" id="btnSourceMyLocation">${icon('target')} تحديد موقعي الحالي كموقع المتجر</button>
+        <span class="small muted">قف عند متجرك واضغط الزر ليُحفظ موقعه على الخريطة بدقة للدلفري والزبون.</span>
+      </div>
+      ${T.imageFieldHtml('imageUrl', 'صورة المتجر / المطعم', v.imageUrl || '')}
+      <div class="field"><label>وقت الفتح</label>
+        <input class="input" data-sf="openTime" type="time" value="${esc(v.openTime || '')}"></div>
+      <div class="field"><label>وقت الإغلاق</label>
+        <input class="input" data-sf="closeTime" type="time" value="${esc(v.closeTime || '')}"></div>
+      <div class="field"><label>الحد الأدنى للطلب (د.ع)</label>
+        <input class="input num" data-sf="minOrder" type="number" min="0" step="250" value="${v.minOrder ?? 0}"></div>
+      <div class="field"><label>رسم توصيل خاص (اختياري)</label>
+        <input class="input num" data-sf="deliveryFee" type="number" min="0" step="250" value="${v.deliveryFee ?? ''}" placeholder="فارغ = تسعيرة وصلني العامة"></div>
+      <div class="field span-2"><label>صفحة إنستغرام</label>
+        <input class="input ltr" data-sf="instagram" value="${esc(v.instagram ? '@' + v.instagram : '')}" placeholder="@my.restaurant أو رابط الصفحة">
+        <span class="small muted">يظهر زر إنستغرام أنيق في صفحة متجرك عند الزبون يفتح صفحتك.</span></div>
+      <label class="check-row span-2"><input type="checkbox" data-sf="priceIncludesDelivery" ${v.priceIncludesDelivery ? 'checked' : ''}>
+        أسعاري تشمل التوصيل (لا يُضاف أي رسم توصيل على الزبون، وتتحمّله أنت من أسعارك)</label>
+      <label class="check-row"><input type="checkbox" data-sf="isOpen" ${v.isOpen !== false ? 'checked' : ''}>مفتوح لاستقبال الطلبات</label>`;
+    T.bindImageFields($('merchantSourceFields'), () => S.token);
+    const locBtn = $('btnSourceMyLocation');
+    if (locBtn) locBtn.addEventListener('click', () => {
+      if (!navigator.geolocation) { toast('جهازك لا يدعم تحديد الموقع'); return; }
+      locBtn.disabled = true;
+      navigator.geolocation.getCurrentPosition((pos) => {
+        $('merchantSourceFields').querySelector('[data-sf="lat"]').value = pos.coords.latitude.toFixed(6);
+        $('merchantSourceFields').querySelector('[data-sf="lng"]').value = pos.coords.longitude.toFixed(6);
+        toast('حُدد موقع المتجر من موقعك الحالي');
+        locBtn.disabled = false;
+      }, () => { toast('تعذّر تحديد الموقع — فعّل إذن الموقع أو أدخل الإحداثيات يدوياً'); locBtn.disabled = false; },
+      { enableHighAccuracy: true, timeout: 12000 });
+    });
+    $('merchantSourceModal').classList.add('on');
+  }
+  async function submitSourceForm(ev) {
+    ev.preventDefault();
+    if (!S.sourceCtx) return;
+    const src = S.sourceCtx.src;
+    const get = (k) => {
+      const el = $('merchantSourceFields').querySelector(`[data-sf="${k}"]`);
+      return el ? el.value.trim() : undefined;
+    };
+    const body = {
+      name: get('name'), category: get('category'), description: get('description'),
+      address: get('address'), shopKind: get('shopKind'),
+      lat: get('lat') === '' || get('lat') === undefined ? null : Number(get('lat')),
+      lng: get('lng') === '' || get('lng') === undefined ? null : Number(get('lng')),
+      imageUrl: $('merchantSourceFields').querySelector('[data-ef="imageUrl"]').value,
+      openTime: get('openTime'), closeTime: get('closeTime'),
+      minOrder: Number(get('minOrder') || 0),
+      deliveryFee: get('deliveryFee') === '' || get('deliveryFee') === undefined ? null : Number(get('deliveryFee')),
+      instagram: get('instagram'),
+      priceIncludesDelivery: $('merchantSourceFields').querySelector('[data-sf="priceIncludesDelivery"]').checked,
+      isOpen: $('merchantSourceFields').querySelector('[data-sf="isOpen"]').checked,
+    };
+    if (!src) body.type = get('type');
+    const btn = $('btnMerchantSourceSave');
+    btn.disabled = true;
+    try {
+      if (src) {
+        await api(`/api/merchant/sources/${src.type}/${encodeURIComponent(src.id)}`,
+          { method: 'PUT', body, token: S.token });
+        toast('حُفظت بيانات متجرك وانعكست عند الزبون');
+      } else {
+        const data = await api('/api/merchant/sources', { method: 'POST', body, token: S.token });
+        toast(data.message || 'أُنشئ متجرك بانتظار موافقة الإدارة');
+      }
+      $('merchantSourceModal').classList.remove('on');
+      S.sourceCtx = null;
+      loadAll();
+    } catch (e) {
+      const err = $('merchantSourceError');
+      err.textContent = e.message;
+      err.classList.add('on');
+    } finally { btn.disabled = false; }
+  }
+
   function renderAccount() {
     $('merchantAccountInfo').innerHTML = `<div class="card">
       <h3>${icon('store')} حسابك</h3>
       <p style="line-height:1.9">${esc(S.merchant.name || '')}<br>
       <span class="num muted">${esc(S.merchant.phone || '')}</span><br>
-      المصادر المرتبطة: ${esc((S.merchant.sources || []).map((x) => x.name).join('، ') || 'لا شيء بعد')}</p>
+      متاجرك: ${esc((S.merchant.sources || []).map((x) => x.name
+        + (x.approvalStatus === 'pending' ? ' (بانتظار موافقة الإدارة)' : x.approvalStatus === 'rejected' ? ' (مرفوض)' : '')).join('، ')
+        || 'لا شيء بعد — أنشئ متجرك من تبويب «متجري والقائمة»')}</p>
       <button id="btnMerchantLogout2" class="btn btn-danger" type="button" style="max-width:280px">${icon('logout')} تسجيل الخروج</button>
     </div>`;
     $('btnMerchantLogout2').addEventListener('click', () => logout(true));
@@ -335,6 +501,11 @@
   $('btnMerchantLogout').addEventListener('click', () => logout(true));
   $('btnMerchantRefresh').addEventListener('click', loadAll);
   $('merchantItemForm').addEventListener('submit', submitItemForm);
+  $('merchantSourceForm').addEventListener('submit', submitSourceForm);
+  $('btnMerchantSourceCancel').addEventListener('click', () => {
+    $('merchantSourceModal').classList.remove('on');
+    S.sourceCtx = null;
+  });
   $('btnMerchantItemCancel').addEventListener('click', () => {
     $('merchantItemModal').classList.remove('on');
     S.itemCtx = null;

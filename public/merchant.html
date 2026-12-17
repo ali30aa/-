@@ -37,7 +37,7 @@
       <button id="btnMerchantLogin" class="btn btn-primary" type="submit">دخول حساب التاجر</button>
     </form>
     <p class="small muted" style="text-align:center;margin-top:16px;line-height:1.7">
-      حساب التاجر تنشئه إدارة وصلني وتربطه بمطعمك أو متجرك.<br>
+      حساب التاجر تنشئه إدارة وصلني، ومن داخله تنشئ متجرك أو مطعمك بنفسك.<br>
       <a href="/">تطبيق الزبون</a> • <a href="/driver.html">تطبيق السائق</a>
     </p>
   </div>
@@ -59,7 +59,7 @@
 
   <nav class="merchant-tabs" role="tablist" aria-label="أقسام حساب التاجر">
     <button type="button" data-mtab="orders" class="on"><span data-icon="bag"></span>الطلبات<span id="pendingCount" class="nav-count hidden"></span></button>
-    <button type="button" data-mtab="menu"><span data-icon="list"></span>القائمة والصور</button>
+    <button type="button" data-mtab="menu"><span data-icon="store"></span>متجري والقائمة</button>
     <button type="button" data-mtab="account"><span data-icon="settings"></span>الحساب</button>
   </nav>
 
@@ -100,6 +100,22 @@
       <div class="entity-actions">
         <button id="btnMerchantItemCancel" class="btn btn-ghost" type="button">إلغاء</button>
         <button id="btnMerchantItemSave" class="btn btn-primary" type="submit">حفظ</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="merchantSourceModal" class="modal-wrap" role="dialog" aria-label="نموذج متجر">
+  <div class="modal modal-wide">
+    <div class="sheet-handle"></div>
+    <h2 id="merchantSourceTitle">متجر</h2>
+    <p class="sub" id="merchantSourceSub"></p>
+    <form id="merchantSourceForm" style="margin-top:16px">
+      <div id="merchantSourceError" class="form-error" role="alert"></div>
+      <div id="merchantSourceFields" class="form-grid"></div>
+      <div class="entity-actions">
+        <button id="btnMerchantSourceCancel" class="btn btn-ghost" type="button">إلغاء</button>
+        <button id="btnMerchantSourceSave" class="btn btn-primary" type="submit">حفظ</button>
       </div>
     </form>
   </div>
