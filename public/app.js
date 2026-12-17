@@ -1,1070 +1,988 @@
 'use strict';
-/* تكسي العراق — واجهة الراكب: حجز، تتبّع حي، دردشة، محفظة، كوبونات، دعم */
+/* تكسي العراق — واجهة الراكب: خريطة حية، حجز بسعر ثابت، تتبع، دفع نقدي/محفظة، تقييم */
 (() => {
-  const { CITIES, CATEGORIES, fmt, $, esc, toast, api } = window.Taxi;
-  const BAGHDAD = { lat: 33.3152, lng: 44.3661, name: 'بغداد (مركز المدينة)' };
-  const AIRPORTS = [
-    { name: 'مطار بغداد الدولي', lat: 33.2625, lng: 44.2346 },
-    { name: 'مطار البصرة الدولي', lat: 30.5491, lng: 47.6621 },
-    { name: 'مطار أربيل الدولي', lat: 36.2376, lng: 43.9632 },
-    { name: 'مطار النجف الدولي', lat: 31.9892, lng: 44.4040 },
-    { name: 'مطار السليمانية الدولي', lat: 35.5608, lng: 45.3147 },
-    { name: 'مطار الموصل الدولي', lat: 36.3058, lng: 43.1474 },
-    { name: 'مطار كركوك الدولي', lat: 35.4700, lng: 44.3450 },
-  ];
-  const FALLBACK_PRICING = {
-    categories: {
-      economy: { base: 1500, perKm: 500, perMin: 100, min: 3000 },
-      super: { base: 2500, perKm: 750, perMin: 150, min: 5000 },
-      plus: { base: 4000, perKm: 1100, perMin: 200, min: 8000 },
-    },
-    surge: 1, intercityPerKm: 450, intercityMin: 25000, airportFee: 5000,
+  const T = window.Taxi;
+  const { $, esc, fmt, fmtNum, fmtKm, fmtDateTime, fmtTime, icon, starIcon, toast, api, session } = T;
+  T.hydrateIcons();
+
+  const S = {
+    token: null, user: null, socket: null, map: null,
+    from: null, to: null, routeInfo: null, category: 'economy', payment: 'cash',
+    coupon: null, flags: { scheduled: false, intercity: false, airport: false },
+    quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
+    picking: null, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
+    markers: {}, nearbyLayer: null, searchTimer: null, installPrompt: null, doneRideId: null,
   };
-  const STATUS_AR = {
-    searching: 'جارٍ البحث عن سائق', accepted: 'قبل السائق طلبك', arriving: 'السائق في الطريق إليك',
-    arrived: 'السائق وصل إلى نقطة الانطلاق', in_progress: 'رحلتك جارية', completed: 'اكتملت الرحلة', cancelled: 'أُلغيت الرحلة',
-  };
-  const STATUS_STEP = { searching: 0, accepted: 1, arriving: 2, arrived: 3, in_progress: 4, completed: 5, cancelled: 0 };
-  const ETA = { economy: 'يصل خلال 3–6 دقائق', super: 'يصل خلال 4–8 دقائق', plus: 'يصل خلال 5–10 دقائق' };
 
-  /* ---------- الحالة ---------- */
-  let user = null, token = null;
-  try {
-    user = JSON.parse(localStorage.getItem('taxi_user') || 'null');
-    token = localStorage.getItem('taxi_token') || null;
-  } catch { user = null; }
-  let favorites = [];
-  try { favorites = JSON.parse(localStorage.getItem('taxi_favs') || '[]'); } catch { favorites = []; }
+  /* ---------- مراحل البطاقة ---------- */
+  const STAGES = ['stageAuth', 'stageHome', 'stageSearch', 'stageOptions', 'stageSearching',
+    'stageNoDriver', 'stageScheduled', 'stageTracking', 'stageDone'];
+  function showStage(id) {
+    STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
+    requestAnimationFrame(() => {
+      const h = $('sheet').offsetHeight;
+      document.documentElement.style.setProperty('--sheet-h', h + 'px');
+      if (S.map) S.map.invalidateSize();
+    });
+  }
 
-  let config = null;
-  let map = null, fromMarker = null, toMarker = null, driverMarker = null, myMarker = null, routeLine = null;
-  let nearbyLayer = null, nearbyDrivers = [];
-  let from = null, to = null, routeInfo = null, quotes = {};
-  let category = 'economy', payment = 'cash', coupon = '', tripType = 'city';
-  let socket = null, ride = null, requesting = false, selectedRate = 5;
-  let gpsWatchId = null;
-  const recentOwnChat = []; // لمنع تكرار صدى رسائلي
-  const deductedRides = new Set();
+  /* ---------- خريطة وعلامات ---------- */
+  function initMap() {
+    S.map = T.initMap('map', [33.3152, 44.3661], 12);
+    S.nearbyLayer = L.layerGroup().addTo(S.map);
+    S.map.on('move', () => {
+      if (S.picking) updatePickAddr();
+    });
+  }
+  function setMarker(key, latlng, ic) {
+    if (S.markers[key]) { S.markers[key].setLatLng(latlng); return S.markers[key]; }
+    S.markers[key] = L.marker(latlng, { icon: ic }).addTo(S.map);
+    return S.markers[key];
+  }
+  function clearMarker(key) {
+    if (S.markers[key]) { S.map.removeLayer(S.markers[key]); delete S.markers[key]; }
+  }
+  function drawRoute() {
+    if (S.markers.route) { S.map.removeLayer(S.markers.route); delete S.markers.route; }
+    if (S.markers.routeCase) { S.map.removeLayer(S.markers.routeCase); delete S.markers.routeCase; }
+    if (!S.routeInfo || !S.from || !S.to) return;
+    const coords = S.routeInfo.coords;
+    S.markers.routeCase = L.polyline(coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
+    S.markers.route = L.polyline(coords, {
+      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
+      dashArray: S.routeInfo.estimated ? '2 9' : null,
+    }).addTo(S.map);
+    S.map.fitBounds(L.latLngBounds(coords).pad(0.22), { animate: true });
+  }
+  function renderNearby() {
+    if (!S.nearbyLayer) return;
+    S.nearbyLayer.clearLayers();
+    const activeId = S.ride && S.ride.driver ? S.ride.driver.id : null;
+    S.nearby.forEach((d) => {
+      if (typeof d.lat !== 'number' || typeof d.lng !== 'number') return;
+      if (activeId && d.id === activeId) return;
+      L.marker([d.lat, d.lng], { icon: T.driverMapIcon(false), interactive: false }).addTo(S.nearbyLayer);
+    });
+    const n = S.nearby.length;
+    $('nearbyPill').classList.toggle('hidden', !S.user);
+    $('nearbyText').textContent = n > 0
+      ? `${fmtNum(n)} ${n === 1 ? 'سائق متصل الآن' : 'سائقين متصلين الآن'}`
+      : 'لا سائقين متصلين الآن';
+    $('homeDriversText').textContent = n > 0
+      ? `يوجد ${fmtNum(n)} ${n === 1 ? 'سائق متصل' : 'سائقين متصلين'} الآن — السيارات على الخريطة حقيقية ومباشرة.`
+      : 'لا يوجد سائق متصل حالياً. يمكنك تجهيز رحلتك أو جدولتها، وسنبحث فور توفر سائق.';
+  }
 
-  const isIntercity = () => tripType === 'intercity' || (routeInfo && routeInfo.distanceKm > 60);
-  const isAirport = () => tripType === 'airport';
-  const saveUser = () => {
-    if (user) localStorage.setItem('taxi_user', JSON.stringify(user));
-    else localStorage.removeItem('taxi_user');
-    if (token) localStorage.setItem('taxi_token', token);
-    else localStorage.removeItem('taxi_token');
-  };
-  const normalizeDigits = (s) => String(s || '')
-    .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
-    .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
-
-  /* ---------- الخريطة ---------- */
-  function initMapSafe() {
+  async function locateMe(moveMap = true) {
+    const btn = $('btnGps'); btn.classList.add('busy');
     try {
-      map = window.Taxi.initMap('map');
-      nearbyLayer = L.layerGroup().addTo(map);
-      map.on('click', onMapClick);
-      setTimeout(() => map && map.invalidateSize(), 300);
-    } catch {
-      map = null;
-      toast('تعذّر تحميل الخريطة، لكن تقدر تحجز بالبحث عن الأماكن');
+      const p = await T.geolocate();
+      setMarker('me', [p.lat, p.lng], T.meIcon());
+      if (moveMap) S.map.flyTo([p.lat, p.lng], Math.max(S.map.getZoom(), 14), { duration: .8 });
+      return p;
+    } finally { btn.classList.remove('busy'); }
+  }
+
+  /* ---------- جلسة ومصادقة ---------- */
+  function saveSession() {
+    session.set('passenger', { token: S.token, user: S.user });
+  }
+  function applyUser(user) {
+    S.user = user;
+    S.favorites = Array.isArray(user.favorites) ? user.favorites : S.favorites;
+    const first = (user.name || '').trim().split(' ')[0];
+    $('homeGreeting').textContent = first ? `أهلاً ${first}، وين رايح؟` : 'وين رايح اليوم؟';
+    $('drawerName').textContent = user.name || 'راكب';
+    $('drawerPhone').textContent = user.phone || '';
+    $('drawerAvatar').textContent = (user.name || 'ر').trim().charAt(0);
+    $('drawerWallet').textContent = fmt(user.wallet || 0);
+    $('walletBalanceNote').textContent = 'الرصيد: ' + fmt(user.wallet || 0);
+    renderFavorites();
+  }
+  async function refreshMe() {
+    try {
+      const data = await api('/api/me', { token: S.token });
+      const user = data.user || data.passenger || data;
+      if (user && user.id) { applyUser({ ...S.user, ...user }); saveSession(); }
+    } catch (e) {
+      if (e.status === 401) logout(false);
     }
   }
-
-  async function onMapClick(e) {
-    if (ride) { toast('عندك رحلة جارية الآن'); return; }
-    const { lat, lng } = e.latlng;
-    const which = !from ? 'from' : 'to';
-    const input = which === 'from' ? $('fromInput') : $('toInput');
-    input.value = 'جارٍ تحديد العنوان…';
-    const name = await window.Taxi.reverseName(lat, lng);
-    setPoint(which, { lat, lng, name });
-    toast(which === 'from' ? 'تم تحديد نقطة الانطلاق 📍' : 'تم تحديد الوجهة 🏁');
-  }
-
-  function drawMarker(which) {
-    if (!map) return;
-    const place = which === 'from' ? from : to;
-    const old = which === 'from' ? fromMarker : toMarker;
-    if (old) { map.removeLayer(old); }
-    let marker = null;
-    if (place) {
-      marker = L.marker([place.lat, place.lng], {
-        icon: window.Taxi.pinIcon(which === 'from' ? '🟢' : '🏁', which === 'from' ? 'me' : 'dest'),
-      }).addTo(map).bindTooltip(place.name);
-    }
-    if (which === 'from') fromMarker = marker; else toMarker = marker;
-  }
-
-  function setPoint(which, place, opts = {}) {
-    if (which === 'from') { from = place; $('fromInput').value = place ? place.name : ''; }
-    else { to = place; $('toInput').value = place ? place.name : ''; }
-    hideSuggest(which);
-    drawMarker(which);
-    if (map && place && opts.fly !== false && !(from && to)) map.flyTo([place.lat, place.lng], Math.max(map.getZoom(), 13));
-    updateRoute();
-  }
-
-  async function updateRoute() {
-    if (!from || !to) {
-      routeInfo = null; quotes = {};
-      if (routeLine && map) { map.removeLayer(routeLine); routeLine = null; }
-      $('routeInfo').classList.add('hidden');
-      $('catsWrap').classList.add('hidden');
-      $('fareBreakdown').classList.add('hidden');
-      renderOrderBtn();
-      return;
-    }
-    $('routeInfo').classList.remove('hidden');
-    $('routeInfo').innerHTML = '<span class="muted small pulse">جارٍ حساب المسار والسعر الثابت…</span>';
-    const info = await window.Taxi.route(from, to);
-    if (!from || !to) return; // تغيّرت النقاط أثناء الحساب
-    routeInfo = info;
-
-    // مسافة طويلة = بين المحافظات تلقائياً
-    if (info.distanceKm > 60 && tripType === 'city') {
-      setTripType('intercity', { silent: true });
-      toast('المسافة طويلة، فعّلنا لك وضع «بين المحافظات» 🛣️');
-    }
-
-    if (map) {
-      if (routeLine) map.removeLayer(routeLine);
-      routeLine = L.polyline(info.coords, { color: '#0a7a5c', weight: 5, opacity: 0.85 }).addTo(map);
-      map.fitBounds(routeLine.getBounds(), { padding: [36, 36] });
-    }
-    renderRouteInfo();
-    await fetchQuotes();
-  }
-
-  function renderRouteInfo() {
-    if (!routeInfo) return;
-    const badges = [
-      isIntercity() ? '<span class="badge">🛣️ بين المحافظات</span>' : '',
-      isAirport() ? '<span class="badge">✈️ رحلة مطار</span>' : '',
-      routeInfo.estimated ? '<span class="badge gray">مسار تقديري</span>' : '',
-    ].join(' ');
-    $('routeInfo').innerHTML =
-      `<b>${esc(from.name)}</b> ← <b>${esc(to.name)}</b><br>` +
-      `<span class="muted small">المسافة ${routeInfo.distanceKm.toFixed(1)} كم • المدة التقريبية ${routeInfo.durationMin} دقيقة</span> ${badges}`;
-  }
-
-  /* ---------- الأسعار ---------- */
-  function localQuote(cat) {
-    const pricing = (config && config.pricing) || FALLBACK_PRICING;
-    const p = (pricing.categories && pricing.categories[cat]) || FALLBACK_PRICING.categories[cat];
-    const d = routeInfo.distanceKm, m = routeInfo.durationMin;
-    let base = p.base, distanceFare, timeFare = Math.round(p.perMin * m), minFare = p.min;
-    if (isIntercity()) {
-      base = 0; timeFare = 0;
-      distanceFare = Math.round(d * (pricing.intercityPerKm || FALLBACK_PRICING.intercityPerKm));
-      minFare = pricing.intercityMin || FALLBACK_PRICING.intercityMin;
-    } else {
-      distanceFare = Math.round(p.perKm * d);
-    }
-    const airportFee = isAirport() ? (pricing.airportFee || FALLBACK_PRICING.airportFee) : 0;
-    const surge = pricing.surge || 1;
-    let fare = Math.round((base + distanceFare + timeFare + airportFee) * surge);
-    const minApplied = fare < minFare;
-    if (minApplied) fare = minFare;
-    let discount = 0;
-    const c = config && config.coupons && config.coupons.find((x) => x.code === coupon);
-    if (c && coupon) discount = Math.round(fare * (c.percent || 0) / 100);
-    return { fare, base, distanceFare, timeFare, airportFee, surge, discount, total: fare - discount, minApplied };
-  }
-
-  async function fetchQuotes() {
-    if (!routeInfo) return;
-    const payloadBase = {
-      distanceKm: routeInfo.distanceKm, durationMin: routeInfo.durationMin,
-      intercity: !!isIntercity(), airport: !!isAirport(), coupon: coupon || '',
-    };
-    const results = await Promise.all(Object.keys(CATEGORIES).map(async (cat) => {
-      try {
-        const q = await window.Taxi.api('/api/quote', {
-          method: 'POST', body: JSON.stringify({ ...payloadBase, category: cat }),
-        });
-        return [cat, q];
-      } catch {
-        return [cat, localQuote(cat)]; // رجوع آمن حتى لا يتعطل الحجز
+  function enterApp() {
+    showStage('stageHome');
+    connectSocket();
+    renderNearby();
+    loadRecent();
+    locateMe(false).then(async (p) => {
+      if (!S.from) {
+        const name = await T.reverseName(p.lat, p.lng);
+        setFrom({ name, lat: p.lat, lng: p.lng }, false);
       }
-    }));
-    quotes = Object.fromEntries(results);
-    renderRouteInfo();
-    renderCats();
-    renderFare();
-    renderOrderBtn();
-    updateCouponMsg();
+      S.map.flyTo([p.lat, p.lng], 13, { duration: .8 });
+    }).catch(() => { /* يبقى مركز بغداد حتى يختار الراكب */ });
   }
-
-  function renderCats() {
-    $('catsWrap').classList.remove('hidden');
-    $('cats').innerHTML = Object.entries(CATEGORIES).map(([key, c]) => {
-      const q = quotes[key];
-      const near = nearbyDrivers.filter((d) => d.category === key).length;
-      const eta = near ? `${ETA[key]} • ${near} قريب منك` : ETA[key];
-      return `<button type="button" class="cat ${key === category ? 'on' : ''}" data-cat="${key}">
-        <span class="ic">${c.icon}</span>
-        <span class="meta"><b>${esc(c.name)}</b><span>${esc(c.desc)} • ${esc(eta)}</span></span>
-        <span class="price">${q ? fmt(q.total) : '—'}</span>
-      </button>`;
-    }).join('');
-    $('cats').querySelectorAll('[data-cat]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        category = btn.dataset.cat;
-        renderCats(); renderFare(); renderOrderBtn();
-      });
-    });
-  }
-
-  function renderFare() {
-    const q = quotes[category];
-    const box = $('fareBreakdown');
-    if (!q) { box.classList.add('hidden'); return; }
-    const lines = [];
-    if (q.base) lines.push(`<div><span>أجرة الانطلاق</span><span>${fmt(q.base)}</span></div>`);
-    if (q.distanceFare) lines.push(`<div><span>أجرة المسافة (${routeInfo.distanceKm.toFixed(1)} كم)</span><span>${fmt(q.distanceFare)}</span></div>`);
-    if (q.timeFare) lines.push(`<div><span>أجرة الوقت (${routeInfo.durationMin} دقيقة)</span><span>${fmt(q.timeFare)}</span></div>`);
-    if (q.airportFee) lines.push(`<div><span>رسوم المطار</span><span>${fmt(q.airportFee)}</span></div>`);
-    if (q.surge && q.surge > 1) lines.push(`<div><span>طلب مرتفع ×${q.surge}</span><span></span></div>`);
-    if (q.minApplied) lines.push(`<div><span>طُبّق الحد الأدنى للأجرة</span><span></span></div>`);
-    if (q.discount) lines.push(`<div style="color:var(--green)"><span>خصم الكوبون ${esc(coupon)}</span><span>− ${fmt(q.discount)}</span></div>`);
-    lines.push(`<div class="tot"><span>السعر الثابت النهائي</span><span>${fmt(q.total)}</span></div>`);
-    box.innerHTML = lines.join('');
-    box.classList.remove('hidden');
-  }
-
-  function renderOrderBtn() {
-    const btn = $('orderBtn');
-    const q = quotes[category];
-    if (requesting) { btn.disabled = true; btn.textContent = 'جارٍ إرسال الطلب…'; return; }
-    if (!from || !to || !q) {
-      btn.disabled = true;
-      btn.textContent = !from ? 'حدّد نقطة الانطلاق أولاً' : !to ? 'حدّد الوجهة لعرض السعر الثابت' : 'جارٍ حساب السعر…';
-      return;
+  async function authSubmit(kind, ev) {
+    ev.preventDefault();
+    const isLogin = kind === 'login';
+    const errEl = $(isLogin ? 'loginError' : 'regError');
+    const btn = $(isLogin ? 'btnLogin' : 'btnRegister');
+    errEl.classList.remove('on');
+    const phone = $(isLogin ? 'loginPhone' : 'regPhone').value.replace(/[\s-]/g, '');
+    const password = $(isLogin ? 'loginPassword' : 'regPassword').value;
+    if (!/^07\d{9}$/.test(phone)) {
+      errEl.textContent = 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً';
+      errEl.classList.add('on'); return;
     }
-    btn.disabled = false;
-    const scheduled = $('schedInput').value;
-    btn.textContent = !user
-      ? `سجّل دخولك للطلب • ${fmt(q.total)}`
-      : `${scheduled ? '🕐 جدولة الطلب' : '🚕 اطلب الآن'} • ${fmt(q.total)}`;
+    btn.disabled = true;
+    const old = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner"></span> لحظة…';
+    try {
+      const body = isLogin
+        ? { role: 'passenger', phone, password }
+        : { role: 'passenger', name: $('regName').value.trim(), phone, password };
+      const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
+      S.token = data.token;
+      applyUser(data.user || data.passenger || {});
+      saveSession();
+      toast(isLogin ? 'أهلاً بعودتك' : 'تم إنشاء حسابك، أهلاً بك في تكسي العراق');
+      enterApp();
+    } catch (e) {
+      errEl.textContent = e.message;
+      errEl.classList.add('on');
+    } finally { btn.disabled = false; btn.innerHTML = old; }
+  }
+  async function logout(callServer = true) {
+    if (callServer && S.token) api('/api/auth/logout', { method: 'POST', token: S.token }).catch(() => {});
+    session.clear('passenger');
+    S.token = null; S.user = null; S.ride = null; S.nearby = [];
+    if (S.socket) { S.socket.disconnect(); S.socket = null; }
+    closeDrawer(); closePanel();
+    $('nearbyPill').classList.add('hidden');
+    showStage('stageAuth');
   }
 
-  /* ---------- نوع الرحلة والمطارات ---------- */
-  function setTripType(type, opts = {}) {
-    tripType = type;
-    document.querySelectorAll('#tripChips .chip').forEach((c) => c.classList.toggle('on', c.dataset.trip === type));
-    $('airportRow').classList.toggle('hidden', type !== 'airport');
-    if (type === 'airport') renderAirports();
-    if (!opts.silent) {
-      if (type === 'airport') toast('رحلة مطار ✈️ اختر المطار كوجهة أو حدّد وجهتك');
-      else if (type === 'intercity') toast('وضع بين المحافظات 🛣️ سعر خاص للمسافات الطويلة');
-      if (routeInfo) { renderRouteInfo(); fetchQuotes(); }
-    }
-  }
-
-  function renderAirports() {
-    const ref = from || (map ? { lat: map.getCenter().lat, lng: map.getCenter().lng } : BAGHDAD);
-    const sorted = [...AIRPORTS].sort((a, b) =>
-      window.Taxi.haversineKm(ref, a) - window.Taxi.haversineKm(ref, b));
-    $('airportChips').innerHTML = sorted.map((a, i) =>
-      `<button type="button" class="chip" data-airport="${i}">✈️ ${esc(a.name.replace(' الدولي', ''))}</button>`).join('');
-    $('airportChips').querySelectorAll('[data-airport]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const a = sorted[Number(btn.dataset.airport)];
-        setPoint('to', { lat: a.lat, lng: a.lng, name: a.name });
-        toast(`الوجهة: ${a.name} ✈️`);
-      });
+  /* ---------- سوكيت ---------- */
+  function connectSocket() {
+    if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
+    S.socket = io();
+    S.socket.on('connect', () => S.socket.emit('register', { token: S.token }));
+    S.socket.on('drivers:nearby', (payload) => {
+      S.nearby = Array.isArray(payload) ? payload : (payload.drivers || []);
+      renderNearby();
+    });
+    S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
+    S.socket.on('driver:location', (p) => {
+      if (!S.ride || p.rideId !== S.ride.id) return;
+      S.driverLoc = { lat: p.lat, lng: p.lng };
+      if (typeof p.etaMin === 'number') S.etaMin = p.etaMin;
+      setMarker('driver', [p.lat, p.lng], T.driverMapIcon(true));
+      updateEta();
+    });
+    S.socket.on('chat', (msg) => {
+      if (!S.ride || msg.rideId !== S.ride.id) return;
+      appendChat(msg);
+      if (!$('chatPanel').classList.contains('on') && msg.fromRole !== 'passenger') {
+        S.chatUnread += 1; renderChatBadge();
+      }
     });
   }
 
-  /* ---------- المدن ---------- */
-  function renderCities() {
-    $('cityChips').innerHTML = CITIES.map((c, i) =>
-      `<button type="button" class="chip ${i === 0 ? 'on' : ''}" data-city="${i}">${esc(c.name)}</button>`).join('');
-    $('cityChips').querySelectorAll('[data-city]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const c = CITIES[Number(btn.dataset.city)];
-        $('cityChips').querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === btn));
-        if (map) map.flyTo([c.lat, c.lng], 12);
-        if (tripType === 'airport') renderAirports();
-        toast(`أنت الآن تستعرض ${c.name} — انقر على الخريطة أو ابحث عن مكان`);
-      });
-    });
+  /* ---------- نقاط الرحلة ---------- */
+  function setFrom(place, move = true) {
+    S.from = place;
+    $('inputFrom').value = place ? place.name : '';
+    if (place) setMarker('from', [place.lat, place.lng], T.originIcon()); else clearMarker('from');
+    if (place && move) S.map.flyTo([place.lat, place.lng], Math.max(S.map.getZoom(), 14));
+    maybeRoute();
+  }
+  function setTo(place) {
+    S.to = place;
+    $('inputTo').value = place ? place.name : '';
+    if (place) setMarker('to', [place.lat, place.lng], T.destIcon()); else clearMarker('to');
+    maybeRoute();
+  }
+  let routeSeq = 0;
+  async function maybeRoute() {
+    if (!S.from || !S.to) return;
+    const seq = ++routeSeq;
+    S.routeInfo = await T.route(S.from, S.to);
+    if (seq !== routeSeq) return;
+    drawRoute();
+    if ($('stageOptions').classList.contains('on')) loadQuotes();
+  }
+  async function goOptions() {
+    if (!S.from) { toast('حدّد نقطة الانطلاق أولاً'); showStage('stageSearch'); $('inputFrom').focus(); return; }
+    if (!S.to) { toast('اختر وجهتك أولاً'); showStage('stageSearch'); $('inputTo').focus(); return; }
+    showStage('stageOptions');
+    if (!S.routeInfo) await maybeRoute();
+    drawRoute();
+    loadQuotes();
   }
 
   /* ---------- بحث الأماكن ---------- */
-  const suggestState = { from: [], to: [] };
-  function hideSuggest(which) { $(which + 'Suggest').innerHTML = ''; }
-
-  function attachSearch(which) {
-    const input = $(which + 'Input');
-    let timer = null, seq = 0;
-    input.addEventListener('input', () => {
-      // تعديل النص يدوياً يلغي النقطة المحددة سابقاً
-      if (which === 'from' && from && input.value !== from.name) { from = null; drawMarker('from'); updateRoute(); }
-      if (which === 'to' && to && input.value !== to.name) { to = null; drawMarker('to'); updateRoute(); }
-      clearTimeout(timer);
-      const q = input.value.trim();
-      if (q.length < 2) { hideSuggest(which); return; }
-      timer = setTimeout(async () => {
-        const mySeq = ++seq;
-        $(which + 'Suggest').innerHTML = '<div class="suggest"><p class="small muted" style="padding:12px 14px;margin:0">جارٍ البحث…</p></div>';
-        try {
-          const results = await window.Taxi.searchPlaces(q);
-          if (mySeq !== seq) return;
-          suggestState[which] = results;
-          $(which + 'Suggest').innerHTML = results.length
-            ? `<div class="suggest">${results.map((r, i) =>
-                `<button type="button" data-idx="${i}">📍 ${esc(r.name)}</button>`).join('')}</div>`
-            : '<div class="suggest"><p class="small muted" style="padding:12px 14px;margin:0">ما لقينا نتائج — جرّب اسماً آخر أو انقر على الخريطة</p></div>';
-          $(which + 'Suggest').querySelectorAll('[data-idx]').forEach((btn) => {
-            btn.addEventListener('click', () => setPoint(which, suggestState[which][Number(btn.dataset.idx)]));
-          });
-        } catch {
-          if (mySeq === seq) {
-            $(which + 'Suggest').innerHTML = '<div class="suggest"><p class="small muted" style="padding:12px 14px;margin:0">تعذّر البحث الآن — انقر على الخريطة لتحديد المكان</p></div>';
-          }
-        }
-      }, 400);
+  function placeRow(place, ic = 'pin') {
+    return `<button class="place-result" type="button" data-lat="${place.lat}" data-lng="${place.lng}" data-name="${esc(place.name)}">
+      <span class="row-ic">${icon(ic)}</span>
+      <span class="row-main"><span class="row-title">${esc(place.name)}</span>
+      ${place.detail ? `<br><span class="row-sub">${esc(place.detail)}</span>` : ''}</span></button>`;
+  }
+  function bindPlaceRows(container, onPick) {
+    container.querySelectorAll('.place-result').forEach((el) => {
+      el.addEventListener('click', () => onPick({
+        name: el.dataset.name, lat: parseFloat(el.dataset.lat), lng: parseFloat(el.dataset.lng),
+      }));
     });
-    input.addEventListener('blur', () => setTimeout(() => hideSuggest(which), 250));
   }
-
-  /* ---------- GPS حقيقي ---------- */
-  function showMyMarker(lat, lng) {
-    if (!map) return;
-    if (myMarker) myMarker.setLatLng([lat, lng]);
-    else {
-      myMarker = L.marker([lat, lng], { icon: window.Taxi.pinIcon('🧍', 'me') })
-        .addTo(map).bindTooltip('موقعك الحالي');
-    }
-  }
-
-  function startGpsWatch() {
-    if (gpsWatchId !== null || !navigator.geolocation) return;
-    gpsWatchId = navigator.geolocation.watchPosition(
-      (pos) => showMyMarker(pos.coords.latitude, pos.coords.longitude),
-      () => { /* صامت: التتبع إضافي */ },
-      { enableHighAccuracy: true, maximumAge: 10000 },
-    );
-  }
-
-  function locateMe(setAsFrom) {
-    if (!navigator.geolocation) {
-      toast('جهازك لا يدعم تحديد الموقع — حدّدنا بغداد كنقطة انطلاق');
-      if (setAsFrom) setPoint('from', { ...BAGHDAD });
-      return;
-    }
-    toast('جارٍ تحديد موقعك GPS… 🎯');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude: lat, longitude: lng } = pos.coords;
-        showMyMarker(lat, lng);
-        startGpsWatch();
-        if (map) map.flyTo([lat, lng], Math.max(map.getZoom(), 14));
-        if (setAsFrom || !from) {
-          const name = await window.Taxi.reverseName(lat, lng);
-          setPoint('from', { lat, lng, name: `موقعي الحالي — ${name}` }, { fly: false });
-          toast('تم تحديد موقعك كنقطة انطلاق 🎯');
-        }
-      },
-      () => {
-        toast('تعذّر الوصول لموقعك — تأكد من سماح الموقع، وحدّدنا بغداد مؤقتاً');
-        if (map) map.flyTo([BAGHDAD.lat, BAGHDAD.lng], 12);
-        if (setAsFrom && !from) setPoint('from', { ...BAGHDAD });
-      },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
-    );
-  }
-
-  async function autoLocateIfAllowed() {
-    try {
-      if (!navigator.permissions) return;
-      const perm = await navigator.permissions.query({ name: 'geolocation' });
-      if (perm.state === 'granted') locateMe(true);
-    } catch { /* تجاهل */ }
-  }
-
-  /* ---------- الأماكن المفضلة ---------- */
-  function saveFavorites() { localStorage.setItem('taxi_favs', JSON.stringify(favorites)); }
-  function renderFavorites() {
-    const box = $('favChips');
-    if (!favorites.length) {
-      box.innerHTML = '<span class="muted small">لا أماكن محفوظة بعد — حدّد وجهة واحفظها كبيت أو عمل لتصلها بنقرة واحدة.</span>';
-      return;
-    }
-    box.innerHTML = favorites.map((f, i) =>
-      `<button type="button" class="chip fav-chip" data-fav="${i}">${esc(f.icon || '⭐')} ${esc(f.label)}<span class="del" data-del="${i}" title="حذف">✕</span></button>`).join('');
-    box.querySelectorAll('[data-fav]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        const del = e.target.closest('[data-del]');
-        const idx = Number(btn.dataset.fav);
-        if (del) {
-          const removed = favorites.splice(idx, 1)[0];
-          saveFavorites(); renderFavorites();
-          toast(`حذفنا «${removed.label}» من المفضلة`);
+  function onSearchInput(field) {
+    S.activeField = field;
+    const q = $(field === 'from' ? 'inputFrom' : 'inputTo').value.trim();
+    clearTimeout(S.searchTimer);
+    const box = $('searchResults');
+    if (q.length < 2) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="searching-note"><span class="spinner"></span>جارٍ البحث عن الأماكن…</div>';
+    S.searchTimer = setTimeout(async () => {
+      try {
+        const near = S.from || { lat: S.map.getCenter().lat, lng: S.map.getCenter().lng };
+        const results = await T.searchPlaces(q, near);
+        if (!results.length) {
+          box.innerHTML = T.emptyState('search', 'ما لقينا نتائج', 'جرّب اسم حي أو معلم معروف، أو اختر النقطة على الخريطة.');
           return;
         }
-        const f = favorites[idx];
-        setPoint('to', { lat: f.lat, lng: f.lng, name: f.name });
-        toast(`الوجهة: ${f.label} — ${f.name}`);
-      });
-    });
-  }
-
-  function saveFavorite(label, icon) {
-    if (!to) { toast('حدّد الوجهة أولاً ثم احفظها'); $('toInput').focus(); return; }
-    const existing = favorites.findIndex((f) => f.label === label);
-    const entry = { label, icon, name: to.name, lat: to.lat, lng: to.lng };
-    if (existing >= 0) favorites[existing] = entry; else favorites.push(entry);
-    saveFavorites(); renderFavorites();
-    toast(`حفظنا «${label}»: ${to.name} ⭐`);
-  }
-
-  /* ---------- تسجيل الدخول ---------- */
-  function renderAuth() {
-    const box = $('authBox');
-    if (user) {
-      box.innerHTML = `
-        <div style="display:flex;align-items:center;gap:12px">
-          <div class="avatar" aria-hidden="true">🙂</div>
-          <div style="flex:1;min-width:0">
-            <b>أهلاً، ${esc(user.name)}</b>
-            <div class="muted small" dir="ltr" style="text-align:right">${esc(user.phone)}</div>
-            <div class="small">👛 رصيد المحفظة: <b style="color:var(--green)">${fmt(user.wallet || 0)}</b></div>
-          </div>
-          <button class="btn ghost sm" id="logoutBtn" type="button">خروج</button>
-        </div>`;
-      $('logoutBtn').addEventListener('click', () => {
-        if (ride) { toast('أنهِ رحلتك الجارية قبل تسجيل الخروج'); return; }
-        user = null; token = null; saveUser();
-        if (socket) { socket.disconnect(); socket = null; }
-        ensureSocket();
-        renderAuth(); renderWallet(); renderPayChips(); renderOrderBtn();
-        toast('تم تسجيل الخروج، نراك قريباً 👋');
-      });
-      return;
-    }
-    box.innerHTML = `
-      <h3>📱 سجّل دخولك برقم هاتفك</h3>
-      <p class="muted small">تقدر تتصفح وتحسب السعر بدون تسجيل، والطلب يحتاج دخولك حتى يتواصل وياك السائق.</p>
-      <div class="field"><label for="phoneInput">رقم الهاتف</label>
-        <input class="input" id="phoneInput" type="tel" inputmode="tel" placeholder="07xxxxxxxxx"
-          autocomplete="tel" style="direction:ltr;text-align:left"></div>
-      <button class="btn primary" id="otpBtn" type="button">إرسال رمز التحقق</button>
-      <div id="otpStep" class="hidden">
-        <div class="demo-code">
-          <span class="small muted">رمز التحقق التجريبي (يظهر هنا للتجربة فقط)</span>
-          <b id="demoCode">----</b>
-        </div>
-        <div class="field"><label for="nameInput">اسمك</label>
-          <input class="input" id="nameInput" type="text" placeholder="مثلاً: علي محمد" autocomplete="name"></div>
-        <div class="field"><label for="codeInput">رمز التحقق</label>
-          <input class="input" id="codeInput" type="text" inputmode="numeric" placeholder="أدخل الرمز"
-            autocomplete="one-time-code" style="direction:ltr;text-align:center;letter-spacing:6px;font-size:1.2rem"></div>
-        <button class="btn yellow" id="verifyBtn" type="button">تأكيد الدخول ✓</button>
-        <button class="btn ghost" id="resendBtn" type="button" style="margin-top:8px">إعادة إرسال الرمز</button>
-      </div>`;
-
-    const requestOtp = async () => {
-      const phone = normalizeDigits($('phoneInput').value).replace(/[\s-]/g, '');
-      if (!/^\+?\d{10,15}$/.test(phone)) { toast('أدخل رقم هاتف صحيح، مثل 07701234567'); $('phoneInput').focus(); return; }
-      $('otpBtn').disabled = true; $('otpBtn').textContent = 'جارٍ الإرسال…';
-      try {
-        const res = await api('/api/auth/request-otp', { method: 'POST', body: JSON.stringify({ phone }) });
-        $('otpStep').classList.remove('hidden');
-        $('demoCode').textContent = res.demoCode || '----';
-        if (res.demoCode) $('codeInput').value = res.demoCode;
-        toast('وصل رمز التحقق التجريبي — أدخل اسمك وأكّد الدخول');
-        $('nameInput').focus();
-      } catch (err) {
-        toast(err.message || 'تعذّر إرسال الرمز، حاول مرة أخرى');
-      } finally {
-        $('otpBtn').disabled = false; $('otpBtn').textContent = 'إرسال رمز التحقق';
-      }
-    };
-    $('otpBtn').addEventListener('click', requestOtp);
-    $('resendBtn').addEventListener('click', requestOtp);
-    $('phoneInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') requestOtp(); });
-
-    $('verifyBtn').addEventListener('click', async () => {
-      const phone = normalizeDigits($('phoneInput').value).replace(/[\s-]/g, '');
-      const code = normalizeDigits($('codeInput').value).trim();
-      const name = $('nameInput').value.trim();
-      if (!name) { toast('اكتب اسمك حتى يعرفك السائق'); $('nameInput').focus(); return; }
-      if (!code) { toast('أدخل رمز التحقق'); $('codeInput').focus(); return; }
-      $('verifyBtn').disabled = true; $('verifyBtn').textContent = 'جارٍ التأكيد…';
-      try {
-        const res = await api('/api/auth/verify', { method: 'POST', body: JSON.stringify({ phone, code, name }) });
-        user = res.user; token = res.token || null; saveUser();
-        ensureSocket();
-        if (socket && socket.connected) socket.emit('register', { role: 'passenger', id: user.id, name: user.name });
-        renderAuth(); renderWallet(); renderPayChips(); renderOrderBtn(); prefillSupport();
-        toast(`أهلاً بيك ${user.name} 🎉 تقدر تطلب الآن`);
-      } catch (err) {
-        toast(err.message || 'الرمز غير صحيح، جرّب مرة أخرى');
-        $('verifyBtn').disabled = false; $('verifyBtn').textContent = 'تأكيد الدخول ✓';
-      }
-    });
-  }
-
-  /* ---------- الدفع والكوبون ---------- */
-  function renderPayChips() {
-    document.querySelectorAll('#payChips .chip').forEach((c) =>
-      c.classList.toggle('on', c.dataset.pay === payment));
-    $('walletChip').textContent = user ? `👛 المحفظة (${fmt(user.wallet || 0)})` : '👛 المحفظة';
-  }
-
-  function updateCouponMsg() {
-    const msg = $('couponMsg');
-    if (!coupon) { msg.classList.add('hidden'); return; }
-    const q = quotes[category];
-    msg.classList.remove('hidden');
-    if (q && q.discount > 0) {
-      msg.style.color = 'var(--green)';
-      msg.textContent = `✅ كوبون ${coupon} مفعّل — وفّرت ${fmt(q.discount)}`;
-    } else if (routeInfo) {
-      msg.style.color = 'var(--danger)';
-      msg.textContent = `الكوبون ${coupon} غير صالح أو لا ينطبق على هذه الرحلة`;
-    } else {
-      msg.style.color = 'var(--muted)';
-      msg.textContent = `سيُطبق كوبون ${coupon} عند حساب السعر`;
-    }
-  }
-
-  function applyCoupon(code) {
-    coupon = String(code || '').trim().toUpperCase();
-    $('couponInput').value = coupon;
-    if (!coupon) { updateCouponMsg(); if (routeInfo) fetchQuotes(); return; }
-    if (config && Array.isArray(config.coupons) && config.coupons.length &&
-        !config.coupons.some((c) => c.code === coupon)) {
-      toast(`الكوبون ${coupon} غير موجود — شوف العروض المتاحة تحت 🎁`);
-    } else {
-      toast(`طبّقنا كوبون ${coupon} 🎟️`);
-    }
-    updateCouponMsg();
-    if (routeInfo) fetchQuotes();
-  }
-
-  /* ---------- العروض ---------- */
-  function renderOffers() {
-    const coupons = (config && config.coupons) || [];
-    const hero = $('heroCoupon');
-    if (coupons.length) {
-      const c = coupons[0];
-      hero.innerHTML = `<span class="badge">🎁 عرض ترحيبي: خصم ${esc(c.percent)}%</span>
-        <span class="code">${esc(c.code)}</span>
-        <button type="button" class="btn yellow sm" id="heroCouponBtn">استخدام الكوبون</button>`;
-      $('heroCouponBtn').addEventListener('click', () => {
-        applyCoupon(c.code);
-        $('bookCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    } else {
-      hero.innerHTML = '<span class="badge">💰 سعر ثابت قبل التأكيد</span><span class="badge">🛣️ داخل المدينة وبين المحافظات والمطار</span>';
-    }
-    $('offersList').innerHTML = coupons.length
-      ? coupons.map((c) => `
-        <div class="offer" style="margin-bottom:10px">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <b style="flex:1">${esc(c.desc || 'خصم على رحلتك')}</b>
-            <span class="badge">خصم ${esc(c.percent)}%</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap">
-            <code dir="ltr" style="font-weight:900;letter-spacing:2px">${esc(c.code)}</code>
-            <span style="flex:1"></span>
-            <button type="button" class="btn yellow sm" data-coupon="${esc(c.code)}">استخدام الكوبون</button>
-          </div>
-        </div>`).join('')
-      : '<p class="muted small">لا عروض متاحة حالياً — تابعنا، العروض تتجدد باستمرار 🎁</p>';
-    $('offersList').querySelectorAll('[data-coupon]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        applyCoupon(btn.dataset.coupon);
-        if (navigator.clipboard) navigator.clipboard.writeText(btn.dataset.coupon).catch(() => {});
-        $('bookCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    });
-  }
-
-  /* ---------- الاتصال الحي ---------- */
-  function ensureSocket() {
-    if (socket || typeof window.io === 'undefined') return;
-    socket = window.io();
-    socket.on('connect', () => {
-      if (user) socket.emit('register', { role: 'passenger', id: user.id, name: user.name });
-    });
-    socket.on('ride:update', (payload) => {
-      const r = payload && payload.ride ? payload.ride : payload;
-      if (r && r.id) onRideUpdate(r);
-    });
-    socket.on('driver:location', (loc) => {
-      if (!loc || (ride && loc.rideId && loc.rideId !== ride.id)) return;
-      showDriverMarker(loc.lat, loc.lng);
-    });
-    socket.on('chat', onChat);
-    socket.on('drivers:nearby', (payload) => {
-      nearbyDrivers = Array.isArray(payload) ? payload : (payload && payload.drivers) || [];
-      renderNearby();
-      if (routeInfo && Object.keys(quotes).length) renderCats();
-    });
-  }
-
-  function renderNearby() {
-    if (!map || !nearbyLayer) return;
-    nearbyLayer.clearLayers();
-    nearbyDrivers.forEach((d) => {
-      if (typeof d.lat !== 'number' || typeof d.lng !== 'number') return;
-      L.circleMarker([d.lat, d.lng], {
-        radius: 8, color: '#fff', weight: 2, fillColor: '#ffc400', fillOpacity: 0.95,
-      }).addTo(nearbyLayer).bindTooltip(`🚕 ${d.name || 'سائق قريب'}`);
-    });
-  }
-
-  function showDriverMarker(lat, lng) {
-    if (!map || typeof lat !== 'number' || typeof lng !== 'number') return;
-    if (driverMarker) driverMarker.setLatLng([lat, lng]);
-    else {
-      driverMarker = L.marker([lat, lng], { icon: window.Taxi.pinIcon('🚗', 'car') })
-        .addTo(map).bindTooltip('سائقك');
-    }
-  }
-
-  /* ---------- طلب الرحلة ---------- */
-  function requestRide() {
-    if (!user) {
-      toast('سجّل دخولك برقم هاتفك حتى تقدر تطلب 🚕');
-      $('authCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      const phone = $('phoneInput');
-      if (phone) setTimeout(() => phone.focus(), 450);
-      return;
-    }
-    const q = quotes[category];
-    if (!from || !to || !q || !routeInfo) { toast('حدّد الانطلاق والوجهة أولاً'); return; }
-    if (payment === 'wallet' && (user.wallet || 0) < q.total) {
-      toast(`رصيد محفظتك ${fmt(user.wallet || 0)} لا يكفي (${fmt(q.total)}) — اشحنها أو ادفع نقدي`);
-      switchView('wallet');
-      return;
-    }
-    ensureSocket();
-    if (!socket || !socket.connected) {
-      toast('الاتصال بالخادم غير جاهز الآن — انتظر لحظة وحاول مرة أخرى');
-      return;
-    }
-    const schedVal = $('schedInput').value;
-    const scheduledAt = schedVal ? new Date(schedVal).toISOString() : null;
-    if (schedVal && new Date(schedVal).getTime() < Date.now() - 60000) {
-      toast('وقت الجدولة مضى — اختر وقتاً قادماً أو اتركه فارغاً للطلب الفوري');
-      return;
-    }
-    requesting = true; renderOrderBtn();
-    const payload = {
-      passengerId: user.id, passengerName: user.name, phone: user.phone,
-      from: { lat: from.lat, lng: from.lng, name: from.name },
-      to: { lat: to.lat, lng: to.lng, name: to.name },
-      category, payment, coupon: coupon || '', scheduledAt,
-      intercity: !!isIntercity(), airport: !!isAirport(),
-      distanceKm: routeInfo.distanceKm, durationMin: routeInfo.durationMin, total: q.total,
-    };
-    let acked = false;
-    const timer = setTimeout(() => {
-      if (!acked && !ride) {
-        requesting = false; renderOrderBtn();
-        toast('تأخر رد الخادم — تحقق من اتصالك وحاول مرة أخرى');
-      }
-    }, 20000);
-    socket.emit('ride:request', payload, (res) => {
-      acked = true; clearTimeout(timer);
-      requesting = false; renderOrderBtn();
-      if (res && res.ok && res.ride) {
-        onRideUpdate(res.ride);
-        toast(scheduledAt ? 'تمت جدولة رحلتك 🕐 سنجهّز لك سيارة بالموعد' : 'تم إرسال طلبك، نبحث عن سائق قريب 🚕');
-      } else {
-        toast((res && res.error) || 'تعذّر إرسال الطلب، حاول مرة أخرى');
-      }
-    });
-  }
-
-  /* ---------- حالة الرحلة ---------- */
-  function setBookingVisible(visible) {
-    ['heroCard', 'authCard', 'bookCard', 'offersCard'].forEach((id) =>
-      $(id).classList.toggle('hidden', !visible));
-  }
-
-  function onRideUpdate(r) {
-    ride = r;
-    if (r.status === 'completed') { onRideCompleted(r); return; }
-    if (r.status === 'cancelled') {
-      toast('أُلغيت الرحلة — تقدر تطلب من جديد متى ما تريد');
-      resetRideUI();
-      return;
-    }
-    setBookingVisible(false);
-    $('rateCard').classList.add('hidden');
-    $('rideCard').classList.remove('hidden');
-    $('rideCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-    const searching = r.status === 'searching';
-    $('rideTitle').textContent = STATUS_AR[r.status] || 'حالة الرحلة';
-    $('rideSpinner').classList.toggle('hidden', !searching);
-    $('rideHint').classList.toggle('hidden', !searching);
-    if (searching) $('rideHint').textContent = 'نبحث لك عن أقرب سائق، لحظات ويصلك التأكيد…';
-
-    const step = STATUS_STEP[r.status] ?? 0;
-    document.querySelectorAll('#statusSteps .st').forEach((el, i) =>
-      el.classList.toggle('on', i <= step));
-
-    const d = r.driver;
-    $('driverBox').classList.toggle('hidden', !d);
-    $('chatWrap').classList.toggle('hidden', !d);
-    if (d) {
-      $('driverName').textContent = d.name || 'سائقك';
-      $('driverStars').textContent = `${window.Taxi.stars(d.rating || 5)} ${Number(d.rating || 5).toFixed(1)}`;
-      $('driverCar').textContent = d.car || '';
-      $('driverPlate').textContent = d.plate || '—';
-      if (typeof d.lat === 'number') showDriverMarker(d.lat, d.lng);
-    }
-
-    const catName = (CATEGORIES[r.category] || {}).name || r.category || '';
-    $('rideMeta').innerHTML =
-      `من <b>${esc(r.from && r.from.name)}</b> إلى <b>${esc(r.to && r.to.name)}</b><br>` +
-      `${esc(catName)} • ${Number(r.distanceKm || 0).toFixed(1)} كم • ~${esc(r.durationMin)} دقيقة • ` +
-      `الأجرة الثابتة <b style="color:var(--green)">${fmt(r.total)}</b> • ${payment === 'wallet' ? '👛 محفظة' : '💵 نقدي'}`;
-
-    $('cancelRideBtn').classList.toggle('hidden', r.status === 'in_progress');
-  }
-
-  function resetRideUI() {
-    ride = null;
-    $('rideCard').classList.add('hidden');
-    $('chatBox').innerHTML = '';
-    if (driverMarker && map) { map.removeLayer(driverMarker); driverMarker = null; }
-    setBookingVisible(true);
-    renderOrderBtn();
-  }
-
-  function onRideCompleted(r) {
-    ride = r;
-    if (payment === 'wallet' && user && !deductedRides.has(r.id)) {
-      deductedRides.add(r.id);
-      user.wallet = Math.max(0, (user.wallet || 0) - (r.total || 0));
-      saveUser(); renderAuth(); renderWallet(); renderPayChips();
-    }
-    $('rideCard').classList.add('hidden');
-    $('chatBox').innerHTML = '';
-    if (driverMarker && map) { map.removeLayer(driverMarker); driverMarker = null; }
-    const driverName = r.driver && r.driver.name;
-    $('rateSummary').innerHTML =
-      `من <b>${esc(r.from && r.from.name)}</b> إلى <b>${esc(r.to && r.to.name)}</b><br>` +
-      `الأجرة: <b style="color:var(--green)">${fmt(r.total)}</b> ${payment === 'wallet' ? '(خُصمت من محفظتك 👛)' : '(نقدي 💵)'}` +
-      (driverName ? `<br>سائقك كان ${esc(driverName)}` : '');
-    selectedRate = 5; renderRateStars();
-    $('rateComment').value = '';
-    $('rateCard').classList.remove('hidden');
-    $('rateCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    toast('اكتملت رحلتك، حمداً لله على السلامة 🎉');
-    loadHistory();
-  }
-
-  function renderRateStars() {
-    document.querySelectorAll('#rateStars button').forEach((btn) =>
-      btn.classList.toggle('on', Number(btn.dataset.star) <= selectedRate));
-  }
-
-  function finishRating(send) {
-    if (send && ride && socket) {
-      socket.emit('ride:rate', { rideId: ride.id, stars: selectedRate, comment: $('rateComment').value.trim() });
-      toast('شكراً لتقييمك ⭐ رأيك يطوّر خدمتنا');
-    }
-    $('rateCard').classList.add('hidden');
-    ride = null;
-    setBookingVisible(true);
-    renderOrderBtn();
-    loadHistory();
-  }
-
-  /* ---------- الدردشة ---------- */
-  function appendMsg(text, me, at) {
-    const time = at ? new Date(at) : new Date();
-    const hh = String(time.getHours()).padStart(2, '0');
-    const mm = String(time.getMinutes()).padStart(2, '0');
-    const div = document.createElement('div');
-    div.className = 'msg' + (me ? ' me' : '');
-    div.innerHTML = `${esc(text)}<small>${me ? 'أنت' : 'السائق'} • ${hh}:${mm}</small>`;
-    $('chatBox').appendChild(div);
-    $('chatBox').scrollTop = $('chatBox').scrollHeight;
-  }
-
-  function sendChat(text) {
-    if (!ride || !socket) { toast('الدردشة متاحة بعد قبول السائق لطلبك'); return false; }
-    socket.emit('chat', { rideId: ride.id, text });
-    recentOwnChat.push({ text, at: Date.now() });
-    appendMsg(text, true);
-    return true;
-  }
-
-  function onChat(msg) {
-    if (!msg || (ride && msg.rideId && msg.rideId !== ride.id)) return;
-    const fromMe = user && (msg.from === user.id || msg.from === user.name || msg.from === 'passenger');
-    if (fromMe) {
-      const idx = recentOwnChat.findIndex((m) => m.text === msg.text && Date.now() - m.at < 10000);
-      if (idx >= 0) { recentOwnChat.splice(idx, 1); return; } // صدى رسالتي
-    }
-    appendMsg(msg.text, !!fromMe, msg.at);
-    if (!fromMe) toast('💬 رسالة جديدة من السائق');
-  }
-
-  /* ---------- مشاركة وطوارئ وإلغاء ---------- */
-  async function shareRide() {
-    if (!ride) return;
-    const d = ride.driver;
-    const text = `🚕 أنا في رحلة مع تكسي العراق\n` +
-      `من: ${ride.from && ride.from.name}\nإلى: ${ride.to && ride.to.name}\n` +
-      (d ? `السائق: ${d.name} — ${d.car || ''} — لوحة ${d.plate || ''}\n` : 'بانتظار تأكيد السائق\n') +
-      `الأجرة الثابتة: ${fmt(ride.total)}\nرقم الرحلة: ${ride.id}`;
-    try {
-      if (navigator.share) { await navigator.share({ title: 'رحلتي — تكسي العراق', text }); return; }
-      throw new Error('no share');
-    } catch {
-      try {
-        await navigator.clipboard.writeText(text);
-        toast('نُسخت تفاصيل الرحلة — الصقها لأي شخص تريد يطمئن عليك 📤');
+        box.innerHTML = results.map((r) => placeRow(r)).join('');
+        bindPlaceRows(box, (place) => {
+          box.innerHTML = '';
+          if (field === 'from') { setFrom(place); $('inputTo').focus(); }
+          else { setTo(place); goOptions(); }
+        });
       } catch {
-        toast(text, 8000);
+        box.innerHTML = T.emptyState('alert', 'تعذّر البحث الآن', 'تحقق من اتصالك أو اختر النقطة على الخريطة مباشرة.');
       }
-    }
+    }, 450);
   }
 
-  /* ---------- سجل الرحلات ---------- */
-  const placeName = (p) => (typeof p === 'string' ? p : (p && p.name) || '—');
-  async function loadHistory() {
-    const box = $('historyList');
-    if (!user) {
-      box.innerHTML = `<p class="muted">سجّل دخولك حتى تشوف رحلاتك السابقة هنا.</p>
-        <button class="btn primary sm" id="historyLoginBtn" type="button">تسجيل الدخول</button>`;
-      $('historyLoginBtn').addEventListener('click', () => {
-        switchView('home');
-        $('authCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  /* اختيار على الخريطة */
+  let pickAddrTimer = null;
+  function startPicking(field) {
+    S.picking = field;
+    $('centerPin').classList.remove('hidden');
+    $('pickBar').classList.remove('hidden');
+    $('sheet').classList.add('hidden');
+    $('pickTitle').textContent = field === 'from' ? 'حدّد نقطة الانطلاق' : 'حدّد وجهتك';
+    const target = field === 'from' ? S.from : S.to;
+    if (target) S.map.flyTo([target.lat, target.lng], 15);
+    updatePickAddr(true);
+  }
+  function stopPicking() {
+    S.picking = null;
+    $('centerPin').classList.add('hidden');
+    $('pickBar').classList.add('hidden');
+    $('sheet').classList.remove('hidden');
+    showStage($('stageSearch').classList.contains('on') || S.to ? 'stageSearch' : 'stageSearch');
+  }
+  function updatePickAddr(now = false) {
+    clearTimeout(pickAddrTimer);
+    const run = async () => {
+      const c = S.map.getCenter();
+      $('pickAddr').textContent = await T.reverseName(c.lat, c.lng);
+    };
+    if (now) run(); else pickAddrTimer = setTimeout(run, 500);
+  }
+
+  /* ---------- المفضلة والسابق ---------- */
+  function renderFavorites() {
+    const favs = S.favorites || [];
+    $('favSection').classList.toggle('hidden', !favs.length);
+    $('searchFavSection').classList.toggle('hidden', !favs.length);
+    $('favChips').innerHTML = favs.map((f, i) =>
+      `<button class="chip" type="button" data-fav="${i}">${icon(f.label === 'البيت' ? 'home' : f.label === 'العمل' ? 'briefcase' : 'heart')}<span>${esc(f.label || f.name)}</span></button>`).join('');
+    $('searchFavList').innerHTML = favs.map((f) => placeRow({ name: f.label ? `${f.label} — ${f.name}` : f.name, lat: f.lat, lng: f.lng }, 'heart')).join('');
+    $('favChips').querySelectorAll('[data-fav]').forEach((el) => {
+      el.addEventListener('click', () => { const f = favs[Number(el.dataset.fav)]; setTo({ name: f.name, lat: f.lat, lng: f.lng }); goOptions(); });
+    });
+    bindPlaceRows($('searchFavList'), (p) => { setTo(p); goOptions(); });
+  }
+  async function loadRecent() {
+    try {
+      const data = await api('/api/me/history', { token: S.token });
+      const rides = data.rides || [];
+      const seen = new Set(); S.recent = [];
+      rides.forEach((r) => {
+        if (r.to && r.to.name && !seen.has(r.to.name)) { seen.add(r.to.name); S.recent.push(r.to); }
       });
+      S.recent = S.recent.slice(0, 4);
+      $('recentSection').classList.toggle('hidden', !S.recent.length);
+      $('searchRecentSection').classList.toggle('hidden', !S.recent.length);
+      const html = S.recent.map((p) => placeRow(p, 'history')).join('');
+      $('recentList').innerHTML = html;
+      $('searchRecentList').innerHTML = html;
+      bindPlaceRows($('recentList'), (p) => { setTo(p); goOptions(); });
+      bindPlaceRows($('searchRecentList'), (p) => { setTo(p); goOptions(); });
+    } catch { /* السابق اختياري */ }
+  }
+
+  /* ---------- التسعير والفئات ---------- */
+  async function loadQuotes() {
+    if (!S.routeInfo) return;
+    const r = S.routeInfo;
+    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • مسافة تقريبية' : ''}<br><span class="muted">${esc(S.from.name)} ← ${esc(S.to.name)}</span></span>`;
+    $('catList').innerHTML = Object.keys(T.CATEGORIES).map((c) => `
+      <button class="cat-card ${S.category === c ? 'on' : ''}" type="button" data-cat="${c}">
+        <span class="check-badge">${icon('check')}المختارة</span>
+        ${T.carArt(c)}
+        <span class="cat-info"><span class="cat-name">${T.CATEGORIES[c].name}</span>
+        <span class="cat-desc">${T.CATEGORIES[c].desc}</span></span>
+        <span class="cat-price"><span class="amount">…</span><br><span class="eta">${fmtNum(r.durationMin)} دقيقة</span></span>
+      </button>`).join('');
+    $('catList').querySelectorAll('[data-cat]').forEach((el) => {
+      el.addEventListener('click', () => { S.category = el.dataset.cat; renderQuotes(); });
+    });
+    const intercity = S.flags.intercity || r.distanceKm > 60;
+    try {
+      const results = await Promise.all(Object.keys(T.CATEGORIES).map((c) =>
+        api('/api/quote', {
+          method: 'POST',
+          body: {
+            distanceKm: r.distanceKm, durationMin: r.durationMin, category: c,
+            intercity, airport: S.flags.airport, coupon: S.coupon ? S.coupon.code : undefined,
+          },
+        }).then((q) => [c, q])));
+      S.quotes = Object.fromEntries(results);
+    } catch (e) {
+      toast(e.message);
+      S.quotes = {};
+    }
+    renderQuotes();
+  }
+  function renderQuotes() {
+    document.querySelectorAll('#catList .cat-card').forEach((el) => {
+      const c = el.dataset.cat;
+      el.classList.toggle('on', S.category === c);
+      const q = S.quotes[c];
+      el.querySelector('.amount').textContent = q ? fmt(q.total) : '—';
+    });
+    const q = S.quotes[S.category];
+    $('confirmPrice').textContent = q ? fmt(q.total) : '—';
+    $('btnConfirmRide').textContent = S.flags.scheduled ? 'جدولة الرحلة' : 'اطلب الآن';
+    const box = $('fareBreakdown');
+    if (!q) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    const lines = [
+      ['أجرة الانطلاق', fmt(q.base)],
+      q.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(q.distanceFare)] : null,
+      q.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(q.timeFare)] : null,
+      q.surge && q.surge > 1 ? ['معامل وقت الذروة', '×' + Number(q.surge).toLocaleString('ar-IQ')] : null,
+      q.minApplied ? ['طُبّق الحد الأدنى للأجرة', fmt(q.minFare)] : null,
+      q.discount ? [`خصم الكوبون ${S.coupon ? '(' + esc(S.coupon.code) + ')' : ''}`, '<span class="disc">−' + fmt(q.discount) + '</span>'] : null,
+    ].filter(Boolean);
+    box.innerHTML = lines.map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
+      + `<div class="fare-line total"><span>المجموع الثابت</span><b>${fmt(q.total)}</b></div>`
+      + '<p class="small muted" style="margin-top:7px">هذا هو السعر النهائي قبل التأكيد — لا مفاجآت عند الوصول.</p>';
+    updatePayState();
+  }
+  function updatePayState() {
+    $('payCash').classList.toggle('on', S.payment === 'cash');
+    $('payWallet').classList.toggle('on', S.payment === 'wallet');
+    const balance = (S.user && S.user.wallet) || 0;
+    $('walletBalanceNote').textContent = 'الرصيد: ' + fmt(balance);
+    const q = S.quotes[S.category];
+    const insufficient = S.payment === 'wallet' && q && balance < q.total;
+    $('btnConfirmRide').disabled = !q || insufficient;
+    if (insufficient) toast('رصيد المحفظة لا يكفي لهذه الرحلة — اختر الدفع نقداً');
+  }
+  async function applyCoupon() {
+    const code = $('couponInput').value.trim().toUpperCase();
+    const msg = $('couponMsg');
+    if (!code) { S.coupon = null; msg.className = 'coupon-msg'; loadQuotes(); return; }
+    $('btnCoupon').disabled = true;
+    try {
+      const data = await api('/api/coupon/validate', { method: 'POST', body: { code }, token: S.token });
+      if (data.valid === false || data.ok === false) throw new Error(data.error || 'هذا الرمز غير صالح');
+      const percent = data.percent ?? (data.coupon && data.coupon.percent);
+      S.coupon = { code, percent };
+      msg.textContent = percent ? `تم تطبيق خصم ${fmtNum(percent)}٪ بالرمز ${code}` : `تم تطبيق الرمز ${code}`;
+      msg.className = 'coupon-msg on ok';
+      loadQuotes();
+    } catch (e) {
+      S.coupon = null;
+      msg.textContent = e.message || 'هذا الرمز غير صالح أو منتهٍ';
+      msg.className = 'coupon-msg on err';
+      loadQuotes();
+    } finally { $('btnCoupon').disabled = false; }
+  }
+
+  /* ---------- طلب الرحلة وتتبعها ---------- */
+  function rideSummaryHtml(ride) {
+    return `${icon('nav')}<span><b>${esc(ride.from.name)}</b> ← <b>${esc(ride.to.name)}</b><br>
+      <span class="muted">${T.CATEGORIES[ride.category]?.name || ride.category} • ${fmtKm(ride.distanceKm)} • ${ride.payment === 'wallet' ? 'محفظة' : 'نقداً'} • </span><b>${fmt(ride.total)}</b></span>`;
+  }
+  function confirmRide() {
+    if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
+    let scheduledAt = null;
+    if (S.flags.scheduled) {
+      const v = $('scheduleInput').value;
+      if (!v) { toast('اختر موعد الانطلاق للرحلة المجدولة'); return; }
+      scheduledAt = new Date(v).getTime();
+      if (scheduledAt < Date.now() + 10 * 60000) { toast('اختر موعداً بعد ١٠ دقائق على الأقل من الآن'); return; }
+    }
+    const btn = $('btnConfirmRide');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> جارٍ إرسال الطلب…';
+    const payload = {
+      from: S.from, to: S.to, category: S.category, payment: S.payment,
+      coupon: S.coupon ? S.coupon.code : undefined,
+      distanceKm: S.routeInfo.distanceKm, durationMin: S.routeInfo.durationMin,
+      intercity: S.flags.intercity || S.routeInfo.distanceKm > 60,
+      airport: S.flags.airport, scheduledAt,
+    };
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) { settled = true; btn.disabled = false; renderQuotes(); toast('تأخر رد الخادم، حاول مرة أخرى'); }
+    }, 12000);
+    S.socket.emit('ride:request', payload, (ack) => {
+      if (settled) return;
+      settled = true; clearTimeout(timer);
+      btn.disabled = false; renderQuotes();
+      if (!ack || ack.ok === false) { toast((ack && ack.error) || 'تعذّر إنشاء الرحلة'); return; }
+      onRideUpdate(ack.ride);
+    });
+  }
+
+  const STEP_DEFS = [
+    ['accepted', 'قُبلت', 'check'], ['arriving', 'في الطريق', 'car'],
+    ['arrived', 'وصل', 'pin'], ['in_progress', 'الرحلة', 'nav'], ['completed', 'الوصول', 'flag'],
+  ];
+  function renderSteps(status) {
+    const order = STEP_DEFS.map(([s]) => s);
+    const idx = order.indexOf(status);
+    $('trackSteps').innerHTML = STEP_DEFS.map(([s, label, ic], i) => `
+      <div class="step ${i < idx ? 'done' : i === idx ? 'now' : ''}">
+        <span class="step-dot">${icon(i < idx ? 'check' : ic)}</span>${label}
+      </div>`).join('');
+  }
+  let etaTimer = null;
+  async function updateEta() {
+    const ride = S.ride;
+    if (!ride || !S.driverLoc) return;
+    const target = ride.status === 'in_progress' ? ride.to : ride.from;
+    const straight = T.haversineKm(S.driverLoc, target);
+    const etaMin = typeof S.etaMin === 'number'
+      ? Math.max(1, Math.round(S.etaMin))
+      : Math.max(1, Math.round(straight * 1.35 / 30 * 60));
+    const label = ride.status === 'in_progress' ? 'الوصول المتوقع إلى وجهتك' : 'وصول السائق المتوقع إليك';
+    $('trackStatusSub').textContent = ride.status === 'arrived'
+      ? 'السائق بانتظارك عند نقطة الانطلاق'
+      : `${label}: نحو ${fmtNum(etaMin)} ${etaMin === 1 ? 'دقيقة' : 'دقائق'} • يبعد ${fmtKm(straight)}`;
+    clearTimeout(etaTimer);
+    if (typeof S.etaMin === 'number') return;
+    etaTimer = setTimeout(async () => {
+      if (!S.ride || S.ride.id !== ride.id || !S.driverLoc) return;
+      const r = await T.route(S.driverLoc, target);
+      if (!S.ride || S.ride.id !== ride.id) return;
+      $('trackStatusSub').textContent = ride.status === 'arrived'
+        ? 'السائق بانتظارك عند نقطة الانطلاق'
+        : `${label}: نحو ${fmtNum(Math.max(1, r.durationMin))} دقائق • يبعد ${fmtKm(r.distanceKm)} بالطريق`;
+    }, 600);
+  }
+  function onRideUpdate(ride) {
+    const prevStatus = S.ride && S.ride.id === ride.id ? S.ride.status : null;
+    S.ride = ride;
+    if (typeof ride.etaMin === 'number') S.etaMin = ride.etaMin;
+    if (ride.driver && typeof ride.driver.lat === 'number') {
+      S.driverLoc = { lat: ride.driver.lat, lng: ride.driver.lng };
+      setMarker('driver', [ride.driver.lat, ride.driver.lng], T.driverMapIcon(true));
+    }
+    renderNearby();
+    switch (ride.status) {
+      case 'searching':
+        $('searchingSummary').innerHTML = rideSummaryHtml(ride);
+        $('searchingText').textContent = S.nearby.length
+          ? 'نرسل طلبك إلى السائقين المتصلين قربك الآن'
+          : 'لا سائق متصل حالياً — سنواصل المحاولة لحظات ثم نخبرك';
+        showStage('stageSearching');
+        break;
+      case 'no_driver':
+        showStage('stageNoDriver');
+        break;
+      case 'scheduled':
+        $('schedDetails').innerHTML = `${icon('calendar')}<span><b>${esc(ride.from.name)}</b> ← <b>${esc(ride.to.name)}</b><br>
+          <span class="muted">الانطلاق: ${fmtDateTime(ride.scheduledAt)} • </span><b>${fmt(ride.total)}</b></span>`;
+        showStage('stageScheduled');
+        break;
+      case 'accepted': case 'arriving': case 'arrived': case 'in_progress': {
+        const d = ride.driver || {};
+        $('trackStatusTitle').textContent = {
+          accepted: 'قبل سائق رحلتك', arriving: 'سائقك في الطريق إليك',
+          arrived: 'سائقك وصل', in_progress: 'رحلتك جارية، طريق السلامة',
+        }[ride.status];
+        $('driverAvatar').textContent = (d.name || ride.driverName || 'س').trim().charAt(0);
+        $('driverName').textContent = d.name || ride.driverName || 'السائق';
+        $('driverRating').innerHTML = T.ratingText(d.rating);
+        $('driverCar').textContent = d.car || T.CATEGORIES[ride.category]?.name || '';
+        $('driverPlate').textContent = d.plate || '—';
+        $('trackFare').textContent = fmt(ride.total);
+        const call = $('btnCallDriver');
+        if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
+        else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
+        $('trackRoute').innerHTML = rideSummaryHtml(ride);
+        $('btnCancelRide').classList.toggle('hidden', ride.status === 'in_progress');
+        renderSteps(ride.status);
+        if (prevStatus !== ride.status) {
+          if (ride.status === 'arrived') { toast('سائقك وصل إلى نقطة الانطلاق'); T.beep(2); }
+          if (ride.status === 'accepted') toast('قبل سائق رحلتك، تابع موقعه على الخريطة');
+        }
+        showStage('stageTracking');
+        updateEta();
+        break;
+      }
+      case 'completed': {
+        if (S.doneRideId === ride.id) break;
+        S.doneRideId = ride.id;
+        clearMarker('driver');
+        $('doneFare').textContent = fmt(ride.total);
+        $('doneDriverName').textContent = (ride.driver && ride.driver.name) || ride.driverName || 'السائق';
+        $('donePayNote').textContent = ride.payment === 'wallet'
+          ? 'خُصمت الأجرة من محفظتك. شكراً لركوبك معنا.'
+          : 'ادفع الأجرة نقداً للسائق. شكراً لركوبك معنا.';
+        const f = ride.fare || {};
+        $('doneDetails').innerHTML = [
+          ['من', esc(ride.from.name)], ['إلى', esc(ride.to.name)],
+          ['الفئة', T.CATEGORIES[ride.category]?.name || ride.category],
+          ['المسافة', fmtKm(ride.distanceKm)],
+          f.discount ? ['خصم الكوبون', '<span class="disc">−' + fmt(f.discount) + '</span>'] : null,
+          ['الدفع', ride.payment === 'wallet' ? 'محفظة' : 'نقداً'],
+        ].filter(Boolean).map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('');
+        S.rating = 0; renderRateStars();
+        $('rateComment').value = '';
+        showStage('stageDone');
+        refreshMe(); loadRecent();
+        break;
+      }
+      case 'cancelled':
+        clearMarker('driver');
+        if (prevStatus && prevStatus !== 'cancelled') toast('أُلغيت الرحلة');
+        S.ride = null;
+        showStage('stageHome');
+        break;
+      default:
+        break;
+    }
+  }
+  function cancelRide() {
+    if (!S.ride) return;
+    if (!confirm('هل تريد إلغاء هذه الرحلة؟')) return;
+    S.socket.emit('ride:cancel', { rideId: S.ride.id });
+  }
+  function resetToHome() {
+    S.ride = null; S.doneRideId = null; S.chatUnread = 0; renderChatBadge();
+    clearMarker('driver');
+    showStage('stageHome');
+    loadRecent();
+  }
+
+  /* ---------- تقييم ---------- */
+  function renderRateStars() {
+    $('rateStars').innerHTML = [1, 2, 3, 4, 5].map((n) =>
+      `<button type="button" data-star="${n}" class="${n <= S.rating ? 'on' : ''}" aria-label="${n} نجوم">${starIcon(n <= S.rating)}</button>`).join('');
+    $('rateStars').querySelectorAll('[data-star]').forEach((el) => {
+      el.addEventListener('click', () => { S.rating = Number(el.dataset.star); renderRateStars(); });
+    });
+  }
+
+  /* ---------- دردشة ---------- */
+  const QUICK_REPLIES = ['أنا بانتظارك عند نقطة الانطلاق', 'دقيقة وأصل', 'أين أنت الآن؟', 'شكراً لك'];
+  function renderChatBadge() {
+    const b = $('chatBadge');
+    b.classList.toggle('hidden', !S.chatUnread);
+    b.textContent = fmtNum(S.chatUnread);
+  }
+  function appendChat(msg) {
+    const mine = msg.fromRole === 'passenger';
+    const el = document.createElement('div');
+    el.className = 'msg ' + (mine ? 'me' : 'them');
+    el.innerHTML = `${esc(msg.text)}<span class="msg-time">${fmtTime(msg.at)}</span>`;
+    $('chatMessages').appendChild(el);
+    $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+  }
+  function openChat() {
+    if (!S.ride) return;
+    const d = S.ride.driver || {};
+    $('chatName').textContent = d.name || S.ride.driverName || 'السائق';
+    $('chatAvatar').textContent = (d.name || 'س').trim().charAt(0);
+    $('chatSub').textContent = [d.car, d.plate].filter(Boolean).join(' • ') || 'مراسلة داخل الرحلة';
+    if (!$('chatMessages').children.length && Array.isArray(S.ride.messages)) {
+      S.ride.messages.forEach(appendChat);
+    }
+    $('chatQuick').innerHTML = QUICK_REPLIES.map((q) => `<button class="chip" type="button"><span>${esc(q)}</span></button>`).join('');
+    $('chatQuick').querySelectorAll('.chip').forEach((el) => {
+      el.addEventListener('click', () => sendChat(el.textContent.trim()));
+    });
+    S.chatUnread = 0; renderChatBadge();
+    $('chatPanel').classList.add('on');
+    setTimeout(() => $('chatInput').focus(), 350);
+  }
+  function sendChat(text) {
+    const t = (text || '').trim();
+    if (!t || !S.ride || !S.socket) return;
+    S.socket.emit('chat', { rideId: S.ride.id, text: t });
+    $('chatInput').value = '';
+  }
+
+  /* ---------- مشاركة وطوارئ ---------- */
+  async function shareRide() {
+    if (!S.ride) return;
+    const r = S.ride; const d = r.driver || {};
+    const loc = S.driverLoc || r.to;
+    const text = `أنا في رحلة مع تكسي العراق من ${r.from.name} إلى ${r.to.name}.`
+      + (d.name ? ` السائق: ${d.name}${d.car ? ' — ' + d.car : ''}${d.plate ? ' — لوحة ' + d.plate : ''}.` : '')
+      + ` الحالة: ${T.statusLabel(r.status)}. الموقع: https://www.google.com/maps?q=${loc.lat},${loc.lng}`;
+    const res = await T.shareText('رحلتي — تكسي العراق', text);
+    if (res === 'copied') toast('نُسخت تفاصيل الرحلة، الصقها لمن تريد');
+    if (res === 'failed') toast('تعذّرت المشاركة على هذا الجهاز');
+  }
+  async function sosShare() {
+    try {
+      const p = await T.geolocate();
+      const text = `أحتاج مساعدة. موقعي الحالي: https://www.google.com/maps?q=${p.lat},${p.lng}`
+        + (S.ride && S.ride.driver ? ` — أنا في رحلة تكسي العراق، السائق ${S.ride.driver.name || ''} لوحة ${S.ride.driver.plate || ''}` : '');
+      const res = await T.shareText('موقعي — طوارئ', text);
+      if (res === 'copied') toast('نُسخ موقعك، أرسله فوراً لمن تثق به');
+    } catch (e) { toast(e.message); }
+  }
+  async function sosCopy() {
+    try {
+      const p = await T.geolocate();
+      await navigator.clipboard.writeText(`${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`);
+      toast('نُسخت إحداثيات موقعك');
+    } catch (e) { toast(e.message || 'تعذّر النسخ'); }
+  }
+
+  /* ---------- قائمة ولوحات ---------- */
+  function openDrawer() { $('drawer').classList.add('on'); $('drawerOverlay').classList.add('on'); }
+  function closeDrawer() { $('drawer').classList.remove('on'); $('drawerOverlay').classList.remove('on'); }
+  function closePanel() { $('panel').classList.remove('on'); }
+  function openPanel(title, render) {
+    closeDrawer();
+    $('panelTitle').textContent = title;
+    $('panelBody').innerHTML = T.skeleton(4);
+    $('panel').classList.add('on');
+    render($('panelBody'));
+  }
+  function rideHistoryRow(r) {
+    return `<div class="list-row" style="cursor:default">
+      <span class="row-ic">${icon('car')}</span>
+      <span class="row-main"><span class="row-title">${esc(r.from?.name || '—')} ← ${esc(r.to?.name || '—')}</span>
+      <br><span class="row-sub">${fmtDateTime(r.createdAt)} • ${T.CATEGORIES[r.category]?.name || r.category || ''}${r.driverName ? ' • ' + esc(r.driverName) : ''}</span></span>
+      <span class="row-end"><b class="num">${fmt(r.total)}</b><br><span class="status-pill st-${esc(r.status)}"><i></i>${T.statusLabel(r.status)}</span></span>
+    </div>`;
+  }
+  const PANELS = {
+    account(body) {
+      const u = S.user || {};
+      body.innerHTML = `<div class="card">
+        <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px">
+          <div class="avatar">${esc((u.name || 'ر').charAt(0))}</div>
+          <div><div class="bold" style="font-size:18px">${esc(u.name || 'راكب')}</div>
+          <div class="muted num">${esc(u.phone || '')}</div></div>
+        </div>
+        ${u.createdAt ? `<div class="fare-line"><span>عضو منذ</span><b>${T.fmtDate(u.createdAt)}</b></div>` : ''}
+        <div class="fare-line"><span>رصيد المحفظة</span><b>${fmt(u.wallet || 0)}</b></div>
+        <div class="fare-line"><span>أماكن مفضلة محفوظة</span><b>${fmtNum(S.favorites.length)}</b></div>
+      </div>
+      <div class="card"><h3>سلامتك أولاً</h3>
+        <p class="muted small" style="line-height:1.7">قبل الركوب تأكد من لوحة السيارة واسم السائق كما يظهران في التطبيق، وشارك تفاصيل رحلتك مع من تثق به من زر «مشاركة» أثناء الرحلة.</p>
+      </div>
+      <button class="btn btn-danger" type="button" data-act="logout">${icon('logout')} تسجيل الخروج</button>`;
+      body.querySelector('[data-act="logout"]').addEventListener('click', () => { closePanel(); logout(); });
+    },
+    async history(body) {
+      try {
+        const data = await api('/api/me/history', { token: S.token });
+        const rides = data.rides || [];
+        body.innerHTML = rides.length
+          ? `<div class="card">${rides.map(rideHistoryRow).join('')}</div>`
+          : `<div class="card">${T.emptyState('history', 'لا رحلات بعد', 'عندما تكمل أول مشوار معنا ستجده هنا بتفاصيله وسعره.')}</div>`;
+      } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل رحلاتك', e.message)}</div>`; }
+    },
+    async wallet(body) {
+      try {
+        const [me, tx] = await Promise.all([
+          api('/api/me', { token: S.token }).catch(() => ({})),
+          api('/api/me/transactions', { token: S.token }).catch(() => ({ transactions: [] })),
+        ]);
+        const user = me.user || me.passenger || me;
+        if (user && typeof user.wallet === 'number') applyUser({ ...S.user, ...user });
+        const list = tx.transactions || [];
+        const typeLabel = { topup: 'شحن محفظة', ride: 'أجرة رحلة', refund: 'استرداد', adjust: 'تعديل من الإدارة', bonus: 'مكافأة' };
+        body.innerHTML = `
+          <div class="wallet-hero">
+            <div class="lbl">${icon('wallet')} رصيد محفظتك</div>
+            <div class="amount">${fmt(S.user.wallet || 0)}</div>
+            <p class="note">المحفظة تبدأ من صفر. الشحن يتم عبر إدارة تكسي العراق، وسيُتاح الدفع بالبطاقة هنا عند تفعيل بوابة الدفع — لا توجد وسيلة شحن ذاتي حالياً.</p>
+          </div>
+          <div class="card"><h3>سجل المعاملات</h3>
+          ${list.length ? list.map((t) => `
+            <div class="list-row" style="cursor:default">
+              <span class="row-ic ${Number(t.amount) >= 0 ? '' : 'yellow'}">${icon(Number(t.amount) >= 0 ? 'plus' : 'car')}</span>
+              <span class="row-main"><span class="row-title">${esc(t.reason || typeLabel[t.type] || 'معاملة')}</span>
+              <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span></span>
+              <span class="tx-amount ${Number(t.amount) >= 0 ? 'plus' : 'minus'}">${Number(t.amount) >= 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</span>
+            </div>`).join('')
+            : T.emptyState('wallet', 'لا معاملات بعد', 'أي شحن أو خصم أجرة من محفظتك سيظهر هنا فور حدوثه.')}
+          </div>`;
+      } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل المحفظة', e.message)}</div>`; }
+    },
+    favorites(body) {
+      const render = () => {
+        body.innerHTML = `
+          <div class="card"><h3>أماكنك المحفوظة</h3>
+          ${S.favorites.length ? S.favorites.map((f, i) => `
+            <div class="list-row" style="cursor:default">
+              <span class="row-ic">${icon(f.label === 'البيت' ? 'home' : f.label === 'العمل' ? 'briefcase' : 'heart')}</span>
+              <span class="row-main"><span class="row-title">${esc(f.label || f.name)}</span>
+              <br><span class="row-sub">${esc(f.name)}</span></span>
+              <button class="icon-btn danger" type="button" data-del="${i}" aria-label="حذف">${icon('trash')}</button>
+            </div>`).join('')
+            : T.emptyState('heart', 'لا أماكن مفضلة بعد', 'احفظ بيتك وعملك وأماكنك المتكررة لتطلب بلمسة واحدة.')}
+          </div>
+          <div class="card"><h3>إضافة مكان</h3>
+            <div class="chips" style="margin-bottom:12px">
+              <button class="chip" type="button" data-label="البيت">${icon('home')}<span>البيت</span></button>
+              <button class="chip" type="button" data-label="العمل">${icon('briefcase')}<span>العمل</span></button>
+              <button class="chip" type="button" data-label="">${icon('pin')}<span>مكان آخر</span></button>
+            </div>
+            <div class="field"><label>اسم مختصر (اختياري)</label>
+              <input class="input" type="text" data-fav-label placeholder="مثال: البيت، العمل، بيت الأهل"></div>
+            <div class="input-wrap"><span data-icon="search"></span>
+              <input class="input" type="text" data-fav-search placeholder="ابحث عن المكان…" autocomplete="off"></div>
+            <div data-fav-results></div>
+          </div>`;
+        T.hydrateIcons(body);
+        body.querySelectorAll('[data-label]').forEach((el) => el.addEventListener('click', () => {
+          body.querySelector('[data-fav-label]').value = el.dataset.label;
+          body.querySelector('[data-fav-search]').focus();
+        }));
+        body.querySelectorAll('[data-del]').forEach((el) => el.addEventListener('click', async () => {
+          const next = S.favorites.filter((_, i) => i !== Number(el.dataset.del));
+          await saveFavorites(next); render();
+        }));
+        let timer = null;
+        const search = body.querySelector('[data-fav-search]');
+        const results = body.querySelector('[data-fav-results]');
+        search.addEventListener('input', () => {
+          clearTimeout(timer);
+          const q = search.value.trim();
+          if (q.length < 2) { results.innerHTML = ''; return; }
+          results.innerHTML = '<div class="searching-note"><span class="spinner"></span>جارٍ البحث…</div>';
+          timer = setTimeout(async () => {
+            try {
+              const places = await T.searchPlaces(q, S.from);
+              results.innerHTML = places.length ? places.map((p) => placeRow(p)).join('')
+                : T.emptyState('search', 'ما لقينا نتائج', 'جرّب اسماً آخر.');
+              bindPlaceRows(results, async (p) => {
+                const label = body.querySelector('[data-fav-label]').value.trim();
+                await saveFavorites([...S.favorites, { label: label || undefined, name: p.name, lat: p.lat, lng: p.lng }]);
+                toast('حُفظ المكان في مفضلتك');
+                render();
+              });
+            } catch { results.innerHTML = T.emptyState('alert', 'تعذّر البحث الآن', 'حاول مجدداً بعد قليل.'); }
+          }, 450);
+        });
+      };
+      render();
+    },
+    async support(body) {
+      const render = async () => {
+        body.innerHTML = `
+          <div class="card"><h3>راسل فريق الدعم</h3>
+            <p class="muted small" style="margin-bottom:12px;line-height:1.7">اكتب مشكلتك أو استفسارك وسيرد عليك فريق تكسي العراق. تظهر حالة رسائلك أسفل هذه الصفحة.</p>
+            <div class="field"><textarea class="input" data-support-msg placeholder="اكتب رسالتك هنا…" maxlength="1000"></textarea></div>
+            <button class="btn btn-primary" type="button" data-support-send>${icon('send')} إرسال الرسالة</button>
+          </div>
+          <div class="card"><h3>رسائلي السابقة</h3><div data-tickets>${T.skeleton(2)}</div></div>`;
+        body.querySelector('[data-support-send]').addEventListener('click', async (ev) => {
+          const msg = body.querySelector('[data-support-msg]').value.trim();
+          if (!msg) { toast('اكتب رسالتك أولاً'); return; }
+          ev.currentTarget.disabled = true;
+          try {
+            await api('/api/support', { method: 'POST', body: { message: msg }, token: S.token });
+            toast('وصلت رسالتك إلى فريق الدعم');
+            render();
+          } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
+        });
+        try {
+          const data = await api('/api/me/tickets', { token: S.token });
+          const tickets = data.tickets || [];
+          body.querySelector('[data-tickets]').innerHTML = tickets.length ? tickets.map((t) => `
+            <div class="list-row" style="cursor:default">
+              <span class="row-ic">${icon('headset')}</span>
+              <span class="row-main"><span class="row-title" style="white-space:normal">${esc(t.message)}</span>
+              <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span></span>
+              <span class="status-pill st-${esc(t.status)}"><i></i>${T.statusLabel(t.status)}</span>
+            </div>`).join('')
+            : T.emptyState('headset', 'لا رسائل سابقة', 'رسائلك إلى الدعم وحالتها ستظهر هنا.');
+        } catch {
+          body.querySelector('[data-tickets]').innerHTML = T.emptyState('alert', 'تعذّر تحميل رسائلك', 'حاول مجدداً بعد قليل.');
+        }
+      };
+      render();
+    },
+  };
+  async function saveFavorites(next) {
+    try {
+      const data = await api('/api/me/favorites', { method: 'PUT', body: { favorites: next }, token: S.token });
+      S.favorites = data.favorites || (data.user && data.user.favorites) || next;
+    } catch (e) {
+      toast(e.message);
       return;
     }
-    box.innerHTML = '<p class="muted small pulse">جارٍ تحميل رحلاتك…</p>';
-    try {
-      const res = await api(`/api/me/history?userId=${encodeURIComponent(user.id)}`);
-      const rides = res.rides || [];
-      if (!rides.length) {
-        box.innerHTML = '<p class="muted">لا رحلات بعد — أول مشوار إلك يبدأ من الرئيسية 🚕</p>';
-        return;
-      }
-      box.innerHTML = rides.map((r) => {
-        const date = r.createdAt ? new Date(r.createdAt) : null;
-        const dateStr = date && !isNaN(date) ? date.toLocaleString('ar-IQ', { dateStyle: 'medium', timeStyle: 'short' }) : '';
-        const badgeCls = r.status === 'completed' ? 'green' : r.status === 'cancelled' ? 'red' : 'gray';
-        return `<div class="list-item">
-          <span style="font-size:24px">${(CATEGORIES[r.category] || {}).icon || '🚕'}</span>
-          <div style="flex:1;min-width:0">
-            <b>${esc(placeName(r.from))} ← ${esc(placeName(r.to))}</b>
-            <div class="muted small">${esc((CATEGORIES[r.category] || {}).name || r.category || '')}` +
-            `${r.driverName ? ` • السائق ${esc(r.driverName)}` : ''} • ${esc(dateStr)}</div>
-            ${r.rating ? `<div class="small" style="color:var(--yellow2)">تقييمك: ${window.Taxi.stars(r.rating)}</div>` : ''}
-          </div>
-          <div style="text-align:left">
-            <b style="color:var(--green)">${fmt(r.total)}</b><br>
-            <span class="badge ${badgeCls}">${esc(STATUS_AR[r.status] || r.status || '')}</span>
-          </div>
-        </div>`;
-      }).join('');
-    } catch (err) {
-      box.innerHTML = `<p class="muted">تعذّر تحميل السجل: ${esc(err.message)}</p>`;
-    }
-  }
-
-  /* ---------- المحفظة ---------- */
-  function renderWallet() {
-    $('walletBalance').textContent = user ? fmt(user.wallet || 0) : 'سجّل دخولك أولاً';
-  }
-
-  /* ---------- الدعم ---------- */
-  function prefillSupport() {
-    if (!user) return;
-    if (!$('supName').value) $('supName').value = user.name || '';
-    if (!$('supPhone').value) $('supPhone').value = user.phone || '';
-  }
-
-  async function submitSupport() {
-    const name = $('supName').value.trim();
-    const phone = normalizeDigits($('supPhone').value).replace(/[\s-]/g, '');
-    const message = $('supMsg').value.trim();
-    if (!name) { toast('اكتب اسمك حتى نعرف نرد عليك'); $('supName').focus(); return; }
-    if (!/^\+?\d{10,15}$/.test(phone)) { toast('أدخل رقم هاتف صحيح للرد عليك'); $('supPhone').focus(); return; }
-    if (message.length < 5) { toast('اكتب رسالتك بتفصيل أكثر شوية'); $('supMsg').focus(); return; }
-    $('supBtn').disabled = true; $('supBtn').textContent = 'جارٍ الإرسال…';
-    try {
-      await api('/api/support', { method: 'POST', body: JSON.stringify({ name, phone, message }) });
-      $('supMsg').value = '';
-      toast('وصلت تذكرتك لفريق الدعم ✅ سنرد عليك على رقم هاتفك');
-    } catch (err) {
-      toast(err.message || 'تعذّر إرسال التذكرة، حاول مرة أخرى');
-    } finally {
-      $('supBtn').disabled = false; $('supBtn').textContent = 'إرسال التذكرة';
-    }
-  }
-
-  /* ---------- التنقل بين الأقسام ---------- */
-  function switchView(view) {
-    ['home', 'rides', 'wallet', 'help'].forEach((v) =>
-      $('view-' + v).classList.toggle('hidden', v !== view));
-    document.querySelectorAll('.bottomnav button').forEach((b) =>
-      b.classList.toggle('on', b.dataset.view === view));
-    document.querySelectorAll('.section-tabs .chip').forEach((b) =>
-      b.classList.toggle('on', b.dataset.view === view));
-    if (view === 'rides') loadHistory();
-    if (view === 'wallet') renderWallet();
-    if (view === 'help') prefillSupport();
-    if (view === 'home' && map) setTimeout(() => map.invalidateSize(), 150);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  /* ---------- الإعدادات ---------- */
-  async function loadConfig() {
-    try {
-      config = await api('/api/config');
-    } catch {
-      config = null; // نكمل بالأسعار الاحتياطية حتى لا تتعطل الواجهة
-    }
-    renderOffers();
-    if (routeInfo) fetchQuotes();
-  }
-
-  /* ---------- ربط الأحداث ---------- */
-  function bindEvents() {
-    document.querySelectorAll('[data-view]').forEach((btn) =>
-      btn.addEventListener('click', () => switchView(btn.dataset.view)));
-
-    document.querySelectorAll('#tripChips .chip').forEach((chip) =>
-      chip.addEventListener('click', () => setTripType(chip.dataset.trip)));
-
-    $('fabLocate').addEventListener('click', () => locateMe(false));
-    $('myLocBtn').addEventListener('click', () => locateMe(true));
-
-    $('swapBtn').addEventListener('click', () => {
-      if (!from && !to) { toast('حدّد الانطلاق والوجهة أولاً حتى نبدّل بينهما'); return; }
-      const oldFrom = from, oldTo = to;
-      from = oldTo; to = oldFrom;
-      $('fromInput').value = from ? from.name : '';
-      $('toInput').value = to ? to.name : '';
-      drawMarker('from'); drawMarker('to');
-      updateRoute();
-      toast('بدّلنا الانطلاق والوجهة ⇅');
-    });
-
-    $('saveHomeBtn').addEventListener('click', () => saveFavorite('البيت', '🏠'));
-    $('saveWorkBtn').addEventListener('click', () => saveFavorite('العمل', '💼'));
-    $('saveFavBtn').addEventListener('click', () => {
-      if (!to) { toast('حدّد الوجهة أولاً ثم احفظها'); $('toInput').focus(); return; }
-      const label = (window.prompt('اسم المكان المفضل (مثلاً: بيت أهلي، الجامعة):') || '').trim();
-      if (label) saveFavorite(label, '⭐');
-    });
-
-    document.querySelectorAll('#payChips .chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        if (chip.dataset.pay === 'wallet' && !user) {
-          toast('المحفظة تحتاج تسجيل دخول أولاً 👛');
-          $('authCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return;
-        }
-        payment = chip.dataset.pay;
-        renderPayChips();
-        toast(payment === 'wallet' ? 'الدفع من المحفظة 👛' : 'الدفع نقدي عند الوصول 💵');
-      });
-    });
-
-    $('couponBtn').addEventListener('click', () => applyCoupon($('couponInput').value));
-    $('couponInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyCoupon($('couponInput').value); });
-    $('schedInput').addEventListener('change', renderOrderBtn);
-    $('orderBtn').addEventListener('click', requestRide);
-
-    $('chatSend').addEventListener('click', () => {
-      const text = $('chatInput').value.trim();
-      if (!text) return;
-      if (sendChat(text)) $('chatInput').value = '';
-    });
-    $('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('chatSend').click(); });
-
-    $('shareBtn').addEventListener('click', shareRide);
-    $('sosBtn').addEventListener('click', () => $('sosModal').classList.remove('hidden'));
-    $('sosClose').addEventListener('click', () => $('sosModal').classList.add('hidden'));
-    $('sosModal').addEventListener('click', (e) => { if (e.target === $('sosModal')) $('sosModal').classList.add('hidden'); });
-    $('sosConfirm').addEventListener('click', () => {
-      $('sosModal').classList.add('hidden');
-      const sent = sendChat('🆘 طارئ! أحتاج مساعدة فورية أثناء هذه الرحلة، أرجو التواصل معي فوراً.');
-      toast(sent
-        ? '🆘 أرسلنا تنبيه الطوارئ للسائق وفريق الدعم — إذا الخطر فوري اتصل 104'
-        : '🆘 إذا الخطر فوري اتصل بالشرطة 104 أو الإسعاف 122', 6000);
-    });
-
-    $('cancelRideBtn').addEventListener('click', () => {
-      if (!ride || !socket) return;
-      if (!window.confirm('متأكد تريد إلغاء الرحلة؟')) return;
-      socket.emit('ride:cancel', { rideId: ride.id });
-      toast('جارٍ إلغاء الرحلة…');
-      // إن لم يصل تحديث من الخادم خلال ثوانٍ، نعيد الواجهة للحجز
-      const cancelledId = ride.id;
-      setTimeout(() => {
-        if (ride && ride.id === cancelledId && ride.status !== 'in_progress' && ride.status !== 'completed') {
-          toast('أُلغيت الرحلة — تقدر تطلب من جديد متى ما تريد');
-          resetRideUI();
-        }
-      }, 4000);
-    });
-
-    document.querySelectorAll('#rateStars button').forEach((btn) =>
-      btn.addEventListener('click', () => { selectedRate = Number(btn.dataset.star); renderRateStars(); }));
-    $('rateBtn').addEventListener('click', () => finishRating(true));
-    $('rateSkip').addEventListener('click', () => finishRating(false));
-
-    $('historyRefresh').addEventListener('click', loadHistory);
-
-    document.querySelectorAll('[data-topup]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!user) {
-          toast('سجّل دخولك أولاً حتى تشحن محفظتك 👛');
-          switchView('home');
-          $('authCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return;
-        }
-        const amount = Number(btn.dataset.topup);
-        user.wallet = (user.wallet || 0) + amount;
-        saveUser(); renderWallet(); renderAuth(); renderPayChips();
-        toast(`تم شحن ${fmt(amount)} تجريبياً — رصيدك الآن ${fmt(user.wallet)} 👛`);
-      });
-    });
-
-    $('supBtn').addEventListener('click', submitSupport);
-  }
-
-  /* ---------- بدء التشغيل ---------- */
-  function init() {
-    initMapSafe();
-    renderCities();
+    if (S.user) { S.user.favorites = S.favorites; saveSession(); }
     renderFavorites();
-    renderAuth();
-    renderWallet();
-    renderPayChips();
-    renderOffers();
-    attachSearch('from');
-    attachSearch('to');
-    bindEvents();
-    renderOrderBtn();
-    prefillSupport();
-
-    const sched = $('schedInput');
-    const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
-    sched.min = now.toISOString().slice(0, 16);
-
-    ensureSocket();
-    loadConfig();
-    autoLocateIfAllowed();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
+  /* ---------- أعلام الرحلة ---------- */
+  function setFlag(name, value) {
+    S.flags[name] = value;
+    $('flagScheduled').classList.toggle('on', S.flags.scheduled);
+    $('flagIntercity').classList.toggle('on', S.flags.intercity);
+    $('flagAirport').classList.toggle('on', S.flags.airport);
+    $('quickScheduled').classList.toggle('on', S.flags.scheduled);
+    $('quickIntercity').classList.toggle('on', S.flags.intercity);
+    $('quickAirport').classList.toggle('on', S.flags.airport);
+    $('scheduleRow').classList.toggle('hidden', !S.flags.scheduled);
+    if (S.flags.scheduled && !$('scheduleInput').value) {
+      const d = new Date(Date.now() + 60 * 60000);
+      d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+      $('scheduleInput').value = d.toISOString().slice(0, 16);
+    }
+    if ($('stageOptions').classList.contains('on')) loadQuotes();
+    else renderQuotes();
+  }
+
+  /* ---------- الربط والبدء ---------- */
+  function bind() {
+    $('tabLogin').addEventListener('click', () => switchTab(true));
+    $('tabRegister').addEventListener('click', () => switchTab(false));
+    $('formLogin').addEventListener('submit', (e) => authSubmit('login', e));
+    $('formRegister').addEventListener('submit', (e) => authSubmit('register', e));
+    $('btnMenu').addEventListener('click', () => { if (S.user) openDrawer(); else toast('سجّل دخولك أولاً'); });
+    $('drawerOverlay').addEventListener('click', closeDrawer);
+    $('btnLogout').addEventListener('click', () => logout());
+    document.querySelectorAll('[data-panel]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const titles = { account: 'حسابي', history: 'رحلاتي', wallet: 'محفظتي ومعاملاتي', favorites: 'أماكني المفضلة', support: 'الدعم' };
+        openPanel(titles[el.dataset.panel], PANELS[el.dataset.panel]);
+      });
+    });
+    $('btnPanelClose').addEventListener('click', closePanel);
+    $('btnGps').addEventListener('click', async () => {
+      try {
+        const p = await locateMe(true);
+        if (!S.from) setFrom({ name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng }, false);
+      } catch (e) { toast(e.message); }
+    });
+    $('btnWhereTo').addEventListener('click', () => { showStage('stageSearch'); setTimeout(() => $('inputTo').focus(), 300); });
+    ['Scheduled', 'Intercity', 'Airport'].forEach((n) => {
+      const key = n.toLowerCase();
+      $('quick' + n).addEventListener('click', () => {
+        setFlag(key, !S.flags[key]);
+        showStage('stageSearch');
+        setTimeout(() => $('inputTo').focus(), 300);
+      });
+      $('flag' + n).addEventListener('click', () => setFlag(key, !S.flags[key]));
+    });
+    $('btnSearchBack').addEventListener('click', () => showStage('stageHome'));
+    $('btnOptBack').addEventListener('click', () => showStage('stageSearch'));
+    $('inputFrom').addEventListener('input', () => onSearchInput('from'));
+    $('inputTo').addEventListener('input', () => onSearchInput('to'));
+    $('inputFrom').addEventListener('focus', () => { S.activeField = 'from'; });
+    $('inputTo').addEventListener('focus', () => { S.activeField = 'to'; });
+    $('btnFromGps').addEventListener('click', async () => {
+      try {
+        const p = await locateMe(true);
+        setFrom({ name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng }, false);
+        $('inputTo').focus();
+      } catch (e) { toast(e.message); }
+    });
+    $('btnPickFrom').addEventListener('click', () => startPicking('from'));
+    $('btnPickTo').addEventListener('click', () => startPicking('to'));
+    $('btnPickCancel').addEventListener('click', stopPicking);
+    $('btnPickConfirm').addEventListener('click', async () => {
+      const c = S.map.getCenter();
+      const place = { name: $('pickAddr').textContent, lat: c.lat, lng: c.lng };
+      const field = S.picking;
+      stopPicking();
+      if (field === 'from') { setFrom(place, false); $('inputTo').focus(); }
+      else { setTo(place); goOptions(); }
+    });
+    $('btnSwap').addEventListener('click', () => {
+      const a = S.from; const b = S.to;
+      S.routeInfo = null;
+      setFrom(b, false); setTo(a);
+      toast('بُدّلت نقطتا الانطلاق والوجهة');
+    });
+    $('payCash').addEventListener('click', () => { S.payment = 'cash'; updatePayState(); });
+    $('payWallet').addEventListener('click', () => { S.payment = 'wallet'; updatePayState(); });
+    $('btnCoupon').addEventListener('click', applyCoupon);
+    $('couponInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(); } });
+    $('btnConfirmRide').addEventListener('click', confirmRide);
+    $('btnCancelSearch').addEventListener('click', cancelRide);
+    $('btnCancelRide').addEventListener('click', cancelRide);
+    $('btnCancelScheduled').addEventListener('click', cancelRide);
+    $('btnSchedDone').addEventListener('click', () => showStage('stageHome'));
+    $('btnRetryRide').addEventListener('click', confirmRide);
+    $('btnNoDriverBack').addEventListener('click', () => { S.ride = null; showStage('stageOptions'); loadQuotes(); });
+    $('btnChat').addEventListener('click', openChat);
+    $('btnChatClose').addEventListener('click', () => $('chatPanel').classList.remove('on'));
+    $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInput').value); });
+    $('btnShareRide').addEventListener('click', shareRide);
+    $('btnSos').addEventListener('click', () => $('sosModal').classList.add('on'));
+    $('btnSosClose').addEventListener('click', () => $('sosModal').classList.remove('on'));
+    $('sosModal').addEventListener('click', (e) => { if (e.target === $('sosModal')) $('sosModal').classList.remove('on'); });
+    $('sosShareLoc').addEventListener('click', sosShare);
+    $('sosCopyLoc').addEventListener('click', sosCopy);
+    $('btnSubmitRate').addEventListener('click', () => {
+      if (!S.rating) { toast('اختر عدد النجوم أولاً'); return; }
+      if (S.socket && S.ride) {
+        S.socket.emit('ride:rate', { rideId: S.ride.id, stars: S.rating, comment: $('rateComment').value.trim() });
+      }
+      toast('شكراً لتقييمك، يساعدنا نحسّن الخدمة');
+      resetToHome();
+    });
+    $('btnSkipRate').addEventListener('click', resetToHome);
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault(); S.installPrompt = e;
+      $('btnInstall').classList.remove('hidden');
+    });
+    $('btnInstall').addEventListener('click', async () => {
+      if (!S.installPrompt) return;
+      S.installPrompt.prompt();
+      await S.installPrompt.userChoice.catch(() => {});
+      S.installPrompt = null;
+      $('btnInstall').classList.add('hidden');
+    });
+    window.addEventListener('resize', () => {
+      document.documentElement.style.setProperty('--sheet-h', $('sheet').offsetHeight + 'px');
+    });
+  }
+  function switchTab(login) {
+    $('tabLogin').classList.toggle('on', login);
+    $('tabRegister').classList.toggle('on', !login);
+    $('formLogin').classList.toggle('hidden', !login);
+    $('formRegister').classList.toggle('hidden', login);
+  }
+
+  async function init() {
+    initMap();
+    bind();
+    const saved = session.get('passenger');
+    if (saved && saved.token && saved.user) {
+      S.token = saved.token;
+      applyUser(saved.user);
+      enterApp();
+      refreshMe();
+    } else {
+      showStage('stageAuth');
+    }
+  }
+  init();
 })();

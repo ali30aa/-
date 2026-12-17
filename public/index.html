@@ -4,341 +4,340 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>تكسي العراق — اطلب مشوارك</title>
-<meta name="description" content="تكسي العراق: اطلب سيارة أجرة في بغداد وكل محافظات العراق بسعر ثابت معروف قبل الطلب، دفع نقدي أو محفظة، وتتبّع حي للسائق.">
-<meta name="theme-color" content="#0a7a5c">
+<meta name="description" content="تكسي العراق: اطلب سيارة أجرة في مدن العراق بسعر ثابت تعرفه قبل التأكيد، وتتبّع سائقك لحظة بلحظة.">
+<meta name="theme-color" content="#043f34">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icons/icon-192.png">
-<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
-<style>
-  /* ترتيب سطح المكتب: اللوحة يميناً (بداية RTL) والخريطة بجانبها، وعلى الهاتف الخريطة أولاً */
-  @media(min-width:920px){ .panel{order:1} .mapwrap{order:2} }
-  .map-hint{position:absolute;z-index:1000;top:12px;inset-inline-start:12px;background:rgba(255,255,255,.94);
-    border:1px solid var(--line);border-radius:999px;padding:7px 13px;font-size:.8rem;font-weight:700;
-    box-shadow:0 6px 16px rgba(0,0,0,.16);pointer-events:none}
-  .section-tabs{display:none}
-  @media(min-width:920px){ .section-tabs{display:flex} }
-  .demo-code{background:#fffaf0;border:2px dashed var(--yellow2);border-radius:14px;padding:12px;text-align:center;margin:10px 0}
-  .demo-code b{display:block;font-size:1.9rem;letter-spacing:8px;color:var(--green);direction:ltr}
-  .hero-coupon{margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .hero-coupon .code{background:rgba(255,255,255,.18);border:1.5px dashed #fff;border-radius:10px;
-    padding:4px 14px;font-weight:900;letter-spacing:2px;direction:ltr}
-  .swap-row{display:flex;justify-content:center;margin:-4px 0}
-  .swap-row button{width:40px;height:40px;border-radius:50%;background:#eef4f1;font-size:18px;box-shadow:0 4px 10px rgba(0,0,0,.12)}
-  .fav-chip{display:inline-flex;align-items:center;gap:6px}
-  .fav-chip .del{color:var(--danger);font-weight:900;padding:0 2px}
-  .chat-row{display:flex;gap:8px;margin-top:8px}
-  .chat-row .input{flex:1}
-  .chat-row .btn{width:auto}
-  .ride-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-  .ride-actions .btn{flex:1;min-width:100px}
-  .wallet-big{font-size:2.1rem;font-weight:900;color:var(--green);text-align:center;margin:6px 0}
-  details.faq{border-bottom:1px solid var(--line);padding:11px 2px}
-  details.faq:last-child{border-bottom:0}
-  details.faq summary{font-weight:800;cursor:pointer}
-  details.faq p{margin:8px 0 2px;color:var(--muted)}
-  .fare-lines{display:grid;gap:3px;margin:10px 0}
-  .fare-lines div{display:flex;justify-content:space-between}
-  .fare-lines .tot{font-weight:900;color:var(--green);border-top:1px dashed var(--line);padding-top:6px}
-</style>
 </head>
 <body>
+<div id="map" class="map-full" aria-label="خريطة"></div>
 
 <header class="topbar">
-  <div class="logo" aria-hidden="true">🚕</div>
-  <div class="brand">تكسي العراق<small>مشاويرك بأمان في كل العراق</small></div>
+  <button id="btnMenu" class="fab" aria-label="القائمة"><span data-icon="menu"></span></button>
+  <div class="brand-pill"><span class="brand-mark"><span data-icon="car"></span></span><span class="brand-name">تكسي العراق</span></div>
   <div class="spacer"></div>
-  <a class="navlink" href="/driver.html">🧑‍✈️ السائق</a>
-  <a class="navlink" href="/admin.html">لوحة التحكم</a>
+  <div id="nearbyPill" class="nearby-pill hidden"><span class="pulse-dot"></span><span id="nearbyText"></span></div>
 </header>
+<button id="btnGps" class="fab gps-fab" aria-label="موقعي الحالي"><span data-icon="target"></span></button>
 
-<main class="layout">
+<div id="centerPin" class="center-pin hidden"><span data-icon="pin"></span></div>
+<div id="pickBar" class="pick-bar hidden">
+  <p class="pick-title" id="pickTitle">اختر النقطة على الخريطة</p>
+  <p class="pick-addr" id="pickAddr">حرّك الخريطة حتى يستقر الدبوس على المكان المطلوب</p>
+  <div class="pick-actions">
+    <button id="btnPickCancel" class="btn btn-ghost">إلغاء</button>
+    <button id="btnPickConfirm" class="btn btn-primary">تأكيد النقطة</button>
+  </div>
+</div>
 
-  <!-- الخريطة -->
-  <section class="mapwrap" aria-label="الخريطة">
-    <div id="map"></div>
-    <div class="map-hint">📍 انقر على الخريطة لتحديد الوجهة</div>
-    <div class="map-fab">
-      <button id="fabLocate" type="button" title="موقعي الحالي" aria-label="موقعي الحالي">🎯</button>
+<main id="sheet" class="sheet">
+  <div class="sheet-handle" aria-hidden="true"></div>
+
+  <!-- الدخول / إنشاء حساب -->
+  <section id="stageAuth" class="stage">
+    <div class="auth-hero">
+      <div class="auth-logo"><span data-icon="car"></span></div>
+      <h2>أهلاً بك في تكسي العراق</h2>
+      <p class="sub">مشاويرك داخل العراق بسعر ثابت تعرفه قبل ما تأكّد</p>
+    </div>
+    <div class="tabs" role="tablist">
+      <button id="tabLogin" class="on" type="button">تسجيل الدخول</button>
+      <button id="tabRegister" type="button">حساب جديد</button>
+    </div>
+    <form id="formLogin" autocomplete="on">
+      <div id="loginError" class="form-error" role="alert"></div>
+      <div class="field">
+        <label for="loginPhone">رقم الهاتف</label>
+        <div class="input-wrap"><span data-icon="phone"></span>
+          <input id="loginPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xxxxxxxxx" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="loginPassword">كلمة السر</label>
+        <div class="input-wrap"><span data-icon="key"></span>
+          <input id="loginPassword" class="input" type="password" autocomplete="current-password" placeholder="كلمة السر" required>
+        </div>
+      </div>
+      <button id="btnLogin" class="btn btn-primary" type="submit">دخول</button>
+    </form>
+    <form id="formRegister" class="hidden" autocomplete="on">
+      <div id="regError" class="form-error" role="alert"></div>
+      <div class="field">
+        <label for="regName">الاسم الكامل</label>
+        <div class="input-wrap"><span data-icon="user"></span>
+          <input id="regName" class="input" type="text" autocomplete="name" placeholder="مثال: أحمد محمد" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="regPhone">رقم الهاتف</label>
+        <div class="input-wrap"><span data-icon="phone"></span>
+          <input id="regPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xxxxxxxxx" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="regPassword">كلمة السر</label>
+        <div class="input-wrap"><span data-icon="key"></span>
+          <input id="regPassword" class="input" type="password" autocomplete="new-password" placeholder="٦ أحرف على الأقل" minlength="6" required>
+        </div>
+      </div>
+      <button id="btnRegister" class="btn btn-primary" type="submit">إنشاء الحساب</button>
+      <p class="small muted" style="text-align:center;margin-top:12px">بإنشاء الحساب أنت توافق على استخدام رقم هاتفك للتواصل بخصوص رحلاتك.</p>
+    </form>
+    <p class="small muted" style="text-align:center;margin-top:16px">هل أنت سائق؟ <a href="/driver.html" class="bold">افتح تطبيق السائق</a></p>
+  </section>
+
+  <!-- الرئيسية -->
+  <section id="stageHome" class="stage">
+    <h2 id="homeGreeting">وين رايح اليوم؟</h2>
+    <p class="sub" id="homeSub">اختر وجهتك وسنعرض لك السعر الثابت قبل التأكيد</p>
+    <button id="btnWhereTo" class="where-to" type="button">
+      <span data-icon="search"></span><span>إلى أين تريد الذهاب؟</span><span class="hint">ابحث أو اختر على الخريطة</span>
+    </button>
+    <div class="quick-row">
+      <button id="quickScheduled" class="quick" type="button"><span data-icon="calendar"></span>رحلة مجدولة</button>
+      <button id="quickIntercity" class="quick" type="button"><span data-icon="road"></span>بين المحافظات</button>
+      <button id="quickAirport" class="quick" type="button"><span data-icon="plane"></span>من / إلى المطار</button>
+    </div>
+    <div id="favSection" class="hidden">
+      <p class="section-label"><span data-icon="heart"></span>أماكني المفضلة</p>
+      <div id="favChips" class="chips"></div>
+    </div>
+    <div id="recentSection" class="hidden">
+      <p class="section-label"><span data-icon="history"></span>وجهات سابقة</p>
+      <div id="recentList"></div>
+    </div>
+    <p id="homeDriversNote" class="small muted" style="margin-top:16px;display:flex;gap:8px;align-items:center">
+      <span data-icon="info"></span><span id="homeDriversText">جارٍ التحقق من السائقين المتصلين قربك…</span>
+    </p>
+  </section>
+
+  <!-- اختيار الوجهة -->
+  <section id="stageSearch" class="stage">
+    <div class="stage-head">
+      <button id="btnSearchBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <div class="grow"><h2>خطّط مشوارك</h2><p class="sub">نقطة الانطلاق والوجهة</p></div>
+    </div>
+    <div class="route-fields">
+      <div class="rf">
+        <span class="rf-dot from"></span>
+        <input id="inputFrom" type="text" placeholder="نقطة الانطلاق" autocomplete="off">
+        <button id="btnFromGps" class="mini-btn" type="button"><span data-icon="target"></span>موقعي</button>
+        <button id="btnPickFrom" class="mini-btn" type="button"><span data-icon="pin"></span>الخريطة</button>
+      </div>
+      <div class="rf">
+        <span class="rf-dot to"></span>
+        <input id="inputTo" type="text" placeholder="إلى أين؟ ابحث عن مكان أو حي" autocomplete="off">
+        <button id="btnPickTo" class="mini-btn" type="button"><span data-icon="pin"></span>الخريطة</button>
+      </div>
+      <button id="btnSwap" class="swap-btn" aria-label="تبديل النقطتين" type="button"><span data-icon="swap"></span></button>
+    </div>
+    <div id="searchResults"></div>
+    <div id="searchFavSection" class="hidden">
+      <p class="section-label"><span data-icon="heart"></span>أماكني المفضلة</p>
+      <div id="searchFavList"></div>
+    </div>
+    <div id="searchRecentSection" class="hidden">
+      <p class="section-label"><span data-icon="history"></span>وجهات سابقة</p>
+      <div id="searchRecentList"></div>
     </div>
   </section>
 
-  <!-- اللوحة -->
-  <div class="panel">
-
-    <nav class="chips section-tabs" aria-label="أقسام التطبيق">
-      <button type="button" class="chip on" data-view="home">🏠 الرئيسية</button>
-      <button type="button" class="chip" data-view="rides">🧾 رحلاتي</button>
-      <button type="button" class="chip" data-view="wallet">👛 محفظتي</button>
-      <button type="button" class="chip" data-view="help">🛟 المساعدة</button>
-    </nav>
-
-    <!-- ============ الرئيسية ============ -->
-    <div id="view-home" class="view" style="display:flex;flex-direction:column;gap:14px">
-
-      <section class="hero" id="heroCard">
-        <h2>وين تريد تروح اليوم؟ 🚕</h2>
-        <p>سيارة توصلك بسرعة وأمان في بغداد وكل المحافظات — والسعر ثابت تعرفه قبل ما تطلب، بدون مفاجآت.</p>
-        <div class="hero-coupon" id="heroCoupon"></div>
-      </section>
-
-      <!-- تسجيل الدخول / حسابي -->
-      <section class="card" id="authCard">
-        <div id="authBox"></div>
-      </section>
-
-      <!-- حالة الرحلة الجارية -->
-      <section class="card hidden" id="rideCard" aria-live="polite">
-        <h3 id="rideTitle">جارٍ البحث عن سائق…</h3>
-        <div id="rideSpinner" class="spinner"></div>
-        <p class="muted small pulse" id="rideHint" style="text-align:center">نبحث لك عن أقرب سائق، لحظات ويصلك التأكيد…</p>
-
-        <div class="status-steps" id="statusSteps">
-          <div class="st">البحث</div>
-          <div class="st">قبول السائق</div>
-          <div class="st">في الطريق إليك</div>
-          <div class="st">وصل إليك</div>
-          <div class="st">الرحلة جارية</div>
-          <div class="st">اكتملت</div>
-        </div>
-
-        <div id="driverBox" class="hidden">
-          <div class="driver-card">
-            <div class="avatar" aria-hidden="true">🧑‍✈️</div>
-            <div style="flex:1;min-width:0">
-              <b id="driverName">—</b>
-              <div class="small" style="color:var(--yellow2)" id="driverStars"></div>
-              <div class="muted small" id="driverCar">—</div>
-            </div>
-            <span class="plate" id="driverPlate">—</span>
-          </div>
-        </div>
-
-        <p class="small muted" id="rideMeta" style="margin:12px 0 0"></p>
-
-        <div id="chatWrap" class="hidden">
-          <h3 style="margin-top:16px">💬 دردشة مع السائق</h3>
-          <div class="chat-box" id="chatBox"></div>
-          <div class="chat-row">
-            <input class="input" id="chatInput" type="text" placeholder="اكتب رسالة للسائق…" maxlength="300" autocomplete="off">
-            <button class="btn primary sm" id="chatSend" type="button">إرسال</button>
-          </div>
-        </div>
-
-        <div class="ride-actions">
-          <button class="btn ghost sm" id="shareBtn" type="button">📤 مشاركة الرحلة</button>
-          <button class="btn danger sm" id="sosBtn" type="button">🆘 SOS</button>
-          <button class="btn ghost sm" id="cancelRideBtn" type="button">إلغاء الرحلة</button>
-        </div>
-      </section>
-
-      <!-- التقييم بعد الإتمام -->
-      <section class="card hidden" id="rateCard">
-        <h3 style="text-align:center">🎉 وصلت بالسلامة!</h3>
-        <p class="muted small" id="rateSummary" style="text-align:center"></p>
-        <p style="text-align:center;font-weight:800;margin-bottom:0">كيف كانت رحلتك؟</p>
-        <div class="stars" id="rateStars" role="radiogroup" aria-label="تقييم الرحلة">
-          <button type="button" data-star="1" aria-label="نجمة واحدة">★</button>
-          <button type="button" data-star="2" aria-label="نجمتان">★</button>
-          <button type="button" data-star="3" aria-label="ثلاث نجوم">★</button>
-          <button type="button" data-star="4" aria-label="أربع نجوم">★</button>
-          <button type="button" data-star="5" aria-label="خمس نجوم">★</button>
-        </div>
-        <div class="field">
-          <label for="rateComment">تعليقك (اختياري)</label>
-          <textarea class="input" id="rateComment" rows="2" maxlength="300" placeholder="سائق محترم والسيارة نظيفة…"></textarea>
-        </div>
-        <button class="btn primary" id="rateBtn" type="button">إرسال التقييم</button>
-        <button class="btn ghost" id="rateSkip" type="button" style="margin-top:8px">تخطّي</button>
-      </section>
-
-      <!-- الحجز -->
-      <section class="card" id="bookCard">
-        <h3>احجز مشوارك</h3>
-
-        <div class="field">
-          <label>نوع الرحلة</label>
-          <div class="chips" id="tripChips">
-            <button type="button" class="chip on" data-trip="city">🏙️ داخل المدينة</button>
-            <button type="button" class="chip" data-trip="intercity">🛣️ بين المحافظات</button>
-            <button type="button" class="chip" data-trip="airport">✈️ مطار</button>
-          </div>
-          <div id="airportRow" class="hidden" style="margin-top:10px">
-            <p class="small muted" style="margin:0 0 6px">اختر المطار كوجهة، أو حدّد أي وجهة بالبحث أو الخريطة:</p>
-            <div class="chips" id="airportChips"></div>
-          </div>
-        </div>
-
-        <div class="field">
-          <label>المدينة</label>
-          <div class="chips" id="cityChips"></div>
-        </div>
-
-        <div class="field">
-          <label for="fromInput">🟢 نقطة الانطلاق</label>
-          <div class="row">
-            <input class="input" id="fromInput" type="text" placeholder="من وين ننطلق؟ ابحث عن مكان…" autocomplete="off">
-            <button class="btn ghost sm" id="myLocBtn" type="button" style="flex:none">🎯 موقعي الحالي</button>
-          </div>
-          <div id="fromSuggest"></div>
-        </div>
-
-        <div class="swap-row">
-          <button id="swapBtn" type="button" title="تبديل الانطلاق والوجهة" aria-label="تبديل الانطلاق والوجهة">⇅</button>
-        </div>
-
-        <div class="field">
-          <label for="toInput">🔴 الوجهة</label>
-          <input class="input" id="toInput" type="text" placeholder="إلى وين؟ ابحث أو انقر على الخريطة…" autocomplete="off">
-          <div id="toSuggest"></div>
-        </div>
-
-        <div class="field">
-          <label>⭐ الأماكن المفضلة <span class="muted small">(نقرة واحدة تملأ الوجهة)</span></label>
-          <div class="chips" id="favChips"></div>
-          <div class="row" style="margin-top:8px">
-            <button class="btn ghost sm" id="saveHomeBtn" type="button">🏠 حفظ الوجهة كبيت</button>
-            <button class="btn ghost sm" id="saveWorkBtn" type="button">💼 حفظها كعمل</button>
-            <button class="btn ghost sm" id="saveFavBtn" type="button">⭐ إضافة باسم</button>
-          </div>
-        </div>
-
-        <div id="routeInfo" class="hidden" style="margin:12px 0"></div>
-
-        <div id="catsWrap" class="hidden">
-          <div class="field"><label>اختر السيارة</label></div>
-          <div class="cats" id="cats"></div>
-        </div>
-
-        <div class="field">
-          <label>طريقة الدفع</label>
-          <div class="chips" id="payChips">
-            <button type="button" class="chip on" data-pay="cash">💵 نقدي عند الوصول</button>
-            <button type="button" class="chip" data-pay="wallet" id="walletChip">👛 المحفظة</button>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="couponInput">🎟️ كوبون الخصم</label>
-          <div class="row">
-            <input class="input" id="couponInput" type="text" placeholder="مثال: AHLA25" autocomplete="off" style="direction:ltr;text-align:left;text-transform:uppercase">
-            <button class="btn ghost sm" id="couponBtn" type="button" style="flex:none">تطبيق</button>
-          </div>
-          <p class="small muted hidden" id="couponMsg" style="margin:6px 0 0"></p>
-        </div>
-
-        <div class="field">
-          <label for="schedInput">🕐 طلب مجدول <span class="muted small">(اختياري — اتركه فارغاً للطلب الفوري)</span></label>
-          <input class="input" id="schedInput" type="datetime-local">
-        </div>
-
-        <div class="fare-lines small hidden" id="fareBreakdown"></div>
-
-        <button class="btn yellow" id="orderBtn" type="button" disabled>حدّد الانطلاق والوجهة أولاً</button>
-        <p class="small muted" style="text-align:center;margin:10px 0 0">
-          السعر ثابت ومعروف قبل تأكيد الطلب. تقدر تحسب السعر بدون تسجيل، والطلب يحتاج تسجيل دخول برقم هاتفك.
-        </p>
-      </section>
-
-      <!-- العروض -->
-      <section class="card" id="offersCard">
-        <h3>🎁 العروض والكوبونات</h3>
-        <div id="offersList"><p class="muted small">جارٍ تحميل العروض…</p></div>
-      </section>
+  <!-- الفئة والسعر -->
+  <section id="stageOptions" class="stage">
+    <div class="stage-head">
+      <button id="btnOptBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <div class="grow"><h2>اختر فئة الرحلة</h2><p class="sub">السعر ثابت — تدفع ما تراه هنا</p></div>
     </div>
-
-    <!-- ============ رحلاتي ============ -->
-    <div id="view-rides" class="view hidden">
-      <section class="card">
-        <div style="display:flex;align-items:center;gap:10px">
-          <h3 style="flex:1;margin:0">🧾 رحلاتي السابقة</h3>
-          <button class="btn ghost sm" id="historyRefresh" type="button">↻ تحديث</button>
-        </div>
-        <div id="historyList" style="margin-top:8px"></div>
-      </section>
+    <div id="optRouteSummary" class="route-summary"></div>
+    <div id="catList" class="cat-list"></div>
+    <div class="flag-row" id="flagRow">
+      <button id="flagScheduled" class="chip" type="button"><span data-icon="calendar"></span><span>مجدولة</span></button>
+      <button id="flagIntercity" class="chip" type="button"><span data-icon="road"></span><span>بين المحافظات</span></button>
+      <button id="flagAirport" class="chip" type="button"><span data-icon="plane"></span><span>مطار</span></button>
     </div>
-
-    <!-- ============ محفظتي ============ -->
-    <div id="view-wallet" class="view hidden" style="display:flex;flex-direction:column;gap:14px">
-      <section class="card">
-        <h3 style="text-align:center">👛 رصيد محفظتي</h3>
-        <div class="wallet-big" id="walletBalance">—</div>
-        <p class="muted small" style="text-align:center">ادفع من المحفظة بدون ما تشيل كاش، وتابع رصيدك أول بأول.</p>
-        <div class="field"><label>شحن المحفظة (تجريبي)</label></div>
-        <div class="row">
-          <button class="btn ghost sm" type="button" data-topup="5000">+ ٥٬٠٠٠</button>
-          <button class="btn ghost sm" type="button" data-topup="10000">+ ١٠٬٠٠٠</button>
-          <button class="btn ghost sm" type="button" data-topup="25000">+ ٢٥٬٠٠٠</button>
-        </div>
-        <p class="small muted" style="margin:10px 0 0">⚠️ الشحن حالياً تجريبي للعرض فقط ولا يخصم من أي حساب حقيقي؛ الرصيد يُحفظ على جهازك.</p>
-      </section>
-      <section class="card">
-        <h3>💳 طرق الدفع</h3>
-        <div class="list-item"><span style="font-size:22px">💵</span><div style="flex:1"><b>نقدي</b><div class="muted small">ادفع للسائق عند الوصول بالمبلغ الثابت المعروض.</div></div><span class="badge green">متاح</span></div>
-        <div class="list-item"><span style="font-size:22px">👛</span><div style="flex:1"><b>المحفظة</b><div class="muted small">يُخصم المبلغ من رصيدك بعد إتمام الرحلة.</div></div><span class="badge green">متاح</span></div>
-        <div class="list-item"><span style="font-size:22px">📱</span><div style="flex:1"><b>زين كاش / آسيا حوالة</b><div class="muted small">قريباً — نعمل على ربط محافظ الهاتف العراقية.</div></div><span class="badge gray">قريباً</span></div>
-      </section>
+    <div id="scheduleRow" class="field hidden">
+      <label for="scheduleInput">موعد الانطلاق</label>
+      <input id="scheduleInput" class="input" type="datetime-local">
     </div>
-
-    <!-- ============ المساعدة ============ -->
-    <div id="view-help" class="view hidden" style="display:flex;flex-direction:column;gap:14px">
-      <section class="card">
-        <h3>🛟 الأسئلة الشائعة</h3>
-        <details class="faq"><summary>شلون ينحسب السعر؟</summary>
-          <p>السعر ثابت يظهر لك قبل الطلب، ويعتمد على المسافة والمدة ونوع السيارة (اقتصادي، سوبر، بلس). الرحلات بين المحافظات (أكثر من ٦٠ كم) تُحسب بسعر خاص للكيلومتر. ما أكو رسوم خفية.</p></details>
-        <details class="faq"><summary>شلون أطلب سيارة؟</summary>
-          <p>حدّد نقطة الانطلاق والوجهة بالبحث أو النقر على الخريطة، اختر نوع السيارة وطريقة الدفع، واضغط «اطلب الآن». يصلك تأكيد مع اسم السائق وسيارته ورقم اللوحة، وتقدر تتابعه حياً على الخريطة وتدردش وياه.</p></details>
-        <details class="faq"><summary>أكدر ألغي الرحلة؟</summary>
-          <p>إي، تقدر تلغي مجاناً قبل ما تبدأ الرحلة من زر «إلغاء الرحلة». إذا تأخر السائق أو ما وصل، ألغِ واطلب من جديد أو راسلنا من نموذج الدعم.</p></details>
-        <details class="faq"><summary>شنو طرق الدفع المتاحة؟</summary>
-          <p>الدفع النقدي عند الوصول، أو من محفظة التطبيق. محافظ الهاتف (زين كاش وآسيا حوالة) قادمة قريباً.</p></details>
-        <details class="faq"><summary>أكدر أجدول رحلة لوقت لاحق؟</summary>
-          <p>إي، من حقل «طلب مجدول» اختر التاريخ والوقت قبل تأكيد الطلب، وسنجهّز لك سيارة بذاك الموعد.</p></details>
-        <details class="faq"><summary>نسيت غرض بالسيارة، شنو أسوي؟</summary>
-          <p>راسلنا فوراً من نموذج الدعم تحت مع رقم هاتفك ووقت الرحلة، وسنتواصل مع السائق لإرجاع الغرض.</p></details>
-        <details class="faq"><summary>شنو زر SOS؟</summary>
-          <p>زر الطوارئ أثناء الرحلة: يرسل رسالة طوارئ فورية للسائق وفريق الدعم مع تفاصيل رحلتك، ويعرض لك أرقام الطوارئ للاتصال المباشر.</p></details>
-      </section>
-
-      <section class="card">
-        <h3>✉️ راسل الدعم</h3>
-        <p class="muted small">عندك مشكلة أو اقتراح؟ اكتب لنا وسنرد عليك على رقم هاتفك.</p>
-        <div class="field"><label for="supName">الاسم</label>
-          <input class="input" id="supName" type="text" placeholder="اسمك الكريم" autocomplete="name"></div>
-        <div class="field"><label for="supPhone">رقم الهاتف</label>
-          <input class="input" id="supPhone" type="tel" placeholder="07xxxxxxxxx" autocomplete="tel" style="direction:ltr;text-align:left"></div>
-        <div class="field"><label for="supMsg">رسالتك</label>
-          <textarea class="input" id="supMsg" rows="4" maxlength="1000" placeholder="اشرح مشكلتك أو اقتراحك…"></textarea></div>
-        <button class="btn primary" id="supBtn" type="button">إرسال التذكرة</button>
-      </section>
+    <p class="section-label" style="margin-top:4px"><span data-icon="wallet"></span>طريقة الدفع</p>
+    <div class="pay-row">
+      <button id="payCash" class="pay-card on" type="button">
+        <span data-icon="cash"></span>
+        <span><span class="pay-name">نقداً</span><br><span class="pay-sub">للسائق عند الوصول</span></span>
+      </button>
+      <button id="payWallet" class="pay-card" type="button">
+        <span data-icon="wallet"></span>
+        <span><span class="pay-name">المحفظة</span><br><span class="pay-sub" id="walletBalanceNote">الرصيد: —</span></span>
+      </button>
     </div>
+    <p class="small muted" style="display:flex;gap:7px;align-items:center;margin:-4px 2px 12px">
+      <span data-icon="info"></span><span>الدفع بالبطاقة غير مفعّل بعد — سيظهر هنا عند تفعيل بوابة الدفع.</span>
+    </p>
+    <div class="coupon-row">
+      <div class="input-wrap"><span data-icon="ticket"></span>
+        <input id="couponInput" class="input" type="text" placeholder="عندك رمز خصم؟ أدخله هنا" autocomplete="off">
+      </div>
+      <button id="btnCoupon" class="btn btn-ghost btn-sm" type="button" style="min-height:54px">تطبيق</button>
+    </div>
+    <p id="couponMsg" class="coupon-msg" role="status"></p>
+    <div id="fareBreakdown" class="fare-box hidden"></div>
+    <div class="confirm-bar">
+      <div class="confirm-price"><div class="lbl">المجموع الثابت</div><div class="val" id="confirmPrice">—</div></div>
+      <button id="btnConfirmRide" class="btn btn-yellow" type="button">اطلب الآن</button>
+    </div>
+  </section>
 
-  </div>
+  <!-- البحث عن سائق -->
+  <section id="stageSearching" class="stage">
+    <div class="center-stage">
+      <div class="radar"><div class="radar-core"><span data-icon="car"></span></div></div>
+      <h2>جارٍ البحث عن أقرب سائق</h2>
+      <p class="sub" id="searchingText">نرسل طلبك إلى السائقين المتصلين قربك الآن</p>
+      <div id="searchingSummary" class="ride-mini"></div>
+      <button id="btnCancelSearch" class="btn btn-danger" type="button">إلغاء الطلب</button>
+    </div>
+  </section>
+
+  <!-- لا سائق -->
+  <section id="stageNoDriver" class="stage">
+    <div class="center-stage">
+      <div class="empty" style="padding:10px 0 4px">
+        <div class="empty-ic"><span data-icon="car"></span></div>
+        <p class="empty-t">ما لقينا سائق متاح حالياً</p>
+        <p class="empty-s">كل السائقين المتصلين مشغولون أو لا يوجد سائق متصل قربك الآن. جرّب بعد قليل أو غيّر الفئة.</p>
+      </div>
+      <button id="btnRetryRide" class="btn btn-primary" type="button" style="margin-bottom:10px">حاول مرة أخرى</button>
+      <button id="btnNoDriverBack" class="btn btn-ghost" type="button">تغيير الفئة أو الوجهة</button>
+    </div>
+  </section>
+
+  <!-- مجدولة -->
+  <section id="stageScheduled" class="stage">
+    <div class="center-stage">
+      <div class="empty" style="padding:10px 0 4px">
+        <div class="empty-ic"><span data-icon="calendar"></span></div>
+        <p class="empty-t">تمت جدولة رحلتك</p>
+        <p class="empty-s">سنبدأ البحث عن سائق قبل موعد الانطلاق، وسيصلك إشعار هنا عند قبول سائق.</p>
+      </div>
+      <div id="schedDetails" class="ride-mini"></div>
+      <button id="btnSchedDone" class="btn btn-primary" type="button" style="margin-bottom:10px">تمام</button>
+      <button id="btnCancelScheduled" class="btn btn-danger" type="button">إلغاء الرحلة المجدولة</button>
+    </div>
+  </section>
+
+  <!-- التتبع -->
+  <section id="stageTracking" class="stage">
+    <h2 id="trackStatusTitle">سائقك في الطريق</h2>
+    <p class="sub" id="trackStatusSub"></p>
+    <div class="steps" id="trackSteps"></div>
+    <div class="driver-card">
+      <div id="driverAvatar" class="avatar">؟</div>
+      <div class="driver-info">
+        <div class="driver-name"><span id="driverName">—</span><span id="driverRating"></span></div>
+        <div class="driver-car" id="driverCar">—</div>
+        <span class="plate num" id="driverPlate">—</span>
+      </div>
+      <div class="confirm-price"><div class="lbl">الأجرة</div><div class="val" id="trackFare">—</div></div>
+    </div>
+    <div class="action-row">
+      <a id="btnCallDriver" class="action-btn" href="#" aria-label="اتصال بالسائق"><span data-icon="phone"></span>اتصال</a>
+      <button id="btnChat" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="chatBadge" class="unread hidden">٠</span></button>
+      <button id="btnShareRide" class="action-btn" type="button"><span data-icon="share"></span>مشاركة</button>
+      <button id="btnSos" class="action-btn sos" type="button"><span data-icon="shield"></span>طوارئ</button>
+    </div>
+    <div id="trackRoute" class="ride-mini" style="margin:4px 0 13px"></div>
+    <button id="btnCancelRide" class="btn btn-danger" type="button">إلغاء الرحلة</button>
+  </section>
+
+  <!-- الدفع والتقييم -->
+  <section id="stageDone" class="stage">
+    <div class="center-stage">
+      <div class="empty" style="padding:6px 0 0">
+        <div class="empty-ic"><span data-icon="check"></span></div>
+        <p class="empty-t">وصلت بالسلامة</p>
+        <p class="empty-s" id="donePayNote"></p>
+      </div>
+      <div class="receipt">
+        <div class="big-fare" id="doneFare">—</div>
+        <div id="doneDetails"></div>
+      </div>
+      <p class="bold">كيف كانت رحلتك مع <span id="doneDriverName">السائق</span>؟</p>
+      <div class="rate-stars" id="rateStars" role="radiogroup" aria-label="تقييم الرحلة"></div>
+      <div class="field" style="text-align:start">
+        <input id="rateComment" class="input" type="text" placeholder="تعليق اختياري عن الرحلة" maxlength="300">
+      </div>
+      <button id="btnSubmitRate" class="btn btn-primary" type="button" style="margin-bottom:10px">إرسال التقييم</button>
+      <button id="btnSkipRate" class="btn btn-ghost" type="button">تخطي</button>
+    </div>
+  </section>
 </main>
 
-<!-- تنقّل سفلي للهاتف -->
-<nav class="bottomnav" aria-label="التنقل الرئيسي">
-  <button type="button" class="on" data-view="home"><span class="ic">🏠</span>الرئيسية</button>
-  <button type="button" data-view="rides"><span class="ic">🧾</span>رحلاتي</button>
-  <button type="button" data-view="wallet"><span class="ic">👛</span>محفظتي</button>
-  <button type="button" data-view="help"><span class="ic">🛟</span>المساعدة</button>
-</nav>
+<!-- القائمة الجانبية -->
+<div id="drawerOverlay" class="overlay"></div>
+<aside id="drawer" class="drawer" aria-label="قائمة الحساب">
+  <div class="drawer-head">
+    <div id="drawerAvatar" class="avatar">؟</div>
+    <div class="drawer-name" id="drawerName">زائر</div>
+    <div class="drawer-sub num" id="drawerPhone"></div>
+    <span class="drawer-wallet"><span data-icon="wallet"></span><span>المحفظة:</span><b class="num" id="drawerWallet">—</b></span>
+  </div>
+  <nav>
+    <button class="drawer-item" data-panel="account" type="button"><span data-icon="user"></span>حسابي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="history" type="button"><span data-icon="history"></span>رحلاتي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="wallet" type="button"><span data-icon="wallet"></span>محفظتي ومعاملاتي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="favorites" type="button"><span data-icon="heart"></span>أماكني المفضلة<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="support" type="button"><span data-icon="headset"></span>الدعم<span class="chev" data-icon="back"></span></button>
+    <button id="btnInstall" class="drawer-item hidden" type="button"><span data-icon="install"></span>تثبيت التطبيق على الهاتف<span class="chev" data-icon="back"></span></button>
+    <a class="drawer-item" href="/driver.html"><span data-icon="wheel"></span>تطبيق السائق<span class="chev" data-icon="back"></span></a>
+    <button id="btnLogout" class="drawer-item danger" type="button"><span data-icon="logout"></span>تسجيل الخروج</button>
+  </nav>
+  <div class="drawer-foot">تكسي العراق — مشاويرك بأمان داخل العراق</div>
+</aside>
 
-<!-- نافذة الطوارئ -->
-<div class="modal hidden" id="sosModal" role="alertdialog" aria-modal="true" aria-labelledby="sosTitle">
-  <div class="sheet">
-    <h3 id="sosTitle" style="color:var(--danger)">🆘 طوارئ</h3>
-    <p>إذا كنت بخطر فوري اتصل بالطوارئ مباشرة:</p>
-    <div class="row">
-      <a class="btn danger sm" href="tel:104">🚓 الشرطة 104</a>
-      <a class="btn danger sm" href="tel:122">🚑 الإسعاف 122</a>
+<!-- لوحة داخلية -->
+<section id="panel" class="panel" aria-label="لوحة">
+  <div class="panel-head">
+    <button id="btnPanelClose" class="icon-btn" aria-label="إغلاق"><span data-icon="back"></span></button>
+    <h2 id="panelTitle">—</h2>
+  </div>
+  <div id="panelBody" class="panel-body"></div>
+</section>
+
+<!-- الدردشة -->
+<section id="chatPanel" class="chat-panel" aria-label="مراسلة السائق">
+  <div class="chat-head">
+    <div id="chatAvatar" class="avatar">؟</div>
+    <div class="grow" style="flex:1;min-width:0">
+      <div class="bold" id="chatName">السائق</div>
+      <div class="small muted" id="chatSub">مراسلة داخل الرحلة</div>
     </div>
-    <p class="muted small" style="margin-top:14px">
-      وبضغطة الزر تحت نرسل رسالة طوارئ فورية للسائق وفريق الدعم مع تفاصيل رحلتك الحالية وموقعك.
-    </p>
-    <button class="btn danger" id="sosConfirm" type="button">إرسال تنبيه الطوارئ الآن</button>
-    <button class="btn ghost" id="sosClose" type="button" style="margin-top:8px">إغلاق — أنا بخير</button>
+    <button id="btnChatClose" class="icon-btn" aria-label="إغلاق المراسلة"><span data-icon="x"></span></button>
+  </div>
+  <div id="chatMessages" class="chat-msgs"></div>
+  <div class="chat-quick" id="chatQuick"></div>
+  <form id="chatForm" class="chat-input-row">
+    <input id="chatInput" class="input" type="text" placeholder="اكتب رسالتك للسائق…" maxlength="500" autocomplete="off">
+    <button id="btnChatSend" class="chat-send" type="submit" aria-label="إرسال"><span data-icon="send"></span></button>
+  </form>
+</section>
+
+<!-- الطوارئ -->
+<div id="sosModal" class="modal-wrap" role="dialog" aria-label="الطوارئ">
+  <div class="modal">
+    <div class="sheet-handle"></div>
+    <h2>الطوارئ والسلامة</h2>
+    <p class="sub">إذا كنت في خطر اتصل فوراً، أو شارك موقعك الحالي مع من تثق به.</p>
+    <div class="sos-actions">
+      <a class="sos-call" href="tel:104"><span data-icon="phone"></span>الشرطة<span class="num">104</span></a>
+      <a class="sos-call" href="tel:122"><span data-icon="phone"></span>الإسعاف<span class="num">122</span></a>
+      <a class="sos-call" href="tel:115"><span data-icon="phone"></span>الدفاع المدني<span class="num">115</span></a>
+      <button id="sosShareLoc" class="btn btn-primary" type="button"><span data-icon="share"></span>مشاركة موقعي الحالي الآن</button>
+      <button id="sosCopyLoc" class="btn btn-ghost" type="button"><span data-icon="copy"></span>نسخ إحداثيات موقعي</button>
+      <button id="btnSosClose" class="btn btn-outline" type="button">إغلاق</button>
+    </div>
   </div>
 </div>
 

@@ -1,403 +1,510 @@
 'use strict';
-/* تكسي العراق — لوحة تحكم الإدارة */
+/* تكسي العراق — لوحة التحكم: مراقبة حية، حسابات، تسعير، عروض الإدارة، دعم */
 (() => {
-  const { CATEGORIES, fmt, fmtNum, $, esc, toast, api, initMap, pinIcon, stars } = window.Taxi;
-  const STATUS_AR = {
-    online: ['متصل 🟢', 'green'], offline: ['غير متصل', 'gray'], suspended: ['موقوف ⛔', 'red'],
-    pending: ['بانتظار سائق', ''], accepted: ['مقبولة', 'green'], arriving: ['السائق في الطريق', 'green'],
-    arrived: ['وصل السائق', 'green'], in_progress: ['جارية 🚕', 'green'], completed: ['مكتملة ✅', 'gray'],
-    cancelled: ['ملغاة ❌', 'red'], rejected: ['مرفوضة', 'red'],
-    open: ['مفتوحة', ''], in_progress_ticket: ['قيد المعالجة', 'green'], resolved: ['تم الحل ✅', 'green'], closed: ['مغلقة', 'gray'],
+  const T = window.Taxi;
+  const { $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtDateTime, icon, toast, api, session } = T;
+  T.hydrateIcons();
+
+  const S = {
+    token: null, data: null, socket: null, map: null, mapLayer: null,
+    nearby: [], walletUser: null, section: 'overview', pricingDirty: false,
   };
-  const ACTIVE = ['pending', 'accepted', 'arriving', 'arrived', 'in_progress'];
-  const DOC_AR = { license: 'رخصة', registration: 'استمارة', insurance: 'تأمين' };
-
-  let overview = null;
-  let socket = null;
-  let map = null;
-  let markersLayer = null;
-  let chartMode = 'rides';
-  let pricingDirty = false;
-  let token = localStorage.getItem('taxiAdminToken') || '';
-
-  const authOpts = (opts = {}) => ({
-    ...opts,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-  });
-  const placeName = (p) => (typeof p === 'string' ? p : (p && (p.name || p.address)) || '—');
-  const placeLatLng = (p) => (p && typeof p === 'object' && Number.isFinite(+p.lat) && Number.isFinite(+p.lng))
-    ? { lat: +p.lat, lng: +p.lng } : null;
-  const catName = (c) => (CATEGORIES[c] ? `${CATEGORIES[c].icon} ${CATEGORIES[c].name}` : c || '—');
-  const badge = (status) => {
-    const [text, cls] = STATUS_AR[status] || [status || '—', 'gray'];
-    return `<span class="badge ${cls}">${esc(text)}</span>`;
+  const TITLES = {
+    overview: 'نظرة عامة حية', rides: 'الرحلات', drivers: 'السائقون',
+    passengers: 'الركاب', pricing: 'التسعير', coupons: 'العروض الترويجية', tickets: 'تذاكر الدعم',
   };
-  const fmtDate = (d) => {
-    const t = new Date(d);
-    return Number.isNaN(t.getTime()) ? '—' : t.toLocaleString('ar-IQ', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-  };
-  const matches = (q, ...fields) => !q || fields.some((f) => String(f ?? '').toLowerCase().includes(q));
+  const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
+  const pill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.statusLabel(status)}</span>`;
 
-  /* ---------- الدخول ---------- */
-  async function login(username, password, silent) {
-    const data = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ username, password }) });
-    token = data.token || 'admin';
-    localStorage.setItem('taxiAdminToken', token);
-    await showDashboard();
-    if (!silent) toast('أهلاً بيك في لوحة التحكم 🛠️');
-  }
-
-  $('loginForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    $('loginBtn').disabled = true; $('loginBtn').textContent = 'جاري الدخول…';
-    try { await login($('username').value.trim(), $('password').value, false); }
-    catch (err) { toast(err.message || 'بيانات الدخول غير صحيحة'); }
-    finally { $('loginBtn').disabled = false; $('loginBtn').textContent = 'دخول لوحة التحكم'; }
-  });
-
-  $('logoutBtn').addEventListener('click', () => {
-    token = ''; localStorage.removeItem('taxiAdminToken');
-    if (socket) { socket.disconnect(); socket = null; }
-    $('dashboard').classList.add('hidden');
-    $('loginCard').classList.remove('hidden');
-    toast('تم تسجيل الخروج');
-  });
-
-  async function showDashboard() {
-    $('loginCard').classList.add('hidden');
-    $('dashboard').classList.remove('hidden');
-    if (!map) {
-      map = initMap('map', [33.3152, 44.3661], 11);
-      markersLayer = L.layerGroup().addTo(map);
-    }
-    setTimeout(() => map.invalidateSize(), 60);
-    connectSocket();
-    await fetchOverview();
-  }
-
-  /* ---------- البيانات الحية ---------- */
-  async function fetchOverview() {
+  /* ---------- دخول ---------- */
+  async function login(ev) {
+    ev.preventDefault();
+    const err = $('adminLoginError');
+    err.classList.remove('on');
+    const btn = $('btnAdminLogin');
+    btn.disabled = true;
+    const old = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner"></span> لحظة…';
     try {
-      overview = await api('/api/admin/overview', authOpts());
+      const data = await api('/api/admin/login', {
+        method: 'POST',
+        body: { username: $('adminUser').value.trim(), password: $('adminPass').value },
+      });
+      S.token = data.token;
+      session.set('admin', { token: S.token });
+      enterApp();
+    } catch (e) {
+      err.textContent = e.message;
+      err.classList.add('on');
+    } finally { btn.disabled = false; btn.innerHTML = old; }
+  }
+  function logout() {
+    session.clear('admin');
+    S.token = null; S.data = null;
+    if (S.socket) { S.socket.disconnect(); S.socket = null; }
+    $('appView').classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+  }
+  async function enterApp() {
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+    if (!S.map) {
+      S.map = T.initMap('adminMap', [33.3152, 44.3661], 11);
+      S.mapLayer = L.layerGroup().addTo(S.map);
+    }
+    setTimeout(() => S.map.invalidateSize(), 120);
+    connectSocket();
+    await loadOverview();
+  }
+  async function loadOverview() {
+    try {
+      const data = await api('/api/admin/overview', { token: S.token });
+      S.data = data.overview || data;
       renderAll();
-    } catch (err) {
-      toast(err.message || 'تعذر جلب بيانات لوحة التحكم');
+    } catch (e) {
+      if (e.status === 401) { toast('انتهت جلسة الإدارة، سجّل دخولك مجدداً'); logout(); }
+      else toast(e.message);
     }
   }
-  $('refreshBtn').addEventListener('click', async () => { await fetchOverview(); toast('تم تحديث البيانات 🔄'); });
-
   function connectSocket() {
-    if (socket) socket.disconnect();
-    if (typeof io === 'undefined') return;
-    socket = io();
-    socket.on('connect', () => {
-      socket.emit('register', { role: 'admin' });
-      $('liveBadge').textContent = '● مباشر';
-      $('liveBadge').className = 'badge green pulse';
+    if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
+    S.socket = io();
+    S.socket.on('connect', () => {
+      S.socket.emit('register', { token: S.token });
+      $('liveNote').textContent = 'متصل — التحديثات لحظية';
     });
-    socket.on('admin:update', (payload) => {
-      const ov = (payload && payload.overview) || payload;
-      if (ov && ov.kpis) { overview = ov; renderAll(); }
+    S.socket.on('disconnect', () => { $('liveNote').textContent = 'انقطع الاتصال الحي — جارٍ إعادة المحاولة'; });
+    /* يصل عند تغيّر المواقع مخنوقاً كل ثانيتين من الخادم */
+    S.socket.on('admin:update', (payload) => {
+      if (payload && payload.overview) { S.data = payload.overview; renderAll(); }
+      else loadOverview();
     });
-    socket.on('drivers:nearby', (drivers) => {
-      if (!overview || !Array.isArray(drivers)) return;
-      const byId = new Map(drivers.map((d) => [String(d.id), d]));
-      let changed = false;
-      (overview.drivers || []).forEach((d) => {
-        const n = byId.get(String(d.id));
-        if (n) { d.lat = n.lat; d.lng = n.lng; if (n.status) d.status = n.status; changed = true; }
+    S.socket.on('drivers:nearby', (payload) => {
+      S.nearby = Array.isArray(payload) ? payload : (payload.drivers || []);
+      renderMap();
+    });
+  }
+
+  /* ---------- عرض شامل ---------- */
+  function renderAll() {
+    if (!S.data) return;
+    renderKpis();
+    renderChart();
+    renderMap();
+    renderRecent();
+    renderRides();
+    renderDrivers();
+    renderPassengers();
+    if (!S.pricingDirty) renderPricing();
+    renderCoupons();
+    renderTickets();
+    renderNavCounts();
+  }
+  function renderNavCounts() {
+    const d = S.data;
+    const active = (d.rides || []).filter((r) => ACTIVE.includes(r.status)).length;
+    const pending = (d.drivers || []).filter((x) => T.docStatus(x) === 'pending').length;
+    const open = (d.tickets || []).filter((t) => t.status === 'open').length;
+    const set = (id, n) => { const el = $(id); el.textContent = fmtNum(n); el.classList.toggle('hidden', !n); };
+    set('navActiveRides', active);
+    set('navPendingDocs', pending);
+    set('navOpenTickets', open);
+    $('overviewTicketsNote').innerHTML = open
+      ? `<div class="banner banner-warn" style="margin:0">${icon('headset')}<div><b>${fmtNum(open)} ${open === 1 ? 'تذكرة دعم مفتوحة' : 'تذاكر دعم مفتوحة'}</b>راجعها من قسم تذاكر الدعم.</div></div>`
+      : `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>لا تذاكر دعم مفتوحة</b>كل رسائل الركاب معالجة حالياً.</div></div>`;
+  }
+  function renderKpis() {
+    const k = S.data.kpis || {};
+    const cards = [
+      ['car', 'رحلات مكتملة اليوم', fmtNum(k.ridesToday || 0), ''],
+      ['cash', 'إيرادات اليوم', fmt(k.revenueToday || 0), 'yellow'],
+      ['wallet', 'عمولة المنصة اليوم', fmt(k.commissionToday || 0), ''],
+      ['wheel', 'سائقون متصلون الآن', fmtNum(k.driversOnline ?? S.nearby.length), ''],
+      ['users', 'ركاب مسجلون', fmtNum(k.passengers ?? (S.data.passengers || []).length), 'yellow'],
+      ['nav', 'رحلات نشطة الآن', fmtNum(k.activeRides ?? (S.data.rides || []).filter((r) => ACTIVE.includes(r.status)).length), ''],
+    ];
+    $('kpiGrid').innerHTML = cards.map(([ic, lbl, val, cls]) => `
+      <div class="kpi ${cls}"><div class="kpi-ic">${icon(ic)}</div>
+      <div class="kpi-val">${val}</div><div class="kpi-lbl">${lbl}</div></div>`).join('');
+  }
+  function renderChart() {
+    const daily = S.data.daily || [];
+    if (!daily.length) {
+      $('chartDaily').innerHTML = T.emptyState('chart', 'لا بيانات بعد', 'ستظهر إيرادات الأيام عند اكتمال أول رحلات.');
+      return;
+    }
+    const max = Math.max(1, ...daily.map((d) => d.revenue || 0));
+    $('chartDaily').innerHTML = `<div class="bars" style="height:170px">${daily.map((d, i) => `
+      <div class="bar-col"><span class="bar-val">${d.revenue ? fmtNum(d.revenue) : ''}</span>
+      <div class="bar ${i === daily.length - 1 ? 'today' : ''}" style="height:${Math.max(3, (d.revenue || 0) / max * 82)}%"></div>
+      <span class="bar-lbl">${esc(d.day || '')}<br>${fmtNum(d.rides || 0)} رحلة</span></div>`).join('')}</div>`;
+  }
+  function renderMap() {
+    if (!S.map || !S.mapLayer) return;
+    S.mapLayer.clearLayers();
+    const drivers = S.nearby.length ? S.nearby
+      : (S.data?.drivers || []).filter((d) => d.status === 'online');
+    const bounds = [];
+    drivers.forEach((d) => {
+      if (typeof d.lat !== 'number' || typeof d.lng !== 'number') return;
+      L.marker([d.lat, d.lng], { icon: T.driverMapIcon(true) })
+        .bindPopup(`<b>${esc(d.name || 'سائق')}</b><br>${esc(T.CATEGORIES[d.category]?.name || '')}${d.plate ? ' • ' + esc(d.plate) : ''}`)
+        .addTo(S.mapLayer);
+      bounds.push([d.lat, d.lng]);
+    });
+    const active = (S.data?.rides || []).filter((r) => ACTIVE.includes(r.status));
+    active.forEach((r) => {
+      if (r.from) {
+        L.marker([r.from.lat, r.from.lng], { icon: T.originIcon() })
+          .bindPopup(`<b>انطلاق:</b> ${esc(r.from.name)}<br>${esc(r.passengerName || '')} ← ${esc(r.to?.name || '')}`)
+          .addTo(S.mapLayer);
+        bounds.push([r.from.lat, r.from.lng]);
+      }
+      if (r.to) {
+        L.marker([r.to.lat, r.to.lng], { icon: T.destIcon() })
+          .bindPopup(`<b>وجهة:</b> ${esc(r.to.name)}`)
+          .addTo(S.mapLayer);
+      }
+      if (r.from && r.to) {
+        L.polyline([[r.from.lat, r.from.lng], [r.to.lat, r.to.lng]],
+          { color: '#00795f', weight: 3, opacity: .55, dashArray: '2 8' }).addTo(S.mapLayer);
+      }
+    });
+    $('mapNote').textContent = drivers.length || active.length
+      ? `${fmtNum(drivers.length)} سائق متصل الآن • ${fmtNum(active.length)} رحلة نشطة — تتحدث الخريطة لحظياً مع حركة السيارات.`
+      : 'لا سائقين متصلين ولا رحلات نشطة حالياً — ستظهر السيارات هنا فور اتصالها.';
+    if (bounds.length > 1 && S.section === 'overview') {
+      S.map.fitBounds(L.latLngBounds(bounds).pad(0.25), { animate: true });
+    }
+  }
+  function rideRow(r, full) {
+    return `<tr>
+      <td class="num">${fmtDateTime(r.createdAt)}</td>
+      <td><span class="cell-main">${esc(r.passengerName || '—')}</span>${r.phone ? `<br><span class="cell-sub num">${esc(r.phone)}</span>` : ''}</td>
+      <td>${esc(r.driverName || (r.driver && r.driver.name) || '—')}</td>
+      <td><span class="cell-main">${esc(r.from?.name || '—')}</span><br><span class="cell-sub">← ${esc(r.to?.name || '—')}</span></td>
+      <td>${T.CATEGORIES[r.category]?.name || esc(r.category || '—')}</td>
+      ${full ? `<td class="num">${fmtKm(r.distanceKm)}</td>` : ''}
+      <td class="num"><b>${fmt(r.total)}</b></td>
+      ${full ? `<td class="num">${r.commission ? fmt(r.commission) : '—'}</td>
+      <td>${r.payment === 'wallet' ? 'محفظة' : 'نقداً'}</td>` : ''}
+      <td>${pill(r.status)}</td>
+    </tr>`;
+  }
+  function renderRecent() {
+    const rides = (S.data.rides || []).slice(0, 8);
+    $('recentRides').innerHTML = rides.map((r) => rideRow(r, false)).join('');
+    $('recentEmpty').innerHTML = rides.length ? ''
+      : T.emptyState('list', 'لا رحلات بعد', 'أول طلبات الركاب ستظهر هنا فور وصولها.');
+  }
+  function renderRides() {
+    const q = $('ridesSearch').value.trim();
+    const f = $('ridesFilter').value;
+    const rides = (S.data.rides || []).filter((r) => {
+      if (f && r.status !== f) return false;
+      if (!q) return true;
+      return [r.passengerName, r.driverName, r.from?.name, r.to?.name, r.phone]
+        .some((v) => v && String(v).includes(q));
+    });
+    $('ridesTableBody').innerHTML = rides.map((r) => rideRow(r, true)).join('');
+    $('ridesEmpty').innerHTML = rides.length ? ''
+      : T.emptyState('search', 'لا رحلات مطابقة', 'غيّر كلمة البحث أو تصفية الحالة.');
+  }
+  function renderDrivers() {
+    const q = $('driversSearch').value.trim();
+    const f = $('driversFilter').value;
+    const drivers = (S.data.drivers || []).filter((d) => {
+      const docs = T.docStatus(d);
+      if (f === 'online' && d.status !== 'online') return false;
+      if (f === 'suspended' && d.status !== 'suspended') return false;
+      if (['pending', 'approved', 'rejected'].includes(f) && docs !== f) return false;
+      if (!q) return true;
+      return [d.name, d.phone, d.plate, d.car].some((v) => v && String(v).includes(q));
+    });
+    $('driversTableBody').innerHTML = drivers.map((d) => {
+      const docs = d.documents || {};
+      const docStatus = T.docStatus(d);
+      const suspended = d.status === 'suspended';
+      return `<tr>
+        <td><span class="cell-main">${esc(d.name || '—')}</span><br><span class="cell-sub num">${esc(d.phone || '')}</span></td>
+        <td>${esc(d.car || '—')}<br><span class="cell-sub num">${esc(d.plate || '')}</span></td>
+        <td>${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}</td>
+        <td>${T.ratingText(d.rating)}</td>
+        <td>${pill(docStatus)}
+          <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || 'لم تُرسل')}</span>
+          <br><span class="cell-sub num">سنوية: ${esc(docs.registrationNumber || 'لم تُرسل')}</span></td>
+        <td>${pill(d.status || 'offline')}</td>
+        <td><div class="row-actions">
+          ${docStatus !== 'approved' ? `<button class="mini-act" type="button" data-driver-act="approve-docs" data-id="${esc(d.id)}">${icon('check')}اعتماد المستندات</button>` : ''}
+          ${docStatus === 'pending' ? `<button class="mini-act danger" type="button" data-driver-act="reject-docs" data-id="${esc(d.id)}">${icon('x')}رفض المستندات</button>` : ''}
+          ${suspended
+            ? `<button class="mini-act" type="button" data-driver-act="activate" data-id="${esc(d.id)}">${icon('power')}تفعيل الحساب</button>`
+            : `<button class="mini-act warn" type="button" data-driver-act="suspend" data-id="${esc(d.id)}">${icon('ban')}إيقاف الحساب</button>`}
+        </div></td>
+      </tr>`;
+    }).join('');
+    $('driversEmpty').innerHTML = drivers.length ? ''
+      : T.emptyState('wheel', 'لا سائقون مطابقون', 'حسابات السائقين المسجلة ستظهر هنا لاعتماد مستنداتها وإدارتها.');
+    $('driversTableBody').querySelectorAll('[data-driver-act]').forEach((el) => {
+      el.addEventListener('click', () => driverAction(el.dataset.id, el.dataset.driverAct));
+    });
+  }
+  async function driverAction(driverId, action) {
+    const labels = {
+      'approve-docs': 'اعتماد مستندات هذا السائق؟ سيستطيع الاتصال واستقبال الطلبات.',
+      'reject-docs': 'رفض مستندات هذا السائق؟ سيُطلب منه إعادة إرسال الأرقام.',
+      suspend: 'إيقاف حساب هذا السائق؟ لن يستطيع الاتصال أو استقبال الطلبات.',
+      activate: 'تفعيل حساب هذا السائق من جديد؟',
+    };
+    if (!confirm(labels[action] || 'تنفيذ هذا الإجراء؟')) return;
+    try {
+      await api('/api/admin/driver-status', { method: 'POST', body: { driverId, action }, token: S.token });
+      toast('تم تنفيذ الإجراء');
+      loadOverview();
+    } catch (e) { toast(e.message); }
+  }
+  function renderPassengers() {
+    const q = $('passengersSearch').value.trim();
+    const list = (S.data.passengers || []).filter((u) =>
+      !q || [u.name, u.phone].some((v) => v && String(v).includes(q)));
+    $('passengersTableBody').innerHTML = list.map((u) => `<tr>
+      <td><span class="cell-main">${esc(u.name || '—')}</span></td>
+      <td class="num">${esc(u.phone || '—')}</td>
+      <td class="num">${fmtNum(u.rides ?? 0)}</td>
+      <td class="num"><b>${fmt(u.wallet || 0)}</b></td>
+      <td>${u.createdAt ? fmtDate(u.createdAt) : '—'}</td>
+      <td><div class="row-actions">
+        <button class="mini-act yellow" type="button" data-wallet="${esc(u.id)}" data-name="${esc(u.name || '')}" data-balance="${u.wallet || 0}">${icon('wallet')}شحن / تعديل المحفظة</button>
+      </div></td>
+    </tr>`).join('');
+    $('passengersEmpty').innerHTML = list.length ? ''
+      : T.emptyState('users', 'لا ركاب مطابقون', 'حسابات الركاب المسجلة ستظهر هنا مع أرصدة محافظها الحقيقية.');
+    $('passengersTableBody').querySelectorAll('[data-wallet]').forEach((el) => {
+      el.addEventListener('click', () => {
+        S.walletUser = { id: el.dataset.wallet, name: el.dataset.name, balance: Number(el.dataset.balance) };
+        $('walletModalTitle').textContent = `محفظة ${S.walletUser.name}`;
+        $('walletModalSub').textContent = `الرصيد الحالي ${fmt(S.walletUser.balance)} — أدخل مبلغاً موجباً للشحن أو سالباً للخصم مع ذكر السبب.`;
+        $('walletAmount').value = '';
+        $('walletReason').value = '';
+        $('walletModal').classList.add('on');
+        setTimeout(() => $('walletAmount').focus(), 300);
       });
-      drivers.forEach((n) => {
-        if (!(overview.drivers || []).some((d) => String(d.id) === String(n.id))) {
-          overview.drivers.push(n); changed = true;
+    });
+  }
+
+  /* ---------- التسعير ---------- */
+  const CAT_FIELDS = [
+    ['base', 'أجرة الانطلاق'], ['perKm', 'تسعيرة الكيلومتر'],
+    ['perMin', 'تسعيرة الدقيقة'], ['min', 'الحد الأدنى للأجرة'],
+  ];
+  const GENERAL_FIELDS = [
+    ['surge', 'معامل وقت الذروة (١ = بلا زيادة)', '0.05'],
+    ['commission', 'عمولة المنصة من السائق (٠٫١٥ = ١٥٪)', '0.01'],
+    ['intercityBase', 'بين المحافظات: أجرة أساسية', '250'],
+    ['intercityPerKm', 'بين المحافظات: تسعيرة الكيلومتر', '10'],
+    ['intercityMin', 'بين المحافظات: الحد الأدنى', '250'],
+    ['airportFare', 'أجرة المطار الأساسية (اقتصادية)', '250'],
+  ];
+  function renderPricing() {
+    const p = S.data.pricing || {};
+    const cats = p.categories || {};
+    $('pricingCats').innerHTML = Object.keys(T.CATEGORIES).map((c) => `
+      <h4 style="margin:${c === 'economy' ? '0' : '20px'} 0 11px;font-size:15.5px">${T.CATEGORIES[c].name}</h4>
+      <div class="pricing-grid">${CAT_FIELDS.map(([key, label]) => `
+        <div class="field" style="margin:0"><label>${label}</label>
+        <input class="input num" type="number" min="0" step="50" data-price-cat="${c}" data-price-key="${key}"
+          value="${cats[c]?.[key] ?? ''}"></div>`).join('')}</div>`).join('');
+    $('pricingGeneral').innerHTML = GENERAL_FIELDS.map(([key, label, step]) => `
+      <div class="field" style="margin:0"><label>${label}</label>
+      <input class="input num" type="number" min="0" step="${step}" data-price-general="${key}" value="${p[key] ?? ''}"></div>`).join('');
+    document.querySelectorAll('[data-price-cat],[data-price-general]').forEach((el) => {
+      el.addEventListener('input', () => { S.pricingDirty = true; });
+    });
+  }
+  async function savePricing(ev) {
+    ev.preventDefault();
+    const pricing = { categories: {} };
+    document.querySelectorAll('[data-price-cat]').forEach((el) => {
+      const c = el.dataset.priceCat;
+      pricing.categories[c] = pricing.categories[c] || {};
+      pricing.categories[c][el.dataset.priceKey] = Number(el.value) || 0;
+    });
+    document.querySelectorAll('[data-price-general]').forEach((el) => {
+      pricing[el.dataset.priceGeneral] = Number(el.value) || 0;
+    });
+    const btn = $('btnSavePricing');
+    btn.disabled = true;
+    try {
+      const data = await api('/api/admin/pricing', { method: 'POST', body: { pricing }, token: S.token });
+      S.pricingDirty = false;
+      if (data.pricing && S.data) S.data.pricing = data.pricing;
+      $('pricingMsg').innerHTML = '<div class="form-ok">حُفظ التسعير الجديد وسيُطبق على الطلبات القادمة فوراً.</div>';
+      toast('حُفظ التسعير');
+      renderPricing();
+    } catch (e) {
+      $('pricingMsg').innerHTML = `<div class="form-error on">${esc(e.message)}</div>`;
+    } finally { btn.disabled = false; }
+  }
+
+  /* ---------- العروض والتذاكر ---------- */
+  function renderCoupons() {
+    const list = S.data.coupons || [];
+    $('couponsList').innerHTML = list.map((c) => `
+      <div class="coupon-card">
+        <span class="coupon-code ltr">${esc(c.code)}</span>
+        <span class="row-main"><b>خصم ${fmtNum(c.percent)}٪</b>
+        ${c.desc ? `<br><span class="muted small">${esc(c.desc)}</span>` : ''}</span>
+        ${c.active === false ? '<span class="badge badge-grey">غير مفعّل</span>' : '<span class="badge">مفعّل</span>'}
+        <button class="icon-btn danger" type="button" data-coupon-del="${esc(c.code)}" aria-label="حذف العرض">${icon('trash')}</button>
+      </div>`).join('');
+    $('couponsEmpty').innerHTML = list.length ? ''
+      : T.emptyState('ticket', 'لا عروض ترويجية', 'أنشئ أول عرض من النموذج أعلاه وسيقبله التطبيق فوراً عند إدخال الراكب لرمزه.');
+    $('couponsList').querySelectorAll('[data-coupon-del]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const code = el.dataset.couponDel;
+        if (!confirm(`حذف العرض ${code}؟ لن يقبله التطبيق بعد الآن.`)) return;
+        try {
+          await api('/api/admin/coupons', { method: 'DELETE', body: { code }, token: S.token });
+          toast('حُذف العرض');
+          loadOverview();
+        } catch (e) {
+          if (e.status === 404 || e.status === 405) {
+            try {
+              await api('/api/admin/coupons/delete', { method: 'POST', body: { code }, token: S.token });
+              toast('حُذف العرض');
+              loadOverview();
+              return;
+            } catch (e2) { toast(e2.message); return; }
+          }
+          toast(e.message);
         }
       });
-      if (changed) { renderMap(); renderDrivers(); }
-    });
-    socket.on('disconnect', () => {
-      $('liveBadge').textContent = '○ غير متصل';
-      $('liveBadge').className = 'badge red';
     });
   }
-
-  /* ---------- العرض ---------- */
-  function renderAll() {
-    if (!overview) return;
-    renderKpis(); renderChart(); renderMap(); renderDrivers(); renderRides();
-    renderPassengers(); renderCoupons(); renderTickets();
-    if (!pricingDirty) renderPricing();
-  }
-
-  function renderKpis() {
-    const k = overview.kpis || {};
-    const items = [
-      [fmtNum(k.ridesToday || 0), '🚕 رحلات اليوم'],
-      [fmt(k.revenueToday || 0), '💰 إيراد اليوم'],
-      [fmt(k.commissionToday || 0), '🏦 عمولة اليوم'],
-      [fmtNum(k.driversOnline || 0), '🟢 سائقون متصلون'],
-      [fmtNum(k.passengers || 0), '🧍 الركاب'],
-      [fmtNum(k.activeRides || 0), '🔴 رحلات نشطة الآن'],
-    ];
-    $('kpis').innerHTML = items.map(([v, label]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(label)}</span></div>`).join('');
-  }
-
-  function renderChart() {
-    const daily = (overview.daily || []).slice(-7);
-    const max = Math.max(1, ...daily.map((d) => Number(d[chartMode]) || 0));
-    $('chartBars').innerHTML = daily.length
-      ? daily.map((d) => {
-          const val = Number(d[chartMode]) || 0;
-          const h = Math.max(4, Math.round(val / max * 100));
-          const label = String(d.day || '').slice(5) || d.day || '';
-          const title = chartMode === 'revenue' ? fmt(val) : `${fmtNum(val)} رحلة`;
-          return `<div class="bar" style="height:${h}%" title="${esc(d.day || '')}: ${esc(title)}"><span>${esc(label)}</span></div>`;
-        }).join('')
-      : '<p class="muted small">لا توجد بيانات بعد.</p>';
-    const total = daily.reduce((s, d) => s + (Number(d[chartMode]) || 0), 0);
-    $('chartNote').textContent = chartMode === 'revenue'
-      ? `إجمالي إيراد آخر 7 أيام: ${fmt(total)}`
-      : `إجمالي رحلات آخر 7 أيام: ${fmtNum(total)} رحلة`;
-  }
-  $('chartChips').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-mode]');
-    if (!b) return;
-    chartMode = b.dataset.mode;
-    document.querySelectorAll('#chartChips .chip').forEach((x) => x.classList.toggle('on', x === b));
-    renderChart();
-  });
-
-  function renderMap() {
-    if (!map || !markersLayer) return;
-    markersLayer.clearLayers();
-    (overview.drivers || []).forEach((d) => {
-      if (!Number.isFinite(+d.lat) || !Number.isFinite(+d.lng)) return;
-      const cls = d.status === 'suspended' ? 'dest' : (d.status === 'online' ? 'car' : 'me');
-      const icon = (CATEGORIES[d.category] || {}).icon || '🚕';
-      L.marker([+d.lat, +d.lng], { icon: pinIcon(icon, cls) })
-        .addTo(markersLayer)
-        .bindPopup(`<b>${esc(d.name || 'سائق')}</b>${d.simulated ? ' <span class="badge">تجريبي</span>' : ''}<br>
-          ${esc(d.car || '')} • <span class="plate">${esc(d.plate || '—')}</span><br>
-          ${esc(catName(d.category))} • ${esc((STATUS_AR[d.status] || [d.status])[0])}<br>
-          أرباح اليوم: ${esc(fmt(d.earningsToday || 0))}`);
-    });
-    const active = (overview.rides || []).filter((r) => ACTIVE.includes(r.status));
-    active.forEach((r) => {
-      const from = placeLatLng(r.from); const to = placeLatLng(r.to);
-      if (from) L.marker([from.lat, from.lng], { icon: pinIcon('🧍', 'me') }).addTo(markersLayer)
-        .bindPopup(`<b>انطلاق رحلة</b><br>${esc(r.passengerName || 'راكب')}: ${esc(placeName(r.from))} ← ${esc(placeName(r.to))}`);
-      if (to) L.marker([to.lat, to.lng], { icon: pinIcon('🏁', 'dest') }).addTo(markersLayer)
-        .bindPopup(`<b>وجهة رحلة</b><br>${esc(placeName(r.to))} • ${esc(fmt(r.total || 0))}`);
-      if (from && to) L.polyline([[from.lat, from.lng], [to.lat, to.lng]], { color: '#0e7490', weight: 3, dashArray: '6 6' }).addTo(markersLayer);
-    });
-    $('activeRidesChips').innerHTML = active.length
-      ? active.map((r) => `<span class="chip">🚕 ${esc(r.passengerName || 'راكب')} ← ${esc(placeName(r.to))} • ${esc(fmt(r.total || 0))} • ${esc((STATUS_AR[r.status] || [r.status])[0])}</span>`).join('')
-      : '<span class="chip">لا توجد رحلات نشطة الآن</span>';
-  }
-
-  function docsSummary(docs) {
-    if (!docs) return '<span class="badge gray">—</span>';
-    return Object.entries(DOC_AR).map(([key, label]) => {
-      const st = docs[key];
-      const cls = st === 'approved' ? 'green' : (st === 'rejected' ? 'red' : '');
-      const mark = st === 'approved' ? '✅' : (st === 'rejected' ? '❌' : '⏳');
-      return `<span class="badge ${cls}">${label} ${mark}</span>`;
-    }).join(' ');
-  }
-
-  function renderDrivers() {
-    const q = $('driverSearch').value.trim().toLowerCase();
-    const drivers = (overview.drivers || []).filter((d) => matches(q, d.name, d.phone, d.plate, d.car));
-    $('driversCount').textContent = fmtNum((overview.drivers || []).length);
-    $('driversBody').innerHTML = drivers.length ? drivers.map((d) => `<tr>
-      <td><b>${esc(d.name || '—')}</b>${d.simulated ? ' <span class="badge">تجريبي</span>' : ''}<br><span class="muted small" dir="ltr">${esc(d.phone || '')}</span></td>
-      <td>${esc(d.car || '—')}<br><span class="plate">${esc(d.plate || '—')}</span></td>
-      <td>${esc(catName(d.category))}</td>
-      <td><span style="color:var(--yellow2)">${esc(stars(d.rating || 0))}</span><br><span class="muted small">${d.rating ? Number(d.rating).toFixed(1) : 'جديد'}</span></td>
-      <td>${badge(d.status)}</td>
-      <td><b style="color:var(--green)">${esc(fmt(d.earningsToday || 0))}</b></td>
-      <td>${docsSummary(d.documents)}</td>
-      <td><div class="actions">
-        ${d.status !== 'online' ? `<button type="button" class="btn primary sm" data-driver="${esc(d.id)}" data-status="online">✅ اعتماد / تفعيل</button>` : ''}
-        ${d.status !== 'offline' ? `<button type="button" class="btn ghost sm" data-driver="${esc(d.id)}" data-status="offline">غير متصل</button>` : ''}
-        ${d.status !== 'suspended' ? `<button type="button" class="btn danger sm" data-driver="${esc(d.id)}" data-status="suspended">⛔ إيقاف</button>` : ''}
-      </div></td>
-    </tr>`).join('') : '<tr><td colspan="8" class="muted">لا يوجد سائقون مطابقون.</td></tr>';
-  }
-  $('driverSearch').addEventListener('input', renderDrivers);
-
-  $('driversBody').addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-driver]');
-    if (!b) return;
-    b.disabled = true;
+  async function createCoupon() {
+    const code = $('couponCode').value.trim().toUpperCase();
+    const percent = Number($('couponPercent').value);
+    const desc = $('couponDesc').value.trim();
+    if (!code || !(percent > 0)) { toast('أدخل رمز العرض ونسبة الخصم'); return; }
+    $('btnCreateCoupon').disabled = true;
     try {
-      await api('/api/admin/driver-status', authOpts({
-        method: 'POST', body: JSON.stringify({ driverId: b.dataset.driver, status: b.dataset.status }),
-      }));
-      const d = (overview.drivers || []).find((x) => String(x.id) === String(b.dataset.driver));
-      if (d) d.status = b.dataset.status;
-      renderDrivers(); renderMap();
-      toast(b.dataset.status === 'suspended' ? 'تم إيقاف السائق ⛔' : 'تم تحديث حالة السائق ✅');
-      fetchOverview();
-    } catch (err) { toast(err.message || 'تعذر تحديث حالة السائق'); b.disabled = false; }
-  });
-
-  function renderRides() {
-    const q = $('rideSearch').value.trim().toLowerCase();
-    const rides = (overview.rides || []).filter((r) =>
-      matches(q, r.id, r.passengerName, r.driverName, placeName(r.from), placeName(r.to), r.status));
-    $('ridesCount').textContent = fmtNum((overview.rides || []).length);
-    $('ridesBody').innerHTML = rides.length ? rides.slice(0, 100).map((r) => `<tr>
-      <td class="muted small">#${esc(String(r.id ?? '').slice(-6))}</td>
-      <td><b>${esc(r.passengerName || '—')}</b></td>
-      <td>${esc(r.driverName || 'بانتظار سائق')}</td>
-      <td>${esc(placeName(r.from))} ← ${esc(placeName(r.to))}</td>
-      <td>${esc(catName(r.category))}</td>
-      <td><b style="color:var(--green)">${esc(fmt(r.total || 0))}</b></td>
-      <td>${badge(r.status)}</td>
-      <td class="muted small">${esc(fmtDate(r.createdAt))}</td>
-    </tr>`).join('') : '<tr><td colspan="8" class="muted">لا توجد رحلات مطابقة.</td></tr>';
+      await api('/api/admin/coupons', { method: 'POST', body: { code, percent, desc }, token: S.token });
+      $('couponCode').value = ''; $('couponPercent').value = ''; $('couponDesc').value = '';
+      toast(`أُنشئ العرض ${code} بخصم ${fmtNum(percent)}٪`);
+      loadOverview();
+    } catch (e) { toast(e.message); }
+    finally { $('btnCreateCoupon').disabled = false; }
   }
-  $('rideSearch').addEventListener('input', renderRides);
-
-  function renderPassengers() {
-    const q = $('passengerSearch').value.trim().toLowerCase();
-    const passengers = (overview.passengers || []).filter((p) => matches(q, p.name, p.phone));
-    $('passengersCount').textContent = fmtNum((overview.passengers || []).length);
-    $('passengersBody').innerHTML = passengers.length ? passengers.slice(0, 100).map((p) => `<tr>
-      <td><b>${esc(p.name || '—')}</b></td>
-      <td dir="ltr" style="text-align:right">${esc(p.phone || '—')}</td>
-      <td><b style="color:var(--green)">${esc(fmt(p.wallet || 0))}</b></td>
-      <td>${esc(fmtNum(p.rides || 0))}</td>
-    </tr>`).join('') : '<tr><td colspan="4" class="muted">لا يوجد ركاب مطابقون.</td></tr>';
-  }
-  $('passengerSearch').addEventListener('input', renderPassengers);
-
-  /* ---------- الأسعار ---------- */
-  function renderPricing() {
-    const pricing = overview.pricing || {};
-    const cats = pricing.categories || {};
-    $('pricingCats').innerHTML = Object.entries(CATEGORIES).map(([key, c]) => {
-      const p = cats[key] || {};
-      const field = (name, label) => `<div class="field"><label for="p-${key}-${name}">${label}</label>
-        <input class="input" id="p-${key}-${name}" type="number" step="any" min="0" value="${esc(p[name] ?? '')}"></div>`;
-      return `<div class="card" style="box-shadow:none">
-        <h3>${c.icon} ${c.name}</h3>
-        ${field('base', 'الأجرة الأساسية (د.ع)')}
-        ${field('perKm', 'سعر الكيلومتر (د.ع)')}
-        ${field('perMin', 'سعر الدقيقة (د.ع)')}
-        ${field('min', 'الحد الأدنى (د.ع)')}
-      </div>`;
-    }).join('');
-    $('p-surge').value = pricing.surge ?? '';
-    $('p-commission').value = pricing.commission ?? '';
-    $('p-airportFare').value = pricing.airportFare ?? '';
-    $('p-intercityPerKm').value = pricing.intercityPerKm ?? '';
-    $('p-intercityMin').value = pricing.intercityMin ?? '';
-  }
-  $('pricingForm').addEventListener('input', () => { pricingDirty = true; });
-
-  $('pricingForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const num = (id) => {
-      const v = parseFloat($(id).value);
-      return Number.isFinite(v) ? v : 0;
-    };
-    const categories = {};
-    Object.keys(CATEGORIES).forEach((key) => {
-      categories[key] = {
-        base: num(`p-${key}-base`), perKm: num(`p-${key}-perKm`),
-        perMin: num(`p-${key}-perMin`), min: num(`p-${key}-min`),
-      };
-    });
-    const pricing = {
-      categories,
-      surge: num('p-surge') || 1,
-      commission: num('p-commission'),
-      airportFare: num('p-airportFare'),
-      intercityPerKm: num('p-intercityPerKm'),
-      intercityMin: num('p-intercityMin'),
-    };
-    $('pricingBtn').disabled = true; $('pricingBtn').textContent = 'جاري الحفظ…';
-    try {
-      const data = await api('/api/admin/pricing', authOpts({ method: 'POST', body: JSON.stringify({ pricing }) }));
-      if (overview) overview.pricing = data.pricing || pricing;
-      pricingDirty = false;
-      renderPricing();
-      toast('تم حفظ الأسعار وتطبيقها فوراً على كل الرحلات الجديدة ✅');
-    } catch (err) { toast(err.message || 'تعذر حفظ الأسعار'); }
-    finally { $('pricingBtn').disabled = false; $('pricingBtn').textContent = '💾 حفظ الأسعار وتطبيقها فوراً'; }
-  });
-
-  /* ---------- الكوبونات ---------- */
-  function renderCoupons() {
-    const coupons = overview.coupons || [];
-    $('couponsList').innerHTML = coupons.length ? coupons.map((c) => `<div class="list-item">
-      <span style="font-size:22px">🎟️</span>
-      <div style="flex:1"><b dir="ltr">${esc(c.code)}</b> <span class="badge ${c.active === false ? 'gray' : 'green'}">${c.active === false ? 'غير مفعّل' : 'مفعّل'}</span>
-      <div class="muted small">${esc(c.desc || '')}</div></div>
-      <b style="color:var(--green)">خصم ${esc(fmtNum(c.percent || 0))}%</b>
-    </div>`).join('') : '<p class="muted">لا توجد كوبونات بعد.</p>';
-  }
-
-  $('couponForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const payload = {
-      code: $('couponCode').value.trim().toUpperCase(),
-      percent: parseFloat($('couponPercent').value),
-      desc: $('couponDesc').value.trim(),
-    };
-    if (!payload.code || !Number.isFinite(payload.percent)) return toast('أدخل كود الكوبون ونسبة الخصم');
-    try {
-      const data = await api('/api/admin/coupons', authOpts({ method: 'POST', body: JSON.stringify(payload) }));
-      if (overview) overview.coupons = data.coupons || [...(overview.coupons || []), { ...payload, active: true }];
-      renderCoupons();
-      e.target.reset();
-      toast(`تمت إضافة الكوبون ${payload.code} 🎟️`);
-    } catch (err) { toast(err.message || 'تعذر إضافة الكوبون'); }
-  });
-
-  /* ---------- تذاكر الدعم ---------- */
   function renderTickets() {
-    const tickets = overview.tickets || [];
-    $('ticketsCount').textContent = fmtNum(tickets.filter((t) => t.status === 'open').length) + ' مفتوحة';
-    const options = [['open', 'مفتوحة'], ['in_progress', 'قيد المعالجة'], ['resolved', 'تم الحل'], ['closed', 'مغلقة']];
-    $('ticketsList').innerHTML = tickets.length ? tickets.map((t) => `<div class="list-item" style="align-items:flex-start">
-      <span style="font-size:22px">🎧</span>
-      <div style="flex:1;min-width:0">
-        <b>${esc(t.name || 'مستخدم')}</b> <span class="muted small" dir="ltr">${esc(t.phone || '')}</span>
-        <div>${esc(t.message || '')}</div>
-        <div class="muted small">${esc(fmtDate(t.createdAt))}</div>
-      </div>
-      <select class="input" data-ticket="${esc(t.id)}" style="width:auto;padding:9px 10px" aria-label="حالة التذكرة">
-        ${options.map(([v, label]) => `<option value="${v}"${t.status === v ? ' selected' : ''}>${label}</option>`).join('')}
-        ${options.some(([v]) => v === t.status) ? '' : `<option value="${esc(t.status || '')}" selected>${esc(t.status || '—')}</option>`}
-      </select>
-    </div>`).join('') : '<p class="muted">لا توجد تذاكر دعم 🎉</p>';
-  }
-
-  $('ticketsList').addEventListener('change', async (e) => {
-    const sel = e.target.closest('[data-ticket]');
-    if (!sel) return;
-    const prev = ((overview.tickets || []).find((t) => String(t.id) === String(sel.dataset.ticket)) || {}).status;
-    try {
-      await api('/api/admin/ticket', authOpts({
-        method: 'POST', body: JSON.stringify({ ticketId: sel.dataset.ticket, status: sel.value }),
-      }));
-      const t = (overview.tickets || []).find((x) => String(x.id) === String(sel.dataset.ticket));
-      if (t) t.status = sel.value;
-      renderTickets();
-      toast('تم تحديث حالة التذكرة ✅');
-    } catch (err) {
-      toast(err.message || 'تعذر تحديث التذكرة');
-      if (prev) sel.value = prev;
-    }
-  });
-
-  /* ---------- بدء التشغيل ---------- */
-  if (token) {
-    showDashboard().catch(() => {
-      $('dashboard').classList.add('hidden');
-      $('loginCard').classList.remove('hidden');
+    const list = S.data.tickets || [];
+    $('ticketsList').innerHTML = list.map((t) => `
+      <div class="list-row" style="cursor:default;align-items:flex-start">
+        <span class="row-ic">${icon('headset')}</span>
+        <span class="row-main">
+          <span class="row-title">${esc(t.name || 'راكب')}${t.phone ? ` <span class="muted num small">${esc(t.phone)}</span>` : ''}</span>
+          <br><span style="white-space:normal">${esc(t.message)}</span>
+          <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span>
+        </span>
+        <span class="row-end">${pill(t.status)}<br>
+          <button class="mini-act" type="button" data-ticket="${esc(t.id)}" data-status="${t.status === 'open' ? 'closed' : 'open'}" style="margin-top:8px">
+            ${icon(t.status === 'open' ? 'check' : 'refresh')}${t.status === 'open' ? 'إغلاق التذكرة' : 'إعادة فتح'}</button>
+        </span>
+      </div>`).join('');
+    $('ticketsEmpty').innerHTML = list.length ? ''
+      : T.emptyState('headset', 'لا تذاكر دعم', 'رسائل الركاب إلى الدعم ستظهر هنا فور وصولها.');
+    $('ticketsList').querySelectorAll('[data-ticket]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        try {
+          await api('/api/admin/ticket', {
+            method: 'POST', body: { ticketId: el.dataset.ticket, status: el.dataset.status }, token: S.token,
+          });
+          toast(el.dataset.status === 'closed' ? 'أُغلقت التذكرة' : 'أُعيد فتح التذكرة');
+          loadOverview();
+        } catch (e) { toast(e.message); }
+      });
     });
   }
+
+  /* ---------- محفظة وتصدير ---------- */
+  async function confirmWalletAdjust() {
+    const amount = Number($('walletAmount').value);
+    const reason = $('walletReason').value.trim();
+    if (!S.walletUser) return;
+    if (!amount) { toast('أدخل مبلغاً غير صفري'); return; }
+    if (!reason) { toast('اذكر سبب التعديل ليظهر في سجل الراكب'); return; }
+    $('btnWalletConfirm').disabled = true;
+    try {
+      await api('/api/admin/wallet-adjust', {
+        method: 'POST', body: { userId: S.walletUser.id, amount, reason }, token: S.token,
+      });
+      $('walletModal').classList.remove('on');
+      toast(amount > 0 ? `شُحنت محفظة ${S.walletUser.name} بـ ${fmt(amount)}` : `خُصم ${fmt(-amount)} من محفظة ${S.walletUser.name}`);
+      loadOverview();
+    } catch (e) { toast(e.message); }
+    finally { $('btnWalletConfirm').disabled = false; }
+  }
+  async function exportCsv() {
+    const btn = $('btnExportCsv');
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/admin/export.csv', {
+        headers: { Authorization: 'Bearer ' + S.token },
+      });
+      if (!res.ok) throw new Error('تعذّر تصدير الملف');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'taxi-iraq-rides.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast('نُزّل ملف الرحلات');
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; }
+  }
+
+  /* ---------- تنقل وربط ---------- */
+  function switchSection(name) {
+    S.section = name;
+    document.querySelectorAll('#adminNav [data-section]').forEach((el) => {
+      el.classList.toggle('on', el.dataset.section === name);
+    });
+    Object.keys(TITLES).forEach((key) => {
+      $('sec' + key.charAt(0).toUpperCase() + key.slice(1)).classList.toggle('on', key === name);
+    });
+    $('adminTitle').textContent = TITLES[name];
+    if (name === 'overview' && S.map) setTimeout(() => { S.map.invalidateSize(); renderMap(); }, 80);
+  }
+  function bind() {
+    $('formAdminLogin').addEventListener('submit', login);
+    $('btnAdminLogout').addEventListener('click', logout);
+    document.querySelectorAll('#adminNav [data-section]').forEach((el) => {
+      el.addEventListener('click', () => switchSection(el.dataset.section));
+    });
+    $('btnRefresh').addEventListener('click', loadOverview);
+    $('btnExportCsv').addEventListener('click', exportCsv);
+    $('ridesSearch').addEventListener('input', renderRides);
+    $('ridesFilter').addEventListener('change', renderRides);
+    $('driversSearch').addEventListener('input', renderDrivers);
+    $('driversFilter').addEventListener('change', renderDrivers);
+    $('passengersSearch').addEventListener('input', renderPassengers);
+    $('pricingForm').addEventListener('submit', savePricing);
+    $('btnCreateCoupon').addEventListener('click', createCoupon);
+    $('btnWalletCancel').addEventListener('click', () => $('walletModal').classList.remove('on'));
+    $('walletModal').addEventListener('click', (e) => {
+      if (e.target === $('walletModal')) $('walletModal').classList.remove('on');
+    });
+    $('btnWalletConfirm').addEventListener('click', confirmWalletAdjust);
+  }
+  function init() {
+    bind();
+    const saved = session.get('admin');
+    if (saved && saved.token) {
+      S.token = saved.token;
+      enterApp();
+    }
+  }
+  init();
 })();

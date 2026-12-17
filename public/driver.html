@@ -3,190 +3,242 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>تكسي العراق — السائق</title>
-<meta name="theme-color" content="#0a7a5c">
-<link rel="manifest" href="/manifest.json">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚕</text></svg>">
+<title>تكسي العراق — تطبيق السائق</title>
+<meta name="description" content="تطبيق سائق تكسي العراق: استقبل طلبات الركاب، تابع ملاحتك، واعرف أرباحك الحقيقية.">
+<meta name="theme-color" content="#043f34">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
-<style>
-@media(max-width:919px){.mapwrap{order:-1;height:38dvh;min-height:260px}}
-.big-toggle{display:flex;align-items:center;gap:14px}
-.big-toggle .toggle{width:76px;height:42px}
-.big-toggle .toggle::after{width:34px;height:34px}
-.big-toggle .toggle.on::after{transform:translateX(-34px)}
-.offer .countdown{font-size:2.2rem}
-.doc-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
-.doc-row:last-child{border-bottom:0}
-.bars{margin-bottom:22px}
-</style>
-<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script defer src="/socket.io/socket.io.js"></script>
-<script defer src="/common.js"></script>
-<script defer src="/driver.js"></script>
 </head>
 <body>
+<div id="mapD" class="map-full" aria-label="خريطة"></div>
+
 <header class="topbar">
-  <div class="logo">🚕</div>
-  <div class="brand">تكسي العراق — السائق<small>اشتغل بوقتك، واكسب بكل مشوار</small></div>
+  <button id="btnMenuD" class="fab" aria-label="القائمة"><span data-icon="menu"></span></button>
+  <div class="brand-pill"><span class="brand-mark"><span data-icon="wheel"></span></span><span class="brand-name">تكسي العراق — سائق</span></div>
   <div class="spacer"></div>
-  <a class="navlink" href="/">الراكب</a>
-  <a class="navlink" href="/admin.html">لوحة التحكم</a>
+  <div id="statusPill" class="nearby-pill hidden"><span class="pulse-dot"></span><span id="statusPillText">غير متصل</span></div>
 </header>
+<button id="btnGpsD" class="fab gps-fab" aria-label="موقعي الحالي"><span data-icon="target"></span></button>
 
-<main class="layout">
-  <section class="panel" id="panel">
-    <!-- الدخول -->
-    <div id="loginCard">
-      <div class="hero">
-        <h2>أهلاً بيك كابتن 👋</h2>
-        <p>سجّل دخولك، فعّل الاتصال، واستلم طلبات الركاب القريبين منك مباشرة.</p>
-      </div>
-      <form class="card" id="loginForm" style="margin-top:14px">
-        <h3>دخول السائق</h3>
-        <div class="field"><label for="phone">رقم الهاتف</label>
-          <input class="input" id="phone" inputmode="tel" autocomplete="tel" placeholder="0770 000 0000" required></div>
-        <div class="field"><label for="name">الاسم الكامل</label>
-          <input class="input" id="name" autocomplete="name" placeholder="مثال: أحمد محمد" required></div>
-        <div class="row">
-          <div class="field"><label for="car">السيارة</label>
-            <input class="input" id="car" placeholder="هيونداي إلنترا 2022" required></div>
-          <div class="field"><label for="plate">رقم اللوحة</label>
-            <input class="input" id="plate" placeholder="بغداد 12345" required></div>
-        </div>
-        <div class="field"><label>فئة السيارة</label>
-          <div class="chips" id="catChips"></div>
-        </div>
-        <button class="btn primary" id="loginBtn" type="submit">تسجيل الدخول وبدء العمل</button>
-        <p class="muted small" style="text-align:center">بياناتك تنحفظ على جهازك حتى تدخل بسرعة بالمرة الجاية.</p>
-      </form>
+<main id="sheetD" class="sheet">
+  <div class="sheet-handle" aria-hidden="true"></div>
+
+  <!-- الدخول / إنشاء حساب سائق -->
+  <section id="stageAuthD" class="stage">
+    <div class="auth-hero">
+      <div class="auth-logo"><span data-icon="wheel"></span></div>
+      <h2>قيادة مع تكسي العراق</h2>
+      <p class="sub">استقبل طلبات حقيقية وتابع أرباحك أولاً بأول</p>
     </div>
-
-    <!-- الواجهة الرئيسية -->
-    <div id="mainSections" class="hidden" style="display:flex;flex-direction:column;gap:14px">
-      <div class="card" id="home">
-        <div class="driver-card">
-          <div class="avatar">🧑‍✈️</div>
-          <div style="flex:1;min-width:0">
-            <b id="dName">—</b>
-            <div class="muted small" id="dCar">—</div>
-            <div class="small"><span class="plate" id="dPlate">—</span> <span class="badge green" id="dCat">—</span></div>
-          </div>
-          <div style="text-align:center">
-            <div id="dStars" style="color:var(--yellow2);font-size:1.05rem">☆☆☆☆☆</div>
-            <b id="dRating">—</b>
-          </div>
-        </div>
-        <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
-        <div class="big-toggle">
-          <button type="button" class="toggle" id="onlineToggle" aria-label="متصل / غير متصل"></button>
-          <div style="flex:1">
-            <b id="onlineLabel">غير متصل</b>
-            <div class="muted small" id="onlineHint">فعّل الاتصال حتى توصلك طلبات الركاب</div>
-          </div>
-          <span class="badge gray" id="onlineBadge">متوقف</span>
-        </div>
-        <p class="muted small" id="locHint" style="margin-bottom:0">📍 جاري تحديد موقعك…</p>
-      </div>
-
-      <!-- طلب وارد -->
-      <div class="offer hidden" id="offerCard">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <h3 style="margin:0">🔔 طلب رحلة جديد</h3>
-          <span class="badge" id="offerCat">—</span>
-        </div>
-        <div class="countdown" id="offerCountdown">20</div>
-        <div style="text-align:center">
-          <b style="font-size:1.8rem;color:var(--green)" id="offerPrice">—</b>
-          <div class="muted small" id="offerMeta">—</div>
-        </div>
-        <div class="list-item"><span>🟢</span><div style="flex:1"><b>نقطة الانطلاق</b><div class="muted small" id="offerFrom">—</div></div></div>
-        <div class="list-item"><span>🔴</span><div style="flex:1"><b>الوجهة</b><div class="muted small" id="offerTo">—</div></div></div>
-        <div class="list-item"><span>🧍</span><div style="flex:1"><b id="offerPassenger">راكب</b><div class="muted small" id="offerPickup">—</div></div></div>
-        <div class="row" style="margin-top:12px">
-          <button class="btn primary" id="acceptBtn">✅ قبول الطلب</button>
-          <button class="btn danger" id="rejectBtn">رفض</button>
-        </div>
-      </div>
-
-      <!-- رحلة نشطة -->
-      <div class="card hidden" id="activeCard">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <h3 style="margin:0">🚕 رحلة نشطة</h3>
-          <b style="color:var(--green)" id="ridePrice">—</b>
-        </div>
-        <div class="status-steps" id="rideSteps">
-          <div class="st">في الطريق</div><div class="st">وصلت</div><div class="st">بدء الرحلة</div><div class="st">إنهاء</div>
-        </div>
-        <div class="list-item"><span>🧍</span><div style="flex:1"><b id="ridePassenger">راكب</b><div class="muted small" id="rideMeta">—</div></div>
-          <button class="btn ghost sm" id="callBtn" type="button">📞 اتصال</button></div>
-        <div class="list-item"><span>🟢</span><div style="flex:1"><b>الانطلاق</b><div class="muted small" id="rideFrom">—</div></div></div>
-        <div class="list-item"><span>🔴</span><div style="flex:1"><b>الوجهة</b><div class="muted small" id="rideTo">—</div></div></div>
-        <button class="btn yellow" id="stageBtn" style="margin-top:12px">في الطريق للراكب</button>
-
-        <h3 style="margin-top:18px">💬 دردشة مع الراكب</h3>
-        <div class="chips" id="quickChips" style="margin-bottom:8px">
-          <button type="button" class="chip" data-msg="أنا في الطريق إليك 🚕">أنا في الطريق</button>
-          <button type="button" class="chip" data-msg="وصلت، أنا بانتظارك عند نقطة الانطلاق">وصلت</button>
-          <button type="button" class="chip" data-msg="انتظرني دقيقتين من فضلك">انتظرني دقيقتين</button>
-        </div>
-        <div class="chat-box" id="chatBox"><p class="muted small" id="chatEmpty">لا توجد رسائل بعد — اكتب للراكب إذا احتجت.</p></div>
-        <form class="row" id="chatForm" style="margin-top:8px">
-          <input class="input" id="chatInput" placeholder="اكتب رسالة…" autocomplete="off">
-          <button class="btn primary sm" type="submit" style="flex:none">إرسال</button>
-        </form>
-      </div>
-
-      <!-- الأرباح -->
-      <div id="earnings">
-        <h3 style="margin:0 2px 10px">💰 أرباحك</h3>
-        <div class="kpis">
-          <div class="kpi"><b id="earnToday">—</b><span>أرباح اليوم</span></div>
-          <div class="kpi"><b id="earnWeek">—</b><span>أرباح الأسبوع</span></div>
-          <div class="kpi"><b id="earnTotal">—</b><span>الإجمالي</span></div>
-          <div class="kpi"><b id="wallet">—</b><span>رصيد المحفظة</span></div>
-        </div>
-        <div class="card" style="margin-top:12px">
-          <h3>أرباح آخر 7 أيام</h3>
-          <div class="bars" id="earnBars"></div>
-          <p class="muted small" id="commissionNote">العمولة تُخصم تلقائياً من كل رحلة، والأرباح المعروضة هي الصافي الذي يصلك.</p>
-        </div>
-      </div>
-
-      <!-- السجل والتقييم -->
-      <div class="card" id="history">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <h3 style="margin:0">🧾 سجل الرحلات</h3>
-          <span class="badge green" id="tripsCount">0 رحلة</span>
-        </div>
-        <p class="muted small">متوسط تقييمك <b id="ratingAvg">—</b> <span id="ratingStars" style="color:var(--yellow2)"></span> — خدمة ممتازة تعني طلبات أكثر ⭐</p>
-        <div id="historyList"><p class="muted">لا توجد رحلات بعد. فعّل الاتصال واستلم أول طلب!</p></div>
-      </div>
-
-      <!-- المستندات والحساب -->
-      <div class="card" id="profile">
-        <h3>🪪 حالة المستندات</h3>
-        <div id="docsList"></div>
-        <p class="muted small">المستندات قيد المراجعة تُعتمد من إدارة تكسي العراق، وستظهر حالتها هنا فور تحديثها.</p>
-        <button class="btn ghost" id="logoutBtn" type="button">تسجيل الخروج / تبديل الحساب</button>
-      </div>
+    <div class="tabs" role="tablist">
+      <button id="tabLoginD" class="on" type="button">تسجيل الدخول</button>
+      <button id="tabRegisterD" type="button">انضم كسائق</button>
     </div>
+    <form id="formLoginD" autocomplete="on">
+      <div id="dLoginError" class="form-error" role="alert"></div>
+      <div class="field">
+        <label for="dLoginPhone">رقم الهاتف</label>
+        <div class="input-wrap"><span data-icon="phone"></span>
+          <input id="dLoginPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xxxxxxxxx" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dLoginPassword">كلمة السر</label>
+        <div class="input-wrap"><span data-icon="key"></span>
+          <input id="dLoginPassword" class="input" type="password" autocomplete="current-password" placeholder="كلمة السر" required>
+        </div>
+      </div>
+      <button id="btnDLogin" class="btn btn-primary" type="submit">دخول</button>
+    </form>
+    <form id="formRegisterD" class="hidden" autocomplete="on">
+      <div id="dRegError" class="form-error" role="alert"></div>
+      <div class="field">
+        <label for="dRegName">الاسم الكامل</label>
+        <div class="input-wrap"><span data-icon="user"></span>
+          <input id="dRegName" class="input" type="text" autocomplete="name" placeholder="مثال: مصطفى جاسم" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dRegPhone">رقم الهاتف</label>
+        <div class="input-wrap"><span data-icon="phone"></span>
+          <input id="dRegPhone" class="input ltr" type="tel" inputmode="tel" autocomplete="tel" placeholder="07xxxxxxxxx" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dRegPassword">كلمة السر</label>
+        <div class="input-wrap"><span data-icon="key"></span>
+          <input id="dRegPassword" class="input" type="password" autocomplete="new-password" placeholder="٦ أحرف على الأقل" minlength="6" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dRegCar">السيارة (النوع واللون)</label>
+        <div class="input-wrap"><span data-icon="car"></span>
+          <input id="dRegCar" class="input" type="text" placeholder="مثال: هيونداي إلنترا بيضاء" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dRegPlate">رقم اللوحة</label>
+        <div class="input-wrap"><span data-icon="doc"></span>
+          <input id="dRegPlate" class="input" type="text" placeholder="مثال: بغداد 48213" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="dRegCategory">فئة السيارة</label>
+        <select id="dRegCategory" class="input">
+          <option value="economy">اقتصادية — الأوفر للتنقل اليومي</option>
+          <option value="super">سوبر — سيارات أحدث</option>
+          <option value="plus">بلس VIP — واسعة وفاخرة</option>
+        </select>
+      </div>
+      <button id="btnDRegister" class="btn btn-primary" type="submit">إنشاء حساب السائق</button>
+      <p class="small muted" style="text-align:center;margin-top:12px;line-height:1.7">
+        بعد إنشاء الحساب ستُطلب منك أرقام إجازة السوق وسنوية السيارة،
+        وتبدأ استقبال الطلبات بعد اعتماد الإدارة لمستنداتك.
+      </p>
+    </form>
+    <p class="small muted" style="text-align:center;margin-top:16px">هل أنت راكب؟ <a href="/" class="bold">افتح تطبيق الراكب</a></p>
   </section>
 
-  <section class="mapwrap">
-    <div id="map"></div>
-    <div class="map-fab">
-      <button type="button" id="locateBtn" title="موقعي الحالي">📍</button>
+  <!-- الرئيسية: الاتصال والأرباح -->
+  <section id="stageHomeD" class="stage">
+    <div class="stage-head">
+      <div class="grow">
+        <h2 id="driverGreeting">أهلاً بك</h2>
+        <p class="sub" id="driverSub">فعّل الاتصال لتبدأ استقبال الطلبات</p>
+      </div>
+      <span id="ratingBadge"></span>
     </div>
+    <div id="docsBanner"></div>
+    <button id="onlineSwitch" class="online-switch" type="button" role="switch" aria-checked="false">
+      <span class="switch-track"><span class="switch-knob"><span data-icon="power"></span></span></span>
+      <span>
+        <span class="os-title" id="onlineStateText">أنت غير متصل</span><br>
+        <span class="os-sub" id="onlineStateSub">اضغط للاتصال واستقبال الطلبات القريبة</span>
+      </span>
+    </button>
+    <div class="stat-row">
+      <div class="stat"><div class="stat-val" id="earnToday">—</div><div class="stat-lbl">صافي اليوم</div></div>
+      <div class="stat"><div class="stat-val" id="earnWeek">—</div><div class="stat-lbl">صافي الأسبوع</div></div>
+      <div class="stat"><div class="stat-val" id="ridesToday">—</div><div class="stat-lbl">رحلات مكتملة</div></div>
+    </div>
+    <p class="small muted" style="display:flex;gap:8px;align-items:flex-start;line-height:1.7">
+      <span data-icon="info"></span>
+      <span id="homeHintD">عند الاتصال يظهر موقعك للركاب القريبين وتصلك الطلبات هنا مع تنبيه صوتي واهتزاز.</span>
+    </p>
+  </section>
+
+  <!-- رحلة نشطة وملاحة -->
+  <section id="stageRideD" class="stage">
+    <h2 id="rideStageTitle">رحلة نشطة</h2>
+    <p class="sub" id="rideStageSub"></p>
+    <div class="driver-card">
+      <div id="ridePassengerAvatar" class="avatar yellow">ر</div>
+      <div class="driver-info">
+        <div class="driver-name"><span id="ridePassenger">الراكب</span></div>
+        <div class="driver-car" id="rideMetaD">—</div>
+      </div>
+      <div class="confirm-price"><div class="lbl">الأجرة</div><div class="val" id="rideFareD">—</div></div>
+    </div>
+    <div class="offer-route" style="margin:0 0 13px">
+      <div class="or-row"><span class="rf-dot from" style="margin-top:5px"></span><span><span class="muted small">نقطة الانطلاق</span><br><b id="rideFrom">—</b></span></div>
+      <div class="or-row"><span class="rf-dot to" style="margin-top:5px"></span><span><span class="muted small">الوجهة</span><br><b id="rideTo">—</b></span></div>
+    </div>
+    <div class="action-row" style="grid-template-columns:repeat(3,1fr)">
+      <a id="btnNav" class="action-btn" href="#" target="_blank" rel="noopener"><span data-icon="nav"></span>ملاحة خارجية</a>
+      <a id="btnCallPassenger" class="action-btn" href="#"><span data-icon="phone"></span>اتصال</a>
+      <button id="btnChatD" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="chatBadgeD" class="unread hidden">٠</span></button>
+    </div>
+    <button id="btnRideAction" class="btn btn-yellow" type="button" style="margin-bottom:10px">—</button>
+    <button id="btnCancelRideD" class="btn btn-danger" type="button">إلغاء الرحلة</button>
   </section>
 </main>
 
-<nav class="bottomnav" id="bottomNav">
-  <button type="button" data-target="home" class="on"><span class="ic">🏠</span>الرئيسية</button>
-  <button type="button" data-target="earnings"><span class="ic">💰</span>الأرباح</button>
-  <button type="button" data-target="history"><span class="ic">🧾</span>السجل</button>
-  <button type="button" data-target="profile"><span class="ic">🪪</span>حسابي</button>
-</nav>
-<div id="toast"></div>
+<!-- طلب وارد -->
+<div id="offerModal" class="modal-wrap offer-wrap" role="dialog" aria-label="طلب رحلة جديد">
+  <div class="offer-card">
+    <div class="offer-head">
+      <h2>طلب رحلة جديد</h2>
+      <div class="count-ring" id="offerRing">
+        <svg width="56" height="56" viewBox="0 0 56 56">
+          <circle class="ring-bg" cx="28" cy="28" r="24" fill="none" stroke-width="5"></circle>
+          <circle class="ring-fg" id="offerRingFg" cx="28" cy="28" r="24" fill="none" stroke-width="5"
+            stroke-dasharray="150.8" stroke-dashoffset="0"></circle>
+        </svg>
+        <span class="count-num" id="offerSeconds">٢٠</span>
+      </div>
+    </div>
+    <p class="sub" id="offerMeta">—</p>
+    <div class="offer-fare">
+      <div class="amount" id="offerFare">—</div>
+      <div class="lbl" id="offerPayment">الأجرة الثابتة</div>
+    </div>
+    <div class="offer-route">
+      <div class="or-row"><span class="rf-dot from" style="margin-top:5px"></span>
+        <span><span class="muted small">نقطة انطلاق الراكب</span><br><b id="offerFrom">—</b></span></div>
+      <div class="or-row"><span class="rf-dot to" style="margin-top:5px"></span>
+        <span><span class="muted small">الوجهة</span><br><b id="offerTo">—</b></span></div>
+    </div>
+    <div class="offer-actions">
+      <button id="btnRejectOffer" class="btn btn-danger" type="button">رفض</button>
+      <button id="btnAcceptOffer" class="btn btn-primary" type="button">قبول الرحلة</button>
+    </div>
+  </div>
+</div>
+
+<!-- القائمة الجانبية -->
+<div id="drawerOverlayD" class="overlay"></div>
+<aside id="drawerD" class="drawer" aria-label="قائمة حساب السائق">
+  <div class="drawer-head">
+    <div id="dDrawerAvatar" class="avatar">س</div>
+    <div class="drawer-name" id="dDrawerName">سائق</div>
+    <div class="drawer-sub" id="dDrawerCar"></div>
+    <span class="drawer-wallet"><span data-icon="wallet"></span><span>صافي اليوم:</span><b class="num" id="dDrawerEarn">—</b></span>
+  </div>
+  <nav>
+    <button class="drawer-item" data-panel-d="earnings" type="button"><span data-icon="chart"></span>أرباحي ورحلاتي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel-d="documents" type="button"><span data-icon="doc"></span>مستنداتي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel-d="account" type="button"><span data-icon="user"></span>حسابي<span class="chev" data-icon="back"></span></button>
+    <a class="drawer-item" href="/"><span data-icon="car"></span>تطبيق الراكب<span class="chev" data-icon="back"></span></a>
+    <button id="btnLogoutD" class="drawer-item danger" type="button"><span data-icon="logout"></span>تسجيل الخروج</button>
+  </nav>
+  <div class="drawer-foot">تكسي العراق — قيادة آمنة ورزق وفير</div>
+</aside>
+
+<!-- لوحة داخلية -->
+<section id="panelD" class="panel" aria-label="لوحة">
+  <div class="panel-head">
+    <button id="btnPanelCloseD" class="icon-btn" aria-label="إغلاق"><span data-icon="back"></span></button>
+    <h2 id="panelTitleD">—</h2>
+  </div>
+  <div id="panelBodyD" class="panel-body"></div>
+</section>
+
+<!-- الدردشة -->
+<section id="chatPanelD" class="chat-panel" aria-label="مراسلة الراكب">
+  <div class="chat-head">
+    <div id="chatAvatarD" class="avatar yellow">ر</div>
+    <div style="flex:1;min-width:0">
+      <div class="bold" id="chatNameD">الراكب</div>
+      <div class="small muted">مراسلة داخل الرحلة</div>
+    </div>
+    <button id="btnChatCloseD" class="icon-btn" aria-label="إغلاق المراسلة"><span data-icon="x"></span></button>
+  </div>
+  <div id="chatMessagesD" class="chat-msgs"></div>
+  <div class="chat-quick" id="chatQuickD"></div>
+  <form id="chatFormD" class="chat-input-row">
+    <input id="chatInputD" class="input" type="text" placeholder="اكتب رسالتك للراكب…" maxlength="500" autocomplete="off">
+    <button id="btnChatSendD" class="chat-send" type="submit" aria-label="إرسال"><span data-icon="send"></span></button>
+  </form>
+</section>
+
+<div id="toast" role="status"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common.js"></script>
+<script src="/driver.js"></script>
 </body>
 </html>
