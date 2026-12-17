@@ -10,20 +10,94 @@
     loc: null, watchId: null, lastEmit: 0, ride: null, offer: null, offerKind: 'ride',
     offerTimer: null, chatUnread: 0, markers: {}, smooth: {}, heading: null, earnings: null,
     order: null, orders: [], orderChatUnread: 0, chatCtx: 'ride',
-    otpRequired: false, otpChannel: 'sms',
+    otpRequired: false, otpChannel: 'sms', followMe: true, radar: null, radarTimer: null,
+    accuracyCircle: null, socketConnected: false,
   };
   const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
+  function updateSheetHeight() {
+    const sheet = $('sheetD');
+    if (sheet) document.documentElement.style.setProperty('--sheet-h', sheet.offsetHeight + 'px');
+  }
   function showStage(id) {
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
+    $('sheetD').classList.toggle('driver-home-sheet', id === 'stageHomeD');
+    document.body.classList.toggle('driver-home-open', id === 'stageHomeD');
     requestAnimationFrame(() => {
-      document.documentElement.style.setProperty('--sheet-h', $('sheetD').offsetHeight + 'px');
+      updateSheetHeight();
       if (S.map) S.map.invalidateSize();
+      syncRadar();
     });
   }
 
   /* ---------- خريطة ومسار ملاحة ---------- */
   function initMap() {
     S.map = T.initMap('mapD', [33.3152, 44.3661], 12);
+    if (S.map) {
+      S.map.on('dragstart', () => { S.followMe = false; });
+      S.map.on('zoomstart', () => { /* التكبير اليدوي لا يلغي ظهور العلامة */ });
+    }
+  }
+  /* تمركز يضع السائق في الجزء المرئي من الخريطة فوق اللوحة السفلية، لا خلفها */
+  function centerOnMe(zoom = 15, animate = true) {
+    if (!S.map || !S.loc || typeof L === 'undefined') return;
+    updateSheetHeight();
+    const targetZoom = Math.max(14, Math.min(16, zoom || S.map.getZoom() || 15));
+    const sheetH = $('stageHomeD').classList.contains('on') ? $('sheetD').offsetHeight : 0;
+    const topGuard = 86;
+    const visibleBottom = Math.max(topGuard + 120, window.innerHeight - sheetH - 18);
+    const desiredY = topGuard + (visibleBottom - topGuard) * 0.46;
+    const offsetY = Math.max(0, window.innerHeight / 2 - desiredY);
+    const point = S.map.project([S.loc.lat, S.loc.lng], targetZoom).add([0, offsetY]);
+    const center = S.map.unproject(point, targetZoom);
+    if (animate) S.map.flyTo(center, targetZoom, { duration: .75 });
+    else S.map.setView(center, targetZoom, { animate: false });
+  }
+  function clearRadar() {
+    if (S.radarTimer) { clearInterval(S.radarTimer); S.radarTimer = null; }
+    if (S.radar && S.map) S.radar.forEach((layer) => S.map.removeLayer(layer));
+    S.radar = null;
+  }
+  /* رادار هادئ حول موقع السائق الحقيقي عند الاتصال وانتظار الطلبات فقط */
+  function syncRadar() {
+    const waiting = S.online && S.socketConnected && S.loc && S.map
+      && $('stageHomeD').classList.contains('on') && !S.ride && !S.order;
+    if (!waiting || typeof L === 'undefined') { clearRadar(); return; }
+    if (!S.radar) {
+      S.radar = [0, 1].map(() => L.circle([S.loc.lat, S.loc.lng], {
+        radius: 220, color: '#00a87e', weight: 1.5, opacity: .35,
+        fillColor: '#00a87e', fillOpacity: .05, interactive: false,
+      }).addTo(S.map));
+      if (S.smooth.me) S.smooth.me.marker.bringToFront();
+      if (!T.prefersReducedMotion()) {
+        let phase = 0;
+        S.radarTimer = setInterval(() => {
+          if (!S.radar || !S.loc) return;
+          phase = (phase + 0.018) % 1;
+          S.radar.forEach((layer, i) => {
+            const k = (phase + i * 0.5) % 1;
+            layer.setLatLng([S.loc.lat, S.loc.lng]);
+            layer.setRadius(150 + k * 520);
+            layer.setStyle({ opacity: .38 * (1 - k), fillOpacity: .055 * (1 - k) });
+          });
+        }, 90);
+      }
+    } else {
+      S.radar.forEach((layer) => layer.setLatLng([S.loc.lat, S.loc.lng]));
+    }
+  }
+  function setAccuracyCircle(accuracy) {
+    if (!S.map || !S.loc || typeof L === 'undefined' || !(accuracy > 0)) return;
+    const radius = Math.min(180, Math.max(18, accuracy));
+    if (!S.accuracyCircle) {
+      S.accuracyCircle = L.circle([S.loc.lat, S.loc.lng], {
+        radius, color: '#00795f', weight: 1, opacity: .28,
+        fillColor: '#00a87e', fillOpacity: .08, interactive: false,
+      }).addTo(S.map);
+    } else {
+      S.accuracyCircle.setLatLng([S.loc.lat, S.loc.lng]);
+      S.accuracyCircle.setRadius(radius);
+    }
+    if (S.smooth.me) S.smooth.me.marker.bringToFront();
   }
   function setMarker(key, latlng, ic, label) {
     if (S.markers[key]) {
@@ -116,17 +190,13 @@
     $('dDrawerAvatar').textContent = (driver.name || 'س').trim().charAt(0);
     $('dDrawerCar').textContent = [T.vehicleLabel(driver), driver.car, driver.color, driver.plate].filter(Boolean).join(' • ');
     const bike = driver.vehicleType === 'motorbike';
-    $('vehicleCard').innerHTML = `<div class="vehicle-card">
+    $('jobsTodayLabel').textContent = bike ? 'طلبات اليوم' : 'رحلات اليوم';
+    $('vehicleCard').innerHTML = `<div class="vehicle-strip">
       <span class="vc-ic">${icon(bike ? 'bike' : 'car')}</span>
-      <div style="flex:1;min-width:0">
-        <span class="vehicle-badge">${icon(bike ? 'bike' : 'car')}${T.vehicleLabel(driver)}</span>
-        <div class="bold" style="margin-top:5px">${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</div>
-        <div class="muted small">${esc([driver.plate, driver.city, (driver.category === 'delivery' ? 'دلفري' : T.CATEGORIES[driver.category]?.name)].filter(Boolean).join(' • '))}</div>
-      </div>
+      <span class="vehicle-strip-main"><b>${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</b>
+      <span>${esc([driver.plate, driver.city].filter(Boolean).join(' • '))}</span></span>
+      <span class="vehicle-badge">${bike ? 'دلفري' : esc(T.CATEGORIES[driver.category]?.name || T.vehicleLabel(driver))}</span>
     </div>`;
-    $('homeHintD').textContent = bike
-      ? 'أنت سائق دلفري: عند الاتصال تصلك طلبات توصيل المطاعم والسوبر ماركت فقط، مع تنبيه صوتي واهتزاز. الدراجات لا توصل أفراداً.'
-      : 'أنت سائق تكسي: عند الاتصال يظهر موقعك للركاب القريبين وتصلك مشاوير الأفراد فقط هنا، مع تنبيه صوتي واهتزاز.';
     renderDocsBanner();
   }
   function renderDocsBanner() {
@@ -154,9 +224,7 @@
     }
     const btn = box.querySelector('[data-docs-open]');
     if (btn) btn.addEventListener('click', () => openPanel('مستنداتي', PANELS.documents));
-    $('driverSub').textContent = status === 'approved'
-      ? 'فعّل الاتصال لتبدأ استقبال الطلبات'
-      : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك';
+    requestAnimationFrame(updateSheetHeight);
   }
   async function refreshMe() {
     try {
@@ -170,10 +238,13 @@
   function enterApp() {
     showStage('stageHomeD');
     $('statusPill').classList.remove('hidden');
+    renderOnline();
     connectSocket();
     loadEarnings();
     loadDriverOrders(true);
-    locateOnce();
+    S.followMe = true;
+    startWatch();
+    locateOnce(15);
   }
   /* تحقق OTP: يظهر فقط عندما يعلن الخادم إلزامه (مفعّل + مزود مضبوط) */
   function showFormError(id, msg) {
@@ -331,22 +402,28 @@
     S.token = null; S.driver = null; S.ride = null; S.order = null; S.orders = [];
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     closeDrawer(); closePanel();
+    stopWatch(); clearRadar();
     $('statusPill').classList.add('hidden');
     showStage('stageAuthD');
   }
 
   /* ---------- الموقع والاتصال ---------- */
-  async function locateOnce() {
+  async function locateOnce(zoom = 15) {
+    const btn = $('btnGpsD');
+    btn.classList.add('busy');
     try {
       const p = await T.geolocate();
       S.loc = { lat: p.lat, lng: p.lng };
       setMyVehicle([p.lat, p.lng], S.heading);
-      S.map.flyTo([p.lat, p.lng], 13, { duration: .8 });
+      setAccuracyCircle(p.accuracy);
+      S.followMe = true;
+      centerOnMe(zoom, true);
+      syncRadar();
       return p;
-    } catch { return null; }
+    } catch { return null; } finally { btn.classList.remove('busy'); }
   }
   function emitLocation(force = false) {
-    if (!S.socket || !S.loc) return;
+    if (!S.socket || !S.loc || (!S.online && !S.ride && !S.order)) return;
     const now = Date.now();
     if (!force && now - S.lastEmit < 4000) return;
     S.lastEmit = now;
@@ -358,11 +435,22 @@
   function startWatch() {
     if (!navigator.geolocation || S.watchId !== null) return;
     S.watchId = navigator.geolocation.watchPosition((p) => {
+      const firstFix = !S.loc;
       S.loc = { lat: p.coords.latitude, lng: p.coords.longitude };
       if (typeof p.coords.heading === 'number' && Number.isFinite(p.coords.heading) && p.coords.heading >= 0) {
         S.heading = p.coords.heading;
       }
       setMyVehicle([S.loc.lat, S.loc.lng], S.heading);
+      setAccuracyCircle(p.coords.accuracy);
+      syncRadar();
+      if (firstFix && $('stageHomeD').classList.contains('on')) centerOnMe(15, true);
+      else if (S.followMe && $('stageHomeD').classList.contains('on') && S.map) {
+        const pt = S.map.latLngToContainerPoint([S.loc.lat, S.loc.lng]);
+        const sheetTop = window.innerHeight - $('sheetD').offsetHeight;
+        if (pt.y < 96 || pt.y > sheetTop - 70 || pt.x < 54 || pt.x > window.innerWidth - 54) {
+          centerOnMe(S.map.getZoom(), true);
+        }
+      }
       emitLocation();
       if (S.ride || S.order) drawNavRouteThrottled();
     }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
@@ -379,29 +467,37 @@
   }
   function renderOnline() {
     const sw = $('onlineSwitch');
+    const bike = S.driver && S.driver.vehicleType === 'motorbike';
+    const approved = T.docStatus(S.driver || {}) === 'approved';
     sw.classList.toggle('on', S.online);
     sw.setAttribute('aria-checked', S.online ? 'true' : 'false');
-    $('onlineStateText').textContent = S.online ? 'أنت متصل الآن' : 'أنت غير متصل';
+    $('onlineStateText').textContent = S.online ? 'إيقاف الاتصال' : 'ابدأ العمل';
     $('onlineStateSub').textContent = S.online
-      ? 'تصلك طلبات المشاوير والتوصيل القريبة — أبقِ هذه الصفحة مفتوحة'
-      : 'اضغط للاتصال واستقبال الطلبات القريبة';
-    $('statusPillText').textContent = S.online ? 'متصل — بانتظار طلب' : 'غير متصل';
+      ? (bike ? 'متصل — بانتظار طلبات التوصيل القريبة' : 'متصل — بانتظار طلبات المشاوير القريبة')
+      : (!approved ? 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك'
+        : bike ? 'اتصل لاستقبال طلبات التوصيل القريبة منك' : 'اتصل لاستقبال طلبات المشاوير القريبة منك');
+    const pill = $('statusPill');
+    pill.classList.toggle('is-online', S.online && S.socketConnected);
+    pill.classList.toggle('is-connecting', S.online && !S.socketConnected);
+    pill.classList.toggle('is-offline', !S.online);
+    $('statusPillText').textContent = !S.online ? 'غير متصل'
+      : S.socketConnected ? 'متصل — بانتظار الطلبات' : 'جارٍ إعادة الاتصال…';
     $('driverSub').textContent = S.online
-      ? 'متصل وبانتظار طلب قريب منك'
-      : (T.docStatus(S.driver || {}) === 'approved'
-        ? 'فعّل الاتصال لتبدأ استقبال الطلبات'
-        : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك');
+      ? (S.socketConnected ? 'متصل الآن وبانتظار طلب قريب منك' : 'انقطع الاتصال مؤقتاً — جارٍ إعادة المحاولة')
+      : approved ? 'جاهز للعمل — اضغط ابدأ العمل' : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك';
+    requestAnimationFrame(updateSheetHeight);
+    syncRadar();
   }
   async function setOnline(on) {
-    if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
     if (!on) {
-      S.socket.emit('driver:offline');
-      S.online = false; stopWatch(); renderOnline();
+      if (S.socket && S.socket.connected) S.socket.emit('driver:offline');
+      S.online = false; renderOnline();
       toast('أصبحت غير متصل');
       return;
     }
+    if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
     if (!S.loc) {
-      const p = await locateOnce();
+      const p = await locateOnce(15);
       if (!p) { toast('فعّل إذن الموقع أولاً حتى يراك الركاب القريبون'); return; }
     }
     const sw = $('onlineSwitch');
@@ -424,7 +520,9 @@
         return;
       }
       S.online = true;
+      S.followMe = true;
       startWatch();
+      centerOnMe(15, true);
       emitLocation(true);
       renderOnline();
       toast('أنت متصل الآن — بانتظار أول طلب');
@@ -436,9 +534,12 @@
     if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
     S.socket = io();
     S.socket.on('connect', () => {
+      S.socketConnected = true;
       S.socket.emit('register', { token: S.token });
       if (S.online) S.socket.emit('driver:online', S.loc || {}, () => {});
+      renderOnline();
     });
+    S.socket.on('disconnect', () => { S.socketConnected = false; renderOnline(); });
     T.onBanned(S.socket, logout);
     S.socket.on('ride:offer', ({ ride }) => { if (ride) showOffer(ride); });
     S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
@@ -769,8 +870,6 @@
     try {
       const data = await api('/api/driver/orders', { token: S.token });
       S.orders = data.orders || [];
-      const done = S.orders.filter((o) => o.status === 'delivered');
-      $('ordersDoneStat').textContent = fmtNum(done.length);
       if (restoreActive && !S.order && !S.ride) {
         const active = S.orders.find((o) => T.ORDER_ACTIVE.includes(o.status));
         if (active) onOrderUpdate(active);
@@ -785,10 +884,12 @@
       S.earnings = data;
       const e = data.earnings || {};
       $('earnToday').textContent = fmt(e.today || 0);
-      $('earnWeek').textContent = fmt(e.week || 0);
       $('dDrawerEarn').textContent = fmt(e.today || 0);
-      const done = (data.rides || []).filter((r) => r.status === 'completed');
-      $('ridesToday').textContent = fmtNum(done.length);
+      const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
+      const ridesToday = (data.rides || []).filter((r) => r.status === 'completed' && r.createdAt >= startToday.getTime()).length;
+      const ordersToday = (S.orders || []).filter((o) => o.status === 'delivered'
+        && (o.deliveredAt || o.updatedAt || o.createdAt) >= startToday.getTime()).length;
+      $('jobsToday').textContent = fmtNum(typeof e.jobsToday === 'number' ? e.jobsToday : ridesToday + ordersToday);
     } catch { /* الأرباح تُحدّث لاحقاً */ }
   }
 
@@ -1069,10 +1170,12 @@
     });
     $('btnPanelCloseD').addEventListener('click', closePanel);
     $('btnGpsD').addEventListener('click', async () => {
-      const p = await locateOnce();
+      S.followMe = true;
+      const p = await locateOnce(15);
       if (!p) toast('تعذّر تحديد موقعك — فعّل إذن الموقع');
       else emitLocation(true);
     });
+    $('todayStripD').addEventListener('click', () => openPanel('أرباحي ورحلاتي', PANELS.earnings));
     $('onlineSwitch').addEventListener('click', () => setOnline(!S.online));
     $('btnAcceptOffer').addEventListener('click', acceptOffer);
     $('btnRejectOffer').addEventListener('click', rejectOffer);
@@ -1106,9 +1209,8 @@
     });
     $('btnChatCloseD').addEventListener('click', () => $('chatPanelD').classList.remove('on'));
     $('chatFormD').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInputD').value); });
-    window.addEventListener('resize', () => {
-      document.documentElement.style.setProperty('--sheet-h', $('sheetD').offsetHeight + 'px');
-    });
+    window.addEventListener('resize', updateSheetHeight);
+    if (window.ResizeObserver) new ResizeObserver(updateSheetHeight).observe($('sheetD'));
   }
   async function init() {
     initMap();

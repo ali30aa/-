@@ -721,7 +721,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v19', swJs.includes('taxi-iraq-v19'));
+    check('كاش Service Worker أصبح v20', swJs.includes('taxi-iraq-v20'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -740,6 +740,34 @@ async function main() {
       && driverJsLive.includes('customerMapIcon') && driverJsLive.includes('الراكب بانتظارك')
       && driverJsLive.includes('موقع الزبون لا يظهر قبل القبول')
       && stylesLive.includes('@keyframes pickup-pulse'));
+    const driverHtmlLive = await (await fetch(`http://127.0.0.1:${port}/driver.html`)).text();
+    const merchantHtmlLive = await (await fetch(`http://127.0.0.1:${port}/merchant.html`)).text();
+    const merchantJsLive = await (await fetch(`http://127.0.0.1:${port}/merchant.js`)).text();
+    check('شارة السائق غير المتصل رمادية هادئة والمتصل أخضر نابض فقط',
+      driverHtmlLive.includes('driver-status-pill is-offline')
+      && driverJsLive.includes("pill.classList.toggle('is-online', S.online && S.socketConnected)")
+      && driverJsLive.includes("pill.classList.toggle('is-offline', !S.online)")
+      && stylesLive.includes('.nearby-pill.is-offline .pulse-dot')
+      && stylesLive.includes('.nearby-pill.is-online .pulse-dot'));
+    check('شاشة فتح السائق مدمجة: شريط اليوم ومركبة صغيرة وزر عمل رئيسي بلا تكرار أسبوعي',
+      driverHtmlLive.includes('id="todayStripD"') && driverHtmlLive.includes('id="jobsToday"')
+      && driverHtmlLive.includes('ابدأ العمل') && !driverHtmlLive.includes('id="earnWeek"')
+      && !driverHtmlLive.includes('stat-row-4')
+      && driverJsLive.includes('vehicle-strip') && stylesLive.includes('.driver-online-cta'));
+    check('موقع السائق يظهر ويتمركز فوق اللوحة بزوم قيادة مع زر إعادة تمركز',
+      driverJsLive.includes('function centerOnMe(zoom = 15')
+      && driverJsLive.includes('visibleBottom') && driverJsLive.includes('startWatch();')
+      && driverJsLive.includes('setAccuracyCircle')
+      && driverHtmlLive.includes('إعادة تمركز الخريطة على موقعي'));
+    check('رادار طلبات هادئ حول السائق عند الاتصال والانتظار فقط',
+      driverJsLive.includes('function syncRadar()')
+      && driverJsLive.includes('S.online && S.socketConnected && S.loc')
+      && driverJsLive.includes('L.circle') && driverJsLive.includes('clearRadar()'));
+    check('شارات التاجر والزبون لا تدّعي الاتصال قبل ثبوته',
+      merchantHtmlLive.includes('live-dot is-connecting')
+      && merchantJsLive.includes("live.className = 'live-dot is-online'")
+      && merchantJsLive.includes("live.className = 'live-dot is-offline'")
+      && homeHtml.includes('nearby-pill is-online hidden'));
     check('تقليل الحركة محترم في الاستيفاء والأنيميشن',
       commonJs.includes('prefersReducedMotion') && commonJs.includes('prefers-reduced-motion: reduce')
       && stylesLive.includes('@media (prefers-reduced-motion:reduce)'));

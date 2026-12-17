@@ -19,7 +19,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body class="driver-body">
 <div id="bootSplash" class="boot-splash" aria-hidden="true">
   <div class="boot-logo"><img src="/icons/driver-192.png" alt="" width="92" height="92"></div>
   <div class="boot-name">وصلني سائق</div>
@@ -33,9 +33,9 @@
   <button id="btnMenuD" class="fab" aria-label="القائمة"><span data-icon="menu"></span></button>
   <div class="brand-pill"><span class="brand-mark"><span data-icon="brand"></span></span><span class="brand-name">وصلني — سائق</span></div>
   <div class="spacer"></div>
-  <div id="statusPill" class="nearby-pill hidden"><span class="pulse-dot"></span><span id="statusPillText">غير متصل</span></div>
+  <div id="statusPill" class="nearby-pill driver-status-pill is-offline hidden" role="status" aria-live="polite"><span class="pulse-dot"></span><span id="statusPillText">غير متصل</span></div>
 </header>
-<button id="btnGpsD" class="fab gps-fab" aria-label="موقعي الحالي"><span data-icon="target"></span></button>
+<button id="btnGpsD" class="fab gps-fab driver-gps-fab" type="button" aria-label="إعادة تمركز الخريطة على موقعي" title="موقعي الحالي"><span data-icon="target"></span></button>
 
 <main id="sheetD" class="sheet">
   <div class="sheet-handle" aria-hidden="true"></div>
@@ -174,9 +174,9 @@
     <p class="small muted" style="text-align:center;margin-top:16px">هل أنت راكب؟ <a href="/" class="bold">افتح تطبيق الراكب</a></p>
   </section>
 
-  <!-- الرئيسية: الاتصال والأرباح -->
-  <section id="stageHomeD" class="stage">
-    <div class="stage-head">
+  <!-- الرئيسية: خريطة كاملة ولوحة عمل مدمجة -->
+  <section id="stageHomeD" class="stage driver-home">
+    <div class="driver-home-head">
       <div class="grow">
         <h2 id="driverGreeting">أهلاً بك</h2>
         <p class="sub" id="driverSub">فعّل الاتصال لتبدأ استقبال الطلبات</p>
@@ -185,23 +185,20 @@
     </div>
     <div id="docsBanner"></div>
     <div id="vehicleCard"></div>
-    <button id="onlineSwitch" class="online-switch" type="button" role="switch" aria-checked="false">
-      <span class="switch-track"><span class="switch-knob"><span data-icon="power"></span></span></span>
-      <span>
-        <span class="os-title" id="onlineStateText">أنت غير متصل</span><br>
-        <span class="os-sub" id="onlineStateSub">اضغط للاتصال واستقبال الطلبات القريبة</span>
-      </span>
+    <button id="todayStripD" class="driver-today-strip" type="button" aria-label="عرض أرباحي ورحلاتي">
+      <span class="today-main"><span data-icon="wallet"></span><span>صافي اليوم</span><b id="earnToday">—</b></span>
+      <span class="today-sep" aria-hidden="true"></span>
+      <span class="today-jobs"><b id="jobsToday">—</b><span id="jobsTodayLabel">رحلات اليوم</span></span>
+      <span class="today-chev" data-icon="back"></span>
     </button>
-    <div class="stat-row stat-row-4">
-      <div class="stat"><div class="stat-val" id="earnToday">—</div><div class="stat-lbl">صافي اليوم</div></div>
-      <div class="stat"><div class="stat-val" id="earnWeek">—</div><div class="stat-lbl">صافي الأسبوع</div></div>
-      <div class="stat"><div class="stat-val" id="ridesToday">—</div><div class="stat-lbl">رحلات مكتملة</div></div>
-      <div class="stat"><div class="stat-val" id="ordersDoneStat">—</div><div class="stat-lbl">طلبات توصيل منجزة</div></div>
-    </div>
-    <p class="small muted" style="display:flex;gap:8px;align-items:flex-start;line-height:1.7">
-      <span data-icon="info"></span>
-      <span id="homeHintD">عند الاتصال يظهر موقعك للركاب القريبين وتصلك الطلبات هنا مع تنبيه صوتي واهتزاز.</span>
-    </p>
+    <button id="onlineSwitch" class="online-switch driver-online-cta" type="button" role="switch" aria-checked="false">
+      <span class="online-power" aria-hidden="true"><span data-icon="power"></span></span>
+      <span class="online-copy">
+        <span class="os-title" id="onlineStateText">ابدأ العمل</span>
+        <span class="os-sub" id="onlineStateSub">اتصل لاستقبال الطلبات القريبة منك</span>
+      </span>
+      <span class="switch-track" aria-hidden="true"><span class="switch-knob"><span data-icon="power"></span></span></span>
+    </button>
   </section>
 
   <!-- رحلة نشطة وملاحة -->

@@ -61,7 +61,7 @@
     } catch { S.map = null; S.mapLayer = null; }
     if (S.map) setTimeout(() => { try { S.map.invalidateSize(); } catch { /* خريطة غير جاهزة */ } }, 120);
     else $('mapNote').textContent = 'تعذّر تحميل الخريطة الحية الآن — بقية أقسام اللوحة تعمل، وأعد تحميل الصفحة لاحقاً لاستعادتها.';
-    try { connectSocket(); } catch { $('liveNote').textContent = 'الاتصال الحي غير متاح — استخدم زر التحديث'; }
+    try { connectSocket(); } catch { $('liveDot').className = 'live-dot is-offline'; $('liveNote').textContent = 'الاتصال الحي غير متاح — استخدم زر التحديث'; }
     await loadOverview();
   }
   async function loadOverview() {
@@ -84,9 +84,9 @@
     S.socket = io();
     S.socket.on('connect', () => {
       S.socket.emit('register', { token: S.token });
-      $('liveNote').textContent = 'متصل — التحديثات لحظية';
+      $('liveDot').className = 'live-dot is-online'; $('liveNote').textContent = 'متصل — التحديثات لحظية';
     });
-    S.socket.on('disconnect', () => { $('liveNote').textContent = 'انقطع الاتصال الحي — جارٍ إعادة المحاولة'; });
+    S.socket.on('disconnect', () => { $('liveDot').className = 'live-dot is-offline'; $('liveNote').textContent = 'انقطع الاتصال الحي — جارٍ إعادة المحاولة'; });
     /* يصل عند تغيّر المواقع مخنوقاً كل ثانيتين من الخادم */
     S.socket.on('admin:update', (payload) => {
       if (payload && payload.overview) { S.data = payload.overview; renderAll(); }

@@ -561,6 +561,10 @@ function driverEarnings(driverId) {
     total: done.reduce((s, r) => s + net(r), 0) + delivered.reduce((s, o) => s + orderNet(o), 0),
     rides: done.length,
     orders: delivered.length,
+    ridesToday: done.filter((r) => r.createdAt >= startToday.getTime()).length,
+    ordersToday: delivered.filter((o) => orderAt(o) >= startToday.getTime()).length,
+    jobsToday: done.filter((r) => r.createdAt >= startToday.getTime()).length
+      + delivered.filter((o) => orderAt(o) >= startToday.getTime()).length,
     daily,
   };
 }
@@ -1547,11 +1551,11 @@ app.get('/api/driver/history', requireAuth(['driver']), (req, res) => {
   const e = driverEarnings(req.account.id);
   const transactions = db.transactions.filter((t) => t.userId === req.account.id)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
-  res.json({ rides, earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders }, daily: e.daily, transactions });
+  res.json({ rides, earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders, ridesToday: e.ridesToday, ordersToday: e.ordersToday, jobsToday: e.jobsToday }, daily: e.daily, transactions });
 });
 app.get('/api/driver/earnings', requireAuth(['driver']), (req, res) => {
   const e = driverEarnings(req.account.id);
-  res.json({ earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders }, daily: e.daily, wallet: req.account.wallet || 0 });
+  res.json({ earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders, ridesToday: e.ridesToday, ordersToday: e.ordersToday, jobsToday: e.jobsToday }, daily: e.daily, wallet: req.account.wallet || 0 });
 });
 app.post('/api/driver/documents', requireAuth(['driver']), (req, res) => {
   const b = req.body || {};

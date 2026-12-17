@@ -67,9 +67,9 @@
     S.socket = io();
     S.socket.on('connect', () => {
       S.socket.emit('register', { token: S.token });
-      $('merchantLive').innerHTML = '<i></i>متصل — الطلبات لحظية';
+      const live = $('merchantLive'); live.className = 'live-dot is-online'; live.innerHTML = '<i></i>متصل — الطلبات لحظية';
     });
-    S.socket.on('disconnect', () => { $('merchantLive').textContent = 'انقطع الاتصال — إعادة محاولة'; });
+    S.socket.on('disconnect', () => { const live = $('merchantLive'); live.className = 'live-dot is-offline'; live.innerHTML = '<i></i>انقطع الاتصال — إعادة محاولة'; });
     S.socket.on('order:new', (payload) => {
       const o = payload && payload.order;
       if (o && !S.seenPending.has(o.id)) {
