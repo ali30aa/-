@@ -595,13 +595,13 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
 @media (max-width:960px){
   .admin-grid{grid-template-columns:1fr}
   .admin-shell{flex-direction:column}
-  .admin-side{width:100%;position:sticky;top:0;z-index:50}
+  .admin-side{width:100%;height:auto;overflow:visible;position:sticky;top:0;z-index:50}
   .admin-side .side-brand{padding:12px 16px 4px}
   .admin-side .side-brand b{font-size:16px}
   .admin-side .side-brand span{display:none}
   .admin-nav{flex-direction:row;overflow-x:auto;padding:8px 10px 12px;scrollbar-width:none}
   .admin-nav::-webkit-scrollbar{display:none}
-  .admin-nav button{flex:none;padding:9px 13px;font-size:13.5px}
+  .admin-nav button{flex:none;width:auto;padding:9px 13px;font-size:13.5px;white-space:nowrap}
   .admin-nav button span.lbl{display:inline}
   .admin-nav .nav-count{margin-inline-start:2px}
   .admin-side .side-foot{margin:0;padding:0 10px 10px}
