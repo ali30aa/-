@@ -461,7 +461,7 @@ window.Taxi = (() => {
     className: 'pin-wrap', html: '<div class="pin-me"><span></span></div>',
     iconSize: [24, 24], iconAnchor: [12, 12],
   });
-  /* ---------- مجسّمات خريطة واقعية: تكسي حقيقية من الأعلى + شخصية زبون واقعية ---------- */
+  /* ---------- علامات خريطة نظيفة: شارة مركبة دائرية ودبوس انطلاق ---------- */
   let svgUid = 0;
   const prefersReducedMotion = () => {
     try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
@@ -474,30 +474,28 @@ window.Taxi = (() => {
     const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
     return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
   }
-  /* دوران بأقصر طريق زاوي حتى لا تلفّ السيارة دورة كاملة عند عبور الشمال */
+  /* دوران بأقصر طريق زاوي حتى لا تلفّ العلامة دورة كاملة عند عبور الشمال */
   function lerpAngle(from, to, t) {
     let d = ((to - from) % 360 + 540) % 360 - 180;
     return from + d * t;
   }
-  /* مركبة حية واقعية: صورة سيارة/دراجة حقيقية من الأعلى (PNG شفافة مولّدة
-     ومدمجة في icons-data.js) تدور مع اتجاه السير، بنبض وظل أرضي.
-     active = المركبة المعيّنة للزبون (كبيرة نابضة)؛ غيرها مركبات حقيقية قريبة صغيرة. */
+  /* علامة مركبة نظيفة: دائرة بهوية وصلني فيها أيقونة سيارة/دراجة خطية
+     وسهم اتجاه صغير يدور مع اتجاه السير. active = المعيّنة (أكبر نابضة). */
   const vehicleMapIcon = (active, vehicleType) => L.divIcon({
     className: 'pin-wrap',
     html: `<div class="pin-veh${active ? ' active' : ' nearby'}">`
-      + `${active ? '<span class="veh-pulse"></span>' : ''}<span class="veh-shadow"></span>`
-      + `<span class="veh-rot"><img class="veh-img" alt="" draggable="false" src="/icons/${vehicleType === 'motorbike' ? 'marker-bike.png' : 'marker-taxi.png'}"></span></div>`,
-    iconSize: active ? [58, 58] : [42, 42],
-    iconAnchor: active ? [29, 29] : [21, 21],
+      + `${active ? '<span class="veh-pulse"></span>' : ''}`
+      + `<span class="veh-rot"><span class="veh-dir"></span></span>`
+      + `<span class="veh-badge">${icon(vehicleType === 'motorbike' ? 'bike' : 'car')}</span></div>`,
+    iconSize: active ? [48, 48] : [36, 36],
+    iconAnchor: active ? [24, 24] : [18, 18],
   });
   const driverMapIcon = vehicleMapIcon;
-  /* الزبون عند السائق: شخصية واقعية أنيقة واقفة (صورة شفافة) بتمايل حياة
-     خفيف راقٍ ونبض أرضي، عند نقطة الانطلاق/العنوان بعد التعيين فقط. */
+  /* الزبون عند السائق: دبوس انطلاق واضح بهوية وصلني، بعد التعيين فقط. */
   const customerMapIcon = () => L.divIcon({
     className: 'pin-wrap',
-    html: '<div class="pin-person"><span class="person-pulse"></span><span class="person-shadow"></span>'
-      + '<img class="person-img" alt="" draggable="false" src="/icons/marker-person.png"></div>',
-    iconSize: [46, 86], iconAnchor: [23, 82],
+    html: `<div class="pin-pickup"><span class="pickup-pulse"></span><span class="pickup-badge">${icon('user')}</span></div>`,
+    iconSize: [44, 52], iconAnchor: [22, 48],
   });
   /* علامة مركبة تتحرك بسلاسة بين تحديثات GPS: استيفاء موضع ودوران، بلا قفزات.
      قفزة GPS بعيدة (>2كم) أو تقليل الحركة = انتقال فوري صادق. */

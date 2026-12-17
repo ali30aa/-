@@ -42,7 +42,7 @@
     if (S.markers[key]) { S.map.removeLayer(S.markers[key]); delete S.markers[key]; }
     if (S.smooth[key]) { S.smooth[key].remove(); delete S.smooth[key]; }
   }
-  /* مركبتي على الخريطة: مجسّم تكسي/دراجة من الأعلى يتحرك ويدور بسلاسة مع GPS */
+  /* مركبتي على الخريطة: علامة نظيفة تتحرك بسلاسة مع GPS وسهمها يدور مع الاتجاه */
   function setMyVehicle(latlng, heading) {
     const vt = S.driver && S.driver.vehicleType;
     if (!S.smooth.me) {

@@ -116,7 +116,7 @@
     if (S.markers[key]) { S.map.removeLayer(S.markers[key]); delete S.markers[key]; }
     if (S.smooth[key]) { S.smooth[key].remove(); delete S.smooth[key]; }
   }
-  /* مركبة حية على خريطة الزبون: مجسّم تكسي/دلفري من الأعلى يتحرك ويدور بسلاسة
+  /* مركبة حية على خريطة الزبون: علامة نظيفة تتحرك بسلاسة وسهمها يدور مع الاتجاه
      بين تحديثات GPS الحقيقية فقط — لا تُرسم أي مركبة بلا موقع حقيقي من الخادم. */
   function setVehicleMarker(key, loc, vehicleType, label, heading) {
     if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') { clearMarker(key); return null; }

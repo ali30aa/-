@@ -52,32 +52,37 @@ h1,h2,h3,p{margin:0}
   transition:transform .3s}
 .pin-driver .ic{width:23px;height:23px}
 .pin-driver.active{background:var(--yellow);border-color:var(--yellow-2);color:#4a3500;transform:scale(1.12)}
-/* مجسّم مركبة واقعي من الأعلى (تكسي/دراجة دلفري) يدور مع اتجاه السير */
-.pin-veh{position:relative;width:58px;height:58px;display:grid;place-items:center;pointer-events:none}
-.pin-veh.nearby{width:42px;height:42px;opacity:.92}
-.veh-rot{display:block;width:52px;height:52px;will-change:transform;filter:drop-shadow(0 5px 7px rgba(4,40,32,.45))}
-.pin-veh.nearby .veh-rot{width:38px;height:38px}
-.veh-img{height:100%;width:auto;display:block;margin:0 auto;user-select:none;-webkit-user-drag:none}
-.veh-shadow{position:absolute;left:50%;top:58%;width:38px;height:15px;border-radius:50%;
-  background:radial-gradient(ellipse at center,rgba(4,40,32,.42),transparent 70%);transform:translate(-50%,-50%)}
-.veh-pulse{position:absolute;left:50%;top:50%;width:46px;height:46px;border-radius:50%;
+/* علامة مركبة نظيفة: شارة دائرية بهوية وصلني وسهم اتجاه يدور مع السير */
+.pin-veh{position:relative;width:48px;height:48px;display:grid;place-items:center;pointer-events:none}
+.pin-veh.nearby{width:36px;height:36px;opacity:.94}
+.veh-badge{position:relative;z-index:2;width:38px;height:38px;border-radius:50%;background:var(--grad);
+  color:#fff;border:2.5px solid #fff;display:grid;place-items:center;
+  box-shadow:0 4px 12px rgba(4,63,52,.45)}
+.pin-veh.nearby .veh-badge{width:29px;height:29px;border-width:2px}
+.veh-badge .ic{width:21px;height:21px}
+.pin-veh.nearby .veh-badge .ic{width:16px;height:16px}
+.veh-rot{position:absolute;inset:0;z-index:1;will-change:transform}
+.veh-dir{position:absolute;left:50%;top:-1px;transform:translateX(-50%);
+  border-left:6px solid transparent;border-right:6px solid transparent;
+  border-bottom:10px solid var(--yellow);filter:drop-shadow(0 1px 2px rgba(4,63,52,.5))}
+.pin-veh.nearby .veh-dir{border-left-width:5px;border-right-width:5px;border-bottom-width:8px}
+.veh-pulse{position:absolute;left:50%;top:50%;width:42px;height:42px;border-radius:50%;
   border:3px solid rgba(245,179,1,.85);transform:translate(-50%,-50%);
   animation:veh-pulse 1.9s ease-out infinite}
-@keyframes veh-pulse{0%{transform:translate(-50%,-50%) scale(.55);opacity:.95}
-  70%{opacity:.25}100%{transform:translate(-50%,-50%) scale(1.45);opacity:0}}
-/* شخصية الزبون الواقعية الواقفة عند نقطة الانطلاق بتمايل حياة خفيف */
-.pin-person{position:relative;width:46px;height:86px;pointer-events:none}
-.person-img{position:relative;height:82px;width:auto;display:block;margin:0 auto;
-  transform-origin:50% 100%;animation:person-sway 3.6s ease-in-out infinite;
-  filter:drop-shadow(0 4px 5px rgba(4,40,32,.35));user-select:none;-webkit-user-drag:none}
-.person-shadow{position:absolute;left:50%;bottom:1px;width:38px;height:11px;border-radius:50%;
-  background:radial-gradient(ellipse at center,rgba(4,40,32,.45),transparent 70%);transform:translateX(-50%)}
-.person-pulse{position:absolute;left:50%;bottom:0;width:34px;height:34px;border-radius:50%;
+@keyframes veh-pulse{0%{transform:translate(-50%,-50%) scale(.6);opacity:.95}
+  70%{opacity:.25}100%{transform:translate(-50%,-50%) scale(1.35);opacity:0}}
+/* دبوس انطلاق الزبون عند السائق */
+.pin-pickup{position:relative;width:44px;height:52px;pointer-events:none}
+.pickup-badge{position:absolute;left:50%;top:0;transform:translateX(-50%);z-index:2;
+  width:38px;height:38px;border-radius:50% 50% 50% 6px;rotate:-45deg;background:var(--grad);
+  color:#fff;border:2.5px solid #fff;display:grid;place-items:center;
+  box-shadow:0 5px 13px rgba(4,63,52,.45)}
+.pickup-badge .ic{width:20px;height:20px;rotate:45deg}
+.pickup-pulse{position:absolute;left:50%;bottom:0;width:30px;height:30px;border-radius:50%;
   border:3px solid rgba(10,168,126,.8);transform:translate(-50%,42%);
-  animation:person-pulse 1.9s ease-out infinite}
-@keyframes person-pulse{0%{transform:translate(-50%,42%) scale(.5);opacity:.95}
+  animation:pickup-pulse 1.9s ease-out infinite}
+@keyframes pickup-pulse{0%{transform:translate(-50%,42%) scale(.5);opacity:.95}
   70%{opacity:.25}100%{transform:translate(-50%,42%) scale(1.5);opacity:0}}
-@keyframes person-sway{0%,100%{transform:rotate(-.7deg) translateY(0)}50%{transform:rotate(.7deg) translateY(-1px)}}
 .center-pin{position:fixed;left:50%;top:50%;transform:translate(-50%,-100%);z-index:640;pointer-events:none;
   color:var(--danger);filter:drop-shadow(0 6px 7px rgba(0,0,0,.35))}
 .center-pin .ic{width:46px;height:46px;fill:var(--danger);stroke:#fff;stroke-width:1.3}
