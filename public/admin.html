@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>تكسي العراق — لوحة التحكم</title>
+<meta name="theme-color" content="#0a7a5c">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚕</text></svg>">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/styles.css">
+<style>
+.admin-panel{max-width:1280px}
+.admin-grid{display:grid;gap:14px;grid-template-columns:1fr}
+@media(min-width:980px){.admin-grid{grid-template-columns:1fr 1fr}.admin-grid .wide{grid-column:1/-1}}
+#map{height:100%;width:100%}
+.mapbox{height:430px;border-radius:var(--radius);overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow);position:relative}
+.bars{margin-bottom:22px}
+.price-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.kpis{grid-template-columns:repeat(2,1fr)}
+@media(min-width:700px){.kpis{grid-template-columns:repeat(3,1fr)}}
+@media(min-width:1100px){.kpis{grid-template-columns:repeat(6,1fr)}}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+</style>
+<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script defer src="/socket.io/socket.io.js"></script>
+<script defer src="/common.js"></script>
+<script defer src="/admin.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="logo">🚕</div>
+  <div class="brand">تكسي العراق — لوحة التحكم<small>إدارة الرحلات والسائقين والأسعار لحظة بلحظة</small></div>
+  <div class="spacer"></div>
+  <a class="navlink" href="/">الراكب</a>
+  <a class="navlink" href="/driver.html">السائق</a>
+</header>
+
+<main class="panel admin-panel">
+  <!-- الدخول -->
+  <div id="loginCard" style="max-width:480px;margin:24px auto;width:100%">
+    <div class="hero">
+      <h2>لوحة تحكم الإدارة 🛠️</h2>
+      <p>تابع الرحلات والسائقين والإيرادات مباشرة، واضبط الأسعار والكوبونات من مكان واحد.</p>
+    </div>
+    <form class="card" id="loginForm" style="margin-top:14px">
+      <h3>دخول الإدارة</h3>
+      <p><span class="badge">حساب تجريبي</span> <span class="muted small">اسم المستخدم <b dir="ltr">admin</b> وكلمة المرور <b dir="ltr">admin123</b></span></p>
+      <div class="field"><label for="username">اسم المستخدم</label>
+        <input class="input" id="username" autocomplete="username" value="admin" required></div>
+      <div class="field"><label for="password">كلمة المرور</label>
+        <input class="input" id="password" type="password" autocomplete="current-password" value="admin123" required></div>
+      <button class="btn primary" id="loginBtn" type="submit">دخول لوحة التحكم</button>
+    </form>
+  </div>
+
+  <!-- لوحة التحكم -->
+  <div id="dashboard" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0;flex:1">نظرة عامة <span class="badge green pulse" id="liveBadge">● مباشر</span></h2>
+      <button class="btn ghost sm" id="refreshBtn" type="button">🔄 تحديث</button>
+      <a class="btn yellow sm" href="/api/admin/export.csv" download>⬇️ تصدير CSV</a>
+      <button class="btn ghost sm" id="logoutBtn" type="button">تسجيل الخروج</button>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="admin-grid">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <h3 style="margin:0">📊 آخر 7 أيام</h3>
+          <div class="chips" id="chartChips">
+            <button type="button" class="chip on" data-mode="rides">عدد الرحلات</button>
+            <button type="button" class="chip" data-mode="revenue">الإيراد</button>
+          </div>
+        </div>
+        <div class="bars" id="chartBars"></div>
+        <p class="muted small" id="chartNote"></p>
+      </div>
+
+      <div class="card">
+        <h3>🎟️ كوبونات الخصم</h3>
+        <div id="couponsList"><p class="muted">لا توجد كوبونات بعد.</p></div>
+        <form id="couponForm">
+          <div class="row">
+            <div class="field"><label for="couponCode">الكود</label>
+              <input class="input" id="couponCode" placeholder="مثال: BAGHDAD20" required></div>
+            <div class="field"><label for="couponPercent">الخصم %</label>
+              <input class="input" id="couponPercent" type="number" min="1" max="90" placeholder="20" required></div>
+          </div>
+          <div class="field"><label for="couponDesc">الوصف</label>
+            <input class="input" id="couponDesc" placeholder="خصم على أول رحلة"></div>
+          <button class="btn primary" type="submit">➕ إضافة كوبون</button>
+        </form>
+      </div>
+
+      <div class="wide">
+        <h3 style="margin:0 2px 10px">🗺️ الخريطة الحية — السائقون والرحلات النشطة</h3>
+        <div class="mapbox"><div id="map"></div></div>
+        <div class="chips" id="activeRidesChips" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card wide">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <h3 style="margin:0">🧑‍✈️ السائقون <span class="badge green" id="driversCount">0</span></h3>
+          <input class="input" id="driverSearch" placeholder="🔎 بحث بالاسم أو الهاتف أو اللوحة…" style="max-width:320px">
+        </div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>السائق</th><th>السيارة</th><th>الفئة</th><th>التقييم</th><th>الحالة</th><th>أرباح اليوم</th><th>المستندات</th><th>إجراءات</th></tr></thead>
+          <tbody id="driversBody"></tbody>
+        </table></div>
+      </div>
+
+      <div class="card wide">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <h3 style="margin:0">🚕 الرحلات <span class="badge green" id="ridesCount">0</span></h3>
+          <input class="input" id="rideSearch" placeholder="🔎 بحث بالراكب أو السائق أو الوجهة…" style="max-width:320px">
+        </div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>الرحلة</th><th>الراكب</th><th>السائق</th><th>من ← إلى</th><th>الفئة</th><th>المبلغ</th><th>الحالة</th><th>الوقت</th></tr></thead>
+          <tbody id="ridesBody"></tbody>
+        </table></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <h3 style="margin:0">🧍 الركاب <span class="badge green" id="passengersCount">0</span></h3>
+          <input class="input" id="passengerSearch" placeholder="🔎 بحث…" style="max-width:200px">
+        </div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>الراكب</th><th>الهاتف</th><th>المحفظة</th><th>الرحلات</th></tr></thead>
+          <tbody id="passengersBody"></tbody>
+        </table></div>
+      </div>
+
+      <div class="card">
+        <h3>🎧 تذاكر الدعم <span class="badge" id="ticketsCount">0</span></h3>
+        <div id="ticketsList"><p class="muted">لا توجد تذاكر دعم.</p></div>
+      </div>
+
+      <form class="card wide" id="pricingForm">
+        <h3>💲 ضبط الأسعار <span class="muted small">(ينعكس فوراً على أسعار الركاب والسائقين)</span></h3>
+        <div class="price-grid" id="pricingCats"></div>
+        <div class="price-grid" style="margin-top:12px">
+          <div class="field"><label for="p-surge">معامل الذروة (مثال 1.2)</label>
+            <input class="input" id="p-surge" type="number" step="0.05" min="1"></div>
+          <div class="field"><label for="p-commission">عمولة المنصة</label>
+            <input class="input" id="p-commission" type="number" step="any" min="0"></div>
+          <div class="field"><label for="p-airportFare">✈️ أجرة مطار أساسية (د.ع)</label>
+            <input class="input" id="p-airportFare" type="number" step="500" min="0" placeholder="مثال: 25000"></div>
+          <div class="field"><label for="p-intercityPerKm">بين المحافظات — سعر الكيلومتر (د.ع)</label>
+            <input class="input" id="p-intercityPerKm" type="number" step="any" min="0"></div>
+          <div class="field"><label for="p-intercityMin">بين المحافظات — الحد الأدنى (د.ع)</label>
+            <input class="input" id="p-intercityMin" type="number" step="any" min="0"></div>
+        </div>
+        <button class="btn primary" id="pricingBtn" type="submit">💾 حفظ الأسعار وتطبيقها فوراً</button>
+      </form>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+</body>
+</html>
