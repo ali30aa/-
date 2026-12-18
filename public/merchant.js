@@ -212,7 +212,8 @@
     if (src.approvalStatus === 'rejected') {
       return `<span class="approval-badge rejected">مرفوض من الإدارة${src.approvalRejectReason ? ': ' + esc(src.approvalRejectReason) : ''} — عدّل البيانات ليُعاد للمراجعة</span>`;
     }
-    return '<span class="approval-badge ok">معتمد ويظهر للزبائن</span>';
+    if (src.active === false) return '<span class="approval-badge rejected">معتمد لكنه غير مفعّل من الإدارة — منتجاتك لن تظهر للزبون حتى تفعّله الإدارة</span>';
+    return '<span class="approval-badge ok">معتمد ويظهر للزبائن — منتجاتك المتوفرة تظهر فوراً</span>';
   }
   function renderSources() {
     const wrap = $('merchantSources');
@@ -293,9 +294,9 @@
       const available = el.dataset.avail === '1';
       el.disabled = true;
       try {
-        await api(`/api/merchant/sources/${type}/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/available`,
+        const data = await api(`/api/merchant/sources/${type}/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/available`,
           { method: 'PUT', body: { available }, token: S.token });
-        toast(available ? 'فُعّل الصنف — صار متوفراً ويمكن للزبون طلبه' : 'أُطفئ الصنف — يظهر للزبون غير متوفر ولا يُطلب');
+        toast(data.message || (available ? 'فُعّل الصنف — صار متوفراً ويمكن للزبون طلبه' : 'أُطفئ الصنف — يظهر للزبون غير متوفر ولا يُطلب'), 7000);
         loadAll();
       } catch (e) { toast(e.message); el.disabled = false; }
     }));
@@ -385,9 +386,10 @@
     btn.disabled = true;
     try {
       const base = `/api/merchant/sources/${type}/${encodeURIComponent(src.id)}/items`;
-      if (item) await api(`${base}/${encodeURIComponent(item.id)}`, { method: 'PUT', body, token: S.token });
-      else await api(base, { method: 'POST', body, token: S.token });
-      toast(item ? 'حُفظت التعديلات' : 'أُضيف الصنف بصورته');
+      const data = item
+        ? await api(`${base}/${encodeURIComponent(item.id)}`, { method: 'PUT', body, token: S.token })
+        : await api(base, { method: 'POST', body, token: S.token });
+      toast(data.message || (item ? 'حُفظت التعديلات' : 'أُضيف الصنف بصورته'), 7000);
       $('merchantItemModal').classList.remove('on');
       S.itemCtx = null;
       loadAll();

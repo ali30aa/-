@@ -3603,6 +3603,19 @@ function sourceVisibleToCustomers(src) {
   return Boolean(src) && src.active !== false
     && !['pending', 'rejected'].includes(src.approvalStatus);
 }
+function sourceVisibility(src, item) {
+  const approvalStatus = src && src.approvalStatus ? src.approvalStatus : 'approved';
+  const active = Boolean(src) && src.active !== false;
+  const visible = sourceVisibleToCustomers(src);
+  let message;
+  if (approvalStatus === 'pending') message = 'حُفظ المنتج، لكنه لن يظهر للزبون بعد: متجرك بانتظار موافقة الإدارة. بعد اعتماد المتجر سيظهر فوراً في قسمه والبحث.';
+  else if (approvalStatus === 'rejected') message = 'حُفظ المنتج، لكنه لن يظهر للزبون لأن المتجر مرفوض من الإدارة. عدّل بيانات المتجر ليُعاد للمراجعة.';
+  else if (!active) message = 'حُفظ المنتج، لكنه لن يظهر للزبون لأن المتجر غير مفعّل من الإدارة.';
+  else if (item && item.available === false) message = 'حُفظ المنتج ويظهر للزبون «غير متوفر» ولا يظهر في البحث حتى تفعّل توفره.';
+  else if (item && typeof item.stock === 'number' && item.stock <= 0) message = 'حُفظ المنتج، لكن مخزونه صفر فلن يظهر في البحث حتى تزيد المخزون.';
+  else message = 'حُفظ المنتج وصار يظهر فوراً للزبون والضيف في قسمه والبحث.';
+  return { visible, approvalStatus, active, message };
+}
 function publicItemView(item) {
   return {
     id: item.id, name: item.name || '', description: item.description || '',
@@ -4071,7 +4084,7 @@ app.put('/api/merchant/sources/:type/:id/open', requireAuth(['merchant']), (req,
   src.isOpen = Boolean((req.body || {}).isOpen);
   src.updatedAt = Date.now();
   saveDb(); broadcastAdmin(); broadcastSource(type, src.id);
-  res.json({ ok: true, source: src });
+  const visibility = sourceVisibility(src); res.json({ ok: true, source: src, visibility, message: visibility.message });
 });
 /* التاجر ينشئ متجره/مطعمه بنفسه: يُربط بحسابه تلقائياً وينتظر موافقة
  * الإدارة قبل الظهور للزبائن (يستطيع تجهيز قائمته وصوره أثناء الانتظار). */
@@ -4125,7 +4138,7 @@ app.put('/api/merchant/sources/:type/:id', requireAuth(['merchant']), (req, res)
     src.approvalRejectReason = null;
   }
   saveDb(); broadcastAdmin(); broadcastSource(type, src.id);
-  res.json({ ok: true, source: { ...src, type } });
+  const visibility = sourceVisibility(src); res.json({ ok: true, source: { ...src, type }, visibility, message: visibility.message });
 });
 function merchantItemTarget(req, res) {
   const type = req.params.type === 'restaurant' ? 'restaurant' : 'market';
@@ -4146,7 +4159,7 @@ app.post('/api/merchant/sources/:type/:id/items', requireAuth(['merchant']), (re
   t.src[t.itemsKey].push(item);
   t.src.updatedAt = Date.now();
   saveDb(); broadcastAdmin(); broadcastSource(t.type, t.src.id);
-  res.json({ ok: true, item, source: t.src });
+  const visibility = sourceVisibility(t.src, item); res.json({ ok: true, item, source: t.src, visibility, message: visibility.message });
 });
 app.put('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['merchant']), (req, res) => {
   const t = merchantItemTarget(req, res); if (!t) return;
@@ -4158,7 +4171,7 @@ app.put('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['merchant'
   if (t.type === 'restaurant') { delete item.stock; delete item.unit; }
   t.src.updatedAt = Date.now();
   saveDb(); broadcastAdmin(); broadcastSource(t.type, t.src.id);
-  res.json({ ok: true, item, source: t.src });
+  const visibility = sourceVisibility(t.src, item); res.json({ ok: true, item, source: t.src, visibility, message: visibility.message });
 });
 app.put('/api/merchant/sources/:type/:id/items/:itemId/available', requireAuth(['merchant']), (req, res) => {
   const t = merchantItemTarget(req, res); if (!t) return;
@@ -4167,7 +4180,7 @@ app.put('/api/merchant/sources/:type/:id/items/:itemId/available', requireAuth([
   item.available = Boolean((req.body || {}).available);
   t.src.updatedAt = Date.now();
   saveDb(); broadcastAdmin(); broadcastSource(t.type, t.src.id);
-  res.json({ ok: true, item, source: t.src });
+  const visibility = sourceVisibility(t.src, item); res.json({ ok: true, item, source: t.src, visibility, message: visibility.message });
 });
 app.delete('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['merchant']), (req, res) => {
   const t = merchantItemTarget(req, res); if (!t) return;
@@ -4176,7 +4189,7 @@ app.delete('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['mercha
   if (t.src[t.itemsKey].length === before) return res.status(404).json({ error: 'الصنف غير موجود' });
   t.src.updatedAt = Date.now();
   saveDb(); broadcastAdmin(); broadcastSource(t.type, t.src.id);
-  res.json({ ok: true, source: t.src });
+  const visibility = sourceVisibility(t.src); res.json({ ok: true, source: t.src, visibility, message: visibility.message });
 });
 
 
@@ -5495,6 +5508,7 @@ function sourceCrud(kind) {
     if (parsed.error) return res.status(400).json({ error: parsed.error });
     const prevApproval = src.approvalStatus;
     Object.assign(src, parsed.fields, { id: src.id, updatedAt: Date.now() });
+    if (src.approvalStatus === 'approved') src.active = true; // الاعتماد يعني الإظهار للزبائن فوراً
     saveDb(); broadcastAdmin(); broadcastSource(kind === 'restaurant' ? 'restaurant' : 'market', src.id);
     if (prevApproval !== src.approvalStatus) {
       for (const m of merchantsOfSource(kind === 'restaurant' ? 'restaurant' : 'market', src.id)) {
@@ -5507,7 +5521,7 @@ function sourceCrud(kind) {
     const before = db[collection].length;
     db[collection] = db[collection].filter((x) => x.id !== req.params.id);
     if (db[collection].length === before) return res.status(404).json({ error: notFound });
-    saveDb(); broadcastAdmin();
+    saveDb(); broadcastAdmin(); broadcastSource(kind === 'restaurant' ? 'restaurant' : 'market', req.params.id);
     res.json({ ok: true });
   });
   const itemsKey = kind === 'restaurant' ? 'menu' : 'products';
@@ -5522,7 +5536,7 @@ function sourceCrud(kind) {
     if (kind === 'restaurant') delete item.stock, delete item.unit;
     src[itemsKey].push(item);
     src.updatedAt = Date.now();
-    saveDb(); broadcastAdmin();
+    saveDb(); broadcastAdmin(); broadcastSource(kind === 'restaurant' ? 'restaurant' : 'market', src.id);
     res.json({ ok: true, [itemKey]: item, [key]: src });
   });
   app.put(`/api/admin/${collection}/:id/${itemsKey}/:${itemParam}`, (req, res) => {
@@ -5535,7 +5549,7 @@ function sourceCrud(kind) {
     Object.assign(item, parsed.fields, { id: item.id });
     if (kind === 'restaurant') delete item.stock, delete item.unit;
     src.updatedAt = Date.now();
-    saveDb(); broadcastAdmin();
+    saveDb(); broadcastAdmin(); broadcastSource(kind === 'restaurant' ? 'restaurant' : 'market', src.id);
     res.json({ ok: true, [itemKey]: item, [key]: src });
   });
   app.delete(`/api/admin/${collection}/:id/${itemsKey}/:${itemParam}`, (req, res) => {
@@ -5545,7 +5559,7 @@ function sourceCrud(kind) {
     src[itemsKey] = src[itemsKey].filter((x) => x.id !== req.params[itemParam]);
     if (src[itemsKey].length === before) return res.status(404).json({ error: 'الصنف غير موجود' });
     src.updatedAt = Date.now();
-    saveDb(); broadcastAdmin();
+    saveDb(); broadcastAdmin(); broadcastSource(kind === 'restaurant' ? 'restaurant' : 'market', src.id);
     res.json({ ok: true, [key]: src });
   });
 }

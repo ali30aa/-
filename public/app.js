@@ -310,6 +310,7 @@
     restoreCart();
     loadConfig();
     showHome();
+    connectSocket(); // الضيف يستلم تحديثات المتاجر والمنتجات حياً
     toast('وضع الضيف: تصفح المطاعم والمتاجر والأسعار والبحث، والتسجيل عند الطلب فقط');
   }
   window.addEventListener('wassalni:guest', enterGuest);
@@ -723,13 +724,14 @@
   function connectSocket() {
     if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
     S.socket = io();
-    S.socket.on('connect', () => S.socket.emit('register', { token: S.token }));
+    S.socket.on('connect', () => { if (S.token) S.socket.emit('register', { token: S.token }); });
     S.socket.on('drivers:nearby', (payload) => {
       S.nearby = Array.isArray(payload) ? payload : (payload.drivers || []);
       renderNearby();
     });
     T.onBanned(S.socket, logout);
     S.socket.on('auth:error', (p) => {
+      if (!S.token) return; // ضيف بلا جلسة: التحديثات العامة فقط
       if (p && (p.status === 401 || p.status === 403)) {
         toast('انتهت جلستك — سجّل دخولك مجدداً', 5200);
         logout(false);
@@ -748,8 +750,10 @@
         && ['stageSource', 'stageCheckout'].includes(currentStage)) {
         refreshOpenSource();
       } else if (currentStage === 'stageSources' && S.sourcesType === payload.type) {
-        openSources(S.sourcesType, { category: S.sourcesCat });
+        refreshSourcesList();
       }
+      if (!$('homeSearchResults').classList.contains('hidden')
+        && $('homeSearchInput').value.trim().length >= 2) runHomeSearch();
     });
     S.socket.on('order:update', (payload) => {
       const order = payload && (payload.order || payload);
@@ -2059,6 +2063,16 @@
       const b = $('sourcesList').querySelector('[data-retry-sources]');
       if (b) b.addEventListener('click', () => openSources(type));
     }
+  }
+  async function refreshSourcesList() {
+    const type = S.sourcesType;
+    try {
+      const data = await api(type === 'restaurant' ? '/api/restaurants' : '/api/stores', { token: S.token });
+      if (currentStage !== 'stageSources' || S.sourcesType !== type) return;
+      S.sources = data.restaurants || data.stores || [];
+      S.sourcesLoaded = true;
+      renderSources();
+    } catch { /* التحديث الحي اختياري */ }
   }
   function renderSources() {
     if (!S.sourcesLoaded) return;
@@ -4906,6 +4920,7 @@
          كوكي الجلسة تُتحقق خلفياً وإن صحّت يدخل حسابه تلقائياً */
       S.guest = true;
       showHome();
+      connectSocket(); // الضيف يستلم تحديثات المتاجر والمنتجات حياً
       T.hideBootSplash();
       T.verifyWithRetry('/api/me', null, 2).then((data) => {
         if (data.role === 'passenger' && data.token && !S.token) {
