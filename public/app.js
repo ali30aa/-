@@ -292,9 +292,20 @@
     showStage('stageAuth');
     return false;
   }
+  function homeDaypart() {
+    const h = new Date().getHours();
+    return h < 12 ? 'صباح الخير' : h < 18 ? 'نهارك سعيد' : 'مساء الخير';
+  }
+  function renderHomeIdentity(name) {
+    const first = (name || '').trim().split(' ')[0];
+    if ($('homeSub')) $('homeSub').textContent = homeDaypart();
+    $('homeGreeting').textContent = first || 'أهلاً بك في وصلني';
+    if ($('homeAvatar')) $('homeAvatar').textContent = first ? first[0] : 'و';
+    if (!first && $('homeWallet')) $('homeWallet').textContent = 'ضيف';
+  }
   function enterGuest() {
     S.guest = true; S.user = null; S.token = null;
-    $('homeGreeting').textContent = 'أهلاً بك في وصلني';
+    renderHomeIdentity('');
     $('homeWallet').textContent = 'ضيف';
     restoreCart();
     loadConfig();
@@ -487,8 +498,7 @@
   function applyUser(user) {
     S.user = user;
     S.favorites = Array.isArray(user.favorites) ? user.favorites : S.favorites;
-    const first = (user.name || '').trim().split(' ')[0];
-    $('homeGreeting').textContent = first ? `أهلاً ${first}` : 'أهلاً بك في وصلني';
+    renderHomeIdentity(user.name);
     $('homeWallet').textContent = fmt(user.wallet || 0);
     $('drawerName').textContent = user.name || 'راكب';
     $('walletBalanceNote').textContent = 'المتاح: ' + fmt(
@@ -807,9 +817,22 @@
     clearMarker('route'); clearMarker('routeCase');
     if (currentStage === 'stageOptions') renderQuotes();
   }
+  function renderHomeLocation() {
+    const txt = $('homeLocationText'); if (!txt) return;
+    if (S.from && S.from.name) {
+      $('homeLocationLabel').textContent = 'موقعك الحالي';
+      txt.textContent = shortAddress(S.from.name, S.from.name);
+      $('homeLocationChange').textContent = 'تغيير الموقع';
+    } else {
+      $('homeLocationLabel').textContent = 'وصلني يخدمك في';
+      txt.textContent = 'ذي قار، العراق';
+      $('homeLocationChange').textContent = 'حدّد موقعي الحالي';
+    }
+  }
   function setFrom(place, move = true) {
     const changed = JSON.stringify(S.from) !== JSON.stringify(place);
     S.from = place;
+    renderHomeLocation();
     $('inputFrom').value = place ? place.name : '';
     if (place) setMarker('from', [place.lat, place.lng], T.originIcon()); else clearMarker('from');
     if (place && move && S.map) S.map.flyTo([place.lat, place.lng], Math.max(S.map.getZoom(), 14));
@@ -3016,7 +3039,13 @@
   }
   async function renderPushGuide() {
     const slot = $('pushGuideSlot');
-    if (!slot || !S.user) { if (slot) slot.innerHTML = ''; return; }
+    if (!slot || !S.user) {
+      if (slot) slot.innerHTML = '';
+      const bellDot = $('homeBellDot');
+      if (bellDot) bellDot.classList.toggle('hidden',
+        !(window.Notification && Notification.permission !== 'granted'));
+      return;
+    }
     /* شريط صغير قابل للإغلاق: من أغلقه لا يعود له كل فتح */
     try { if (localStorage.getItem('wassalni-push-guide-dismissed') === '1') { slot.innerHTML = ''; return; } } catch {}
     const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -3030,6 +3059,8 @@
         state = (await reg.pushManager.getSubscription()) ? 'on' : 'default';
       } catch { state = 'default'; }
     }
+    const bellDot = $('homeBellDot');
+    if (bellDot) bellDot.classList.toggle('hidden', state === 'on');
     if (state === 'on') { slot.innerHTML = ''; return; }
     slot.innerHTML = `<div class="push-guide" role="status">
       ${icon('volume')}
@@ -4558,11 +4589,56 @@
         setTimeout(() => window.location.reload(), 600);
       }));
     $('btnMenuHome').addEventListener('click', () => { if (S.user) openDrawer(); else toast('سجّل دخولك أولاً'); });
+    if ($('btnHomeAccount')) $('btnHomeAccount').addEventListener('click', () => {
+      if (S.user) openDrawer(); else requireAccount('فتح حسابك');
+    });
+    /* الجرس يفعّل إشعارات الطلبات الحقيقية نفسها (زر القائمة) أو يشرح حالتها */
+    if ($('btnHomeBell')) $('btnHomeBell').addEventListener('click', () => {
+      if (!S.user) { requireAccount('تفعيل إشعارات الطلبات'); return; }
+      $('btnPush').click();
+      setTimeout(renderPushGuide, 1800);
+    });
+    if ($('btnHomeLocation')) $('btnHomeLocation').addEventListener('click', async () => {
+      const btn = $('btnHomeLocation');
+      btn.classList.add('busy');
+      try {
+        const pos = await T.geolocate();
+        const name = await T.reverseName(pos.lat, pos.lng);
+        setFrom({ name, lat: pos.lat, lng: pos.lng }, false);
+        toast('حُدد موقعك الحالي نقطة انطلاق');
+      } catch (e) { toast(e.message || 'تعذّر تحديد موقعك — فعّل إذن الموقع وحاول مجدداً'); }
+      finally { btn.classList.remove('busy'); }
+    });
+    if ($('btnHomeSearchGo')) $('btnHomeSearchGo').addEventListener('click', () => {
+      if ($('homeSearchInput').value.trim().length >= 2) runHomeSearch();
+      else $('homeSearchInput').focus();
+    });
+    document.querySelectorAll('[data-home-chip]').forEach((el) =>
+      el.addEventListener('click', () => {
+        const chip = el.dataset.homeChip;
+        if (chip === 'more') {
+          $('homeServicesHead').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        if (chip === 'parcel' || chip === 'shared') {
+          const card = document.querySelector(`[data-wx-service="${chip}"]`);
+          if (card) { card.click(); return; }
+        }
+        selectService(chip);
+      }));
+    document.querySelectorAll('[data-home-ad]').forEach((el) =>
+      el.addEventListener('click', () => selectService(el.dataset.homeAd)));
+    if ($('btnHomeAllServices')) $('btnHomeAllServices').addEventListener('click', () => {
+      $('homeServiceGrid').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    renderHomeIdentity(S.user && S.user.name);
+    renderHomeLocation();
     $('homeWalletChip').addEventListener('click', () => { if (!S.user) { requireAccount('فتح المحفظة'); return; } openPanel('محفظتي ومعاملاتي', PANELS.wallet); });
     document.querySelectorAll('[data-nav]').forEach((el) =>
       el.addEventListener('click', () => {
         const nav = el.dataset.nav;
         if (nav === 'home') { showHome(); return; }
+        if (nav === 'book') { selectService('taxi'); return; }
         if (!S.user) { requireAccount('فتح حسابك'); return; }
         const titles = { orders: 'طلباتي (توصيل)', wallet: 'محفظتي ومعاملاتي', account: 'حسابي' };
         openPanel(titles[nav], PANELS[nav]);
