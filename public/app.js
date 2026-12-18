@@ -857,7 +857,16 @@
       : field === 'delivery' ? 'حدّد عنوان التوصيل بالدبوس' : 'حدّد المقصد بالدبوس';
     $('btnPickConfirm').textContent = field === 'from' ? 'تأكيد نقطة الانطلاق'
       : field === 'delivery' ? 'تأكيد عنوان التوصيل' : 'تأكيد المقصد';
-    $('btnPickCancel').textContent = flow ? 'بحث أو مفضلة بدلاً من الدبوس' : 'إلغاء';
+    $('btnPickCancel').textContent = 'إلغاء';
+    const pickSearch = $('pickSearchInput');
+    if (pickSearch) {
+      pickSearch.value = '';
+      pickSearch.placeholder = field === 'from' ? 'ابحث عن نقطة الانطلاق…'
+        : field === 'delivery' ? 'ابحث عن عنوان التوصيل…' : 'ابحث عن المقصد…';
+    }
+    $('pickSearchResults').innerHTML = '';
+    $('pickSearchResults').classList.add('hidden');
+    $('btnPickSearchClear').classList.add('hidden');
     const target = field === 'from' ? S.from : field === 'delivery' ? S.deliveryPlace : S.to;
     if (target && typeof target.lat === 'number' && S.map) S.map.flyTo([target.lat, target.lng], 15);
     pickResolved = null;
@@ -865,6 +874,51 @@
     $('pickAddr').textContent = mapReady ? 'جارٍ تحديد العنوان…' : 'جارٍ تحميل الخريطة… الدبوس جاهز، لحظة';
     renderPickFavRow();
     if (mapReady) updatePickAddr(true);
+  }
+  /* بحث حي داخل شريط الدبوس: يكتب الزبون فيتعرف البحث على الكلمات
+     وتظهر نتائج فورية؛ اختيار نتيجة ينقل الدبوس إليها ويبقى التأكيد بيده */
+  let pickSearchTimer = null;
+  let pickSearchSeq = 0;
+  function onPickSearchInput() {
+    const input = $('pickSearchInput');
+    const box = $('pickSearchResults');
+    const q = input.value.trim();
+    $('btnPickSearchClear').classList.toggle('hidden', !q);
+    clearTimeout(pickSearchTimer);
+    const seq = ++pickSearchSeq;
+    if (q.length < 2) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="searching-note"><span class="spinner"></span>جارٍ البحث عن الأماكن…</div>';
+    pickSearchTimer = setTimeout(async () => {
+      const stillCurrent = () => seq === pickSearchSeq && S.picking
+        && $('pickSearchInput').value.trim() === q;
+      try {
+        const near = S.map
+          ? { lat: S.map.getCenter().lat, lng: S.map.getCenter().lng }
+          : (S.from || { lat: 33.3152, lng: 44.3661 });
+        const results = await T.searchPlaces(q, near);
+        if (!stillCurrent()) return;
+        if (!results.length) {
+          box.innerHTML = '<div class="pick-search-empty">ما لقينا نتائج — حرّك الدبوس على الخريطة</div>';
+          return;
+        }
+        box.innerHTML = results.map((r) => placeRow(r)).join('');
+        bindPlaceRows(box, (place) => {
+          if (!stillCurrent()) return;
+          box.innerHTML = ''; box.classList.add('hidden');
+          input.value = place.name;
+          $('btnPickSearchClear').classList.remove('hidden');
+          pickResolved = { name: place.name, lat: place.lat, lng: place.lng };
+          $('pickAddr').textContent = place.name;
+          $('pickAddr').classList.add('pick-addr-live');
+          $('btnPickConfirm').disabled = false;
+          if (S.map) S.map.flyTo([place.lat, place.lng], 15);
+        });
+      } catch {
+        if (!stillCurrent()) return;
+        box.innerHTML = '<div class="pick-search-empty">تعذّر البحث الآن — حرّك الدبوس على الخريطة</div>';
+      }
+    }, 350);
   }
   function stopPicking() {
     S.picking = null;
@@ -2832,6 +2886,8 @@
   async function renderPushGuide() {
     const slot = $('pushGuideSlot');
     if (!slot || !S.user) { if (slot) slot.innerHTML = ''; return; }
+    /* شريط صغير قابل للإغلاق: من أغلقه لا يعود له كل فتح */
+    try { if (localStorage.getItem('wassalni-push-guide-dismissed') === '1') { slot.innerHTML = ''; return; } } catch {}
     const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
     const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     let state = 'default';
@@ -2844,24 +2900,22 @@
       } catch { state = 'default'; }
     }
     if (state === 'on') { slot.innerHTML = ''; return; }
-    const body = {
-      'ios-install': 'على آيفون: افتح زر المشاركة في Safari واختر «إضافة إلى الشاشة الرئيسية»، ثم افتح وصلني من أيقونته واضغط زر التفعيل هنا. بدون هذه الخطوة لن تصلك إشعارات والتطبيق مغلق.',
-      unsupported: 'هذا المتصفح لا يدعم إشعارات الدفع، فلن تصلك تنبيهات والتطبيق مغلق. افتح وصلني من متصفح حديث أو ثبّته على الشاشة الرئيسية لتفعيلها.',
-      denied: 'الإشعارات محظورة لهذا التطبيق من إعدادات الهاتف/المتصفح. فعّلها من الإعدادات ثم ارجع واضغط زر التفعيل، وإلا قد يفوتك قبول السائق أو وصول الدلفري.',
-      default: 'فعّل الإشعارات ليصلك تنبيه قبول السائق ووصول الدلفري حتى والتطبيق مغلق. اضغط الزر ووافق على إذن الإشعارات.',
-    }[state];
     slot.innerHTML = `<div class="push-guide" role="status">
       ${icon('volume')}
-      <span><b>إشعارات الطلبات غير مفعّلة بعد</b><span>${body}</span></span>
-      ${state === 'default' ? `<button class="btn btn-yellow btn-sm" type="button" data-push-guide-btn>تفعيل الإشعارات</button>` : ''}
+      <span class="push-guide-text">إشعارات الطلبات غير مفعّلة</span>
+      ${state === 'default' ? `<button class="btn btn-yellow btn-sm" type="button" data-push-guide-btn>تفعيل</button>` : ''}
+      <button class="push-guide-close" type="button" data-push-guide-close aria-label="إغلاق">${icon('x')}</button>
     </div>`;
     const btn = slot.querySelector('[data-push-guide-btn]');
     if (btn) btn.addEventListener('click', () => {
       $('btnPush').click();
       setTimeout(renderPushGuide, 1800);
     });
+    slot.querySelector('[data-push-guide-close]').addEventListener('click', () => {
+      try { localStorage.setItem('wassalni-push-guide-dismissed', '1'); } catch {}
+      slot.innerHTML = '';
+    });
   }
-
   /* ---------- مفضلة: بيت/عمل/أخرى عند الانطلاق والمقصد والدبوس ---------- */
   function renderSearchQuickFav() {
     const box = $('searchQuickFav');
@@ -4464,6 +4518,12 @@
     $('btnPickFrom').addEventListener('click', () => startPicking('from', 'stageSearch', true));
     $('btnPickTo').addEventListener('click', () => startPicking('to', 'stageSearch', true));
     $('btnPickCancel').addEventListener('click', stopPicking);
+    $('pickSearchInput').addEventListener('input', onPickSearchInput);
+    $('btnPickSearchClear').addEventListener('click', () => {
+      $('pickSearchInput').value = '';
+      onPickSearchInput();
+      $('pickSearchInput').focus();
+    });
     $('btnPickConfirm').addEventListener('click', async () => {
       if (!S.map) return;
       const c = S.map.getCenter();

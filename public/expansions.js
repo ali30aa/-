@@ -943,7 +943,7 @@
       if (!grid) return;
       /* البطاقات ثابتة في index.html حتى تظهر دائماً؛ هنا نربط الضغط فقط
          ونضيف أي بطاقة ناقصة (صفحة قديمة من الكاش) دون تكرار */
-      ['parcel', 'hourly', 'moving', 'shared'].forEach((svc) => {
+      ['parcel', 'moving', 'shared'].forEach((svc) => {
         let btn = grid.querySelector(`[data-wx-service="${svc}"]`);
         if (!btn) {
           btn = document.createElement('button');

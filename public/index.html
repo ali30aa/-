@@ -50,6 +50,13 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
 
 <div id="centerPin" class="center-pin hidden" aria-hidden="true"><span class="center-pin-label">حرّك الخريطة تحت الدبوس</span><span data-icon="pin"></span></div>
 <div id="pickBar" class="pick-bar hidden">
+  <div class="pick-search">
+    <span data-icon="search"></span>
+    <input id="pickSearchInput" type="search" autocomplete="off"
+      placeholder="ابحث عن مكان…" aria-label="بحث عن مكان">
+    <button id="btnPickSearchClear" class="pick-search-clear hidden" type="button" aria-label="مسح البحث"><span data-icon="x"></span></button>
+  </div>
+  <div id="pickSearchResults" class="pick-search-results hidden" role="listbox" aria-label="نتائج البحث عن مكان"></div>
   <p class="pick-title" id="pickTitle">اختر النقطة على الخريطة</p>
   <p class="pick-addr" id="pickAddr">حرّك الخريطة حتى يستقر الدبوس على المكان المطلوب</p>
   <div id="pickFavRow" class="pick-fav-row"></div>
@@ -99,7 +106,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
       </button>
       <button class="service-card svc-food" type="button" data-service="restaurant">
         <span class="svc-art" data-art="restaurant"></span>
-        <span class="svc-label">توصيل مطاعم</span>
+        <span class="svc-label">مطاعم</span>
       </button>
       <button class="service-card svc-market" type="button" data-service="market">
         <span class="svc-art" data-art="market"></span>
@@ -114,10 +121,6 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
       <button class="service-card wx-card svc-parcel" type="button" data-wx-service="parcel">
         <span class="svc-art" data-art="parcel"></span>
         <span class="svc-label">إرسال طرد</span>
-      </button>
-      <button class="service-card wx-card svc-hourly" type="button" data-wx-service="hourly">
-        <span class="svc-art" data-art="hourly"></span>
-        <span class="svc-label">سيارة بالساعة</span>
       </button>
       <button class="service-card wx-card svc-moving" type="button" data-wx-service="moving">
         <span class="svc-art" data-art="moving"></span>
