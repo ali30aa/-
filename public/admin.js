@@ -240,7 +240,7 @@
       }
       if (r.from && r.to) {
         L.polyline([[r.from.lat, r.from.lng], [r.to.lat, r.to.lng]],
-          { color: '#00a6a6', weight: 3, opacity: .55, dashArray: '2 8' }).addTo(S.mapLayer);
+          { color: '#00795f', weight: 3, opacity: .55, dashArray: '2 8' }).addTo(S.mapLayer);
       }
     });
     $('mapNote').textContent = drivers.length || active.length

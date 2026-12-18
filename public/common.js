@@ -86,8 +86,8 @@ window.Taxi = (() => {
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.dot}</svg>`;
   const starIcon = (filled, cls = '') =>
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${P.star}</svg>`;
-  /* شعار «وصلني» داخل الواجهة: أيقونة الزبون الرسمية (تكسي ودلفري
-     أمام زقورة أور)، وللسائق والتاجر والإدارة أيقوناتهم المميزة بألوانهم */
+  /* شعار «وصلني» داخل الواجهة: أيقونة الزبون القديمة (دبوس ذهبي
+     بحرف «و» على زمردي)، وللسائق والتاجر والإدارة أيقوناتهم المميزة */
   function brandArt(cls = '') {
     const body = document.body ? document.body.className : '';
     const src = body.includes('driver-body') ? '/icons/driver-192.png'

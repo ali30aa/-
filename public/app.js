@@ -441,7 +441,7 @@
     const coords = S.routeInfo.coords;
     S.markers.routeCase = L.polyline(coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
     S.markers.route = L.polyline(coords, {
-      color: '#00a6a6', weight: 5, opacity: .95, lineJoin: 'round',
+      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
       dashArray: S.routeInfo.estimated ? '2 9' : null,
     }).addTo(S.map);
     fitVisible(coords);
@@ -690,7 +690,7 @@
     clearInterval(S.supportPoll);
     S.flags = { scheduled: false, intercity: false, shared: false }; S.guest = false; S.fulfillment = 'delivery';
     ['activeRideSlot', 'activeOrderSlot', 'homeCartSlot', 'offersList',
-      'searchRecentList', 'favChips', 'searchFavList',
+      'searchRecentList', 'searchFavList',
       'homeSearchResults', 'searchResults', 'chatMessages'].forEach((id) => {
       const el = $(id); if (el) el.innerHTML = '';
     });
@@ -699,7 +699,7 @@
       'sourcesSearch', 'sourceSearch', 'scheduleInput'].forEach((id) => {
       const el = $(id); if (el) el.value = '';
     });
-    ['searchRecentSection', 'favSection', 'searchFavSection',
+    ['searchRecentSection', 'searchFavSection',
       'offersSection'].forEach((id) => { const el = $(id); if (el) el.classList.add('hidden'); });
     Object.keys(S.markers).slice().forEach(clearMarker);
     S.nearbySmooth.forEach((sm) => sm.remove()); S.nearbySmooth.clear();
@@ -1051,15 +1051,9 @@
   function renderFavorites() {
     const favs = (S.favorites || []).map(normalizeFav);
     S.favorites = favs;
-    $('favSection').classList.toggle('hidden', !favs.length);
     $('searchFavSection').classList.toggle('hidden', !favs.length);
-    $('favChips').innerHTML = favs.map((f, i) =>
-      `<button class="chip" type="button" data-fav="${i}">${icon(FAV_KINDS[favKind(f)].icon)}<span>${esc(favTitle(f))}</span></button>`).join('');
     $('searchFavList').innerHTML = favs.map((f) => placeRow(
       { name: `${favTitle(f)} — ${f.name}`, lat: f.lat, lng: f.lng }, FAV_KINDS[favKind(f)].icon)).join('');
-    $('favChips').querySelectorAll('[data-fav]').forEach((el) => {
-      el.addEventListener('click', () => { const f = favs[Number(el.dataset.fav)]; setTo({ name: f.name, lat: f.lat, lng: f.lng }); goOptions(); });
-    });
     bindPlaceRows($('searchFavList'), (place) => {
       const f = favs.find((x) => x.lat === place.lat && x.lng === place.lng);
       setTo(f ? { name: f.name, lat: f.lat, lng: f.lng } : place);
@@ -2710,7 +2704,7 @@
       color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round',
     }).addTo(S.map);
     S.markers.orderRoute = L.polyline(live.coords, {
-      color: '#00a6a6', weight: 5, opacity: .95, lineJoin: 'round',
+      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
       dashArray: live.estimated ? '2 9' : null,
     }).addTo(S.map);
   }
@@ -3785,7 +3779,7 @@
     if (a.contrast) document.documentElement.dataset.contrast = 'high';
     else delete document.documentElement.dataset.contrast;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#171310' : '#f96d00');
+    if (meta) meta.setAttribute('content', dark ? '#0a1512' : '#043f34');
   }
   function saveA11y(patch) {
     S.a11y = { ...(S.a11y || loadA11y()), ...patch };
