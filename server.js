@@ -1151,16 +1151,27 @@ function luhnOk(num) {
   }
   return num.length >= 13 && sum % 10 === 0;
 }
+const IRAQI_MASTERCARD_BINS = ['512901','515256','518036','521372','522249','525580','526157','526987','527566','529614','531395','539854','539878','541200','543844','557754','557925'];
+function normalizeCardDigits(value) {
+  return String(value || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\D/g, '');
+}
 function isMastercard(num) {
   if (!/^\d{16}$/.test(num)) return false;
   const two = Number(num.slice(0, 2)); const four = Number(num.slice(0, 4));
-  return (two >= 51 && two <= 55) || (four >= 2221 && four <= 2720);
+  return (two >= 50 && two <= 55) || (four >= 2221 && four <= 2720)
+    || IRAQI_MASTERCARD_BINS.includes(num.slice(0, 6));
+}
+function payoutNumberKind(num) {
+  if (/^\d{16}$/.test(num) && isMastercard(num)) return 'card';
+  if (/^\d{10}$|^\d{12,13}$/.test(num)) return 'account';
+  return null;
 }
 function payoutCardView(d) {
   const c = d && d.payoutCard;
   if (!c) return null;
-  return { brand: 'mastercard', holderName: c.holderName, last4: c.last4,
-    masked: '•••• •••• •••• ' + c.last4, updatedAt: c.updatedAt || null };
+  return { brand: 'mastercard', holderName: c.holderName, last4: c.last4, numberType: c.numberType || 'card',
+    masked: (c.numberType === 'account' ? 'حساب •••• ' : '•••• •••• •••• ') + c.last4, updatedAt: c.updatedAt || null };
 }
 function pendingPayoutTotal(driverId) {
   return (db.payoutRequests || [])
@@ -3498,13 +3509,15 @@ app.post('/api/driver/payout-card', requireAuth(['driver']), (req, res) => {
     return res.status(400).json({ error: 'لديك طلب سحب معلّق — لا يمكن تغيير البطاقة حتى تحسمه الإدارة' });
   }
   const holderName = String(b.holderName || '').trim().replace(/\s+/g, ' ').slice(0, 80);
-  const num = String(b.cardNumber || '').replace(/[\s-]/g, '');
+  const num = normalizeCardDigits(b.cardNumber);
   if (holderName.length < 3) return res.status(400).json({ error: 'أدخل اسم صاحب البطاقة كما هو مكتوب عليها' });
-  if (!/^\d{16}$/.test(num)) return res.status(400).json({ error: 'رقم البطاقة يجب أن يكون 16 رقماً' });
-  if (!isMastercard(num)) return res.status(400).json({ error: 'هذه ليست بطاقة ماستركارد — أدخل بطاقة ماستركارد لاستلام مستحقاتك' });
-  if (!luhnOk(num)) return res.status(400).json({ error: 'رقم البطاقة غير صحيح، تأكد من الأرقام وحاول مجدداً' });
+  const numberType = payoutNumberKind(num);
+  if (!numberType) return res.status(400).json({ error: 'أدخل أحد رقمي الماستركارد العراقية: رقم الحساب (10 أو 12 أو 13 رقماً) أو رقم البطاقة (16 رقماً يبدأ بـ 5 أو 2)' });
+  if (numberType === 'card' && !luhnOk(num) && !IRAQI_MASTERCARD_BINS.includes(num.slice(0, 6))) {
+    return res.status(400).json({ error: 'رقم البطاقة غير صحيح، تأكد من الأرقام الستة عشر أو أدخل رقم الحساب المطبوع على البطاقة' });
+  }
   // يُحفظ مقنّعاً فقط: آخر ٤ + بصمة، والرقم الكامل لا يُخزَّن ولا يُعرض لأحد
-  d.payoutCard = { brand: 'mastercard', holderName, last4: num.slice(-4),
+  d.payoutCard = { brand: 'mastercard', holderName, last4: num.slice(-4), numberType,
     fingerprint: crypto.createHash('sha256').update('wassalni-payout:' + num).digest('hex').slice(0, 24),
     updatedAt: Date.now() };
   saveDb(); broadcastAdmin();

@@ -1359,13 +1359,13 @@
                 <button class="btn btn-ghost" type="button" data-mc-edit style="flex:1">${icon('card')} تغيير البطاقة</button>
                 <button class="btn btn-danger" type="button" data-mc-delete style="flex:1">حذف البطاقة</button>
               </div>`
-            : `<p class="small muted" style="line-height:1.7;margin-bottom:10px">أضف بطاقة ماستركارد حتى تنزل مستحقاتك في حسابك الشخصي. يُحفظ آخر ٤ أرقام فقط ولا يُحفظ الرقم الكامل.</p>`}
+            : `<p class="small muted" style="line-height:1.7;margin-bottom:10px">الماستركارد العراقية تحمل رقمين: أدخل رقم الحساب (10 أو 12 أو 13 رقماً) أو رقم البطاقة (16 رقماً). يُحفظ آخر ٤ أرقام فقط ولا يُحفظ الرقم الكامل.</p>`}
             <form data-mc-form class="${card ? 'hidden' : ''}" autocomplete="off" style="margin-top:12px">
               <div class="field"><label>اسم صاحب البطاقة</label>
                 <input class="input" type="text" data-mc-holder placeholder="كما هو مكتوب على البطاقة" autocomplete="cc-name"></div>
-              <div class="field"><label>رقم بطاقة ماستركارد</label>
+              <div class="field"><label>رقم الحساب أو رقم بطاقة ماستركارد</label>
                 <input class="input ltr num" type="text" data-mc-number inputmode="numeric" autocomplete="cc-number"
-                  placeholder="5xxx xxxx xxxx xxxx" maxlength="23" dir="ltr"></div>
+                  placeholder="رقم الحساب أو 5xxx xxxx xxxx xxxx" maxlength="23" dir="ltr"></div>
               <button class="btn btn-primary" type="submit">${icon('check')} حفظ البطاقة</button>
             </form>
           </div>
@@ -1390,15 +1390,15 @@
         const form = body.querySelector('[data-mc-form]');
         const numInput = body.querySelector('[data-mc-number]');
         if (numInput) numInput.addEventListener('input', () => {
-          const digits = numInput.value.replace(/\D/g, '').slice(0, 16);
+          const digits = numInput.value.replace(/[٠-٩]/g, (x) => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '').slice(0, 16);
           numInput.value = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
         });
         if (form) form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
           const holderName = body.querySelector('[data-mc-holder]').value.trim();
-          const cardNumber = numInput.value.replace(/\D/g, '');
+          const cardNumber = numInput.value.replace(/[٠-٩]/g, (x) => '٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/\D/g, '');
           if (holderName.length < 3) { toast('أدخل اسم صاحب البطاقة'); return; }
-          if (!/^\d{16}$/.test(cardNumber)) { toast('رقم البطاقة يجب أن يكون 16 رقماً'); return; }
+          if (!/^(\d{10}|\d{12,13}|\d{16})$/.test(cardNumber)) { toast('أدخل رقم الحساب (10 أو 12 أو 13 رقماً) أو رقم البطاقة (16 رقماً)'); return; }
           const btn = form.querySelector('button[type="submit"]'); btn.disabled = true;
           try {
             await api('/api/driver/payout-card', { method: 'POST', token: S.token, body: { holderName, cardNumber } });
