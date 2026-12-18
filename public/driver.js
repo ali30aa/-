@@ -138,11 +138,23 @@
   }
 
   /* ---------- خريطة ومسار ملاحة ---------- */
+  let mapRetryTried = false;
   function initMap() {
-    S.map = T.initMap('mapD', [33.3152, 44.3661], 12);
+    /* v61: فشل الخريطة لا يوقف التطبيق أبداً — الواجهة تظهر وتُعاد المحاولة */
+    try {
+      S.map = T.initMap('mapD', [33.3152, 44.3661], 12);
+    } catch (_) { S.map = null; }
     if (S.map) {
       S.map.on('dragstart', () => { S.followMe = false; });
       S.map.on('zoomstart', () => { /* التكبير اليدوي لا يلغي ظهور العلامة */ });
+      return;
+    }
+    if (!mapRetryTried) {
+      mapRetryTried = true;
+      const js = document.createElement('script');
+      js.src = '/vendor/leaflet.js';
+      js.onload = () => { initMap(); if (S.map) { S.map.invalidateSize(); if (S.loc) centerOnMe(15, false); } };
+      document.head.appendChild(js);
     }
   }
   /* تمركز يضع السائق في الجزء المرئي من الخريطة فوق اللوحة السفلية، لا خلفها */

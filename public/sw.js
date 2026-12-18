@@ -1,6 +1,6 @@
 'use strict';
 /* وصلني — عامل خدمة v58: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
-const CACHE = 'taxi-iraq-v60';
+const CACHE = 'taxi-iraq-v61';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
@@ -12,8 +12,8 @@ const SHELL = [
   '/icons/driver-192.png?v=58', '/icons/driver-512.png?v=58', '/icons/driver-apple-touch-icon.png?v=58',
   '/icons/merchant-192.png', '/icons/merchant-512.png', '/icons/merchant-apple-touch-icon.png',
   '/socket.io/socket.io.js',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+  '/vendor/leaflet.css',
+  '/vendor/leaflet.js',
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(SHELL.map((u) => c.add(u)))).then(() => self.skipWaiting()));
@@ -28,8 +28,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  const isLeaflet = url.origin === 'https://unpkg.com' && url.pathname.startsWith('/leaflet@');
-  if (url.origin !== location.origin && !isLeaflet) return;
+  if (url.origin !== location.origin) return;
   if (url.origin === location.origin
     && ((url.pathname.startsWith('/socket.io/') && url.pathname !== '/socket.io/socket.io.js')
       || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')

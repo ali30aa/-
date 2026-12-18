@@ -951,10 +951,10 @@
       leafletRetryTried = true;
       const css = document.createElement('link');
       css.rel = 'stylesheet';
-      css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+      css.href = '/vendor/leaflet.css';
       document.head.appendChild(css);
       const js = document.createElement('script');
-      js.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+      js.src = '/vendor/leaflet.js';
       js.onload = () => { initMap(); if (S.map && S.picking) { S.map.invalidateSize(); updatePickAddr(true); } };
       js.onerror = () => { if (S.picking) $('pickAddr').textContent = 'تعذّر تحميل الخريطة — تحقق من اتصالك، أو اختر بالبحث'; };
       document.head.appendChild(js);
