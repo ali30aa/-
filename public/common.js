@@ -2083,7 +2083,14 @@ window.Taxi = (() => {
     });
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js')
-        .then((reg) => { if (reg && reg.update) reg.update().catch(() => {}); })
+        .then((reg) => {
+          if (!reg || !reg.update) return;
+          const check = () => reg.update().catch(() => {});
+          check();
+          /* تحديث الويب/PWA تلقائياً داخل التطبيق دون حذف أو إعادة تثبيت */
+          setInterval(check, 30 * 60 * 1000);
+          document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+        })
         .catch(() => {});
     });
   }

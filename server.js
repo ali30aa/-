@@ -2426,6 +2426,36 @@ app.get('/healthz', (_req, res) => res.json({
   adminLoginBlocked: ADMIN_LOGIN_BLOCKED,
 }));
 /* إعدادات عامة للواجهات: واتساب وبريد الدعم/الخصوصية */
+/* v63 تحديث داخل التطبيق: الخادم يعلن أحدث إصدار APK لكل تطبيق،
+   والتطبيق ينزّله ويثبّته فوق القديم دون حذف ودون فقدان الجلسة.
+   رابط التنزيل قابل للضبط بمتغير بيئة لكل تطبيق، وإلا يُخدم من /updates. */
+const APP_RELEASES = {
+  customer: { pkg: 'com.wassalni.app', versionCode: 10, versionName: '2.0' },
+  driver: { pkg: 'com.wassalni.driver', versionCode: 10, versionName: '2.0' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 10, versionName: '2.0' },
+  admin: { pkg: 'com.wassalni.admin', versionCode: 10, versionName: '2.0' },
+};
+app.get('/api/app-version', (req, res) => {
+  const q = String(req.query.app || 'customer');
+  const key = APP_RELEASES[q] ? q : Object.keys(APP_RELEASES).find((k) => APP_RELEASES[k].pkg === q);
+  if (!key) return res.status(404).json({ ok: false, error: 'unknown_app' });
+  const r = APP_RELEASES[key];
+  const base = (process.env.PUBLIC_BASE_URL || 'https://taxi-iraq.onrender.com').replace(/\/$/, '');
+  const downloadUrl = process.env['APP_UPDATE_URL_' + key.toUpperCase()] || `${base}/updates/wassalni-${key}.apk`;
+  res.set('Cache-Control', 'no-cache');
+  return res.json({ ok: true, app: key, package: r.pkg, versionCode: r.versionCode,
+    versionName: r.versionName, downloadUrl,
+    notes: 'تحديث وصلني — يثبت فوق النسخة الحالية دون حذف ودون فقدان تسجيل الدخول' });
+});
+app.get('/updates/:file', (req, res) => {
+  const m = /^wassalni-(customer|driver|merchant|admin)\.apk$/.exec(req.params.file || '');
+  if (!m) return res.status(404).json({ ok: false, error: 'not_found' });
+  const envUrl = process.env['APP_UPDATE_URL_' + m[1].toUpperCase()];
+  if (envUrl) return res.redirect(302, envUrl);
+  const file = require('path').join(__dirname, 'updates', req.params.file);
+  if (require('fs').existsSync(file)) return res.download(file);
+  return res.status(404).json({ ok: false, error: 'update_not_hosted' });
+});
 app.get('/api/public-settings', (_req, res) => res.json({ ok: true, settings: publicSettingsView() }));
 
 const CITIES = [
