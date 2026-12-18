@@ -2,15 +2,8 @@
 /* بطاقات التوسعات داخل شبكة الخدمات: خلفية ملوّنة لكل خدمة ونص أبيض مقروء
    (قبلاً بلا خلفية فظهر النص الأبيض على خلفية فاتحة وبدت البطاقات فارغة) */
 .wx-card{position:relative;color:#fff}
-.svc-parcel{background:linear-gradient(150deg,#b7791f 0%,#8a5a12 55%,#5f3d08 100%)}
-.svc-hourly{background:linear-gradient(150deg,#6d4fc2 0%,#4c3396 55%,#31205f 100%)}
-.svc-moving{background:linear-gradient(150deg,#c2452d 0%,#96301c 55%,#631f10 100%)}
-.svc-shared{background:linear-gradient(150deg,#0e7c86 0%,#0a5a63 55%,#06383e 100%)}
 .wx-card{padding:0 0 8px}
 .wx-card .svc-art{display:block;line-height:0}
-.wx-card .svc-photo{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
-.wx-card .svc-label{font-weight:800;color:#fff}
-.wx-card .svc-sub{color:rgba(255,255,255,.88)}
 .wx-guest-btn{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:54px;margin:14px 0 4px;
   border-radius:16px;background:#fff;border:1.5px dashed #c9a227;color:#6b4e00;font-weight:800;font-size:15.5px}
 .wx-guest-btn:active{transform:scale(.985)}

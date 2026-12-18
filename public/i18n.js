@@ -9,7 +9,7 @@
     'مشاوير وتوصيل — اختر خدمتك':'Rides & delivery — choose a service','أهلاً بك':'Welcome',
     'ابحث عن منتج، مطعم، أو وجهة':'Search for a product, restaurant, or destination',
     'مسح البحث':'Clear search','بحث شامل':'Search','الخدمات':'Services','تكسي':'Taxi',
-    'سيارة بسعر ثابت تعرفه قبل التأكيد':'A car at a fixed price you know before confirming',
+    'سعر ثابت معلوم':'Fixed known price',
     'توصيل مطاعم':'Restaurant delivery','أكل لبابك':'Food to your door','سوبر ماركت':'Supermarket',
     'مقاضي البيت':'Home groceries','بين المحافظات':'Intercity','مشاوير طويلة':'Long trips',
     'إرسال طرد':'Send a parcel','دراجة أو سيارة حسب الحجم':'Bike or car by size',

@@ -36,10 +36,10 @@
 
     /* ---------- نصوص عربي/إنجليزي ---------- */
     const L = {
-      parcel: ['إرسال طرد', 'Send a parcel'], parcelSub: ['دراجة أو سيارة حسب الحجم، برمزَي استلام وتسليم', 'Bike or car by size, with pickup & delivery codes'],
-      hourly: ['سيارة بالساعة', 'Car by the hour'], hourlySub: ['سائق معك لمشاويرك المتعددة', 'A driver stays with you for multiple stops'],
-      moving: ['نقل أثاث', 'Furniture moving'], movingSub: ['بيك أب أو شاحنة مع عمال تحميل', 'Pickup or truck with loading helpers'],
-      shared: ['رحلة جماعية', 'Shared ride'], sharedSub: ['شارك المشوار وادفع أقل', 'Share the ride and pay less'],
+      parcel: ['إرسال طرد', 'Send a parcel'], parcelSub: ['لأي مكان', 'To anywhere'],
+      hourly: ['سيارة بالساعة', 'Car by the hour'], hourlySub: ['سائق معك', 'Driver stays with you'],
+      moving: ['نقل أثاث', 'Furniture moving'], movingSub: ['مع عمال تحميل', 'With loading helpers'],
+      shared: ['رحلة جماعية', 'Shared ride'], sharedSub: ['ادفع أقل', 'Pay less'],
       guest: ['تصفح كضيف', 'Browse as guest'],
       guestSub: ['شاهد المطاعم والأسعار دون حساب — سجّل عند الطلب', 'See restaurants and prices without an account — sign in to order'],
       myServices: ['خدماتي', 'My services'], family: ['المحفظة العائلية', 'Family wallet'],
@@ -954,8 +954,7 @@
           btn.innerHTML = (photo
             ? `<span class="svc-art"><img class="svc-photo" src="${photo}" alt="" decoding="async"></span>`
             : `<span class="svc-ic">${icon(svcIcon[svc])}</span>`)
-            + `<span class="svc-label">${esc(svcName(svc))}</span>
-            <span class="svc-sub">${esc(t(svc + 'Sub'))}</span>`;
+            + `<span class="svc-label">${esc(svcName(svc))}</span>`;
           grid.appendChild(btn);
         }
         if (!btn.dataset.wxBound) {

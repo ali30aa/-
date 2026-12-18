@@ -13,7 +13,7 @@
   --grad:linear-gradient(135deg,#006b54 0%,#00a87e 58%,#0bb5a0 100%);
   --grad-dark:linear-gradient(150deg,#043f34 0%,#006b54 62%,#00916f 100%);
   --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
-  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Kufi Arabic","Noto Sans Arabic",Tahoma,Arial,sans-serif;
+  --font:"Wassalni Kufi",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Kufi Arabic","Noto Sans Arabic",Tahoma,Arial,sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
@@ -923,25 +923,22 @@ body.map-hidden .sheet{padding-inline:14px}
 .hsr-note .spinner{width:19px;height:19px;border-radius:50%;border:2.5px solid var(--line-2);
   border-top-color:var(--brand);animation:spin .7s linear infinite;flex:none}
 
-/* شبكة خدمات مدمجة: أيقونات أصغر ومتقاربة — ٨ خدمات في صفّين من أربعة */
-.service-grid-lux{grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 6px}
-.service-grid-lux .service-card{position:relative;overflow:hidden;border:none;border-radius:18px;
-  padding:0 0 8px;gap:1px;color:#fff;text-align:center;align-items:stretch;min-width:0;
-  box-shadow:0 8px 20px rgba(3,46,38,.20),inset 0 1px 0 rgba(255,255,255,.35);
+/* شبكة خدمات الرئيسية v34: بطاقات بيضاء نظيفة بمستوى التطبيقات العالمية —
+   صورة واقعية مشرقة تملأ أعلى البطاقة، وكتابة داكنة هادئة تحتها بخط كوفي */
+.service-grid-lux{grid-template-columns:repeat(4,1fr);gap:9px;margin:2px 0 8px}
+.service-grid-lux .service-card{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:20px;
+  background:var(--card);padding:0 0 8px;gap:0;color:var(--ink);text-align:center;align-items:stretch;min-width:0;
+  box-shadow:0 5px 18px rgba(4,63,52,.08),0 1px 3px rgba(4,63,52,.05);
   transition:transform .16s cubic-bezier(.25,1,.35,1),box-shadow .16s}
-.service-grid-lux .service-card:active{transform:scale(.965);box-shadow:0 4px 12px rgba(3,46,38,.22)}
+.service-grid-lux .service-card:active{transform:scale(.965);box-shadow:0 2px 8px rgba(4,63,52,.14)}
 .service-grid-lux .svc-art{display:block;line-height:0}
 .service-grid-lux .svc-art-svg{width:100%;height:auto;display:block}
-.service-grid-lux .svc-photo{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
-.service-grid-lux .svc-label{font-size:13px;font-weight:800;line-height:1.3;padding:2px 3px 0;
-  text-shadow:0 1px 8px rgba(0,0,0,.18)}
-.service-grid-lux .svc-sub{display:block;font-size:10px;font-weight:600;color:rgba(255,255,255,.85);padding:0 4px;line-height:1.35}
-.svc-taxi{background:linear-gradient(150deg,#0bb5a0 0%,#00795f 55%,#043f34 100%)}
-.svc-bike{background:linear-gradient(150deg,#ffb03a 0%,#f08c00 58%,#b45f06 100%)}
-.svc-food{background:linear-gradient(150deg,#ff8a5c 0%,#e85d2a 55%,#b23a12 100%)}
-.svc-market{background:linear-gradient(150deg,#2ea36b 0%,#0a7a4b 55%,#04532f 100%)}
-.svc-road{background:linear-gradient(150deg,#3d9db5 0%,#1d7290 55%,#0d4a63 100%)}
-.service-grid-lux .service-card.on{outline:3px solid var(--yellow);outline-offset:2px}
+.service-grid-lux .svc-photo{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.service-grid-lux .svc-label{display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;line-height:1.4;
+  padding:7px 5px 0;color:var(--ink);min-height:calc(2.8em + 7px);text-wrap:balance}
+.service-grid-lux .service-card.on{outline:2.5px solid var(--brand-2);outline-offset:2px;background:var(--card)}
+html[data-theme="dark"] .service-grid-lux .service-card{background:var(--card);border-color:var(--line)}
+html[data-theme="dark"] .service-grid-lux .svc-label{color:var(--ink)}
 
 /* تنقل سفلي أثقل حضوراً: أيقونة داخل حبة ملوّنة عند التفعيل */
 .bottom-nav button [data-icon]{display:grid;place-items:center;width:46px;height:30px;border-radius:999px;
@@ -955,8 +952,7 @@ body.map-hidden .sheet{padding-inline:14px}
 @keyframes item-flash{0%,55%{background:var(--yellow-soft);box-shadow:0 0 0 2px var(--yellow)}100%{background:transparent;box-shadow:none}}
 @media (max-width:560px){
   .service-grid-lux .svc-label{font-size:12.5px}
-  .service-grid-lux .svc-sub{display:block;font-size:9.5px}
-  .hsr-badge{font-size:10.5px;padding:3px 8px}
+    .hsr-badge{font-size:10.5px;padding:3px 8px}
   .hsr-add{padding:8px 11px}
 }
 
