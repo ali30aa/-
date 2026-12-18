@@ -10,7 +10,7 @@
     from: null, to: null, routeInfo: null, category: 'economy', payment: 'cash',
     coupon: null, flags: { scheduled: false, intercity: false, shared: false }, guest: false, fulfillment: 'delivery', health: { halal: false, vegetarian: false, maxCalories: null, allergenFree: [] },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
-    picking: null, pickReturn: 'stageSearch', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
+    picking: null, pickReturn: 'stageOptions', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
     markers: {}, smooth: {}, nearbySmooth: new Map(), nearbyLayer: null, searchTimer: null, installPrompt: null, doneRideId: null,
     /* الخدمات والتوصيل */
     service: 'taxi', config: null,
@@ -27,14 +27,23 @@
   const voiceCall = T.createVoiceCall({ getSocket: () => S.socket, getToken: () => S.token });
   /* زر رجوع الجهاز: نوافذ أولاً (في common)، ثم الشاشة السابقة، ثم الرئيسية — بلا خروج */
   T.installBackGuard(() => {
-    if (S.picking) { stopPicking(); return; }
+    /* رجوع التكسي/التك تك: طلب/فئات ← خريطة المقصد ← خريطة المبدأ ← الرئيسية.
+       واجهة «خطّط مشوارك» لا تظهر عند الرجوع أبداً (v46) */
+    if (S.picking) { pickBack(); return; }
+    if (currentStage === 'stageOptions') { startPicking('to', 'stageOptions', true); return; }
     const prev = {
-      stageOptions: 'stageSearch', stageCheckout: 'stageSource',
+      stageCheckout: 'stageSource',
       stageSource: 'stageSources', stageNoDriver: 'stageOptions',
     }[currentStage];
     if (prev) { showStage(prev); return; }
     if (currentStage && currentStage !== 'home' && currentStage !== 'stageAuth') showHome();
   });
+  /* رجوع داخل اختيار الدبوس: المقصد يعود للمبدأ، والمبدأ يعود للرئيسية */
+  function pickBack() {
+    if (S.picking === 'to') { startPicking('from', 'stageOptions', true); return; }
+    if (S.picking === 'from') { showHome(); return; }
+    stopPicking(); // عنوان توصيل: رجوع لشاشة إتمام الطلب كما كان
+  }
 
   /* ---------- مراحل البطاقة ---------- */
   const STAGES = ['stageAuth', 'stageSearch', 'stageOptions', 'stageSearching',
@@ -66,7 +75,7 @@
   function sheetVisibleHeight() {
     const el = $('sheet');
     if (!el || el.classList.contains('hidden')) return 0;
-    if (currentStage === 'stageTracking' && el.classList.contains('sheet-collapsed')) {
+    if (['stageTracking', 'stageOptions'].includes(currentStage) && el.classList.contains('sheet-collapsed')) {
       return SHEET_PEEK_PX;
     }
     return el.offsetHeight;
@@ -74,7 +83,7 @@
   function setSheetCollapsed(collapsed, instant) {
     const el = $('sheet');
     if (!el) return;
-    const on = Boolean(collapsed) && currentStage === 'stageTracking';
+    const on = Boolean(collapsed) && ['stageTracking', 'stageOptions'].includes(currentStage);
     el.classList.toggle('sheet-collapsed', on);
     el.style.transform = '';
     const handle = $('sheetDragHandle');
@@ -91,6 +100,7 @@
     const el = $('sheet');
     const handle = $('sheetDragHandle');
     const peek = $('sheetPeek');
+    const optionsPeek = $('optionsPeek');
     if (!el || !handle || handle.dataset.dragReady) return;
     handle.dataset.dragReady = '1';
     let drag = null;
@@ -98,8 +108,8 @@
     const maxShift = () => Math.max(0, el.offsetHeight - SHEET_PEEK_PX);
     const baseShift = () => (el.classList.contains('sheet-collapsed') ? maxShift() : 0);
     function onDown(ev) {
-      if (currentStage !== 'stageTracking') return;
-      if (ev.target.closest && ev.target.closest('#btnPeekCall')) return;
+      if (!['stageTracking', 'stageOptions'].includes(currentStage)) return;
+      if (ev.target.closest && ev.target.closest('#btnPeekCall, #btnPeekOrder')) return;
       drag = {
         id: ev.pointerId, startY: ev.clientY, base: baseShift(),
         lastY: ev.clientY, lastAt: performance.now(), velocity: 0, moved: false,
@@ -137,7 +147,7 @@
       }
       drag = null;
     }
-    [handle, peek].forEach((target) => {
+    [handle, peek, optionsPeek].forEach((target) => {
       if (!target) return;
       target.addEventListener('pointerdown', onDown);
       target.addEventListener('pointermove', onMove, { passive: false });
@@ -145,7 +155,7 @@
       target.addEventListener('pointercancel', onUp);
     });
     handle.addEventListener('click', () => {
-      if (currentStage !== 'stageTracking') return;
+      if (!['stageTracking', 'stageOptions'].includes(currentStage)) return;
       if (suppressClick) { suppressClick = false; return; }
       setSheetCollapsed(!el.classList.contains('sheet-collapsed'));
     });
@@ -830,8 +840,8 @@
     if ($('stageOptions').classList.contains('on')) loadQuotes();
   }
   async function goOptions() {
-    if (!S.from) { toast('حدّد نقطة الانطلاق أولاً'); showStage('stageSearch'); $('inputFrom').focus(); return; }
-    if (!S.to) { toast('اختر وجهتك أولاً'); showStage('stageSearch'); $('inputTo').focus(); return; }
+    if (!S.from) { toast('حدّد نقطة الانطلاق أولاً'); startPicking('from', 'stageOptions', true); return; }
+    if (!S.to) { toast('اختر وجهتك أولاً'); startPicking('to', 'stageOptions', true); return; }
     showStage('stageOptions');
     if (!S.routeInfo) await maybeRoute();
     drawRoute();
@@ -925,7 +935,7 @@
     }
     return Boolean(S.map);
   }
-  function startPicking(field, returnStage = 'stageSearch', flow = false) {
+  function startPicking(field, returnStage = 'stageOptions', flow = false) {
     S.picking = field;
     S.pickReturn = returnStage;
     S.pickFlow = flow;
@@ -942,7 +952,7 @@
       : field === 'delivery' ? 'حدّد عنوان التوصيل بالدبوس' : 'حدّد المقصد بالدبوس';
     $('btnPickConfirm').textContent = field === 'from' ? 'تأكيد نقطة الانطلاق'
       : field === 'delivery' ? 'تأكيد عنوان التوصيل' : 'تأكيد المقصد';
-    $('btnPickCancel').textContent = 'إلغاء';
+    $('btnPickCancel').textContent = field === 'delivery' ? 'إلغاء' : 'رجوع';
     const pickSearch = $('pickSearchInput');
     if (pickSearch) {
       pickSearch.value = '';
@@ -1011,7 +1021,7 @@
     $('centerPin').classList.add('hidden');
     $('pickBar').classList.add('hidden');
     $('sheet').classList.remove('hidden');
-    showStage(S.pickReturn || 'stageSearch');
+    showStage(S.pickReturn && S.pickReturn !== 'stageSearch' ? S.pickReturn : 'stageOptions');
   }
   function updatePickAddr(now = false) {
     if (!S.map) return;
@@ -1168,6 +1178,9 @@
     });
     const q = S.quotes[S.category];
     $('confirmPrice').textContent = q ? fmt(q.total) : '—';
+    const peekName = $('optionsPeekName'); const peekSub = $('optionsPeekSub');
+    if (peekName) peekName.textContent = (T.CATEGORIES[S.category] || {}).name || 'مشوارك';
+    if (peekSub) peekSub.textContent = q ? fmt(q.total) : 'جارٍ حساب السعر…';
     renderSurgeBanner(q);
     $('btnConfirmRide').textContent = S.flags.scheduled ? 'جدولة الرحلة' : 'اطلب الآن';
     const box = $('fareBreakdown');
@@ -1176,7 +1189,7 @@
     const b = q.breakdown || q;
     const lines = [
       q.intercity ? ['تسعيرة بين المحافظات', 'مفعّلة لهذه المسافة'] : null,
-      ['أجرة الانطلاق', fmt(b.base)],
+      q.fixed ? ['أجرة ثابتة داخل القضاء', fmt(b.base)] : ['أجرة الانطلاق', fmt(b.base)],
       b.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(b.distanceFare)] : null,
       b.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(b.timeFare)] : null,
       (q.surgeAmount ?? b.surgeAmount) ? [`زيادة وقت الذروة (×${Number(q.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})`, fmt(q.surgeAmount ?? b.surgeAmount)] : null,
@@ -1973,9 +1986,8 @@
       : T.TAXI_CATEGORIES.includes(S.category) ? S.category : 'economy';
     setFlag('intercity', svc === 'intercity');
     if (svc === 'tuktuk') setFlag('shared', false);
-    showStage('stageSearch');
     // الدبوس المركزي يظهر فوراً: حرّك الخريطة تحته لتحديد الانطلاق ثم المقصد
-    startPicking('from', 'stageSearch', true); // فوراً بلا تأخير: الدبوس أول ما يراه الزبون
+    startPicking('from', 'stageOptions', true); // فوراً بلا تأخير: الدبوس أول ما يراه الزبون
   }
 
   const sourceNouns = {
@@ -3092,7 +3104,7 @@
         stopPicking();
         if (field === 'from') {
           setFrom(place, false);
-          if (flow && !S.to) { startPicking('to', 'stageSearch', true); return; }
+          if (flow && !S.to) { startPicking('to', 'stageOptions', true); return; }
           if (flow && S.to) { goOptions(); return; }
           $('inputTo').focus();
         } else if (field === 'delivery') {
@@ -4007,7 +4019,7 @@
         el.addEventListener('click', () => {
           const f = S.favorites[Number(el.dataset.favFrom)];
           closePanel(); setFrom({ name: f.name, lat: f.lat, lng: f.lng });
-          showStage('stageSearch'); $('inputTo').focus();
+          if (S.to) goOptions(); else startPicking('to', 'stageOptions', true);
         }));
       body.querySelectorAll('[data-fav-to]').forEach((el) =>
         el.addEventListener('click', () => {
@@ -4634,7 +4646,7 @@
       showHome();
     });
     $('btnSearchBack').addEventListener('click', () => showHome());
-    $('btnOptBack').addEventListener('click', () => showStage('stageSearch'));
+    $('btnOptBack').addEventListener('click', () => startPicking('to', 'stageOptions', true));
     $('inputFrom').addEventListener('input', () => onSearchInput('from'));
     $('inputTo').addEventListener('input', () => onSearchInput('to'));
     $('inputFrom').addEventListener('focus', () => { S.activeField = 'from'; });
@@ -4646,9 +4658,9 @@
         $('inputTo').focus();
       } catch (e) { toast(e.message); }
     });
-    $('btnPickFrom').addEventListener('click', () => startPicking('from', 'stageSearch', true));
-    $('btnPickTo').addEventListener('click', () => startPicking('to', 'stageSearch', true));
-    $('btnPickCancel').addEventListener('click', stopPicking);
+    $('btnPickFrom').addEventListener('click', () => startPicking('from', 'stageOptions', true));
+    $('btnPickTo').addEventListener('click', () => startPicking('to', 'stageOptions', true));
+    $('btnPickCancel').addEventListener('click', pickBack);
     $('pickSearchInput').addEventListener('input', onPickSearchInput);
     $('btnPickSearchClear').addEventListener('click', () => {
       $('pickSearchInput').value = '';
@@ -4671,7 +4683,7 @@
       stopPicking();
       if (field === 'from') {
         setFrom(place, false);
-        if (flow && !S.to) { startPicking('to', 'stageSearch', true); return; }
+        if (flow && !S.to) { startPicking('to', 'stageOptions', true); return; }
         if (flow && S.to) { goOptions(); return; }
         $('inputTo').focus();
       }
@@ -4734,6 +4746,7 @@
     $('btnNoDriverBack').addEventListener('click', () => { S.ride = null; showStage('stageOptions'); loadQuotes(); });
     initSheetDrag();
     $('btnPeekCall').addEventListener('click', () => $('btnOnlineCallDriver').click());
+    if ($('btnPeekOrder')) $('btnPeekOrder').addEventListener('click', confirmRide);
     $('btnOnlineCallDriver').addEventListener('click', () => {
       if (!S.ride || !S.ride.driver) { toast('المكالمة متاحة بعد قبول سائق مشوارك'); return; }
       voiceCall.start({ kind: 'ride', id: S.ride.id,

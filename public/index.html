@@ -129,6 +129,22 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
         <span class="svc-label">رحلة جماعية</span>
       </button>
     </div>
+    <div id="pushGuideSlot"></div>
+    <div id="homePlusSlot"></div>
+    <div id="welcomeOfferSlot"></div>
+    <div id="activeRideSlot"></div>
+    <div id="activeOrderSlot"></div>
+    <div id="homeCartSlot"></div>
+
+    <div id="offersSection" class="hidden">
+      <p class="section-label"><span data-icon="ticket"></span>عروض الإدارة</p>
+      <div id="offersList"></div>
+    </div>
+
+    <div id="favSection" class="hidden">
+      <p class="section-label"><span data-icon="heart"></span>أماكني المفضلة</p>
+      <div id="favChips" class="chips"></div>
+    </div>
     <div class="home-ads" id="homeAds" aria-label="إعلانات وصلني">
       <div class="home-ads-track" id="homeAdsTrack">
         <article class="home-ad home-ad-dhiqar">
@@ -147,22 +163,6 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
         <button type="button" data-ad-dot="1" aria-label="الإعلان الثاني"></button>
       </div>
     </div>
-    <div id="pushGuideSlot"></div>
-    <div id="homePlusSlot"></div>
-    <div id="welcomeOfferSlot"></div>
-    <div id="activeRideSlot"></div>
-    <div id="activeOrderSlot"></div>
-    <div id="homeCartSlot"></div>
-
-    <div id="offersSection" class="hidden">
-      <p class="section-label"><span data-icon="ticket"></span>عروض الإدارة</p>
-      <div id="offersList"></div>
-    </div>
-
-    <div id="favSection" class="hidden">
-      <p class="section-label"><span data-icon="heart"></span>أماكني المفضلة</p>
-      <div id="favChips" class="chips"></div>
-    </div>
   </div>
 
   <nav class="bottom-nav" aria-label="التنقل الرئيسي">
@@ -174,12 +174,16 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
 </section>
 
 <main id="sheet" class="sheet">
-  <button id="sheetDragHandle" class="sheet-drag-handle" type="button" aria-label="اسحب للأسفل لإخفاء معلومات السائق، وللأعلى لإظهارها" aria-expanded="true">
+  <button id="sheetDragHandle" class="sheet-drag-handle" type="button" aria-label="اسحب للأسفل لإخفاء البطاقة، وللأعلى لإظهارها" aria-expanded="true">
     <span class="sheet-handle" aria-hidden="true"></span>
   </button>
   <div id="sheetPeek" class="sheet-peek" aria-hidden="true">
     <span class="sheet-peek-text"><b id="sheetPeekName">السائق</b><span id="sheetPeekSub"></span></span>
     <button id="btnPeekCall" class="sheet-peek-call" type="button" aria-label="اتصال أونلاين بالسائق"><span data-icon="phone"></span></button>
+  </div>
+  <div id="optionsPeek" class="sheet-peek options-peek" aria-hidden="true">
+    <span class="sheet-peek-text"><b id="optionsPeekName">مشوارك</b><span id="optionsPeekSub">جارٍ حساب السعر…</span></span>
+    <button id="btnPeekOrder" class="options-peek-order" type="button">اطلب الآن</button>
   </div>
 
   <!-- الدخول / إنشاء حساب -->
@@ -581,31 +585,56 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
 <div id="drawerOverlay" class="overlay"></div>
 <aside id="drawer" class="drawer" aria-label="قائمة الحساب">
   <div class="drawer-head">
-    <div id="drawerAvatar" class="avatar">؟</div>
-    <div class="drawer-name" id="drawerName">زائر</div>
-    <div class="drawer-sub num" id="drawerPhone"></div>
-    <span class="drawer-wallet"><span data-icon="wallet"></span><span>المحفظة:</span><b class="num" id="drawerWallet">—</b></span>
+    <div class="drawer-mascot" aria-hidden="true">
+      <svg viewBox="0 0 96 96" role="img" aria-label="أيقونة وصلني">
+        <defs>
+          <linearGradient id="drawerPinGold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ffe27a"/><stop offset=".55" stop-color="#ffc61a"/><stop offset="1" stop-color="#f59e0b"/>
+          </linearGradient>
+        </defs>
+        <ellipse cx="48" cy="88" rx="17" ry="4.5" fill="rgba(0,0,0,.22)"/>
+        <path d="M48 90C48 90 18 60.5 18 38.5 18 21.9 31.4 8 48 8s30 13.9 30 30.5C78 60.5 48 90 48 90Z" fill="url(#drawerPinGold)"/>
+        <path d="M48 90C48 90 18 60.5 18 38.5 18 21.9 31.4 8 48 8c-9.5 7.6-14 18-14 30.5C34 57 42 76 48 90Z" fill="rgba(255,255,255,.28)"/>
+        <circle cx="48" cy="39" r="19" fill="#fff8e6"/>
+        <circle cx="41.5" cy="37" r="3" fill="#043f34"/>
+        <circle cx="54.5" cy="37" r="3" fill="#043f34"/>
+        <circle cx="42.5" cy="35.8" r="1" fill="#fff"/>
+        <circle cx="55.5" cy="35.8" r="1" fill="#fff"/>
+        <path d="M41 44.5c2.2 3 4.6 4.4 7 4.4s4.8-1.4 7-4.4" fill="none" stroke="#043f34" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="35.5" cy="43" r="3.4" fill="#ffb3a0" opacity=".85"/>
+        <circle cx="60.5" cy="43" r="3.4" fill="#ffb3a0" opacity=".85"/>
+      </svg>
+      <span id="drawerAvatar" class="drawer-avatar-badge">؟</span>
+    </div>
+    <div class="drawer-user">
+      <div class="drawer-name" id="drawerName">زائر</div>
+      <div class="drawer-sub num" id="drawerPhone"></div>
+      <span class="drawer-wallet"><span data-icon="wallet"></span><span>المحفظة:</span><b class="num" id="drawerWallet">—</b></span>
+    </div>
   </div>
   <nav>
-    <button class="drawer-item" data-panel="account" type="button"><span data-icon="user"></span>حسابي<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="history" type="button"><span data-icon="history"></span>رحلاتي<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="orders" type="button"><span data-icon="bag"></span>طلباتي (توصيل)<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="wallet" type="button"><span data-icon="wallet"></span>محفظتي ومعاملاتي<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="favorites" type="button"><span data-icon="heart"></span>أماكني المفضلة<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="referral" type="button"><span data-icon="users"></span>دعوة صديق<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="recurring" type="button"><span data-icon="refresh"></span>مشاويري المتكررة<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="invoices" type="button"><span data-icon="doc"></span>فواتيري وسجلّي<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="settings" type="button"><span data-icon="sliders"></span>الإعدادات والوصول والطوارئ<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="support" type="button"><span data-icon="headset"></span>الدعم<span class="chev" data-icon="back"></span></button>
-    <a class="drawer-item" data-support-whatsapp href="https://wa.me/9647800546064" target="_blank" rel="noopener"><span data-icon="chat"></span>واتساب الدعم&nbsp;<b class="num" data-support-whatsapp-number>07800546064</b><span class="chev" data-icon="back"></span></a>
-    <button id="btnPush" class="drawer-item" type="button"><span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات</span><span class="chev" data-icon="back"></span></button>
-    <button id="btnInstall" class="drawer-item hidden" type="button"><span data-icon="install"></span>تثبيت التطبيق على الهاتف<span class="chev" data-icon="back"></span></button>
-    <a class="drawer-item" href="/driver.html"><span data-icon="wheel"></span>تطبيق السائق<span class="chev" data-icon="back"></span></a>
-    <a class="drawer-item" href="/terms.html"><span data-icon="doc"></span>شروط الاستخدام<span class="chev" data-icon="back"></span></a>
-    <a class="drawer-item" href="/cancellation.html"><span data-icon="refresh"></span>سياسة الإلغاء والاسترداد<span class="chev" data-icon="back"></span></a>
-    <a class="drawer-item" href="/privacy.html"><span data-icon="shield"></span>سياسة الخصوصية<span class="chev" data-icon="back"></span></a>
-    <button id="btnLanguage" class="drawer-item" type="button"><span data-icon="globe"></span>اللغة / Language<span class="chev" data-icon="back"></span></button>
-    <button id="btnLogout" class="drawer-item danger" type="button"><span data-icon="logout"></span>تسجيل الخروج</button>
+    <button class="drawer-item" data-panel="account" type="button"><span class="drawer-ic tone-emerald" data-icon="user"></span>حسابي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="history" type="button"><span class="drawer-ic tone-sky" data-icon="history"></span>رحلاتي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="orders" type="button"><span class="drawer-ic tone-orange" data-icon="bag"></span>طلباتي (توصيل)<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="wallet" type="button"><span class="drawer-ic tone-amber" data-icon="wallet"></span>محفظتي ومعاملاتي<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="favorites" type="button"><span class="drawer-ic tone-rose" data-icon="heart"></span>أماكني المفضلة<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="referral" type="button"><span class="drawer-ic tone-violet" data-icon="users"></span>دعوة صديق<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="recurring" type="button"><span class="drawer-ic tone-teal" data-icon="refresh"></span>مشاويري المتكررة<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="invoices" type="button"><span class="drawer-ic tone-indigo" data-icon="doc"></span>فواتيري وسجلّي<span class="chev" data-icon="back"></span></button>
+    <div class="drawer-sep" aria-hidden="true"></div>
+    <button class="drawer-item" data-panel="settings" type="button"><span class="drawer-ic tone-slate" data-icon="sliders"></span>الإعدادات والوصول والطوارئ<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="support" type="button"><span class="drawer-ic tone-green" data-icon="headset"></span>الدعم<span class="chev" data-icon="back"></span></button>
+    <a class="drawer-item" data-support-whatsapp href="https://wa.me/9647800546064" target="_blank" rel="noopener"><span class="drawer-ic tone-green" data-icon="chat"></span>واتساب الدعم&nbsp;<b class="num" data-support-whatsapp-number>07800546064</b><span class="chev" data-icon="back"></span></a>
+    <button id="btnPush" class="drawer-item" type="button"><span class="drawer-ic tone-sky" data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات</span><span class="chev" data-icon="back"></span></button>
+    <button id="btnInstall" class="drawer-item hidden" type="button"><span class="drawer-ic tone-violet" data-icon="install"></span>تثبيت التطبيق على الهاتف<span class="chev" data-icon="back"></span></button>
+    <div class="drawer-sep" aria-hidden="true"></div>
+    <a class="drawer-item" href="/driver.html"><span class="drawer-ic tone-teal" data-icon="wheel"></span>تطبيق السائق<span class="chev" data-icon="back"></span></a>
+    <a class="drawer-item" href="/terms.html"><span class="drawer-ic tone-indigo" data-icon="doc"></span>شروط الاستخدام<span class="chev" data-icon="back"></span></a>
+    <a class="drawer-item" href="/cancellation.html"><span class="drawer-ic tone-orange" data-icon="refresh"></span>سياسة الإلغاء والاسترداد<span class="chev" data-icon="back"></span></a>
+    <a class="drawer-item" href="/privacy.html"><span class="drawer-ic tone-emerald" data-icon="shield"></span>سياسة الخصوصية<span class="chev" data-icon="back"></span></a>
+    <button id="btnLanguage" class="drawer-item" type="button"><span class="drawer-ic tone-rose" data-icon="globe"></span>اللغة / Language<span class="chev" data-icon="back"></span></button>
+    <div class="drawer-sep" aria-hidden="true"></div>
+    <button id="btnLogout" class="drawer-item danger" type="button"><span class="drawer-ic tone-danger" data-icon="logout"></span>تسجيل الخروج</button>
   </nav>
   <div class="drawer-foot">وصلني — مشاوير وتوصيل داخل العراق</div>
 </aside>

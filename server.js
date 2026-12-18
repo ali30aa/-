@@ -64,7 +64,15 @@ const DEFAULT_PRICING = {
 };
 const round250 = (n) => Math.max(0, Math.round(n / 250) * 250);
 
-function calculateFare(pricing, { distanceKm = 0, durationMin = 0, category = 'economy', intercity = false, airport = false, couponPercent = 0 } = {}) {
+function calculateFare(pricing, { distanceKm = 0, durationMin = 0, category = 'economy', intercity = false, airport = false, couponPercent = 0, zoneSpec = null } = {}) {
+  /* سعر منطقة (قضاء/محافظة) يغلّب العام داخل المنطقة فقط؛
+     بين المحافظات والمطار يبقيان بتسعيرتهما العامة. سوبر/بلس بمعامل فئتهما. */
+  if (zoneSpec && !airport && !intercity && !(distanceKm > 60)) {
+    const mult = category === 'plus' ? 1.5 : category === 'super' ? 1.25 : 1;
+    const fare = specFare(zoneSpec, { distanceKm, durationMin, couponPercent, mult });
+    fare.category = category;
+    return fare;
+  }
   const cat = pricing.categories[category] || pricing.categories.economy;
   let base, distanceFare, timeFare, subtotal, minFare;
   if (airport) {
@@ -117,34 +125,188 @@ function calculateFare(pricing, { distanceKm = 0, durationMin = 0, category = 'e
   };
 }
 
-/* أجرة التك تك: سعر وعمولة مستقلان تضبطهما الإدارة (v45) */
-function tuktukFare(settings, { distanceKm = 0, durationMin = 0, couponPercent = 0 } = {}) {
-  const t = (settings && settings.tuktuk) || { base: 750, perKm: 300, perMin: 35, minFare: 1500 };
-  const base = t.base, distanceFare = t.perKm * distanceKm, timeFare = t.perMin * durationMin;
+/* ---------- تسعير ثابت/محسوب ومناطق قضاء/محافظة (v46) ----------
+ * مواصفة سعر واحدة للتك تك والتكسي، عامة أو خاصة بمنطقة:
+ * { mode:'fixed', fixedFare } كروة ثابتة داخل القضاء، أو
+ * { mode:'metered', base, perKm, perMin, minFare } محسوبة بالكيلو والدقيقة.
+ * المنطقة تُحدَّد من إحداثيات الانطلاق: مطابقة اسم المحافظة/القضاء
+ * (تطبيع عربي) بعد reverse geocode خادمياً، أو القرب من دبوس المنطقة
+ * ضمن نصف قطرها. أي فشل صامت يرجع للسعر العام. */
+function specFare(spec, { distanceKm = 0, durationMin = 0, couponPercent = 0, mult = 1 } = {}) {
+  const t = spec || {};
+  const fixed = t.mode === 'fixed';
+  const base = fixed ? (Number(t.fixedFare) || 0) * mult : (Number(t.base) || 0) * mult;
+  const distanceFare = fixed ? 0 : (Number(t.perKm) || 0) * mult * distanceKm;
+  const timeFare = fixed ? 0 : (Number(t.perMin) || 0) * mult * durationMin;
+  const minFare = fixed ? base : (Number(t.minFare) || 0) * mult;
   const subtotal = base + distanceFare + timeFare;
-  const minAdjustment = Math.max(0, t.minFare - subtotal);
-  const beforeDiscount = Math.max(subtotal, t.minFare);
+  const minAdjustment = Math.max(0, minFare - subtotal);
+  const beforeDiscount = Math.max(subtotal, minFare);
   const discountRate = Math.min(90, Math.max(0, couponPercent));
   const discount = beforeDiscount * (discountRate / 100);
-  const total = Math.max(round250(beforeDiscount - discount), round250(t.minFare * (1 - discountRate / 100)));
+  const total = Math.max(round250(beforeDiscount - discount), round250(minFare * (1 - discountRate / 100)));
   const breakdown = { base: Math.round(base), distanceFare: Math.round(distanceFare),
     timeFare: Math.round(timeFare), surgeAmount: 0, minAdjustment: Math.round(minAdjustment),
     discount: Math.round(discount) };
   breakdown.roundingAdjustment = total - (breakdown.base + breakdown.distanceFare
     + breakdown.timeFare + breakdown.minAdjustment - breakdown.discount);
-  return { category: 'tuktuk', intercity: false, airport: false, base: round250(base),
-    distanceFare: round250(distanceFare), timeFare: round250(timeFare), surge: 1, surgeAmount: 0,
-    minFare: t.minFare, minApplied: minAdjustment > 0, minAdjustment: breakdown.minAdjustment,
-    discount: round250(discount), total, breakdown,
+  return { category: 'tuktuk', intercity: false, airport: false, fixed,
+    base: round250(base), distanceFare: round250(distanceFare), timeFare: round250(timeFare),
+    surge: 1, surgeAmount: 0, minFare: Math.round(minFare), minApplied: minAdjustment > 0,
+    minAdjustment: breakdown.minAdjustment, discount: round250(discount), total, breakdown,
     distanceKm: Math.round(distanceKm * 10) / 10, durationMin: Math.round(durationMin) };
 }
+/* أجرة التك تك: افتراضياً كروة ثابتة 1000 د.ع داخل القضاء، وتضبطها
+   الإدارة ثابتةً أو محسوبة، وسعر المنطقة إن وجد يغلّب العام (v45/v46) */
+function tuktukFare(settings, opts = {}, zoneSpec = null) {
+  const t = zoneSpec || (settings && settings.tuktuk)
+    || { mode: 'fixed', fixedFare: 1000, base: 750, perKm: 300, perMin: 35, minFare: 1500 };
+  return specFare(t, opts);
+}
 function rideCommissionRate(r) {
+  /* عمولة المنطقة المحفوظة لقطةً في الرحلة عند إنشائها تغلّب العامة */
+  const zonePct = r && r.pricingZone ? Number(r.pricingZone.commissionPercent) : NaN;
+  if (r && r.pricingZone && r.pricingZone.commissionPercent != null && Number.isFinite(zonePct)) {
+    return Math.min(90, Math.max(0, zonePct)) / 100;
+  }
   if (r && (r.serviceType === 'tuktuk' || r.category === 'tuktuk')) {
     const pct = Number(db.expansionSettings && db.expansionSettings.tuktuk
       && db.expansionSettings.tuktuk.commissionPercent);
     return Number.isFinite(pct) ? Math.min(90, Math.max(0, pct)) / 100 : db.pricing.commission;
   }
   return db.pricing.commission;
+}
+/* تطبيع اسم مكان للمطابقة: عربي موحّد بلا «محافظة/قضاء/ناحية» ولا «ال» */
+function normalizePlaceName(v) {
+  return normalizeArabic(v)
+    .replace(/^(محافظه|قضاء|ناحيه|مدينه|مركز)\s+/, '')
+    .replace(/^ال/, '')
+    .replace(/\s+(governorate|district|province)$/, '')
+    .trim();
+}
+function placeNamesMatch(a, b) {
+  const x = normalizePlaceName(a); const y = normalizePlaceName(b);
+  if (!x || !y || x.length < 3 || y.length < 3) return false;
+  return x === y || x.includes(y) || y.includes(x);
+}
+/* reverse geocode خادمياً مع كاش ومهلة قصيرة؛ الفشل صامت (null) */
+const NOMINATIM_BASE = String(process.env.NOMINATIM_BASE_URL || 'https://nominatim.openstreetmap.org').replace(/\/$/, '');
+const GEOCODE_TIMEOUT_MS = Number(process.env.PRICING_GEOCODE_TIMEOUT_MS) || 2500;
+const geocodeCache = new Map(); // "lat,lng" مقربة -> { at, ttl, value }
+const geocodeInflight = new Map(); // طلبات متزامنة لنفس النقطة تتشارك طلباً واحداً
+async function reverseGeocodeArea(lat, lng) {
+  const key = lat.toFixed(3) + ',' + lng.toFixed(3);
+  const hit = geocodeCache.get(key);
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.value;
+  if (geocodeInflight.has(key)) return geocodeInflight.get(key);
+  const promise = reverseGeocodeAreaFresh(lat, lng, key)
+    .finally(() => geocodeInflight.delete(key));
+  geocodeInflight.set(key, promise);
+  return promise;
+}
+async function reverseGeocodeAreaFresh(lat, lng, key) {
+  let value = null;
+  try {
+    const url = NOMINATIM_BASE + '/reverse?format=jsonv2&addressdetails=1&accept-language=ar'
+      + '&lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng);
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Wassalni/1.0 (taxi-iraq.onrender.com)', Accept: 'application/json' },
+      signal: AbortSignal.timeout(GEOCODE_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      const a = (d && d.address) || {};
+      value = {
+        governorate: a.state || a.province || a.region || '',
+        districts: [a.county, a.district, a.city_district, a.state_district,
+          a.municipality, a.city, a.town, a.suburb].filter(Boolean),
+      };
+      if (!value.governorate && !value.districts.length) value = null;
+    }
+  } catch { value = null; /* فشل صامت: السعر العام */ }
+  if (geocodeCache.size > 500) geocodeCache.clear();
+  geocodeCache.set(key, { at: Date.now(), ttl: value ? 6 * 3600000 : 5 * 60000, value });
+  return value;
+}
+/**
+ * منطقة التسعير لنقطة انطلاق: مطابقة قضاء بالاسم أولاً ثم محافظة،
+ * ثم أقرب دبوس منطقة ضمن نصف قطرها. بلا مناطق أو عند أي فشل: null (عام).
+ */
+async function resolvePricingZone(from) {
+  try {
+    const zones = (db.pricingZones || []).filter((z) => z && z.enabled !== false);
+    if (!zones.length || !from || typeof from.lat !== 'number' || typeof from.lng !== 'number') return null;
+    const area = await reverseGeocodeArea(from.lat, from.lng);
+    if (area) {
+      /* منطقة بقضاء محدد تطابق قضاءها فقط، لا محافظتها كلها؛
+         ومنطقة بلا قضاء تعني سعراً للمحافظة كلها */
+      const byDistrict = zones.find((z) => [z.district, z.district ? null : z.name].some((n) => n
+        && area.districts.some((d) => placeNamesMatch(n, d))));
+      if (byDistrict) return byDistrict;
+      const byGovernorate = zones.find((z) => !z.district && [z.governorate, z.name].some((n) => n
+        && placeNamesMatch(n, area.governorate)));
+      if (byGovernorate) return byGovernorate;
+    }
+    let best = null; let bestKm = Infinity;
+    for (const z of zones) {
+      if (typeof z.lat !== 'number' || typeof z.lng !== 'number') continue;
+      const radius = Number(z.radiusKm) > 0 ? Number(z.radiusKm) : 8;
+      const km = haversineKm(z, from);
+      if (km <= radius && km < bestKm) { best = z; bestKm = km; }
+    }
+    return best;
+  } catch { return null; }
+}
+/* لقطة المنطقة في الرحلة: الاسم ونسبة عمولتها عند الإنشاء، فلا تتأثر
+   رحلة جارية بتعديل لاحق في الإدارة. النسبة داخلية لا تصل الزبون. */
+function pricingZoneSnapshot(zone) {
+  if (!zone) return null;
+  return { id: zone.id, name: zone.name, governorate: zone.governorate || '',
+    district: zone.district || '',
+    commissionPercent: zone.commissionPercent == null ? null : Number(zone.commissionPercent) };
+}
+function cleanFareSpec(v) {
+  if (!v || typeof v !== 'object') return null;
+  const num = (x, max) => { const n = Number(x); return Number.isFinite(n) && n >= 0 && n <= max ? n : null; };
+  const mode = v.mode === 'metered' ? 'metered' : 'fixed';
+  const spec = { mode, fixedFare: num(v.fixedFare, 1000000), base: num(v.base, 1000000),
+    perKm: num(v.perKm, 100000), perMin: num(v.perMin, 50000), minFare: num(v.minFare, 1000000) };
+  for (const k of ['fixedFare', 'base', 'perKm', 'perMin', 'minFare']) if (spec[k] == null) spec[k] = 0;
+  if (mode === 'fixed' && !(spec.fixedFare > 0)) return { error: 'أدخل السعر الثابت للكروة (أكبر من صفر)' };
+  if (mode === 'metered' && !(spec.base + spec.perKm + spec.perMin > 0)) {
+    return { error: 'أدخل الأساس أو سعر الكيلو أو الدقيقة للسعر المحسوب' };
+  }
+  return spec;
+}
+function cleanPricingZone(b, existing) {
+  const src = { ...(existing || {}), ...(b || {}) };
+  const name = String(src.name || '').trim().slice(0, 80);
+  if (!name) return { error: 'أدخل اسم المنطقة (القضاء أو المحافظة)' };
+  const lat = src.lat == null || src.lat === '' ? null : Number(src.lat);
+  const lng = src.lng == null || src.lng === '' ? null : Number(src.lng);
+  if ((lat == null) !== (lng == null) || (lat != null && (!(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180)))) {
+    return { error: 'حدّد دبوس المنطقة على الخريطة أو اتركه فارغاً للمطابقة بالاسم فقط' };
+  }
+  const radiusKm = src.radiusKm == null || src.radiusKm === '' ? 8 : Number(src.radiusKm);
+  if (!Number.isFinite(radiusKm) || radiusKm < 0.5 || radiusKm > 100) {
+    return { error: 'نصف قطر المنطقة يجب أن يكون بين 0.5 و100 كم' };
+  }
+  const tuktuk = src.tuktuk == null ? null : cleanFareSpec(src.tuktuk);
+  if (tuktuk && tuktuk.error) return { error: 'سعر التك تك: ' + tuktuk.error };
+  const taxi = src.taxi == null ? null : cleanFareSpec(src.taxi);
+  if (taxi && taxi.error) return { error: 'سعر التكسي: ' + taxi.error };
+  if (!tuktuk && !taxi) return { error: 'فعّل سعر التك تك أو سعر التكسي لهذه المنطقة على الأقل' };
+  let commissionPercent = null;
+  if (src.commissionPercent != null && src.commissionPercent !== '') {
+    commissionPercent = Number(src.commissionPercent);
+    if (!Number.isFinite(commissionPercent) || commissionPercent < 0 || commissionPercent > 90) {
+      return { error: 'نسبة عمولة المنطقة يجب أن تكون بين 0 و90 أو فارغة للعامة' };
+    }
+  }
+  return { name, governorate: String(src.governorate || '').trim().slice(0, 80),
+    district: String(src.district || '').trim().slice(0, 80),
+    lat, lng, radiusKm, tuktuk, taxi, commissionPercent,
+    enabled: src.enabled !== false };
 }
 
 /* ---------- قاعدة البيانات: فارغة تماماً عند البدء ---------- */
@@ -168,8 +330,8 @@ function defaultExpansionSettings() {
     parcel: { base: 2000, perKm: 500, perKg: 100, maxBikeKg: 10 },
     hourly: { economy: 10000, super: 13000, plus: 18000, minHours: 1, maxHours: 12 },
     moving: { base: 25000, perKm: 1500, perHelper: 10000, floorFee: 3000 },
-    /* تك تك: أرخص من التكسي الاقتصادي، تضبطه الإدارة (v44) */
-    tuktuk: { base: 750, perKm: 300, perMin: 35, minFare: 1500, commissionPercent: 15 },
+    /* تك تك: كروة ثابتة 1000 افتراضياً داخل القضاء أو محسوبة، تضبطها الإدارة (v44/v46) */
+    tuktuk: { mode: 'fixed', fixedFare: 1000, base: 750, perKm: 300, perMin: 35, minFare: 1500, commissionPercent: 15 },
     shared: { discountPercent: 25, maxDetourKm: 2, maxWaitMin: 20 },
   };
 }
@@ -240,7 +402,7 @@ function emptyDb() {
     marketingRewards: [], docAlerts: [], cancelLog: [],
     ratings: [], recurringRides: [], loyaltyLedger: [], referrals: [],
     familyLinks: [], tableReservations: [], smartOffers: [], smartOfferDeliveries: [],
-    expansionSettings: defaultExpansionSettings(),
+    expansionSettings: defaultExpansionSettings(), pricingZones: [],
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -327,6 +489,11 @@ function normalizeDb(db) {
     ...(db.settings && typeof db.settings === 'object' ? db.settings : {}) };
   db.opsSettings = mergeOpsSettings(db.opsSettings);
   db.expansionSettings = mergeExpansionSettings(db.expansionSettings);
+  if (!['fixed', 'metered'].includes(db.expansionSettings.tuktuk.mode)) db.expansionSettings.tuktuk.mode = 'fixed';
+  if (!(Number(db.expansionSettings.tuktuk.fixedFare) > 0)) db.expansionSettings.tuktuk.fixedFare = 1000;
+  db.pricingZones = (Array.isArray(db.pricingZones) ? db.pricingZones : [])
+    .map((z) => { const c = z && cleanPricingZone(z, null); return c && !c.error ? { id: z.id || id('zone'), ...c } : null; })
+    .filter(Boolean);
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
   // جلسات قديمة بلا انتهاء: تُمنح عمراً طويلاً من إنشائها بدل إخراج أصحابها فجأة
   for (const [t, sess] of Object.entries(db.sessions)) {
@@ -2197,7 +2364,7 @@ app.post('/api/coupon/validate', (req, res) => {
   if (!c) return res.status(404).json({ error: 'الكوبون غير موجود أو غير مفعّل' });
   res.json({ ok: true, code: c.code, percent: c.percent, desc: c.desc || '' });
 });
-app.post('/api/quote', (req, res) => {
+app.post('/api/quote', async (req, res) => {
   const b = req.body || {};
   let distanceKm = Number(b.distanceKm) || 0;
   let durationMin = Number(b.durationMin) || 0;
@@ -2207,13 +2374,17 @@ app.post('/api/quote', (req, res) => {
   }
   if (!durationMin) durationMin = Math.max(2, distanceKm / 32 * 60);
   const coupon = findCoupon(b.coupon);
+  const zone = await resolvePricingZone(b.from);
   const fare = b.category === 'tuktuk'
-    ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 })
+    ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 },
+      zone && zone.tuktuk)
     : calculateFare(db.pricing, {
     distanceKm, durationMin, category: b.category,
     intercity: Boolean(b.intercity), airport: Boolean(b.airport),
     couponPercent: coupon ? coupon.percent : 0,
+    zoneSpec: zone && zone.taxi,
   });
+  if (zone) fare.zoneName = zone.name; // اسم المنطقة فقط، بلا عمولة/تفاصيل داخلية
   fare.surgeNotice = fare.surge > 1
     ? { active: true, multiplier: fare.surge, amount: fare.surgeAmount, reason: 'peak' }
     : { active: false, multiplier: fare.surge, amount: 0, reason: null };
@@ -3042,11 +3213,13 @@ function baghdadParts(now = new Date()) {
     time: `${get('hour')}:${get('minute')}`,
   };
 }
-function createRecurringRide(item, passenger) {
+async function createRecurringRide(item, passenger) {
   if (db.rides.some((r) => r.passengerId === passenger.id
     && [...ACTIVE_STATUSES, 'awaiting_payment', 'scheduled'].includes(r.status))) return null;
   const { distanceKm, durationMin } = validatedRouteMetrics(item.from, item.to, 0, 0);
-  const fare = calculateFare(db.pricing, { distanceKm, durationMin, category: item.category });
+  const zone = await resolvePricingZone(item.from);
+  const fare = calculateFare(db.pricing, { distanceKm, durationMin, category: item.category,
+    zoneSpec: zone && zone.taxi });
   if (item.payment === 'wallet' && walletAvailable(passenger) < fare.total) {
     notifyPush('passenger', passenger.id, { title: 'مشوارك المتكرر لم يبدأ', body: 'رصيد المحفظة لا يكفي، اختر النقد أو اشحن محفظتك', url: '/', tag: 'recurring-' + item.id });
     return null;
@@ -3056,6 +3229,7 @@ function createRecurringRide(item, passenger) {
     passengerFor: item.passengerFor || null, recurringId: item.id,
     driverId: null, driverName: null, driver: null, from: item.from, to: item.to,
     category: item.category, payment: item.payment, intercity: fare.intercity, coupon: null,
+    pricingZone: pricingZoneSnapshot(zone),
     discount: 0, firstOrderDiscount: false,
     distanceKm: fare.distanceKm, durationMin: fare.durationMin, total: fare.total, fare,
     commission: 0, status: 'searching', paymentId: null, paymentStatus: null,
@@ -3993,7 +4167,7 @@ function cleanPoint(v) {
     || Math.abs(v.lat) > 90 || Math.abs(v.lng) > 180) return null;
   return { name: String(v.name || '').slice(0, 120), lat: v.lat, lng: v.lng };
 }
-function expansionQuote(b) {
+async function expansionQuote(b) {
   const serviceType = String(b.serviceType || '');
   const cfg = db.expansionSettings;
   const from = cleanPoint(b.from);
@@ -4035,23 +4209,31 @@ function expansionQuote(b) {
         helpers: helpers * cfg.moving.perHelper, floors: floorCharge } };
   }
   if (serviceType === 'tuktuk') {
-    const fare = tuktukFare(cfg, metrics);
+    const zone = await resolvePricingZone(from);
+    const fare = tuktukFare(cfg, metrics, zone && zone.tuktuk);
+    if (zone) fare.zoneName = zone.name;
     return { serviceType, from, to, category: 'tuktuk', total: fare.total, fare,
+      pricingZone: pricingZoneSnapshot(zone),
       distanceKm: fare.distanceKm, durationMin: fare.durationMin, vehicleTypes: ['tuktuk'],
       breakdown: fare.breakdown };
   }
   if (serviceType === 'shared' || serviceType === 'taxi') {
-    const fare = calculateFare(db.pricing, { distanceKm: metrics.distanceKm, durationMin: metrics.durationMin, category });
+    const zone = await resolvePricingZone(from);
+    const fare = calculateFare(db.pricing, { distanceKm: metrics.distanceKm, durationMin: metrics.durationMin, category,
+      zoneSpec: zone && zone.taxi });
+    if (zone) fare.zoneName = zone.name;
     const discountPercent = cfg.shared.discountPercent;
     return { serviceType: 'shared', from, to, category, total: fare.total,
+      pricingZone: pricingZoneSnapshot(zone),
       sharedTotal: round250(fare.total * (1 - discountPercent / 100)), sharedDiscountPercent: discountPercent,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin, vehicleTypes: ['car'], fare,
       breakdown: fare.breakdown };
   }
   return { error: 'حدّد نوع الخدمة: طرد أو تك تك أو رحلة جماعية' };
 }
-app.post('/api/expansions/quote', (req, res) => {
-  const q = expansionQuote(req.body || {});
+app.post('/api/expansions/quote', async (req, res) => {
+  const q = await expansionQuote(req.body || {});
+  if (q.pricingZone) { const { commissionPercent, ...pub } = q.pricingZone; q.pricingZone = pub; }
   if (q.error) return res.status(400).json({ error: q.error });
   res.json({ ok: true, ...q });
 });
@@ -4127,6 +4309,7 @@ function createServiceRide(passenger, b, q, payment, payerId) {
     serviceDetails: details,
     driverId: null, driverName: null, driver: null, from: q.from, to: q.to,
     category: q.category, payment, intercity: false, coupon: null,
+    pricingZone: q.pricingZone || null,
     discount: 0, firstOrderDiscount: false,
     distanceKm: q.distanceKm, durationMin: q.durationMin, total: q.total,
     fare: q.fare || { total: q.total, breakdown: q.breakdown }, commission: 0,
@@ -4150,7 +4333,7 @@ function createServiceRide(passenger, b, q, payment, payerId) {
 app.post('/api/expansions/request', requireAuth(['passenger']), async (req, res) => {
   const b = req.body || {}; const passenger = req.account;
   if (fraudSuspended(passenger)) return res.status(403).json({ error: fraudSuspendMsg(passenger) });
-  const q = expansionQuote(b);
+  const q = await expansionQuote(b);
   if (q.error) return res.status(400).json({ error: q.error });
   if (q.serviceType === 'parcel') {
     if (!String(b.description || '').trim()) return res.status(400).json({ error: 'اكتب وصف الطرد' });
@@ -4396,7 +4579,7 @@ app.get('/api/me/expansions', requireAuth(['passenger']), (req, res) => {
     || (r.coPassenger && r.coPassenger.id === req.account.id)) && r.serviceType && r.serviceType !== 'taxi')
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
     .map((r) => publicRide(r, { role: 'passenger', id: req.account.id }));
-  res.json({ ok: true, settings: db.expansionSettings, rides,
+  res.json({ ok: true, settings: publicExpansionSettings(), rides,
     family: familySummary(req.account.id),
     reservations: (db.tableReservations || []).filter((x) => x.passengerId === req.account.id)
       .sort((a, b) => b.createdAt - a.createdAt).map(reservationView),
@@ -4547,6 +4730,7 @@ app.put('/api/admin/expansions/settings', requireAuth(['admin']), (req, res) => 
     ['moving', 'base', 0, 1000000], ['moving', 'perKm', 0, 100000], ['moving', 'perHelper', 0, 500000], ['moving', 'floorFee', 0, 100000],
     ['shared', 'discountPercent', 0, 70], ['shared', 'maxDetourKm', 0, 20], ['shared', 'maxWaitMin', 1, 120],
     ['tuktuk', 'base', 0, 100000], ['tuktuk', 'perKm', 0, 20000], ['tuktuk', 'perMin', 0, 5000], ['tuktuk', 'minFare', 0, 100000], ['tuktuk', 'commissionPercent', 0, 90],
+    ['tuktuk', 'fixedFare', 0, 1000000],
   ];
   for (const [section, field, min, max] of ranges) {
     const value = Number(next[section][field]);
@@ -4555,8 +4739,42 @@ app.put('/api/admin/expansions/settings', requireAuth(['admin']), (req, res) => 
     }
     next[section][field] = value;
   }
+  if (!['fixed', 'metered'].includes(next.tuktuk.mode)) {
+    return res.status(400).json({ error: 'طريقة سعر التك تك يجب أن تكون ثابتة أو محسوبة' });
+  }
+  if (next.tuktuk.mode === 'fixed' && !(next.tuktuk.fixedFare > 0)) {
+    return res.status(400).json({ error: 'أدخل السعر الثابت لكروة التك تك (أكبر من صفر)' });
+  }
   db.expansionSettings = next; saveDb(); broadcastAdmin();
   res.json({ ok: true, settings: next });
+});
+/* أسعار المناطق: قضاء/محافظة بسعر تك تك وتكسي وعمولة اختيارية (v46) */
+app.get('/api/admin/pricing-zones', requireAuth(['admin']), (_req, res) => {
+  res.json({ ok: true, zones: db.pricingZones || [] });
+});
+app.post('/api/admin/pricing-zones', requireAuth(['admin']), (req, res) => {
+  const clean = cleanPricingZone(req.body || {}, null);
+  if (clean.error) return res.status(400).json({ error: clean.error });
+  const zone = { id: id('zone'), ...clean, createdAt: Date.now(), updatedAt: Date.now() };
+  db.pricingZones = db.pricingZones || [];
+  db.pricingZones.push(zone); saveDb(); broadcastAdmin();
+  res.json({ ok: true, zone, zones: db.pricingZones });
+});
+app.put('/api/admin/pricing-zones/:id', requireAuth(['admin']), (req, res) => {
+  const zone = (db.pricingZones || []).find((z) => z.id === req.params.id);
+  if (!zone) return res.status(404).json({ error: 'المنطقة غير موجودة' });
+  const clean = cleanPricingZone(req.body || {}, zone);
+  if (clean.error) return res.status(400).json({ error: clean.error });
+  Object.assign(zone, clean, { updatedAt: Date.now() });
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, zone, zones: db.pricingZones });
+});
+app.delete('/api/admin/pricing-zones/:id', requireAuth(['admin']), (req, res) => {
+  const before = (db.pricingZones || []).length;
+  db.pricingZones = (db.pricingZones || []).filter((z) => z.id !== req.params.id);
+  if (db.pricingZones.length === before) return res.status(404).json({ error: 'المنطقة غير موجودة' });
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, zones: db.pricingZones });
 });
 app.post('/api/admin/rides/:id/confirm-moving', requireAuth(['admin']), async (req, res) => {
   const r = db.rides.find((x) => x.id === req.params.id && x.serviceType === 'moving');
@@ -5908,6 +6126,10 @@ function broadcastNearby() {
 
 function publicRide(r, viewer = { role: 'admin' }) {
   const { triedDrivers, triedAt, offeredTo, pushStage, shareToken, shareExpiresAt, ...rest } = r;
+  if (rest.pricingZone && viewer.role !== 'admin') {
+    const { commissionPercent, ...pubZone } = rest.pricingZone;
+    rest.pricingZone = pubZone; // عمولة المنطقة داخلية لا تصل الزبون/السائق
+  }
   rest.hasShareLink = Boolean(shareToken && shareExpiresAt && shareExpiresAt > Date.now());
   if (!(viewer.role === 'driver' && offeredTo === viewer.id)) {
     rest.offerExpiresAt = null; rest.offerTimeoutMs = null;
@@ -6910,13 +7132,17 @@ io.on('connection', (socket) => {
     }
     const isTuktuk = p.category === 'tuktuk' || p.serviceType === 'tuktuk';
     const category = isTuktuk ? 'tuktuk' : CATEGORIES.includes(p.category) ? p.category : 'economy';
+    const zone = await resolvePricingZone(p.from);
     const fare = isTuktuk
-      ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 })
+      ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 },
+        zone && zone.tuktuk)
       : calculateFare(db.pricing, {
         distanceKm, durationMin, category,
         intercity: Boolean(p.intercity), airport: Boolean(p.airport),
         couponPercent: coupon ? coupon.percent : 0,
+        zoneSpec: zone && zone.taxi,
       });
+    if (zone) fare.zoneName = zone.name;
     // كوبون أول مشوار: تلقائي عند التفعيل فقط، ولا يجتمع مع رمز كوبون مدخل
     let firstDiscount = 0;
     if (!coupon && passengerFirstOrderEligible(passenger.id)) {
@@ -6967,6 +7193,7 @@ io.on('connection', (socket) => {
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
+      pricingZone: pricingZoneSnapshot(zone),
       discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin,
       total: fare.total, fare, commission: 0,
@@ -7061,7 +7288,7 @@ io.on('connection', (socket) => {
     setStatus(r, p.status);
     reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
   });
-  socket.on('ride:cancel', (p = {}, ack) => {
+  socket.on('ride:cancel', async (p = {}, ack) => {
     const reply = replyOf(ack);
     const s = me();
     const r = db.rides.find((x) => x.id === p.rideId);
@@ -7096,7 +7323,7 @@ io.on('connection', (socket) => {
       const co = r.coPassenger;
       const coUser = db.users.find((u) => u.id === co.id);
       if (coUser) {
-        const q = expansionQuote({ serviceType: 'shared', from: co.from, to: co.to, category: r.category });
+        const q = await expansionQuote({ serviceType: 'shared', from: co.from, to: co.to, category: r.category });
         const replacement = createServiceRide(coUser, {}, { ...q, total: co.originalTotal || q.total }, co.payment, co.payerId);
         notifyPush('passenger', co.id, { title: 'أُلغي شريك رحلتك الجماعية',
           body: 'حوّلنا مشوارك إلى طلب مستقل بالسعر العادي ونبحث عن سائق أو شريك جديد', url: '/', tag: 'shared-' + replacement.id });

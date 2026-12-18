@@ -85,8 +85,11 @@
         ['base', 'السعر الأساسي (د.ع)'], ['perKm', 'لكل كم (د.ع)'],
         ['perHelper', 'لكل عامل تحميل (د.ع)'], ['floorFee', 'رسوم الطابق بلا مصعد (د.ع)']]],
       ['tuktuk', 'car', 'تك تك', [
-        ['base', 'السعر الأساسي (د.ع)'], ['perKm', 'لكل كم (د.ع)'],
-        ['perMin', 'لكل دقيقة (د.ع)'], ['minFare', 'الحد الأدنى للأجرة (د.ع)'],
+        ['mode', 'طريقة سعر التك تك العام', 'select',
+          [['fixed', 'ثابت — كروة واحدة داخل القضاء'], ['metered', 'محسوب — بالكيلو والدقيقة']]],
+        ['fixedFare', 'السعر الثابت للكروة (د.ع)'],
+        ['base', 'المحسوب: السعر الأساسي (د.ع)'], ['perKm', 'المحسوب: لكل كم (د.ع)'],
+        ['perMin', 'المحسوب: لكل دقيقة (د.ع)'], ['minFare', 'المحسوب: الحد الأدنى للأجرة (د.ع)'],
         ['commissionPercent', 'نسبة عمولة التك تك ٪']]],
       ['shared', 'users', 'الرحلة الجماعية', [
         ['discountPercent', 'نسبة خصم المشاركة ٪'], ['maxDetourKm', 'أقصى انحراف عن المسار (كم)'], ['maxWaitMin', 'أقصى انتظار للمطابقة (دقيقة)']]],
@@ -95,13 +98,16 @@
     function settingsHtml(settings) {
       const s = settings || {};
       return `<div class="ax-card"><h3>${icon('settings')}أسعار التوسعات</h3>
-        <p class="ax-sub">تُستخدم هذه القيم فوراً في حساب الأسعار عند الزبون، ونسبة عمولة التك تك مستقلة عن عمولة التكسي وتُخصم من ربح سائق التك تك.</p>
+        <p class="ax-sub">تُستخدم هذه القيم فوراً في حساب الأسعار عند الزبون. سعر التك تك العام افتراضياً ثابت 1000 د.ع للكروة داخل القضاء، ويمكن تبديله إلى محسوب بالكيلو والدقيقة. أسعار قضاء/محافظة خاصة تُضبط من «التسعير ← أسعار المناطق» وتغلّب العام، ونسبة عمولة التك تك مستقلة عن عمولة التكسي.</p>
         <div class="ax-grid">${SETTINGS_FIELDS.map(([group, ic, title, fields]) => `
           <div class="ax-group"><h4>${icon(ic)}${title}</h4>
-            ${fields.map(([key, label, type]) => `<div class="ax-field"><label>${esc(label)}</label>
-              <input class="ax-input" data-ax-set="${group}.${key}" type="${type === 'text' ? 'text' : 'number'}"
+            ${fields.map(([key, label, type, options]) => `<div class="ax-field"><label>${esc(label)}</label>
+              ${type === 'select'
+                ? `<select class="ax-input" data-ax-set="${group}.${key}">${(options || []).map(([v, lbl]) =>
+                    `<option value="${esc(v)}"${s[group] && s[group][key] === v ? ' selected' : ''}>${esc(lbl)}</option>`).join('')}</select>`
+                : `<input class="ax-input" data-ax-set="${group}.${key}" type="${type === 'text' ? 'text' : 'number'}"
                 ${type === 'text' ? '' : 'min="0" step="any" inputmode="decimal"'}
-                value="${esc(s[group] && s[group][key] !== undefined ? s[group][key] : '')}"></div>`).join('')}
+                value="${esc(s[group] && s[group][key] !== undefined ? s[group][key] : '')}">`}</div>`).join('')}
           </div>`).join('')}</div>
         <div data-ax-set-msg style="margin-top:12px"></div>
         <button type="button" class="ax-btn ax-primary" data-ax-set-save>${icon('check')}حفظ أسعار التوسعات</button>
@@ -321,7 +327,253 @@
         });
       });
     }
+
+    /* ---------- أسعار المناطق: قضاء/محافظة (v46) داخل قسم التسعير ---------- */
+    let pzMap = null; let pzEditingId = null; let pzZones = []; let pzMoveTimer = null;
+    const pzSpecText = (spec, label) => !spec ? `${label}: السعر العام`
+      : spec.mode === 'fixed' ? `${label}: ثابت ${fmt(spec.fixedFare)}`
+      : `${label}: محسوب (أساس ${fmt(spec.base)} + ${fmt(spec.perKm)}/كم + ${fmt(spec.perMin)}/دقيقة، حد أدنى ${fmt(spec.minFare)})`;
+    function pzSpecFields(svc, title) {
+      return `<div class="ax-group"><h4>${icon('car')}${title}</h4>
+        <div class="ax-field"><label><input type="checkbox" data-pz="${svc}On" style="width:20px;height:20px;vertical-align:-4px">
+          سعر خاص لهذه المنطقة (بدون تفعيل يُستخدم العام)</label></div>
+        <div class="ax-field"><label>طريقة السعر</label>
+          <select class="ax-input" data-pz="${svc}Mode">
+            <option value="fixed">ثابت — كروة واحدة داخل القضاء</option>
+            <option value="metered">محسوب — أساس + كيلو + دقيقة</option></select></div>
+        <div class="ax-field"><label>السعر الثابت (د.ع)</label>
+          <input class="ax-input" type="number" min="0" inputmode="numeric" data-pz="${svc}FixedFare" placeholder="1000"></div>
+        <div class="ax-field"><label>المحسوب: الأساس (د.ع)</label>
+          <input class="ax-input" type="number" min="0" inputmode="numeric" data-pz="${svc}Base"></div>
+        <div class="ax-field"><label>المحسوب: لكل كم (د.ع)</label>
+          <input class="ax-input" type="number" min="0" inputmode="numeric" data-pz="${svc}PerKm"></div>
+        <div class="ax-field"><label>المحسوب: لكل دقيقة (د.ع)</label>
+          <input class="ax-input" type="number" min="0" inputmode="numeric" data-pz="${svc}PerMin"></div>
+        <div class="ax-field"><label>المحسوب: الحد الأدنى (د.ع)</label>
+          <input class="ax-input" type="number" min="0" inputmode="numeric" data-pz="${svc}MinFare"></div>
+      </div>`;
+    }
+    function pzEl(root, key) { return root.querySelector(`[data-pz="${key}"]`); }
+    function pzFillSpec(root, svc, spec) {
+      pzEl(root, svc + 'On').checked = Boolean(spec);
+      pzEl(root, svc + 'Mode').value = spec && spec.mode === 'metered' ? 'metered' : 'fixed';
+      pzEl(root, svc + 'FixedFare').value = spec ? (spec.fixedFare ?? '') : '';
+      pzEl(root, svc + 'Base').value = spec ? (spec.base ?? '') : '';
+      pzEl(root, svc + 'PerKm').value = spec ? (spec.perKm ?? '') : '';
+      pzEl(root, svc + 'PerMin').value = spec ? (spec.perMin ?? '') : '';
+      pzEl(root, svc + 'MinFare').value = spec ? (spec.minFare ?? '') : '';
+    }
+    function pzReadSpec(root, svc) {
+      if (!pzEl(root, svc + 'On').checked) return null;
+      return { mode: pzEl(root, svc + 'Mode').value,
+        fixedFare: num(pzEl(root, svc + 'FixedFare').value),
+        base: num(pzEl(root, svc + 'Base').value),
+        perKm: num(pzEl(root, svc + 'PerKm').value),
+        perMin: num(pzEl(root, svc + 'PerMin').value),
+        minFare: num(pzEl(root, svc + 'MinFare').value) };
+    }
+    function pzResetForm(card) {
+      pzEditingId = null;
+      ['name', 'governorate', 'district', 'commissionPercent'].forEach((k) => { pzEl(card, k).value = ''; });
+      pzEl(card, 'radiusKm').value = 8;
+      pzEl(card, 'enabled').value = 'true';
+      pzEl(card, 'usePin').checked = true;
+      pzFillSpec(card, 'tuktuk', null); pzFillSpec(card, 'taxi', null);
+      card.querySelector('[data-pz-title]').textContent = 'إضافة منطقة جديدة';
+      card.querySelector('[data-pz-save]').innerHTML = `${icon('check')}حفظ المنطقة`;
+      card.querySelector('[data-pz-cancel]').classList.add('hidden');
+      card.querySelector('[data-pz-msg]').innerHTML = '';
+    }
+    function pzRenderList(card) {
+      const list = card.querySelector('[data-pz-list]');
+      list.innerHTML = pzZones.length ? pzZones.map((z) => `
+        <div class="ax-item" data-pz-zone="${esc(z.id)}">
+          <div class="ax-head"><span class="ax-ic">${icon('pin')}</span><b>${esc(z.name)}</b>
+            <span class="ax-badge${z.enabled === false ? ' bad' : ' ok'}">${z.enabled === false ? 'موقوفة' : 'مفعّلة'}</span></div>
+          <div class="ax-kv"><span>المحافظة / القضاء</span><b>${esc(z.governorate || '—')} / ${esc(z.district || '—')}</b></div>
+          <div class="ax-kv"><span>الدبوس ونصف القطر</span><b>${z.lat != null ? `${esc(z.radiusKm)} كم حول الدبوس` : 'بالاسم فقط'}</b></div>
+          <div class="ax-kv"><span>الأسعار</span><b>${esc(pzSpecText(z.tuktuk, 'تك تك'))}<br>${esc(pzSpecText(z.taxi, 'تكسي'))}</b></div>
+          <div class="ax-kv"><span>عمولة المنطقة</span><b>${z.commissionPercent == null ? 'العامة' : esc(z.commissionPercent) + '٪'}</b></div>
+          <div class="ax-actions">
+            <button type="button" class="ax-btn ax-outline" data-pz-edit>تعديل</button>
+            <button type="button" class="ax-btn ax-danger" data-pz-del>حذف</button>
+          </div><div data-pz-item-msg></div>
+        </div>`).join('')
+        : '<div class="ax-empty">لا مناطق مسعّرة بعد — كل الطلبات بالسعر العام. أضف أول قضاء من النموذج أعلاه.</div>';
+      list.querySelectorAll('[data-pz-zone]').forEach((el) => {
+        const zone = pzZones.find((z) => z.id === el.dataset.pzZone);
+        el.querySelector('[data-pz-edit]').addEventListener('click', () => {
+          pzEditingId = zone.id;
+          pzEl(card, 'name').value = zone.name || '';
+          pzEl(card, 'governorate').value = zone.governorate || '';
+          pzEl(card, 'district').value = zone.district || '';
+          pzEl(card, 'radiusKm').value = zone.radiusKm ?? 8;
+          pzEl(card, 'commissionPercent').value = zone.commissionPercent ?? '';
+          pzEl(card, 'enabled').value = zone.enabled === false ? 'false' : 'true';
+          pzEl(card, 'usePin').checked = zone.lat != null;
+          pzFillSpec(card, 'tuktuk', zone.tuktuk); pzFillSpec(card, 'taxi', zone.taxi);
+          card.querySelector('[data-pz-title]').textContent = 'تعديل منطقة: ' + zone.name;
+          card.querySelector('[data-pz-save]').innerHTML = `${icon('check')}حفظ التعديل`;
+          card.querySelector('[data-pz-cancel]').classList.remove('hidden');
+          if (pzMap && zone.lat != null) pzMap.setView([zone.lat, zone.lng], 12);
+          card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        el.querySelector('[data-pz-del]').addEventListener('click', async (ev) => {
+          if (T.confirmDialog && !await T.confirmDialog(`حذف منطقة «${zone.name}» نهائياً؟ ترجع طلباتها للسعر العام.`)) return;
+          ev.currentTarget.disabled = true;
+          try {
+            const data = await api(`/api/admin/pricing-zones/${encodeURIComponent(zone.id)}`,
+              { method: 'DELETE', token: token() });
+            pzZones = data.zones || [];
+            if (pzEditingId === zone.id) pzResetForm(card);
+            pzRenderList(card); toast('حُذفت المنطقة');
+          } catch (e) {
+            el.querySelector('[data-pz-item-msg]').innerHTML = `<div class="ax-err" style="margin-top:12px">${esc(e.message || 'تعذّر الحذف')}</div>`;
+            ev.currentTarget.disabled = false;
+          }
+        });
+      });
+    }
+    async function pzLoad(card) {
+      try {
+        const data = await api('/api/admin/pricing-zones', { token: token() });
+        pzZones = Array.isArray(data.zones) ? data.zones : [];
+      } catch (e) {
+        card.querySelector('[data-pz-list]').innerHTML =
+          `<div class="ax-err">${esc(e.message || 'تعذّر تحميل المناطق')}</div>`;
+        return;
+      }
+      pzRenderList(card);
+    }
+    function injectPricingZones() {
+      if (!token() || document.querySelector('[data-pz-card]')) return;
+      const sec = document.getElementById('secPricing');
+      if (!sec) return;
+      const card = document.createElement('div');
+      card.className = 'ax-card'; card.dataset.pzCard = '1';
+      card.innerHTML = `
+        <h3>${icon('pin')}أسعار المناطق — قضاء / محافظة</h3>
+        <p class="ax-sub">سعر خاص لقضاء أو محافظة يغلّب السعر العام عند انطلاق الرحلة منها، للتك تك والتكسي
+          (ثابت أو محسوب) مع عمولة اختيارية. يُحدَّد قضاء الانطلاق تلقائياً من موقع الزبون،
+          وإن لم توجد منطقة مطابقة يُستخدم السعر العام. الزبون يرى السعر النهائي فقط قبل التأكيد.</p>
+        <h4 data-pz-title style="margin:0 0 12px;font-size:15px;font-weight:900;color:#043f34">إضافة منطقة جديدة</h4>
+        <div class="ax-grid">
+          <div class="ax-field"><label>ابحث عن القضاء/المحافظة بالاسم</label>
+            <div style="display:flex;gap:8px">
+              <input class="ax-input" type="text" data-pz="search" placeholder="مثال: قضاء الناصرية">
+              <button type="button" class="ax-btn ax-outline" data-pz-search-btn style="flex:none">بحث</button>
+            </div><div data-pz-results style="margin-top:8px"></div></div>
+          <div class="ax-field"><label>اسم المنطقة كما يظهر عندك</label>
+            <input class="ax-input" type="text" data-pz="name" placeholder="مثال: الناصرية"></div>
+          <div class="ax-field"><label>المحافظة (تُملأ من الدبوس ويمكن تعديلها)</label>
+            <input class="ax-input" type="text" data-pz="governorate"></div>
+          <div class="ax-field"><label>القضاء (يُملأ من الدبوس؛ اتركه فارغاً إن كان السعر للمحافظة كلها)</label>
+            <input class="ax-input" type="text" data-pz="district"></div>
+        </div>
+        <div class="ax-field"><label>أو حرّك الخريطة تحت الدبوس المركزي لتحديد مركز المنطقة</label>
+          <div style="position:relative">
+            <div id="pzMap" style="height:260px;border-radius:16px;overflow:hidden;border:1.5px solid #dce8e1;z-index:0"></div>
+            <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:500;pointer-events:none;color:#d92d20;font-size:34px;line-height:1">${icon('pin')}</div>
+          </div></div>
+        <div class="ax-grid">
+          <div class="ax-field"><label><input type="checkbox" data-pz="usePin" checked style="width:20px;height:20px;vertical-align:-4px">
+            مطابقة أيضاً بالقرب من الدبوس ضمن نصف القطر</label></div>
+          <div class="ax-field"><label>نصف القطر حول الدبوس (كم)</label>
+            <input class="ax-input" type="number" min="0.5" max="100" step="any" inputmode="decimal" data-pz="radiusKm" value="8"></div>
+          <div class="ax-field"><label>نسبة عمولة المنطقة ٪ (فارغة = العامة)</label>
+            <input class="ax-input" type="number" min="0" max="90" step="any" inputmode="decimal" data-pz="commissionPercent" placeholder="العامة"></div>
+          <div class="ax-field"><label>الحالة</label>
+            <select class="ax-input" data-pz="enabled">
+              <option value="true">مفعّلة — تُطبق أسعارها</option>
+              <option value="false">موقوفة — يُستخدم العام</option></select></div>
+        </div>
+        <div class="ax-grid">${pzSpecFields('tuktuk', 'سعر التك تك في المنطقة')}${pzSpecFields('taxi', 'سعر التكسي في المنطقة')}</div>
+        <p class="ax-sub" style="margin-top:10px">سعر التكسي في المنطقة للفئة الاقتصادية، وسوبر ×1.25 وبلس ×1.5 تلقائياً.
+          رحلات بين المحافظات تبقى بتسعيرتها العامة.</p>
+        <div data-pz-msg></div>
+        <div class="ax-actions">
+          <button type="button" class="ax-btn ax-primary" data-pz-save>${icon('check')}حفظ المنطقة</button>
+          <button type="button" class="ax-btn ax-outline hidden" data-pz-cancel>إلغاء التعديل</button>
+        </div>
+        <h4 style="margin:20px 0 12px;font-size:15px;font-weight:900;color:#043f34">المناطق المسعّرة</h4>
+        <div data-pz-list><div class="ax-empty">جارٍ التحميل…</div></div>`;
+      sec.appendChild(card);
+      if (typeof L !== 'undefined' && T.initMap) {
+        pzMap = T.initMap('pzMap', [31.0, 46.2], 7);
+        pzMap.on('moveend', () => {
+          clearTimeout(pzMoveTimer);
+          pzMoveTimer = setTimeout(async () => {
+            const c = pzMap.getCenter();
+            const a = T.reverseArea ? await T.reverseArea(c.lat, c.lng) : null;
+            if (!a) return;
+            if (a.governorate) pzEl(card, 'governorate').value = a.governorate;
+            if (a.district) pzEl(card, 'district').value = a.district;
+            if (!pzEl(card, 'name').value.trim() && a.district) pzEl(card, 'name').value = a.district;
+          }, 400);
+        });
+        setTimeout(() => pzMap.invalidateSize(), 300);
+      }
+      const navBtn = document.querySelector('[data-section="pricing"]');
+      if (navBtn) navBtn.addEventListener('click', () => {
+        setTimeout(() => { if (pzMap) pzMap.invalidateSize(); pzLoad(card); }, 150);
+      });
+      card.querySelector('[data-pz-search-btn]').addEventListener('click', async (ev) => {
+        const q = pzEl(card, 'search').value.trim();
+        const box = card.querySelector('[data-pz-results]');
+        if (!q) { box.innerHTML = '<div class="ax-err">اكتب اسم القضاء أو المحافظة أولاً</div>'; return; }
+        ev.currentTarget.disabled = true; box.innerHTML = '<div class="ax-empty">جارٍ البحث…</div>';
+        try {
+          const places = T.searchPlaces ? await T.searchPlaces(q) : [];
+          box.innerHTML = places.length ? places.map((pl, i) =>
+            `<button type="button" class="ax-chip" data-pz-place="${i}" style="display:block;width:100%;text-align:start;margin-bottom:6px;height:auto;padding:10px 14px">${esc(pl.name)}<br><small>${esc(pl.detail || '')}</small></button>`).join('')
+            : '<div class="ax-empty">لا نتائج — جرّب اسماً آخر أو حدّد الدبوس على الخريطة</div>';
+          box.querySelectorAll('[data-pz-place]').forEach((btn) => btn.addEventListener('click', () => {
+            const pl = places[Number(btn.dataset.pzPlace)];
+            pzEl(card, 'name').value = String(pl.name || '').split('،')[0].trim();
+            if (pzMap) pzMap.setView([pl.lat, pl.lng], 12);
+            box.innerHTML = '';
+          }));
+        } catch (e) {
+          box.innerHTML = `<div class="ax-err">${esc(e.message || 'تعذّر البحث الآن')}</div>`;
+        }
+        ev.currentTarget.disabled = false;
+      });
+      card.querySelector('[data-pz-cancel]').addEventListener('click', () => pzResetForm(card));
+      card.querySelector('[data-pz-save]').addEventListener('click', async (ev) => {
+        const msg = card.querySelector('[data-pz-msg]');
+        const center = pzMap ? pzMap.getCenter() : null;
+        const usePin = pzEl(card, 'usePin').checked && center;
+        const body = {
+          name: pzEl(card, 'name').value.trim(),
+          governorate: pzEl(card, 'governorate').value.trim(),
+          district: pzEl(card, 'district').value.trim(),
+          lat: usePin ? center.lat : null, lng: usePin ? center.lng : null,
+          radiusKm: num(pzEl(card, 'radiusKm').value, 8),
+          commissionPercent: pzEl(card, 'commissionPercent').value.trim() === ''
+            ? null : num(pzEl(card, 'commissionPercent').value),
+          enabled: pzEl(card, 'enabled').value === 'true',
+          tuktuk: pzReadSpec(card, 'tuktuk'), taxi: pzReadSpec(card, 'taxi'),
+        };
+        ev.currentTarget.disabled = true;
+        try {
+          const data = pzEditingId
+            ? await api(`/api/admin/pricing-zones/${encodeURIComponent(pzEditingId)}`,
+              { method: 'PUT', token: token(), body })
+            : await api('/api/admin/pricing-zones', { method: 'POST', token: token(), body });
+          pzZones = data.zones || pzZones;
+          pzResetForm(card); pzRenderList(card);
+          msg.innerHTML = '<div class="ax-ok">حُفظت المنطقة وبدأ تطبيق سعرها على الطلبات المنطلقة منها.</div>';
+          toast('حُفظت منطقة التسعير');
+        } catch (e) {
+          msg.innerHTML = `<div class="ax-err">${esc(e.message || 'تعذّر الحفظ')}</div>`;
+        }
+        ev.currentTarget.disabled = false;
+      });
+      pzLoad(card);
+    }
+
     function inject() {
+      injectPricingZones();
       if (!token() || document.querySelector('[data-section="expansions"]')) return;
       const nav = document.getElementById('adminNav');
       const main = document.querySelector('.admin-main');

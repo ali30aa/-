@@ -742,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v45') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v46') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2237,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v45'));
+      && swJs21.includes('taxi-iraq-v46'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2640,7 +2640,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v45'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v46'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3072,7 +3072,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v45')
+      swF.includes('taxi-iraq-v46')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3087,8 +3087,8 @@ async function main() {
     const driverHtml26 = readPubF('driver.html');
     const adminJs26 = readPubF('admin.js');
     check('v26: الدبوس يظهر فور فتح التكسي وينتقل من الانطلاق إلى المقصد ثم الفئات',
-      appJsF.includes("startPicking('from', 'stageSearch', true)")
-      && appJsF.includes("startPicking('to', 'stageSearch', true)")
+      appJsF.includes("startPicking('from', 'stageOptions', true)")
+      && appJsF.includes("startPicking('to', 'stageOptions', true)")
       && appJsF.includes('pin-lifted') && appJsF.includes('تأكيد نقطة الانطلاق')
       && appJsF.includes('تأكيد المقصد') && appJsF.includes('data-edit-pin'));
     check('v26: صورة السائق واللوحة العراقية إلزاميتان في التسجيل والإدارة والواجهات',
@@ -3262,7 +3262,7 @@ async function main() {
         && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
         && /cart/i.test(appJs27));
       check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v29',
-        i18n27.includes('Invite a friend') && !i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v45'));
+        i18n27.includes('Invite a friend') && !i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v46'));
     } finally {
       socks27.forEach((s) => { try { s.close(); } catch {} });
       if (srv27) await stopServer(srv27);
@@ -3512,7 +3512,7 @@ async function main() {
         expJs29.includes('wassalni:guest')
         && expJs29.includes('wx-center-pin') && expJs29.includes('tile.openstreetmap.org') && appJs29.includes('enterGuest')
         && appJs29.includes('flagShared') && index29.includes('/expansions.js')
-        && sw29.includes('taxi-iraq-v45') && sw29.includes('/expansions.js'));
+        && sw29.includes('taxi-iraq-v46') && sw29.includes('/expansions.js'));
     } finally {
       socks29.forEach((s) => { try { s.close(); } catch {} });
       if (srv29) await stopServer(srv29);
@@ -3530,7 +3530,7 @@ async function main() {
     const sw30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
     const selectSvc = app30.slice(app30.indexOf('function selectService'), app30.indexOf('const sourceNouns'));
     check('v30: فتح التكسي يبدأ الدبوس فوراً بلا تأخير أو خطوة إضافية',
-      selectSvc.includes("startPicking('from', 'stageSearch', true)")
+      selectSvc.includes("startPicking('from', 'stageOptions', true)")
       && !selectSvc.includes('setTimeout'));
     const startPick = app30.slice(app30.indexOf('function startPicking'), app30.indexOf('function stopPicking'));
     check('v30: الدبوس يظهر قبل تجهيز الخريطة وفوق البطاقة والرئيسية',
@@ -3543,7 +3543,7 @@ async function main() {
       app30.includes("$('btnPickConfirm').disabled = false; // التأكيد متاح فوراً")
       && common30.includes('AbortSignal.timeout(6000)'));
     check('v30: عامل الخدمة شبكة أولاً حتى لا يقدّم نسخة قديمة بلا دبوس',
-      sw30.includes('taxi-iraq-v45') && sw30.includes('شبكة أولاً لملفات الهيكل')
+      sw30.includes('taxi-iraq-v46') && sw30.includes('شبكة أولاً لملفات الهيكل')
       && common30.includes('controllerchange') && common30.includes('reg.update()'));
     check('v30: صوت المكالمة يُفتح بلمسة الاتصال والقبول مع زر تشغيل احتياطي',
       common30.includes('function unlockCallAudio()')
@@ -3609,7 +3609,7 @@ async function main() {
       !common31.includes('data-call-diag') && !common31.includes('function diag(')
       && common31.includes('outgoingIce') && common31.includes('offerSent')
       && common31.includes('err.fromServer') && common31.includes("emitSignal('ringing')")
-      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v45'));
+      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v46'));
 
     const tmp31 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v31-'));
     const port31 = 18931;
@@ -3732,7 +3732,7 @@ async function main() {
       css32.includes('body[data-stage="stageTracking"] .sheet{max-height:48dvh')
       && !app32.includes("T.originIcon(), 'الانطلاق'")
       && !app32.includes("vehicleType, 'سائقك'")
-      && sw32.includes('taxi-iraq-v45'));
+      && sw32.includes('taxi-iraq-v46'));
     check('v32: واجهة ماستركارد والسحب عند السائق والإدارة',
       drvHtml32.includes('data-panel-d="payout"') && drv32.includes('/api/driver/payout-card')
       && drv32.includes('/api/driver/withdrawals') && drv32.includes('mc-card-visual')
@@ -3901,7 +3901,7 @@ async function main() {
       && art33.length < 220000 && index33.includes('/service-art.js')
       && app33.includes('WASSALNI_SERVICE_ART') && app33.includes('svc-photo')
       && exp33.includes('svc-photo') && css33.includes('.svc-photo{width:100%;aspect-ratio:4/3;object-fit:cover')
-      && sw33.includes('taxi-iraq-v45') && sw33.includes('/service-art.js'));
+      && sw33.includes('taxi-iraq-v46') && sw33.includes('/service-art.js'));
     check('v33: المساعد الصوتي محذوف زراً ولوحة ومستمعاً',
       !index33.includes('المساعد الصوتي') && !index33.includes('data-wx-voice')
       && !exp33.includes('openVoice') && !exp33.includes('المساعد الصوتي')
@@ -3944,7 +3944,7 @@ async function main() {
       && font34.includes('font-weight:500') && font34.includes('font-weight:700')
       && font34.includes('data:font/woff2;base64,')
       && css34.includes('--font:"Wassalni Kufi"')
-      && sw34.includes("'/font.css'") && sw34.includes('taxi-iraq-v45'));
+      && sw34.includes("'/font.css'") && sw34.includes('taxi-iraq-v46'));
     check('v34: بطاقات الخدمات بلا وصف — اسم الخدمة فقط كما طلب صاحب المنصة',
       !index34.includes('svc-sub')
       && ['تكسي','مطاعم','سوبر ماركت','بين المحافظات','إرسال طرد','تك تك','رحلة جماعية']
@@ -3972,7 +3972,7 @@ async function main() {
       !server35.includes("cors: { origin: '*'")
       && server35.includes("host === 'taxi-iraq.onrender.com'")
       && server35.includes('hits.length >= 60')
-      && sw35.includes('taxi-iraq-v45'));
+      && sw35.includes('taxi-iraq-v46'));
   }
 
 
@@ -4007,7 +4007,7 @@ async function main() {
       && common36.includes('requestWakeLock'));
     check('v36: المكالمة المشتركة نفسها في الزبون والسائق وكاش v36',
       app36.includes('T.createVoiceCall') && driver36.includes('T.createVoiceCall')
-      && sw36.includes('taxi-iraq-v45'));
+      && sw36.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v37: نوافذ داخلية + فئات مدمجة + زر رجوع داخلي ---------- */
@@ -4045,8 +4045,8 @@ async function main() {
       && common37.includes('wassalniBackGuard') && common37.includes('sentinel(); // حتى من الرئيسية'));
     check('v37: حارس الرجوع مركّب في الزبون والسائق والتاجر والإدارة وكاش v37',
       ['app.js','driver.js','merchant.js','admin.js'].every((f) => read37(f).includes('T.installBackGuard'))
-      && app37.includes("stageOptions: 'stageSearch'") && app37.includes('showHome()')
-      && sw37.includes('taxi-iraq-v45'));
+      && app37.includes("currentStage === 'stageOptions'") && app37.includes('showHome()')
+      && sw37.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v38: طبقة ازدحام Waze (أُلغيت في v40) ---------- */
@@ -4069,7 +4069,7 @@ async function main() {
       && common38.includes('https://waze.com/ul?ll=')
       && common38.includes('&navigate=yes')
       && driver38.includes('btnNavWaze'));
-    check('v40: كاش v44', sw38.includes('taxi-iraq-v45'));
+    check('v40: كاش v44', sw38.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v39: شريط إشعارات صغير وحذف بالساعة وبحث الدبوس ---------- */
@@ -4097,7 +4097,7 @@ async function main() {
       css39.includes('.pick-bar .pick-title{font-size:13px')
       && css39.includes('.pick-actions .btn{padding:9px 10px;font-size:13.5px')
       && !app39.includes('بدلاً من الدبوس') && !index39.includes('بدلاً من الدبوس')
-      && app39.includes("$('btnPickCancel').textContent = 'إلغاء';"));
+      && app39.includes("field === 'delivery' ? 'إلغاء' : 'رجوع'"));
     check('v39: مستطيل بحث حي أعلى التأكيد للانطلاق والمقصد مع بقاء الدبوس',
       index39.indexOf('id="pickSearchInput"') < index39.indexOf('id="btnPickConfirm"')
       && index39.includes('id="pickSearchResults"') && index39.includes('id="centerPin"')
@@ -4109,7 +4109,7 @@ async function main() {
     check('v39: ترجمة إنجليزية وكاش v44',
       i18n39.includes("'ابحث عن نقطة الانطلاق…':'Search for the pickup point…'")
       && i18n39.includes("'ابحث عن المقصد…':'Search for the destination…'")
-      && sw39.includes('taxi-iraq-v45'));
+      && sw39.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v40: شاشة رحلة مدمجة وأمان ومشاركة ---------- */
@@ -4148,7 +4148,7 @@ async function main() {
       !index40.includes('id="trackRoute"') && !app40.includes('trackRoute'));
     check('v40: ترجمة أمان ومشاركة وكاش v44',
       i18n40.includes("'أمان ومشاركة':'Safety & share'")
-      && sw40.includes('taxi-iraq-v45'));
+      && sw40.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v41: حظر بعد القبول فقط + بطاقة سائق قابلة للسحب ---------- */
@@ -4182,7 +4182,7 @@ async function main() {
       && css41.includes('translateY(calc(100% - 72px - var(--safe-b)))')
       && css41.includes('touch-action:none')
       && css41.includes('body[data-stage="stageTracking"] .sheet{max-height:46dvh}'));
-    check('v41: كاش v44', sw41.includes('taxi-iraq-v45'));
+    check('v41: كاش v44', sw41.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v42: بطاقة رحلة السائق مدمجة قابلة للسحب ---------- */
@@ -4217,7 +4217,7 @@ async function main() {
       && css42.includes('#stageRideD .btn,#stageOrderD .btn{min-height:48px'));
     check('v42: تبدأ البطاقة ظاهرة في كل مهمة وكاش v44',
       driverJs42.includes('if (id !== prevStage) setSheetCollapsedD(false)')
-      && sw42.includes('taxi-iraq-v45'));
+      && sw42.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v43: رئيسية مرتبة وبلا عبارة سائقين متصلين ---------- */
@@ -4241,7 +4241,7 @@ async function main() {
       css43.includes('.service-grid-lux{grid-template-columns:repeat(12,1fr);gap:10px')
       && css43.includes('.service-grid-lux .service-card{grid-column:span 3;height:100%}')
       && css43.includes('.service-grid-lux .service-card:nth-child(n+5){grid-column:span 4}'));
-    check('v43: كاش v44', sw43.includes('taxi-iraq-v45'));
+    check('v43: كاش v44', sw43.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v44: تك تك مكان نقل الأثاث ---------- */
@@ -4260,7 +4260,7 @@ async function main() {
       && art44.includes('"tuktuk": "data:image/webp;base64,')
       && exp44.includes("['parcel', 'tuktuk', 'shared']"));
     check('v44: تسعير تك تك أرخص من التكسي وتضبطه الإدارة',
-      server44.includes('tuktuk: { base: 750, perKm: 300, perMin: 35, minFare: 1500, commissionPercent: 15 }')
+      server44.includes("tuktuk: { mode: 'fixed', fixedFare: 1000, base: 750, perKm: 300, perMin: 35, minFare: 1500, commissionPercent: 15 }")
       && server44.includes("if (serviceType === 'tuktuk')")
       && server44.includes("vehicleTypes: ['tuktuk']")
       && server44.includes("['tuktuk', 'base', 0, 100000]")
@@ -4272,7 +4272,7 @@ async function main() {
     check('v44: طلبات التك تك لسائقي التك تك فقط',
       server44.includes("wantedVehicles.includes(d.vehicleType || 'car')")
       && server44.includes("vehicleType === 'tuktuk' ? 'tuktuk'"));
-    check('v44: كاش v44', sw44.includes('taxi-iraq-v45'));
+    check('v44: كاش v44', sw44.includes('taxi-iraq-v46'));
   }
 
   /* ---------- v45: تك تك كالتكسي ومنطقة عمل وإعلانان ---------- */
@@ -4312,7 +4312,215 @@ async function main() {
       && styles45.includes('scroll-snap-type:x mandatory')
       && styles45.includes('margin:22px 0 8px')
       && app45.includes('homeAdsTrack') && app45.includes('paused = true'));
-    check('v45: كاش v45', sw45.includes('taxi-iraq-v45'));
+    check('v45: كاش v45', sw45.includes('taxi-iraq-v46'));
+  }
+
+  /* ---------- v46: تك تك ثابت 1000 وأسعار مناطق قضاء/محافظة ---------- */
+  {
+    console.log('— v46: سعر تك تك ثابت/محسوب ومناطق تطبق وخارجها عام وCRUD إدارة —');
+    const http46 = require('http');
+    const geo46 = http46.createServer((rq, rs) => {
+      const u = new URL(rq.url, 'http://127.0.0.1');
+      const lat = Number(u.searchParams.get('lat'));
+      const address = lat > 32.9 ? { state: 'بغداد', county: 'الرصافة' }
+        : lat > 31.3 ? { state: 'ذي قار', county: 'قضاء الشطرة' }
+        : { state: 'محافظة ذي قار', county: 'قضاء الناصرية' };
+      rs.writeHead(200, { 'Content-Type': 'application/json' });
+      rs.end(JSON.stringify({ address }));
+    });
+    await new Promise((r) => geo46.listen(0, '127.0.0.1', r));
+    const tmp46 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-test46-'));
+    const port46 = 3900 + Math.floor(Math.random() * 90);
+    const srv46 = startServer(port46, path.join(tmp46, 'db.json'), {
+      SEARCH_TIMEOUT_MS: '60000', OFFER_TIMEOUT_MS: '30000',
+      NOMINATIM_BASE_URL: `http://127.0.0.1:${geo46.address().port}`,
+    });
+    try {
+      await waitHealth(port46);
+      const req46 = api(port46);
+      const admin46 = await req46('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+      const aTok46 = admin46.json.token;
+      const NAS = { name: 'الناصرية', lat: 31.06, lng: 46.27 };
+      const NAS2 = { name: 'الحبوبي', lat: 31.05, lng: 46.25 };
+      const BAG = { name: 'الكرادة', lat: 33.31, lng: 44.39 };
+      const BAG2 = { name: 'المنصور', lat: 33.32, lng: 44.37 };
+      const SHATRA = { name: 'الشطرة', lat: 31.4, lng: 46.17 };
+      const SHATRA2 = { name: 'الشطرة ٢', lat: 31.41, lng: 46.18 };
+
+      const set46 = await req46('GET', '/api/admin/expansions', undefined, aTok46);
+      check('v46: افتراضي التك تك ثابت 1000 داخل القضاء',
+        set46.json.settings.tuktuk.mode === 'fixed' && set46.json.settings.tuktuk.fixedFare === 1000);
+      const qFixed46 = await req46('POST', '/api/quote',
+        { from: BAG, to: BAG2, distanceKm: 4, durationMin: 10, category: 'tuktuk' });
+      check('v46: تقدير تك تك ثابت 1000 مهما كانت المسافة',
+        qFixed46.json.total === 1000 && qFixed46.json.fixed === true);
+      const qFixedFar46 = await req46('POST', '/api/expansions/quote',
+        { serviceType: 'tuktuk', from: BAG, to: { name: 'بعيد', lat: 33.2, lng: 44.3 }, distanceKm: 15, durationMin: 30 });
+      check('v46: ثابت 1000 أيضاً عبر تقدير التوسعات', qFixedFar46.json.total === 1000);
+
+      const metered46 = await req46('PUT', '/api/admin/expansions/settings', { settings: { tuktuk: {
+        mode: 'metered', fixedFare: 1000, base: 750, perKm: 300, perMin: 35, minFare: 1500, commissionPercent: 15 } } }, aTok46);
+      const qMetered46 = await req46('POST', '/api/quote',
+        { from: BAG, to: BAG2, distanceKm: 4, durationMin: 10, category: 'tuktuk' });
+      check('v46: تبديل التك تك لمحسوب بالكيلو والدقيقة (750+1200+350 مقرّبة 2250)',
+        metered46.status === 200 && qMetered46.json.total === 2250 && qMetered46.json.fixed === false);
+      await req46('PUT', '/api/admin/expansions/settings', { settings: { tuktuk: {
+        mode: 'fixed', fixedFare: 1000, base: 750, perKm: 300, perMin: 35, minFare: 1500, commissionPercent: 15 } } }, aTok46);
+      const qBack46 = await req46('POST', '/api/quote',
+        { from: BAG, to: BAG2, distanceKm: 4, durationMin: 10, category: 'tuktuk' });
+      check('v46: الرجوع للثابت يعيد 1000', qBack46.json.total === 1000);
+
+      const noAuth46 = await req46('POST', '/api/admin/pricing-zones', { name: 'س' });
+      check('v46: مناطق التسعير للإدارة فقط', noAuth46.status === 401);
+      const zoneCreate46 = await req46('POST', '/api/admin/pricing-zones', {
+        name: 'الناصرية', governorate: 'ذي قار', district: 'الناصرية',
+        lat: 31.05, lng: 46.26, radiusKm: 8, commissionPercent: 10,
+        tuktuk: { mode: 'fixed', fixedFare: 1500 },
+        taxi: { mode: 'fixed', fixedFare: 3000 },
+      }, aTok46);
+      check('v46: الإدارة تنشئ منطقة بسعري تك تك وتكسي وعمولة',
+        zoneCreate46.status === 200 && zoneCreate46.json.zone.tuktuk.fixedFare === 1500
+        && zoneCreate46.json.zone.taxi.fixedFare === 3000 && zoneCreate46.json.zone.commissionPercent === 10);
+      const zoneId46 = zoneCreate46.json.zone.id;
+      const zoneBad46 = await req46('POST', '/api/admin/pricing-zones', { name: 'بلا سعر' }, aTok46);
+      check('v46: منطقة بلا أي سعر تُرفض', zoneBad46.status === 400);
+
+      const qZoneTuk46 = await req46('POST', '/api/quote',
+        { from: NAS, to: NAS2, distanceKm: 4, durationMin: 10, category: 'tuktuk' });
+      check('v46: منطقة تطبق على تقدير التك تك (1500 بدل 1000) بلا عمولة للزبون',
+        qZoneTuk46.json.total === 1500 && qZoneTuk46.json.zoneName === 'الناصرية'
+        && !JSON.stringify(qZoneTuk46.json).includes('commission'));
+      const qZoneTaxi46 = await req46('POST', '/api/quote',
+        { from: NAS, to: NAS2, distanceKm: 4, durationMin: 10, category: 'economy' });
+      const qZonePlus46 = await req46('POST', '/api/quote',
+        { from: NAS, to: NAS2, distanceKm: 4, durationMin: 10, category: 'plus' });
+      check('v46: منطقة تطبق على التكسي ثابتاً وبلس ×1.5',
+        qZoneTaxi46.json.total === 3000 && qZonePlus46.json.total === 4500);
+      const qOutside46 = await req46('POST', '/api/quote',
+        { from: BAG, to: BAG2, distanceKm: 4, durationMin: 10, category: 'tuktuk' });
+      const qOutsideTaxi46 = await req46('POST', '/api/quote',
+        { from: BAG, to: BAG2, distanceKm: 4, durationMin: 10, category: 'economy' });
+      check('v46: خارج المنطقة يرجع للعام تك تك وتكسي',
+        qOutside46.json.total === 1000 && !qOutside46.json.zoneName
+        && qOutsideTaxi46.json.total !== 3000);
+
+      const zoneEdit46 = await req46('PUT', `/api/admin/pricing-zones/${zoneId46}`, {
+        taxi: { mode: 'metered', base: 1000, perKm: 500, perMin: 50, minFare: 2000 },
+      }, aTok46);
+      const qZoneMetered46 = await req46('POST', '/api/quote',
+        { from: NAS, to: NAS2, distanceKm: 4, durationMin: 10, category: 'economy' });
+      check('v46: تعديل منطقة لتكسي محسوب (1000+2000+500)',
+        zoneEdit46.status === 200 && qZoneMetered46.json.total === 3500);
+
+      const zoneName46 = await req46('POST', '/api/quote',
+        { from: SHATRA, to: SHATRA2, distanceKm: 3, durationMin: 8, category: 'tuktuk' });
+      check('v46: قضاء آخر بنفس المحافظة لا يأخذ سعر الناصرية (عام 1000)',
+        zoneName46.json.total === 1000);
+      const shatraCreate46 = await req46('POST', '/api/admin/pricing-zones', {
+        name: 'الشطرة', governorate: 'ذي قار', district: 'الشطرة',
+        lat: null, lng: null, tuktuk: { mode: 'fixed', fixedFare: 1250 }, taxi: null,
+      }, aTok46);
+      const qShatra46 = await req46('POST', '/api/quote',
+        { from: SHATRA, to: SHATRA2, distanceKm: 3, durationMin: 8, category: 'tuktuk' });
+      check('v46: مطابقة بالاسم المطبّع بلا دبوس تطبق سعر قضائها',
+        shatraCreate46.status === 200 && qShatra46.json.total === 1250
+        && qShatra46.json.zoneName === 'الشطرة');
+
+      /* رحلة فعلية داخل المنطقة: السعر واللقطة وعمولة المنطقة عند الإكمال */
+      const pass46 = await req46('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون منطقة', phone: '07746000001', password: 'secret46' });
+      const drvCreate46 = await req46('POST', '/api/admin/drivers', {
+        name: 'سائق تك تك منطقة', phone: '07946000001', password: 'driver46',
+        vehicleType: 'tuktuk', category: 'tuktuk', car: 'تك تك', color: 'أصفر',
+        plate: 'ذي قار 46', licenseNumber: 'LIC-46', registrationNumber: 'REG-46', city: 'ذي قار',
+      }, aTok46);
+      const drvLogin46 = await req46('POST', '/api/auth/login',
+        { role: 'driver', phone: '07946000001', password: 'driver46' });
+      check('v46: إعداد زبون وسائق تك تك للرحلة الفعلية',
+        pass46.status === 200 && drvCreate46.status === 200 && drvLogin46.status === 200);
+      const pSock46 = await connect(port46, pass46.json.token);
+      const dSock46 = await connect(port46, drvLogin46.json.token);
+      await emitAck(dSock46, 'driver:online', { lat: 31.055, lng: 46.265 });
+      const offer46Wait = waitEvent(dSock46, 'ride:offer', (d) => d.ride && d.ride.category === 'tuktuk');
+      const ride46 = await emitAck(pSock46, 'ride:request',
+        { from: NAS, to: NAS2, category: 'tuktuk', payment: 'cash', distanceKm: 4, durationMin: 10 });
+      check('v46: طلب رحلة فعلي داخل المنطقة بسعرها وبلا عمولة ظاهرة للزبون',
+        ride46.ok === true && ride46.ride.total === 1500
+        && ride46.ride.pricingZone && ride46.ride.pricingZone.name === 'الناصرية'
+        && ride46.ride.pricingZone.commissionPercent === undefined);
+      const offer46 = await offer46Wait;
+      await emitAck(dSock46, 'ride:accept', { rideId: ride46.ride.id });
+      for (const status of ['arriving', 'arrived', 'in_progress', 'completed']) {
+        await emitAck(dSock46, 'ride:status', { rideId: ride46.ride.id, status });
+      }
+      const dHist46 = await req46('GET', '/api/driver/history', undefined, drvLogin46.json.token);
+      const done46 = dHist46.json.rides.find((r) => r.id === ride46.ride.id);
+      check('v46: عمولة المنطقة 10٪ تطبق عند الإكمال (150 من 1500 وصافي 1350)',
+        done46 && done46.status === 'completed' && done46.commission === 150
+        && dHist46.json.earnings.today === 1350);
+      pSock46.close(); dSock46.close();
+
+      const zoneDel46 = await req46('DELETE', `/api/admin/pricing-zones/${zoneId46}`, undefined, aTok46);
+      const qAfterDel46 = await req46('POST', '/api/quote',
+        { from: NAS, to: NAS2, distanceKm: 4, durationMin: 10, category: 'tuktuk' });
+      const zonesList46 = await req46('GET', '/api/admin/pricing-zones', undefined, aTok46);
+      check('v46: حذف منطقة يرجع طلباتها للعام والقائمة محدثة',
+        zoneDel46.status === 200 && qAfterDel46.json.total === 1000
+        && zonesList46.json.zones.length === 1 && zonesList46.json.zones[0].name === 'الشطرة');
+
+      const read46 = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+      const adminExp46 = read46('admin-expansions.js'); const app46 = read46('app.js');
+      const server46 = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+      check('v46: واجهة إدارة بتبديل ثابت/محسوب وقسم مناطق بحث ودبوس مركزي',
+        adminExp46.includes('أسعار المناطق — قضاء / محافظة')
+        && adminExp46.includes('ابحث عن القضاء/المحافظة بالاسم')
+        && adminExp46.includes('حرّك الخريطة تحت الدبوس المركزي')
+        && adminExp46.includes("['mode', 'طريقة سعر التك تك العام', 'select'")
+        && adminExp46.includes('/api/admin/pricing-zones'));
+      check('v46: خادم reverse geocode بكاش ومهلة وفشل صامت للعام',
+        server46.includes('async function resolvePricingZone')
+        && server46.includes('geocodeCache') && server46.includes('AbortSignal.timeout(GEOCODE_TIMEOUT_MS)')
+        && server46.includes('pricingZoneSnapshot'));
+      check('v46: الزبون يرى أجرة ثابتة داخل القضاء وكاش v46',
+        app46.includes('أجرة ثابتة داخل القضاء')
+        && read46('sw.js').includes('taxi-iraq-v46'));
+      const css46 = read46('styles.css'); const index46 = read46('index.html');
+      check('v46: رجوع الطلب لخريطة المقصد ثم المبدأ ثم الرئيسية بلا خطط مشوارك',
+        app46.includes("if (currentStage === 'stageOptions') { startPicking('to', 'stageOptions', true); return; }")
+        && app46.includes("if (S.picking === 'to') { startPicking('from', 'stageOptions', true); return; }")
+        && app46.includes("if (S.picking === 'from') { showHome(); return; }")
+        && app46.includes("$('btnOptBack').addEventListener('click', () => startPicking('to', 'stageOptions', true))")
+        && app46.includes("$('btnPickCancel').addEventListener('click', pickBack)")
+        && !app46.includes("showStage('stageSearch')")
+        && !app46.includes("stageOptions: 'stageSearch'"));
+      check('v46: بطاقة طلب صغيرة أسفل الشاشة والخريطة والمسار فوقها',
+        css46.includes('body[data-stage="stageOptions"] .sheet{')
+        && css46.includes('max-height:52dvh')
+        && css46.includes('#stageOptions .cat-list{display:grid;grid-template-columns:repeat(3,1fr)')
+        && app46.includes('paddingBottomRight: [34, sheetHeight() + 34]'));
+      check('v46: بطاقة الطلب تسحب للأسفل للإخفاء وللأعلى للإظهار بشريط سعر واطلب الآن',
+        css46.includes('body[data-stage="stageOptions"] .sheet.sheet-collapsed{')
+        && css46.includes('body[data-stage="stageOptions"] .sheet.sheet-collapsed .options-peek{')
+        && index46.includes('id="optionsPeek"') && index46.includes('id="btnPeekOrder"')
+        && app46.includes("['stageTracking', 'stageOptions'].includes(currentStage)")
+        && app46.includes("$('btnPeekOrder').addEventListener('click', confirmRide)")
+        && index46.includes('id="rideOptionsMore"'));
+      check('v46: أيقونات الرئيسية على الأبيض بلا ركوب الأخضر والإعلانان نهاية الصفحة',
+        css46.includes('calc(132px + var(--safe-t))')
+        && index46.indexOf('id="homeAds"') > index46.indexOf('id="favSection"')
+        && index46.indexOf('id="homeAds"') < index46.indexOf('class="bottom-nav"')
+        && index46.indexOf('service-grid-lux') < index46.indexOf('id="homeAds"'));
+      check('v46: قائمة جانبية احترافية بدبوس ذهبي مبتسم وأيقونات ملونة في دوائر',
+        index46.includes('class="drawer-mascot"') && index46.includes('drawerPinGold')
+        && index46.includes('id="drawerAvatar" class="drawer-avatar-badge"')
+        && (index46.match(/drawer-ic tone-/g) || []).length >= 18
+        && index46.includes('class="drawer-sep"')
+        && css46.includes('.drawer-ic{flex:none;width:42px;height:42px;border-radius:50%')
+        && css46.includes('.tone-rose{background:#ffe4e6}'));
+    } finally {
+      await stopServer(srv46);
+      geo46.close();
+    }
   }
 
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);

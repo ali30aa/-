@@ -1873,3 +1873,106 @@ body[data-driver-stage="stageOrderD"] .sheet.sheet-collapsed .sheet-peek-d{
 .home-ads-dots button{width:8px;height:8px;border-radius:999px;border:0;background:#b9cdc4;padding:0;cursor:pointer;transition:all .35s}
 .home-ads-dots button.on{width:26px;background:linear-gradient(90deg,#00795f,#f5a800)}
 @media (prefers-reduced-motion:reduce){.home-ad-art img{animation:none}}
+
+/* ---------- v46: بطاقة طلب صغيرة أسفل الشاشة، الخريطة والمسار فوقها ---------- */
+body[data-stage="stageOptions"] .sheet{
+  max-height:52dvh;padding:4px 14px calc(10px + var(--safe-b));
+  border-radius:24px 24px 0 0;overscroll-behavior:contain}
+body[data-stage="stageOptions"] .sheet-drag-handle{padding:8px 0 5px;margin:-2px 0 0}
+body[data-stage="stageOptions"] .sheet-handle{width:52px;height:6px;margin:0 auto;touch-action:none}
+body[data-stage="stageOptions"] .sheet.sheet-collapsed{
+  transform:translateY(calc(100% - 72px - var(--safe-b)));overflow:hidden}
+body[data-stage="stageOptions"] .sheet.sheet-collapsed .options-peek{
+  display:flex;align-items:center;gap:10px;padding:2px 2px 8px;touch-action:none;cursor:grab}
+.options-peek-order{flex:none;border:0;border-radius:14px;padding:12px 20px;cursor:pointer;
+  background:linear-gradient(135deg,#ffd23e,#ffc61a 55%,#f5a800);color:#433200;
+  font:inherit;font-size:15px;font-weight:900;box-shadow:0 8px 20px rgba(245,168,0,.35)}
+.options-peek-order:active{transform:scale(.97)}
+#stageOptions .stage-head{margin-bottom:6px;align-items:center}
+#stageOptions .stage-head h2{font-size:17px}
+#stageOptions .stage-head .sub{display:none}
+#stageOptions .icon-btn{width:36px;height:36px;border-radius:12px}
+#stageOptions .route-summary{padding:7px 11px;margin-bottom:7px;font-size:12.5px;line-height:1.5}
+#stageOptions .route-summary .mini-btn{margin-top:2px;padding:3px 8px;font-size:11.5px}
+#stageOptions .surge-banner{padding:8px 11px;margin-bottom:7px;font-size:12.5px}
+/* الفئات صف واحد مدمج: الاسم والسعر تحت الصورة، لا بطاقات طويلة */
+#stageOptions .cat-list{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+#stageOptions .cat-card{flex-direction:column;align-items:center;text-align:center;gap:2px;
+  padding:9px 6px 8px;border-radius:16px;min-height:0}
+#stageOptions .cat-card .car-art{width:64px}
+#stageOptions .cat-name{font-size:14px;line-height:1.3}
+#stageOptions .cat-price .amount{font-size:15.5px}
+#stageOptions .cat-card .check-badge{top:-8px;inset-inline-start:10px}
+/* تك تك فئة واحدة: بطاقة أفقية صغيرة بعرض البطاقة */
+#stageOptions .cat-list:has(> .cat-card:only-child){grid-template-columns:1fr}
+#stageOptions .cat-list:has(> .cat-card:only-child) .cat-card{
+  flex-direction:row;justify-content:center;gap:12px;padding:8px 14px}
+#stageOptions .flag-row{margin-bottom:7px}
+#stageOptions .flag-row .chip{padding:6px 10px;font-size:12.5px}
+#stageOptions .pay-label{display:none}
+#stageOptions .pay-row{gap:7px;margin-bottom:8px}
+#stageOptions .pay-card{padding:8px 4px;border-radius:13px}
+#stageOptions .options-more{margin-bottom:8px;border-radius:14px}
+#stageOptions .options-more>summary{min-height:44px;font-size:14px}
+#stageOptions .confirm-bar{padding:8px 0 calc(2px + var(--safe-b))}
+#stageOptions .confirm-bar .btn{min-height:52px}
+#stageOptions .confirm-price .val{font-size:19px}
+@media (max-width:380px){
+  body[data-stage="stageOptions"] .sheet{max-height:56dvh}
+  #stageOptions .cat-card .car-art{width:54px}
+  #stageOptions .cat-name{font-size:13px}
+  #stageOptions .cat-price .amount{font-size:14px}
+}
+
+/* ---------- v46: أيقونات الرئيسية على الأبيض والإعلانان نهاية الصفحة ---------- */
+/* الأخضر ينتهي عند نهاية البحث تماماً: بطاقات الخدمات كلها على الأبيض أسفله */
+.home-screen{background:linear-gradient(180deg,var(--brand-dark) 0,#006b54 calc(132px + var(--safe-t)),var(--bg) calc(133px + var(--safe-t)))}
+html[data-theme="dark"] .home-screen{background:linear-gradient(180deg,#032e26 0,#065f4a calc(132px + var(--safe-t)),var(--bg) calc(133px + var(--safe-t)))}
+.home-scroll{padding-bottom:14px}
+.service-grid-lux{margin-top:2px}
+.home-ads{margin:14px 0 2px}
+.home-ads-dots{margin-top:8px}
+
+/* ---------- v46: قائمة زبون جانبية احترافية بأيقونة كارتونية وألوان محببة ---------- */
+.drawer{width:min(342px,88vw);background:linear-gradient(180deg,#fffdf7 0,var(--card) 220px)}
+.drawer-head{display:flex;align-items:center;gap:15px;
+  padding:calc(20px + var(--safe-t)) 20px 22px;
+  background:linear-gradient(150deg,#065f4a 0,#043f34 58%,#032e26 100%)}
+.drawer-head::before{content:"";position:absolute;width:190px;height:190px;border-radius:50%;
+  inset-inline-end:-70px;top:-95px;background:radial-gradient(circle,rgba(255,198,26,.34),transparent 68%)}
+.drawer-mascot{position:relative;flex:none;width:82px;height:82px;border-radius:26px;
+  display:grid;place-items:center;background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.07));
+  border:1.5px solid rgba(255,255,255,.28);box-shadow:0 14px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.35)}
+.drawer-mascot svg{width:68px;height:68px;filter:drop-shadow(0 6px 10px rgba(0,0,0,.25))}
+.drawer-avatar-badge{position:absolute;inset-inline-end:-6px;bottom:-6px;width:28px;height:28px;
+  border-radius:50%;display:grid;place-items:center;background:#fff;color:var(--brand-dark);
+  font-size:14px;font-weight:900;border:2.5px solid #065f4a;box-shadow:0 5px 14px rgba(0,0,0,.25)}
+.drawer-user{min-width:0;position:relative}
+.drawer-name{font-size:20px;font-weight:900;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drawer-sub{font-size:13px;margin-top:2px;letter-spacing:.2px}
+.drawer-wallet{margin-top:10px;background:rgba(255,198,26,.18);border:1px solid rgba(255,198,26,.4)}
+.drawer nav{padding:14px 14px 8px}
+.drawer-item{gap:13px;padding:10px 11px;border-radius:17px;font-size:15.5px;font-weight:750}
+.drawer-item+.drawer-item{margin-top:2px}
+.drawer-item:hover,.drawer-item:active{background:#f2f8f4}
+.drawer-ic{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 5px 13px rgba(4,63,52,.10)}
+.drawer-ic .ic{width:21px;height:21px}
+.drawer-item .chev{width:16px;height:16px;opacity:.65}
+.tone-emerald{background:#dcf3e8}.tone-emerald .ic{color:#00795f}
+.tone-sky{background:#e0f0fe}.tone-sky .ic{color:#0284c7}
+.tone-orange{background:#ffedd5}.tone-orange .ic{color:#ea580c}
+.tone-amber{background:#fef3c7}.tone-amber .ic{color:#d97706}
+.tone-rose{background:#ffe4e6}.tone-rose .ic{color:#e11d48}
+.tone-violet{background:#ede9fe}.tone-violet .ic{color:#7c3aed}
+.tone-teal{background:#ccfbf1}.tone-teal .ic{color:#0d9488}
+.tone-indigo{background:#e0e7ff}.tone-indigo .ic{color:#4f46e5}
+.tone-slate{background:#e8eef2}.tone-slate .ic{color:#47616e}
+.tone-green{background:#dcfce7}.tone-green .ic{color:#16a34a}
+.tone-danger{background:#fee2e2}.tone-danger .ic{color:var(--danger)}
+.drawer-sep{height:1px;background:linear-gradient(90deg,transparent,#e3ece6 18%,#e3ece6 82%,transparent);
+  margin:11px 12px}
+.drawer-foot{text-align:center;font-weight:700}
+html[data-theme="dark"] .drawer{background:linear-gradient(180deg,#10231d 0,var(--card) 220px)}
+html[data-theme="dark"] .drawer-item:hover,html[data-theme="dark"] .drawer-item:active{background:rgba(255,255,255,.06)}
+html[data-theme="dark"] .drawer-sep{background:linear-gradient(90deg,transparent,rgba(255,255,255,.14) 18%,rgba(255,255,255,.14) 82%,transparent)}
