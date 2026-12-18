@@ -31,6 +31,9 @@ const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'db.json');
 const ADMIN_USER = process.env.ADMIN_USER || 'admin';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'admin123';
+const IS_PRODUCTION = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+const ADMIN_PASS_INSECURE = !process.env.ADMIN_PASS || process.env.ADMIN_PASS === 'admin123';
+const ADMIN_LOGIN_BLOCKED = IS_PRODUCTION && ADMIN_PASS_INSECURE;
 const OFFER_TIMEOUT_MS = Number(process.env.OFFER_TIMEOUT_MS) || 20000; // عرض على سائق التطبيق مفتوح عنده
 const OFFER_TIMEOUT_CLOSED_MS = Number(process.env.OFFER_TIMEOUT_CLOSED_MS) || 45000; // عرض على سائق أغلق التطبيق ويصله إشعار دفع
 const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS) || 180000; // مهلة البحث عن سائق
@@ -712,6 +715,9 @@ function requireAuth(roles) {
       return res.status(401).json({ error: 'سجّل الدخول أولاً' });
     }
     if (roles && !roles.includes(session.kind)) return res.status(403).json({ error: 'ليس لديك صلاحية لهذا الإجراء' });
+    if (session.kind === 'admin' && ADMIN_LOGIN_BLOCKED) {
+      return res.status(503).json({ error: 'دخول الإدارة موقوف حتى تعيين ADMIN_PASS قوية في متغيرات بيئة الخادم' });
+    }
     req.sessionToken = t;
     req.viaCookie = viaCookie;
     req.session = session;
@@ -1932,9 +1938,54 @@ function verifySuperQiWebhook(payload, signature) {
 
 /* ---------- HTTP ---------- */
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1); // خلف بروكسي Render: req.ip هو IP الزبون الحقيقي لحدود المعدل
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'geolocation=(self), microphone=(self), camera=(self), payment=(self)',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      "script-src 'self' https://unpkg.com https://cdn.jsdelivr.net",
+      "style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net",
+      "img-src 'self' data: blob: https:",
+      "font-src 'self' data:",
+      "connect-src 'self' ws: wss: https://nominatim.openstreetmap.org https://router.project-osrm.org",
+      "media-src 'self' blob:",
+      "worker-src 'self'",
+      "manifest-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self' https:",
+      "frame-ancestors 'none'",
+    ].join('; '),
+  });
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*', methods: ['GET', 'POST'] }, maxHttpBufferSize: 1e6 });
+const io = new Server(server, {
+  cors: {
+    origin: (origin, cb) => {
+      // التطبيقات تُفتح من نفس النطاق؛ غياب Origin يحدث في عملاء غير متصفح
+      if (!origin) return cb(null, true);
+      try {
+        const host = new URL(origin).host;
+        const allowed = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
+          || host === 'taxi-iraq.onrender.com'
+          || (process.env.PUBLIC_BASE_URL && host === new URL(process.env.PUBLIC_BASE_URL).host);
+        return cb(allowed ? null : new Error('origin not allowed'), allowed);
+      } catch { return cb(new Error('origin not allowed'), false); }
+    },
+    methods: ['GET', 'POST'],
+  },
+  maxHttpBufferSize: 1e6,
+});
 /* ---------- رفع صور من الاستوديو ----------
  * الواجهة تصغّر وتضغط الصورة على الجهاز ثم ترسلها Data URL.
  * الخادم يتحقق من النوع الفعلي (magic bytes) والحجم، ويحفظ ملفاً باسم
@@ -1946,7 +1997,13 @@ const IMAGE_TYPES = [
   { mime: 'image/png', ext: 'png', test: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
   { mime: 'image/webp', ext: 'webp', test: (b) => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' },
 ];
+const uploadHits = new Map();
 app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['admin', 'merchant', 'driver', 'passenger']), async (req, res) => {
+  const uploadKey = req.session.kind + ':' + req.session.id;
+  const nowMs = Date.now();
+  const hits = (uploadHits.get(uploadKey) || []).filter((t) => nowMs - t < 3600000);
+  if (hits.length >= 60) return res.status(429).json({ error: 'رفعت صوراً كثيرة خلال ساعة، انتظر قليلاً ثم حاول مجدداً' });
+  hits.push(nowMs); uploadHits.set(uploadKey, hits);
   const dataUrl = String((req.body || {}).dataUrl || '');
   const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
   if (!m) return res.status(400).json({ error: 'اختر صورة صالحة من الاستوديو (JPG أو PNG أو WebP)' });
@@ -1964,7 +2021,7 @@ app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['adm
   try {
     await storage.saveUpload(name, kind.mime, buf);
   } catch (e) {
-    return res.status(500).json({ error: 'تعذّر حفظ الصورة على الخادم: ' + e.message });
+    console.error('upload save failed', e.message); return res.status(500).json({ error: 'تعذّر حفظ الصورة على الخادم، حاول مجدداً' });
   }
   res.json({ ok: true, url: '/uploads/' + name, size: buf.length });
 });
@@ -1979,7 +2036,7 @@ app.get('/uploads/:name', async (req, res) => {
     if (!up) return res.status(404).json({ error: 'الصورة غير موجودة' });
     res.type(up.mime || kind.mime).set('Cache-Control', 'public, max-age=604800, immutable').send(up.data);
   } catch (e) {
-    res.status(500).json({ error: 'تعذّر قراءة الصورة: ' + e.message });
+    console.error('upload read failed', e.message); res.status(500).json({ error: 'تعذّرت قراءة الصورة' });
   }
 });
 app.use(express.json({ limit: '1mb' }));
@@ -2009,6 +2066,7 @@ app.get('/healthz', (_req, res) => res.json({
   storage: storage.mode, persistent: storage.persistent, dbReady,
   dbOk: db.opsSettings ? db.opsSettings.health.dbOk : null,
   openIncidents: (db.incidents || []).filter((x) => x.status === 'open').length,
+  adminLoginBlocked: ADMIN_LOGIN_BLOCKED,
 }));
 /* إعدادات عامة للواجهات: واتساب وبريد الدعم/الخصوصية */
 app.get('/api/public-settings', (_req, res) => res.json({ ok: true, settings: publicSettingsView() }));
@@ -4458,6 +4516,9 @@ app.delete('/api/admin/smart-offers/:id', requireAuth(['admin']), (req, res) => 
 
 /* ---------- لوحة التحكم (كلها بمصادقة أدمن) ---------- */
 app.post('/api/admin/login', async (req, res) => {
+  if (ADMIN_LOGIN_BLOCKED) {
+    return res.status(503).json({ error: 'دخول الإدارة موقوف حتى تعيين ADMIN_PASS قوية في متغيرات بيئة الخادم' });
+  }
   const { username, password } = req.body || {};
   if (authRateLimited(req, 'admin-login', username || '')) {
     return res.status(429).json({ error: AUTH_RATE_MSG });
