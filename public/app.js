@@ -490,9 +490,6 @@
     $('homeGreeting').textContent = first ? `أهلاً ${first}` : 'أهلاً بك في وصلني';
     $('homeWallet').textContent = fmt(user.wallet || 0);
     $('drawerName').textContent = user.name || 'راكب';
-    $('drawerPhone').textContent = user.phone || '';
-    $('drawerAvatar').textContent = (user.name || 'ر').trim().charAt(0);
-    $('drawerWallet').textContent = fmt(user.wallet || 0);
     $('walletBalanceNote').textContent = 'المتاح: ' + fmt(
       typeof user.walletAvailable === 'number' ? user.walletAvailable : (user.wallet || 0));
     renderFavorites();
