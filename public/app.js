@@ -1991,7 +1991,11 @@
     });
   }
   window.addEventListener('wassalni:tuktuk', () => selectService('tuktuk'));
+  let lastSelectService = { svc: '', at: 0 };
   function selectService(svc) {
+    const now = Date.now();
+    if (lastSelectService.svc === svc && now - lastSelectService.at < 700) return;
+    lastSelectService = { svc, at: now };
     document.querySelectorAll('[data-service]').forEach((el) =>
       el.classList.toggle('on', el.dataset.service === svc));
     if (svc === 'restaurant' || svc === 'market') {
@@ -4598,6 +4602,9 @@
        (كاش قديم/شبكة): الضغط لا يموت صامتاً — نعيد تحميل الصفحة مرة لجلب الجديد */
     document.querySelectorAll('[data-wx-service]').forEach((el) =>
       el.addEventListener('click', () => {
+        /* v56: التك تك مربوط مباشرة هنا مثل التكسي، لا يعتمد على expansions.js
+           حتى لا يموت الضغط إن تأخر ملف التوسعات أو جاء من كاش قديم */
+        if (el.dataset.wxService === 'tuktuk') { selectService('tuktuk'); return; }
         if (window.WassalniExpansions) return; // expansions.js ربط ضغطه بنفسه
         toast('جارٍ تحميل هذه الخدمة — لحظة…', 3000);
         setTimeout(() => window.location.reload(), 600);
