@@ -11,6 +11,13 @@
 
   const merchantRing = T.createAlertRingtone();
   const S = { token: null, merchant: null, sources: [], orders: [], sales: null, socket: null, seenPending: new Set(), itemCtx: null, sourceCtx: null };
+  T.installBackGuard(() => {
+    const active = document.querySelector('[data-mtab].on');
+    if (active && active.dataset.mtab !== 'orders') {
+      const first = document.querySelector('[data-mtab="orders"]');
+      if (first) first.click();
+    }
+  });
 
   async function login(ev) {
     ev.preventDefault();
@@ -171,8 +178,8 @@
     $('merchantOrders').querySelectorAll('[data-m-accept]').forEach((el) =>
       el.addEventListener('click', () => decide(el.dataset.mAccept, 'accept', el)));
     $('merchantOrders').querySelectorAll('[data-m-reject]').forEach((el) =>
-      el.addEventListener('click', () => {
-        const reason = prompt('سبب رفض الطلب (يصل الزبون):', '');
+      el.addEventListener('click', async () => {
+        const reason = await T.promptDialog('سبب رفض الطلب (يصل الزبون):', '');
         if (reason === null) return;
         if (!reason.trim()) { toast('اذكر سبب الرفض'); return; }
         decide(el.dataset.mReject, 'reject', el, reason.trim());
@@ -304,7 +311,7 @@
     }));
     wrap.querySelectorAll('[data-m-del-item]').forEach((el) => el.addEventListener('click', async () => {
       const [type, id, itemId] = el.dataset.mDelItem.split(':');
-      if (!confirm('حذف هذا الصنف من قائمتك؟')) return;
+      if (!await T.confirmDialog('حذف هذا الصنف من قائمتك؟')) return;
       try {
         await api(`/api/merchant/sources/${type}/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`,
           { method: 'DELETE', token: S.token });

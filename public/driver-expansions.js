@@ -6,7 +6,7 @@
     const T = window.Taxi || {};
     const esc = T.esc || ((s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
     const icon = T.icon || (() => '');
-    const toast = T.toast || ((m) => { try { alert(m); } catch { /* صامت */ } });
+    const toast = T.toast || ((m) => { if (T.alertDialog) T.alertDialog(m); });
     const fmt = T.fmt || ((n) => Math.round(Number(n) || 0).toLocaleString('en') + ' د.ع');
     const session = T.session || {
       get(role) { try { return JSON.parse(localStorage.getItem('taxi_' + role + '_session') || 'null'); } catch { return null; } },
@@ -187,7 +187,7 @@
           if (!next) return;
           let confirmationCode;
           if (next.code) {
-            confirmationCode = window.prompt(next.code === 'pickup'
+            confirmationCode = await T.promptDialog(next.code === 'pickup'
               ? 'أدخل رمز الاستلام الذي يعطيك إياه مرسِل الطرد:'
               : 'أدخل رمز التسليم الذي يعطيك إياه مستلم الطرد:');
             if (confirmationCode === null) return;

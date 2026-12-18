@@ -15,6 +15,10 @@
   };
   const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
   const voiceCall = T.createVoiceCall({ getSocket: () => S.socket, getToken: () => S.token });
+  T.installBackGuard(() => {
+    const on = document.querySelector('.stage.on');
+    if (on && (on.id === 'stageRideD' || on.id === 'stageOrderD')) showStage('stageHomeD');
+  });
   const offerRing = T.createAlertRingtone({
     onBlocked: () => { const n = $('offerAudioNote'); if (n) n.classList.remove('hidden'); },
   });
@@ -1302,14 +1306,14 @@
         if (editBtn) editBtn.addEventListener('click', () => form.classList.toggle('hidden'));
         const delBtn = body.querySelector('[data-mc-delete]');
         if (delBtn) delBtn.addEventListener('click', async () => {
-          if (!confirm('حذف بطاقة ماستركارد المحفوظة؟ لن تستطيع طلب سحب حتى تضيف بطاقة.')) return;
+          if (!await T.confirmDialog('حذف بطاقة ماستركارد المحفوظة؟ لن تستطيع طلب سحب حتى تضيف بطاقة.')) return;
           try { await api('/api/driver/payout-card', { method: 'DELETE', token: S.token }); toast('حُذفت البطاقة'); render(); }
           catch (e) { toast(e.message); }
         });
         body.querySelector('[data-wd-send]').addEventListener('click', async (ev) => {
           const amount = Math.round(Number(body.querySelector('[data-wd-amount]').value));
           if (!(amount > 0)) { toast('أدخل مبلغ سحب موجباً'); return; }
-          if (!confirm(`طلب سحب ${fmt(amount)} إلى ماستركارد •••• ${card ? card.last4 : ''}؟`)) return;
+          if (!await T.confirmDialog(`طلب سحب ${fmt(amount)} إلى ماستركارد •••• ${card ? card.last4 : ''}؟`)) return;
           ev.currentTarget.disabled = true;
           try {
             await api('/api/driver/withdrawals', { method: 'POST', token: S.token, body: { amount } });
@@ -1417,9 +1421,9 @@
       const next = NEXT_ACTION[S.ride.status];
       if (next) S.socket.emit('ride:status', { rideId: S.ride.id, status: next[0] });
     });
-    $('btnCancelRideD').addEventListener('click', () => {
+    $('btnCancelRideD').addEventListener('click', async () => {
       if (!S.ride) return;
-      if (!confirm('هل تريد إلغاء هذه الرحلة؟ سيُبلَّغ الراكب فوراً.')) return;
+      if (!await T.confirmDialog('هل تريد إلغاء هذه الرحلة؟ سيُبلَّغ الراكب فوراً.')) return;
       S.socket.emit('ride:cancel', { rideId: S.ride.id });
     });
     $('btnChatD').addEventListener('click', openChat);

@@ -6,7 +6,7 @@
     const T = window.Taxi || {};
     const esc = T.esc || ((s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
     const icon = T.icon || (() => '');
-    const toast = T.toast || ((m) => { try { alert(m); } catch { /* صامت */ } });
+    const toast = T.toast || ((m) => { if (T.alertDialog) T.alertDialog(m); });
     const session = T.session || {
       get(role) { try { return JSON.parse(localStorage.getItem('taxi_' + role + '_session') || 'null'); } catch { return null; } },
     };
@@ -174,7 +174,7 @@
         const decide = async (btn, accept) => {
           let reason;
           if (!accept) {
-            reason = window.prompt('سبب الرفض (يصل الزبون):', 'لا طاولات متاحة في هذا الوقت');
+            reason = await T.promptDialog('سبب الرفض (يصل الزبون):', 'لا طاولات متاحة في هذا الوقت');
             if (reason === null) return;
           }
           btn.disabled = true;

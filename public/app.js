@@ -25,6 +25,16 @@
   };
 
   const voiceCall = T.createVoiceCall({ getSocket: () => S.socket, getToken: () => S.token });
+  /* زر رجوع الجهاز: نوافذ أولاً (في common)، ثم الشاشة السابقة، ثم الرئيسية — بلا خروج */
+  T.installBackGuard(() => {
+    if (S.picking) { stopPicking(); return; }
+    const prev = {
+      stageOptions: 'stageSearch', stageCheckout: 'stageSource',
+      stageSource: 'stageSources', stageNoDriver: 'stageOptions',
+    }[currentStage];
+    if (prev) { showStage(prev); return; }
+    if (currentStage && currentStage !== 'home' && currentStage !== 'stageAuth') showHome();
+  });
 
   /* ---------- مراحل البطاقة ---------- */
   const STAGES = ['stageAuth', 'stageSearch', 'stageOptions', 'stageSearching',
@@ -952,15 +962,14 @@
       ? 'مسافة طويلة — تُحسب بتسعيرة بين المحافظات، والسعر ثابت'
       : 'السعر ثابت — تدفع ما تراه هنا';
     $('flagRow').classList.remove('hidden');
-    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • مسافة تقريبية' : ''}<br><span class="muted">${esc(S.from.name)} ← ${esc(S.to.name)}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق بالدبوس</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد بالدبوس</button></span>`;
+    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
     $('optRouteSummary').querySelectorAll('[data-edit-pin]').forEach((el) => el.addEventListener('click', () => startPicking(el.dataset.editPin, 'stageOptions', true)));
     $('catList').innerHTML = quoteCategories().map((c) => `
       <button class="cat-card ${S.category === c ? 'on' : ''}" type="button" data-cat="${c}">
-        <span class="check-badge">${icon('check')}المختارة</span>
+        <span class="check-badge">${icon('check')}</span>
         ${T.carArt(c)}
-        <span class="cat-info"><span class="cat-name">${T.CATEGORIES[c].name}</span>
-        <span class="cat-desc">${T.CATEGORIES[c].desc}</span></span>
-        <span class="cat-price"><span class="amount">…</span><br><span class="eta">${fmtNum(r.durationMin)} دقيقة</span></span>
+        <span class="cat-info"><span class="cat-name">${T.CATEGORIES[c].name}</span></span>
+        <span class="cat-price"><span class="amount">…</span></span>
       </button>`).join('');
     $('catList').querySelectorAll('[data-cat]').forEach((el) => {
       el.addEventListener('click', () => { S.category = el.dataset.cat; renderQuotes(); });
@@ -1001,14 +1010,10 @@
     const dist = q.distanceKm ?? (S.routeInfo && S.routeInfo.distanceKm);
     if (surge > 1 || surgeAmount > 0) {
       box.innerHTML = `<div class="banner banner-warn surge-banner">${icon('alert')}<div>
-        <b>تنبيه ذروة: الأسعار أعلى الآن (×${surge.toLocaleString('ar-IQ-u-nu-latn')})</b>
-        <span>تشمل أجرتك زيادة ذروة قدرها ${fmt(surgeAmount)} بسبب كثرة الطلب الآن. مدة المشوار المتوقعة نحو ${fmtNum(dur)} دقيقة لمسافة ${fmtKm(dist)}، والسعر المعروض ثابت وشامل الزيادة — يمكنك الطلب الآن أو الانتظار حتى تخف الذروة.</span>
+        <b>ذروة الآن (×${surge.toLocaleString('ar-IQ-u-nu-latn')}) — تشمل الأجرة زيادة ${fmt(surgeAmount)}</b>
       </div></div>`;
     } else {
-      box.innerHTML = `<div class="banner banner-info surge-banner">${icon('clock')}<div>
-        <b>مدة المشوار المتوقعة نحو ${fmtNum(dur)} دقيقة</b>
-        <span>لمسافة ${fmtKm(dist)}، ولا توجد زيادة ذروة على هذا السعر الآن.</span>
-      </div></div>`;
+      box.innerHTML = '';
     }
   }
   function renderQuotes() {
@@ -1038,7 +1043,7 @@
     ].filter(Boolean);
     box.innerHTML = lines.map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
       + `<div class="fare-line total"><span>المجموع الثابت</span><b>${fmt(q.total)}</b></div>`
-      + '<p class="small muted" style="margin-top:7px">هذا هو السعر النهائي قبل التأكيد — لا مفاجآت عند الوصول.</p>';
+      + '';
     updatePayState();
   }
   function updatePayState() {
@@ -1095,7 +1100,7 @@
       <span class="route-meta muted">${esc(meta)}${includeFare ? ` • <b class="route-fare">${fmt(ride.total)}</b>` : ''}</span>
     </span>`;
   }
-  function confirmRide() {
+  async function confirmRide() {
     if (!requireAccount('طلب المشوار')) return;
     if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
     let scheduledAt = null;
@@ -1111,7 +1116,7 @@
     if (quoteNow && (Number(quoteNow.surge || 1) > 1 || (quoteNow.surgeAmount ?? 0) > 0)) {
       const sig = [S.from && S.from.name, S.to && S.to.name, S.category, quoteNow.total].join('|');
       if (S.surgeAck !== sig) {
-        const okSurge = confirm(`تنبيه ذروة: أجرتك تشمل زيادة ذروة قدرها ${fmt(quoteNow.surgeAmount ?? (quoteNow.breakdown && quoteNow.breakdown.surgeAmount) ?? 0)} (×${Number(quoteNow.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})، ومدة المشوار المتوقعة نحو ${fmtNum(quoteNow.durationMin ?? S.routeInfo.durationMin)} دقيقة. المجموع الثابت ${fmt(quoteNow.total)}. هل تطلب الآن؟`);
+        const okSurge = await T.confirmDialog(`تنبيه ذروة: أجرتك تشمل زيادة ذروة قدرها ${fmt(quoteNow.surgeAmount ?? (quoteNow.breakdown && quoteNow.breakdown.surgeAmount) ?? 0)} (×${Number(quoteNow.surge || 1).toLocaleString('ar-IQ-u-nu-latn')}). المجموع الثابت ${fmt(quoteNow.total)}. هل تطلب الآن؟`);
         if (!okSurge) return;
         S.surgeAck = sig;
       }
@@ -1303,9 +1308,9 @@
         break;
     }
   }
-  function cancelRide() {
+  async function cancelRide() {
     if (!S.ride) return;
-    if (!confirm('هل تريد إلغاء هذه الرحلة؟')) return;
+    if (!await T.confirmDialog('هل تريد إلغاء هذه الرحلة؟')) return;
     S.socket.emit('ride:cancel', { rideId: S.ride.id });
   }
   function resetToHome() {
@@ -2127,11 +2132,11 @@
     const line = S.cart.items.get(itemId);
     return line ? line.qty : 0;
   }
-  function setCartQty(item, qty, sourceOverride) {
+  async function setCartQty(item, qty, sourceOverride) {
     const src = sourceOverride || S.source;
     if (!src) return;
     if (S.cart && S.cart.sourceId !== src.id && cartCount() > 0) {
-      if (!confirm(`سلتك الحالية من «${S.cart.sourceName}». بدء سلة جديدة من «${src.name}» سيفرّغها. متابعة؟`)) return;
+      if (!await T.confirmDialog(`سلتك الحالية من «${S.cart.sourceName}». بدء سلة جديدة من «${src.name}» سيفرّغها. متابعة؟`)) return;
       S.cart = null;
     }
     if (!S.cart) {
@@ -2668,7 +2673,7 @@
   }
   async function cancelOrder() {
     if (!S.order) return;
-    if (!confirm('إلغاء هذا الطلب؟ الإلغاء متاح قبل إسناد الدلفري إليه.')) return;
+    if (!await T.confirmDialog('إلغاء هذا الطلب؟ الإلغاء متاح قبل إسناد الدلفري إليه.')) return;
     $('btnCancelOrder').disabled = true;
     try {
       const data = await api(`/api/orders/${encodeURIComponent(S.order.id)}/cancel`,
@@ -3315,7 +3320,7 @@
           const menu = entity.menu || entity.products || [];
           const src = { ...entity, items: menu, type };
           if (S.cart && S.cart.sourceId !== src.id && cartCount() > 0
-            && !confirm(`سلتك الحالية من «${S.cart.sourceName}». إعادة الطلب ستفرّغها. متابعة؟`)) {
+            && !await T.confirmDialog(`سلتك الحالية من «${S.cart.sourceName}». إعادة الطلب ستفرّغها. متابعة؟`)) {
             addBtn.disabled = false; return;
           }
           S.cart = null;
@@ -3829,7 +3834,7 @@
       body.querySelectorAll('[data-fav-rename]').forEach((el) =>
         el.addEventListener('click', async () => {
           const i = Number(el.dataset.favRename);
-          const next = prompt('الاسم المختصر الجديد لهذا المكان:', favTitle(S.favorites[i]));
+          const next = await T.promptDialog('الاسم المختصر الجديد لهذا المكان:', favTitle(S.favorites[i]));
           if (next == null || !next.trim()) return;
           const favs2 = S.favorites.map((f, j) => (j === i ? { ...f, label: next.trim() } : f));
           if (await saveFavorites(favs2)) render();
@@ -4011,7 +4016,7 @@
         }));
       body.querySelectorAll('[data-rec-del]').forEach((el) =>
         el.addEventListener('click', async () => {
-          if (!confirm('حذف هذا المشوار المتكرر نهائياً؟')) return;
+          if (!await T.confirmDialog('حذف هذا المشوار المتكرر نهائياً؟')) return;
           try {
             await api(`/api/me/recurring/${encodeURIComponent(el.dataset.recDel)}`,
               { method: 'DELETE', token: S.token });

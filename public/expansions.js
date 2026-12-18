@@ -8,7 +8,7 @@
     const $ = T.$ || ((id) => document.getElementById(id));
     const esc = T.esc || ((s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
     const icon = T.icon || (() => '');
-    const toast = T.toast || ((m) => { try { alert(m); } catch { /* صامت */ } });
+    const toast = T.toast || ((m) => { if (T.alertDialog) T.alertDialog(m); });
     const session = T.session || {
       get(role) { try { return JSON.parse(localStorage.getItem('taxi_' + role + '_session') || 'null'); } catch { return null; } },
     };
@@ -637,7 +637,7 @@
         });
         const fin = el.querySelector('[data-wx-finish]');
         if (fin) fin.addEventListener('click', async () => {
-          if (!window.confirm(t('confirmFinish'))) return;
+          if (!await T.confirmDialog(t('confirmFinish'))) return;
           fin.disabled = true;
           try { await api(`/api/rides/${encodeURIComponent(id)}/hourly/finish`,
             { method: 'POST', token: token(), body: {} }); toast(t('finishOk')); reload(); }
@@ -685,8 +685,8 @@
         };
         on('[data-wx-fam-accept]', (b) => act(b, `/api/me/family/${id}/respond`, { method: 'POST', body: { accept: true } }));
         on('[data-wx-fam-reject]', (b) => act(b, `/api/me/family/${id}/respond`, { method: 'POST', body: { accept: false } }));
-        on('[data-wx-fam-leave]', (b) => { if (window.confirm(t('confirmLeave'))) act(b, `/api/me/family/${id}/leave`, { method: 'POST', body: {} }); });
-        on('[data-wx-fam-remove]', (b) => { if (window.confirm(t('confirmRemove'))) act(b, `/api/me/family/${id}`, { method: 'DELETE' }); });
+        on('[data-wx-fam-leave]', async (b) => { if (await T.confirmDialog(t('confirmLeave'))) act(b, `/api/me/family/${id}/leave`, { method: 'POST', body: {} }); });
+        on('[data-wx-fam-remove]', async (b) => { if (await T.confirmDialog(t('confirmRemove'))) act(b, `/api/me/family/${id}`, { method: 'DELETE' }); });
         on('[data-wx-fam-edit]', () => { const f = el.querySelector('[data-wx-fam-form]'); if (f) f.classList.toggle('hidden'); });
         on('[data-wx-fam-save]', (b) => act(b, `/api/me/family/${id}`, { method: 'PUT', body: {
           limitPerRide: num((el.querySelector('[data-wx-fam-lpr]') || {}).value, 0),
@@ -790,7 +790,7 @@
           slot.querySelectorAll('[data-wx-res]').forEach((el) => {
             const b = el.querySelector('[data-wx-res-cancel]');
             if (b) b.addEventListener('click', async () => {
-              if (!window.confirm(t('confirmCancelRes'))) return;
+              if (!await T.confirmDialog(t('confirmCancelRes'))) return;
               b.disabled = true;
               try { await api(`/api/me/table-reservations/${encodeURIComponent(el.dataset.wxRes)}`,
                 { method: 'DELETE', token: token() }); reload(); }

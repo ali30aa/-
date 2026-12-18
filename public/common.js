@@ -390,6 +390,97 @@ window.Taxi = (() => {
     clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms);
   }
 
+  /* ---------- نوافذ داخلية بهوية وصلني (بدل confirm/alert/prompt الأصلية) ---------- */
+  let dialogQueue = Promise.resolve();
+  let activeDialogCancel = null;
+  function appDialog(message, opts = {}) {
+    const run = () => new Promise((resolve) => {
+      const en = (() => { try { return localStorage.getItem('wassalni-lang') === 'en'; } catch { return false; } })();
+      const wrap = document.createElement('div');
+      wrap.className = 'modal-wrap app-dialog-wrap';
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-modal', 'true');
+      wrap.setAttribute('aria-label', opts.title || (en ? 'Wassalni' : 'وصلني'));
+      const danger = Boolean(opts.danger);
+      wrap.innerHTML = `<div class="modal app-dialog">
+        <div class="sheet-handle"></div>
+        <div class="app-dialog-brand">${brandArt()}</div>
+        ${opts.title ? `<h2>${esc(opts.title)}</h2>` : ''}
+        <p class="app-dialog-msg">${esc(message || '')}</p>
+        ${opts.input ? `<label class="app-dialog-label">${esc(opts.inputLabel || '')}
+          <input class="input app-dialog-input" type="${esc(opts.inputType || 'text')}"
+            value="${esc(opts.defaultValue || '')}" placeholder="${esc(opts.placeholder || '')}"
+            ${opts.inputMode ? `inputmode="${esc(opts.inputMode)}"` : ''} autocomplete="off"></label>` : ''}
+        <div class="app-dialog-actions">
+          ${opts.hideCancel ? '' : `<button class="btn btn-outline" type="button" data-dialog-cancel>${esc(opts.cancelText || (en ? 'Cancel' : 'إلغاء'))}</button>`}
+          <button class="btn ${danger ? 'btn-danger-solid' : 'btn-primary'}" type="button" data-dialog-ok>${esc(opts.confirmText || (en ? 'Confirm' : 'تأكيد'))}</button>
+        </div>
+      </div>`;
+      document.body.appendChild(wrap);
+      requestAnimationFrame(() => wrap.classList.add('on'));
+      const input = wrap.querySelector('.app-dialog-input');
+      const okBtn = wrap.querySelector('[data-dialog-ok]');
+      let done = false;
+      const finish = (value) => {
+        if (done) return; done = true;
+        activeDialogCancel = null;
+        wrap.classList.remove('on');
+        setTimeout(() => wrap.remove(), 260);
+        resolve(value);
+      };
+      activeDialogCancel = () => finish(opts.input ? null : false);
+      okBtn.addEventListener('click', () => finish(opts.input ? (input ? input.value : '') : true));
+      const cancelBtn = wrap.querySelector('[data-dialog-cancel]');
+      if (cancelBtn) cancelBtn.addEventListener('click', () => finish(opts.input ? null : false));
+      wrap.addEventListener('click', (e) => { if (e.target === wrap) finish(opts.input ? null : false); });
+      wrap.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') finish(opts.input ? null : false);
+        if (e.key === 'Enter' && opts.input) { e.preventDefault(); finish(input ? input.value : ''); }
+      });
+      setTimeout(() => { if (input) { input.focus(); input.select(); } else okBtn.focus(); }, 80);
+    });
+    dialogQueue = dialogQueue.then(run, run);
+    return dialogQueue;
+  }
+  const confirmDialog = (message, opts = {}) => appDialog(message, {
+    danger: /حذف|إلغاء|رفض|حظر|استعادة|cancel|delete|remove/i.test(String(message || '')), ...opts,
+  });
+  const promptDialog = (message, defaultValue = '', opts = {}) =>
+    appDialog(message, { ...opts, input: true, defaultValue });
+  const alertDialog = (message, opts = {}) => appDialog(message, { ...opts, hideCancel: true });
+
+  /* ---------- زر رجوع الجهاز/المتصفح: تنقّل داخلي بلا خروج من البرنامج ---------- */
+  let backGuardHandler = null;
+  let backGuardInstalled = false;
+  function closeTopLayer() {
+    if (activeDialogCancel) { activeDialogCancel(); return true; }
+    if (document.querySelector('#offerModal.on')) return true; // عرض طلب جارٍ: لا يُغلق بالرجوع
+    const layers = document.querySelectorAll(
+      '.wx-modal.on, .modal-wrap.on, .chat-panel.on, .panel.on, .drawer.on');
+    const top = layers[layers.length - 1];
+    if (!top) return false;
+    top.classList.remove('on');
+    document.querySelectorAll('.overlay.on').forEach((el) => el.classList.remove('on'));
+    return true;
+  }
+  function installBackGuard(onBack) {
+    backGuardHandler = typeof onBack === 'function' ? onBack : null;
+    if (backGuardInstalled) return;
+    backGuardInstalled = true;
+    const sentinel = () => {
+      try { history.pushState({ wassalniBackGuard: true }, '', window.location.href); } catch { /* تجاهل */ }
+    };
+    sentinel();
+    window.addEventListener('popstate', () => {
+      let handled = false;
+      try { handled = closeTopLayer(); } catch { handled = false; }
+      if (!handled && backGuardHandler) {
+        try { backGuardHandler(); } catch { /* لا خروج حتى عند خطأ التنقل */ }
+      }
+      sentinel(); // حتى من الرئيسية: الرجوع يبقى داخل البرنامج
+    });
+  }
+
   /* ---------- جلسات localStorage + API بـ Bearer ---------- */
   const session = {
     get(role) { try { return JSON.parse(localStorage.getItem('taxi_' + role + '_session') || 'null'); } catch { return null; } },
@@ -1139,7 +1230,7 @@ window.Taxi = (() => {
     if (ctx) ctx.resume().then(() => { audioUnlocked = ctx.state === 'running'; }).catch(() => {});
   }, { passive: true });
   function createAlertRingtone(opts = {}) {
-    let timer = null; let muted = false; let ringing = false;
+    let timer = null; let muted = false; let ringing = false; const activeNodes = new Set();
     function burst() {
       if (!ringing || muted) return;
       const ctx = ensureAudio();
@@ -1155,6 +1246,8 @@ window.Taxi = (() => {
           g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.03);
           g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
           o.connect(g).connect(ctx.destination);
+          activeNodes.add(o); activeNodes.add(g);
+          o.onended = () => { activeNodes.delete(o); activeNodes.delete(g); };
           o.start(t0); o.stop(t0 + 0.22);
         });
       }
@@ -1170,6 +1263,12 @@ window.Taxi = (() => {
       stop() {
         ringing = false; muted = false;
         clearInterval(timer); timer = null;
+        /* إسكات النغمات المجدولة فوراً عند الإجابة، لا انتظار انتهاء الدفعة */
+        activeNodes.forEach((node) => {
+          try { if (node.stop) node.stop(); } catch { /* منتهية */ }
+          try { node.disconnect(); } catch { /* مفصولة */ }
+        });
+        activeNodes.clear();
         if (navigator.vibrate) navigator.vibrate(0);
       },
       toggleMute() {
@@ -1201,7 +1300,7 @@ window.Taxi = (() => {
     let offerSent = false; const outgoingIce = [];
     let overlay = null; let els = {}; let miniBar = null; let miniEls = {};
     let minimized = false; let currentStatus = ''; let wakeLock = null;
-    let backgroundedDuringCall = false;
+    let backgroundedDuringCall = false; let unlockNodes = null;
     function ensureOverlay() {
       if (overlay) return overlay;
       overlay = document.createElement('div');
@@ -1364,9 +1463,34 @@ window.Taxi = (() => {
       ensureRemoteAudio();
       const actx = ensureAudio();
       if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
-      if (remoteStream && remoteAudio.srcObject !== remoteStream) remoteAudio.srcObject = remoteStream;
-      if (remoteAudio.srcObject) playRemote(false);
-      else remoteAudio.play().catch(() => {}); // فتح مسار التشغيل بلمسة المستخدم
+      if (remoteStream) {
+        if (remoteAudio.srcObject !== remoteStream) remoteAudio.srcObject = remoteStream;
+        playRemote(false);
+        return;
+      }
+      /* تشغيل مسار صامت حقيقي داخل لمسة الاتصال/القبول يفتح عنصر الصوت
+         على آيفون، فعند وصول صوت الطرف الآخر يبدأ مباشرة بلا زر إضافي.
+         تشغيل عنصر فارغ وحده كان يُرفض أو يُوقف فيبقى الصوت صامتاً. */
+      try {
+        if (actx && !unlockNodes) {
+          const dest = actx.createMediaStreamDestination();
+          const osc = actx.createOscillator(); const gain = actx.createGain();
+          gain.gain.value = 0;
+          osc.connect(gain).connect(dest); osc.start();
+          unlockNodes = { osc, gain, stream: dest.stream };
+        }
+        if (unlockNodes && remoteAudio.srcObject !== unlockNodes.stream) {
+          remoteAudio.srcObject = unlockNodes.stream;
+        }
+      } catch { /* يبقى زر تشغيل الصوت احتياطاً صادقاً */ }
+      remoteAudio.muted = false; remoteAudio.volume = 1;
+      remoteAudio.play().catch(() => {});
+    }
+    function stopUnlockStream() {
+      if (!unlockNodes) return;
+      try { unlockNodes.osc.stop(); } catch { /* منتهية */ }
+      try { unlockNodes.osc.disconnect(); unlockNodes.gain.disconnect(); } catch { /* مفصولة */ }
+      unlockNodes = null;
     }
     function updateMediaSession() {
       try {
@@ -1492,6 +1616,7 @@ window.Taxi = (() => {
       remoteStream = null; audioHeard = false; lastAudioBytes = 0; iceRestartTried = false;
       if (pc) { try { pc.close(); } catch { /* مغلقة */ } pc = null; }
       if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
+      stopUnlockStream();
       if (remoteAudio) { remoteAudio.srcObject = null; remoteAudio.remove(); remoteAudio = null; }
       pendingOffer = null; pendingIce = []; mutedMic = false;
       offerSent = false; outgoingIce.length = 0;
@@ -1589,8 +1714,15 @@ window.Taxi = (() => {
       peer.ontrack = (e) => {
         /* Safari قد لا يملأ e.streams — نبني المسار من المسار الصوتي نفسه */
         remoteStream = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+        if (e.track) {
+          e.track.enabled = true;
+          e.track.onunmute = () => { ring.stop(); playRemote(false); };
+        }
+        ring.stop(); // فتح الخط يوقف الرنين فوراً
         ensureRemoteAudio();
-        remoteAudio.onplaying = () => { updateMediaSession(); };
+        remoteAudio.onplaying = () => {
+          ensureOverlay(); els.sound.classList.add('hidden'); updateMediaSession();
+        };
         playRemote(false);
       };
       peer.onconnectionstatechange = () => {
@@ -1711,10 +1843,10 @@ window.Taxi = (() => {
       }
     }
     async function acceptIncoming() {
+      ring.stop(); // أول فعل عند الإجابة: تتوقف النغمة فوراً
       unlockCallAudio(); // داخل لمسة زر القبول: هذا ما يسمح بتشغيل الصوت على آيفون
       if (state !== 'incoming' || !pendingOffer) return;
       state = 'connecting';
-      ring.stop();
       render('جارٍ التوصيل…');
       try {
         localStream = await getMic();
@@ -1788,6 +1920,7 @@ window.Taxi = (() => {
         try { await pc.setRemoteDescription(p.sdp); } catch { /* وصف مكرر */ }
         for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch { /* مرشح قديم */ } }
         pendingIce = [];
+        ring.stop();
         if (state === 'calling') { state = 'connecting'; render('جارٍ التوصيل…'); }
         playRemote(false);
       } else if (p.type === 'ice' && p.candidate) {
@@ -2014,7 +2147,7 @@ window.Taxi = (() => {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
-    toast, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
+    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
     haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,

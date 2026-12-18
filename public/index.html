@@ -300,7 +300,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
       <label for="scheduleInput">موعد الانطلاق</label>
       <input id="scheduleInput" class="input" type="datetime-local">
     </div>
-    <p class="section-label" style="margin-top:4px"><span data-icon="wallet"></span>طريقة الدفع</p>
+    <p class="section-label pay-label"><span data-icon="wallet"></span>طريقة الدفع</p>
     <div class="pay-row">
       <button id="payCash" class="pay-card on" type="button">
         <span data-icon="cash"></span>
@@ -319,16 +319,22 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
         <span><span class="pay-name">المحفظة العائلية</span><br><span class="pay-sub">يدفع رب العائلة ضمن حدّك</span></span>
       </button>
     </div>
-    <div id="ridePassengerSlot"></div>
-    <div id="rideRecurringSlot"></div>
-    <div class="coupon-row">
-      <div class="input-wrap"><span data-icon="ticket"></span>
-        <input id="couponInput" class="input" type="text" placeholder="عندك رمز خصم؟ أدخله هنا" autocomplete="off">
+    <details class="options-more" id="rideOptionsMore">
+      <summary><span data-icon="sliders"></span>خيارات إضافية<span class="more-chev" data-icon="chevD"></span></summary>
+      <div class="options-more-body">
+        <div id="ridePassengerSlot"></div>
+        <div id="rideRecurringSlot"></div>
+        <div class="coupon-row">
+          <div class="input-wrap"><span data-icon="ticket"></span>
+            <input id="couponInput" class="input" type="text" placeholder="رمز خصم (اختياري)" autocomplete="off">
+          </div>
+          <button id="btnCoupon" class="btn btn-ghost btn-sm" type="button" style="min-height:54px">تطبيق</button>
+        </div>
+        <p id="couponMsg" class="coupon-msg" role="status"></p>
+        <p class="section-label" style="margin-top:10px"><span data-icon="doc"></span>تفاصيل الأجرة</p>
+        <div id="fareBreakdown" class="fare-box hidden"></div>
       </div>
-      <button id="btnCoupon" class="btn btn-ghost btn-sm" type="button" style="min-height:54px">تطبيق</button>
-    </div>
-    <p id="couponMsg" class="coupon-msg" role="status"></p>
-    <div id="fareBreakdown" class="fare-box hidden"></div>
+    </details>
     <div class="confirm-bar">
       <div class="confirm-price"><div class="lbl">المجموع الثابت</div><div class="val" id="confirmPrice">—</div></div>
       <button id="btnConfirmRide" class="btn btn-yellow" type="button">اطلب الآن</button>

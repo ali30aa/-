@@ -6,7 +6,7 @@
     const T = window.Taxi || {};
     const esc = T.esc || ((s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
     const icon = T.icon || (() => '');
-    const toast = T.toast || ((m) => { try { alert(m); } catch { /* صامت */ } });
+    const toast = T.toast || ((m) => { if (T.alertDialog) T.alertDialog(m); });
     const fmt = T.fmt || ((n) => Math.round(Number(n) || 0).toLocaleString('en') + ' د.ع');
     const session = T.session || {
       get(role) { try { return JSON.parse(localStorage.getItem('taxi_' + role + '_session') || 'null'); } catch { return null; } },
@@ -303,7 +303,7 @@
         const btn = el.querySelector('[data-ax-offer-del]');
         if (!btn) return;
         btn.addEventListener('click', async () => {
-          if (!window.confirm('حذف هذا العرض الذكي نهائياً؟')) return;
+          if (!await T.confirmDialog('حذف هذا العرض الذكي نهائياً؟')) return;
           btn.disabled = true;
           try {
             await api(`/api/admin/smart-offers/${encodeURIComponent(el.dataset.axOffer)}`,

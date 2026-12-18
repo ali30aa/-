@@ -20,6 +20,9 @@
     pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', reports: 'التقارير والتسويات', operations: 'التشغيل والنسخ والمراقبة', actions: 'سجل الإجراءات الإدارية', ratings: 'تقييمات الزبائن', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
+  T.installBackGuard(() => {
+    if (S.section && S.section !== 'overview') switchSection('overview');
+  });
   const pill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.statusLabel(status)}</span>`;
   const orderPill = (status) => `<span class="status-pill st-${esc(status)}"><i></i>${T.orderStatusLabel(status)}</span>`;
 
@@ -363,7 +366,7 @@
       suspend: 'إيقاف حساب هذا السائق؟ لن يستطيع الاتصال أو استقبال الطلبات.',
       activate: 'تفعيل حساب هذا السائق من جديد؟',
     };
-    if (!confirm(labels[action] || 'تنفيذ هذا الإجراء؟')) return;
+    if (!await T.confirmDialog(labels[action] || 'تنفيذ هذا الإجراء؟')) return;
     try {
       await api('/api/admin/driver-status', { method: 'POST', body: { driverId, action }, token: S.token });
       toast('تم تنفيذ الإجراء');
@@ -494,7 +497,7 @@
     $('couponsList').querySelectorAll('[data-coupon-del]').forEach((el) => {
       el.addEventListener('click', async () => {
         const code = el.dataset.couponDel;
-        if (!confirm(`حذف العرض ${code}؟ لن يقبله التطبيق بعد الآن.`)) return;
+        if (!await T.confirmDialog(`حذف العرض ${code}؟ لن يقبله التطبيق بعد الآن.`)) return;
         try {
           await api(`/api/admin/coupons/${encodeURIComponent(code)}`, { method: 'DELETE', token: S.token });
           toast('حُذف العرض');
@@ -1108,7 +1111,7 @@
           preparing: 'بدء تحضير هذا الطلب؟', ready: 'تعليم الطلب كجاهز للاستلام؟',
           cancelled: 'إلغاء هذا الطلب؟ سيُبلَّغ الزبون والسائق فوراً.',
         };
-        if (!confirm(labels[status] || 'تنفيذ؟')) return;
+        if (!await T.confirmDialog(labels[status] || 'تنفيذ؟')) return;
         el.disabled = true;
         try {
           await api(`/api/admin/orders/${encodeURIComponent(el.dataset.id)}/status`,
@@ -1195,7 +1198,7 @@
       const srcId = approve ? el.dataset.srcApprove : el.dataset.srcReject;
       let reason = '';
       if (!approve) {
-        reason = prompt('سبب رفض المتجر (يصل التاجر ليعدّل بياناته):', '');
+        reason = await T.promptDialog('سبب رفض المتجر (يصل التاجر ليعدّل بياناته):', '');
         if (reason === null) return;
       }
       el.disabled = true;
@@ -1215,7 +1218,7 @@
     }));
     listEl.querySelectorAll('[data-src-del]').forEach((el) => el.addEventListener('click', async () => {
       const e = list.find((x) => x.id === el.dataset.srcDel);
-      if (!confirm(`حذف «${e ? e.name : ''}» نهائياً مع ${isRest ? 'قائمته' : 'منتجاته'}؟`)) return;
+      if (!await T.confirmDialog(`حذف «${e ? e.name : ''}» نهائياً مع ${isRest ? 'قائمته' : 'منتجاته'}؟`)) return;
       try {
         await api(`/api/admin/${isRest ? 'restaurants' : 'stores'}/${encodeURIComponent(el.dataset.srcDel)}`,
           { method: 'DELETE', token: S.token });
@@ -1313,7 +1316,7 @@
     }));
     listEl.querySelectorAll('[data-item-del]').forEach((el) => el.addEventListener('click', async () => {
       const item = items.find((x) => x.id === el.dataset.itemDel);
-      if (!confirm(`حذف «${item ? item.name : ''}»؟`)) return;
+      if (!await T.confirmDialog(`حذف «${item ? item.name : ''}»؟`)) return;
       try {
         const base = isRest
           ? `/api/admin/restaurants/${encodeURIComponent(entity.id)}/menu/${encodeURIComponent(el.dataset.itemDel)}`
@@ -1416,7 +1419,7 @@
       }));
     $('merchantsList').querySelectorAll('[data-merchant-del]').forEach((el) =>
       el.addEventListener('click', async () => {
-        if (!confirm('حذف حساب التاجر نهائياً؟ سيُسجَّل خروجه فوراً.')) return;
+        if (!await T.confirmDialog('حذف حساب التاجر نهائياً؟ سيُسجَّل خروجه فوراً.')) return;
         try {
           await api(`/api/admin/merchants/${encodeURIComponent(el.dataset.merchantDel)}`,
             { method: 'DELETE', token: S.token });
@@ -1526,8 +1529,8 @@
     $('paymentsTableBody').querySelectorAll('[data-pay-status]').forEach((el) =>
       el.addEventListener('click', () => paymentAction(el.dataset.payStatus, 'status')));
     $('paymentsTableBody').querySelectorAll('[data-pay-refund]').forEach((el) =>
-      el.addEventListener('click', () => {
-        if (confirm('تنفيذ إلغاء/استرداد هذه العملية عند بوابة الدفع؟')) paymentAction(el.dataset.payRefund, 'refund');
+      el.addEventListener('click', async () => {
+        if (await T.confirmDialog('تنفيذ إلغاء/استرداد هذه العملية عند بوابة الدفع؟')) paymentAction(el.dataset.payRefund, 'refund');
       }));
   }
   async function paymentAction(id, action) {
@@ -1736,8 +1739,8 @@
       : T.emptyState('card', 'لا طلبات سحب بعد', 'طلبات سحب السائقين إلى بطاقات ماستركارد ستظهر هنا لتنفيذها وتأكيدها.');
     $('payoutRequestsList').querySelectorAll('[data-payout-confirm]').forEach((el) => {
       el.addEventListener('click', async () => {
-        if (!confirm(`تأكيد تنفيذ تحويل ${fmt(Number(el.dataset.amount))} إلى بطاقة «${el.dataset.name}»؟\nسيُخصم المبلغ من محفظته ويُسجَّل تسوية ويصله إشعار.`)) return;
-        const note = prompt('ملاحظة التحويل (اختيارية، مثال: رقم عملية البنك):', '') || '';
+        if (!await T.confirmDialog(`تأكيد تنفيذ تحويل ${fmt(Number(el.dataset.amount))} إلى بطاقة «${el.dataset.name}»؟\nسيُخصم المبلغ من محفظته ويُسجَّل تسوية ويصله إشعار.`)) return;
+        const note = await T.promptDialog('ملاحظة التحويل (اختيارية، مثال: رقم عملية البنك):', '') || '';
         try {
           await api(`/api/admin/payout-requests/${el.dataset.payoutConfirm}/decision`, {
             method: 'POST', token: S.token, body: { decision: 'confirm', note },
@@ -1749,7 +1752,7 @@
     });
     $('payoutRequestsList').querySelectorAll('[data-payout-reject]').forEach((el) => {
       el.addEventListener('click', async () => {
-        const note = prompt(`سبب رفض طلب سحب «${el.dataset.name}» (يظهر للسائق):`, '');
+        const note = await T.promptDialog(`سبب رفض طلب سحب «${el.dataset.name}» (يظهر للسائق):`, '');
         if (note === null) return;
         try {
           await api(`/api/admin/payout-requests/${el.dataset.payoutReject}/decision`, {
@@ -1778,12 +1781,12 @@
     const targetType = el.dataset.settleDriver ? 'driver' : 'merchant';
     const targetId = el.dataset.settleDriver || el.dataset.settleMerchant;
     const outstanding = Number(el.dataset.outstanding) || 0;
-    const amountRaw = prompt(`تسوية مدفوعة لـ«${el.dataset.name}» — المستحق ${fmt(outstanding)}\nأدخل المبلغ المدفوع فعلاً (د.ع):`, String(outstanding));
+    const amountRaw = await T.promptDialog(`تسوية مدفوعة لـ«${el.dataset.name}» — المستحق ${fmt(outstanding)}\nأدخل المبلغ المدفوع فعلاً (د.ع):`, String(outstanding));
     if (amountRaw === null) return;
     const amount = Math.round(Number(amountRaw));
     if (!(amount > 0)) { toast('أدخل مبلغاً موجباً'); return; }
-    const note = prompt('ملاحظة التسوية (اختيارية، مثال: تحويل زين كاش / نقداً من المكتب):', '') || '';
-    if (!confirm(`تأكيد تسجيل تسوية مدفوعة بمبلغ ${fmt(amount)} لـ«${el.dataset.name}»؟${targetType === 'driver' ? '\nسيُخصم المبلغ من محفظة السائق ويظهر في معاملاته.' : ''}`)) return;
+    const note = await T.promptDialog('ملاحظة التسوية (اختيارية، مثال: تحويل زين كاش / نقداً من المكتب):', '') || '';
+    if (!await T.confirmDialog(`تأكيد تسجيل تسوية مدفوعة بمبلغ ${fmt(amount)} لـ«${el.dataset.name}»؟${targetType === 'driver' ? '\nسيُخصم المبلغ من محفظة السائق ويظهر في معاملاته.' : ''}`)) return;
     try {
       await api('/api/admin/settlements', {
         method: 'POST', token: S.token,
@@ -1881,7 +1884,7 @@
     });
     $('backupsList').querySelectorAll('[data-backup-delete]').forEach((el) => {
       el.addEventListener('click', async () => {
-        if (!confirm('حذف هذه النسخة الاحتياطية نهائياً؟')) return;
+        if (!await T.confirmDialog('حذف هذه النسخة الاحتياطية نهائياً؟')) return;
         try {
           await api(`/api/admin/backups/${encodeURIComponent(el.dataset.backupDelete)}`,
             { method: 'DELETE', token: S.token });
@@ -1892,8 +1895,8 @@
     });
     $('backupsList').querySelectorAll('[data-backup-restore]').forEach((el) => {
       el.addEventListener('click', async () => {
-        if (!confirm(`استعادة نسخة ${el.dataset.when}؟\nستُستبدل كل البيانات الحالية ببيانات تلك النسخة، وستُحفظ نسخة «قبل الاستعادة» تلقائياً.`)) return;
-        const typed = prompt('تأكيد صريح: اكتب RESTORE ثم اضغط موافق لتنفيذ الاستعادة:');
+        if (!await T.confirmDialog(`استعادة نسخة ${el.dataset.when}؟\nستُستبدل كل البيانات الحالية ببيانات تلك النسخة، وستُحفظ نسخة «قبل الاستعادة» تلقائياً.`)) return;
+        const typed = await T.promptDialog('تأكيد صريح: اكتب RESTORE ثم اضغط موافق لتنفيذ الاستعادة:');
         if (typed !== 'RESTORE') { toast('أُلغيت الاستعادة — لم يُكتب التأكيد الصحيح'); return; }
         try {
           await api(`/api/admin/backups/${encodeURIComponent(el.dataset.backupRestore)}/restore`,
@@ -1927,7 +1930,7 @@
       : T.emptyState('shield', 'لا أحداث احتيال', 'الإلغاءات المتكررة والإكمال البعيد عن الوجهة سيُسجَّلان هنا.');
     $('fraudList').querySelectorAll('[data-fraud-clear]').forEach((el) => {
       el.addEventListener('click', async () => {
-        if (!confirm('رفع الإيقاف المؤقت عن هذا الحساب الآن؟')) return;
+        if (!await T.confirmDialog('رفع الإيقاف المؤقت عن هذا الحساب الآن؟')) return;
         try {
           await api('/api/admin/fraud/clear-suspension', {
             method: 'POST', token: S.token,
