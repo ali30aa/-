@@ -2235,3 +2235,17 @@ html[data-theme="dark"] #homeScreen .bottom-nav button.on [data-icon]{background
   #homeScreen .service-grid-lux .svc-cta{inset-inline-start:21px;bottom:22px;padding:7px 12px}
   .home-search-go{padding:0 14px}
 }
+
+/* v57: طبقات تدفق المشوار — الخريطة فوق الرئيسية دائماً عند اختيار الدبوس.
+   سبب اللقطة: قاعدة إقلاع الرئيسية html.boot-home #homeScreen{display:flex!important}
+   في رأس الصفحة كانت تتغلب بتخصصها على body.picking .home-screen{display:none}
+   وعلى صنف hidden، فبقيت بطاقات الخدمات فوق الخريطة وظهر الدبوس ولوحة
+   التأكيد فوقها. القواعد التالية أعلى تخصصاً ولاحقة، فتخفي الرئيسية حتماً
+   أثناء اختيار الدبوس وترفع الخريطة فوق كل شيء تحت الدبوس ولوحة التأكيد. */
+#homeScreen.hidden{display:none!important}
+body.picking #homeScreen,html.boot-home body.picking #homeScreen{display:none!important;visibility:hidden!important;pointer-events:none!important}
+body.picking #map{position:fixed;inset:0;z-index:600;visibility:visible!important}
+body.picking .topbar{z-index:650}
+body.picking .gps-fab{z-index:640}
+body.picking .pick-bar{z-index:700}
+body.picking .center-pin{z-index:760}

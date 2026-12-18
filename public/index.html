@@ -21,7 +21,7 @@ html,body{margin:0;background:#f4f8f6}
 .boot-splash p{margin:0;color:#5b6b66;font-size:14px;font-weight:700}
 .boot-splash .boot-spin{width:26px;height:26px;border-radius:50%;border:3px solid rgba(0,121,95,.25);border-top-color:#00795f;animation:boot-spin .8s linear infinite}
 @keyframes boot-spin{to{transform:rotate(360deg)}}
-html.boot-home #homeScreen{display:flex!important}
+html.boot-home #homeScreen:not(.hidden){display:flex!important}
 html.boot-home #bootSplash{display:none!important}
 </style>
 <link rel="preload" as="style" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" onload="this.onload=null;this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"></noscript>

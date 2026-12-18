@@ -59,6 +59,7 @@
       /* بطاقة السائق تبدأ ظاهرة دائماً، والإخفاء بالسحب داخل التتبع فقط */
       setSheetCollapsed(false, true);
     }
+    document.documentElement.classList.remove('boot-home');
     $('homeScreen').classList.add('hidden');
     $('sheet').classList.remove('hidden');
     document.body.classList.toggle('map-hidden', !MAP_STAGES.includes(id));
@@ -966,6 +967,7 @@
     S.pickFlow = flow;
     document.body.classList.remove('map-hidden');
     document.body.classList.add('picking');
+    document.documentElement.classList.remove('boot-home');
     $('homeScreen').classList.add('hidden');
     /* الدبوس يظهر فوراً فوق كل شيء حتى لو الخريطة لم تجهز بعد */
     $('centerPin').classList.remove('hidden');
