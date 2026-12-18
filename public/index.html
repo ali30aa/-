@@ -318,9 +318,9 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
         <span data-icon="wallet"></span>
         <span><span class="pay-name">المحفظة</span><br><span class="pay-sub" id="walletBalanceNote">الرصيد: —</span></span>
       </button>
-      <button id="paySuperQi" class="pay-card hidden" type="button">
+      <button id="paySuperQi" class="pay-card pay-online" type="button">
         <span data-icon="card"></span>
-        <span><span class="pay-name">سوبر كي</span><br><span class="pay-sub">ادفع الآن عبر بوابة QiCard</span></span>
+        <span><span class="pay-name">الدفع أونلاين</span><br><span class="pay-sub" id="payOnlineSub">سوبر كي وبطاقة عبر بوابة QiCard</span></span>
       </button>
       <button id="payFamily" class="pay-card" type="button">
         <span data-icon="users"></span>
@@ -388,14 +388,16 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
     <h2 id="trackStatusTitle">سائقك في الطريق</h2>
     <p class="sub" id="trackStatusSub"></p>
     <div class="steps" id="trackSteps"></div>
-    <div class="driver-card">
-      <div id="driverAvatar" class="avatar">؟</div>
+    <div class="driver-card driver-card-v32">
+      <div class="dc-fare"><div class="lbl">الأجرة</div><div class="val" id="trackFare">—</div></div>
       <div class="driver-info">
         <div class="driver-name"><span id="driverName">—</span><span id="driverRating"></span></div>
         <div class="driver-car" id="driverCar">—</div>
-        <span class="plate num" id="driverPlate">—</span>
       </div>
-      <div class="confirm-price"><div class="lbl">الأجرة</div><div class="val" id="trackFare">—</div></div>
+      <div class="dc-photo-plate">
+        <div id="driverAvatar" class="avatar">؟</div>
+        <span id="driverPlate">—</span>
+      </div>
     </div>
     <div class="action-row" style="grid-template-columns:repeat(5,1fr)">
       <button id="btnOnlineCallDriver" class="action-btn call-online" type="button" aria-label="مكالمة صوتية داخل التطبيق مع السائق"><span data-icon="phone"></span>اتصال أونلاين</button>
@@ -509,9 +511,9 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
         <span data-icon="wallet"></span>
         <span><span class="pay-name">المحفظة</span><br><span class="pay-sub" id="orderWalletNote">الرصيد: —</span></span>
       </button>
-      <button id="orderPaySuperQi" class="pay-card hidden" type="button">
+      <button id="orderPaySuperQi" class="pay-card pay-online" type="button">
         <span data-icon="card"></span>
-        <span><span class="pay-name">سوبر كي</span><br><span class="pay-sub">ادفع الآن عبر بوابة QiCard</span></span>
+        <span><span class="pay-name">الدفع أونلاين</span><br><span class="pay-sub" id="orderPayOnlineSub">سوبر كي وبطاقة عبر بوابة QiCard</span></span>
       </button>
       <button id="orderPayFamily" class="pay-card" type="button">
         <span data-icon="users"></span>

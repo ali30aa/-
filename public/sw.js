@@ -1,6 +1,6 @@
 'use strict';
 /* وصلني — عامل خدمة: هيكل التطبيق فقط، بلا لمس /api أو /socket.io */
-const CACHE = 'taxi-iraq-v31';
+const CACHE = 'taxi-iraq-v32';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',

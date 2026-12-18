@@ -200,7 +200,7 @@ function emptyDb() {
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
     smsSettings: defaultSmsSettings(), pushSubscriptions: [], pushSettings: {},
     settings: defaultGeneralSettings(), opsSettings: defaultOpsSettings(),
-    backups: [], fraudEvents: [], incidents: [], settlements: [],
+    backups: [], fraudEvents: [], incidents: [], settlements: [], payoutRequests: [],
     marketingRewards: [], docAlerts: [], cancelLog: [],
     ratings: [], recurringRides: [], loyaltyLedger: [], referrals: [],
     familyLinks: [], tableReservations: [], smartOffers: [], smartOfferDeliveries: [],
@@ -282,7 +282,7 @@ function migrateLegacy(db) {
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
     'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions',
-    'backups', 'fraudEvents', 'incidents', 'settlements', 'marketingRewards', 'docAlerts', 'cancelLog',
+    'backups', 'fraudEvents', 'incidents', 'settlements', 'payoutRequests', 'marketingRewards', 'docAlerts', 'cancelLog',
     'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
     'tableReservations', 'smartOffers', 'smartOfferDeliveries']) {
     if (!Array.isArray(db[k])) db[k] = [];
@@ -354,6 +354,7 @@ function normalizeDb(db) {
     if (d.fraudSuspendReason === undefined) d.fraudSuspendReason = null;
     if (d.earlyBonusPaidAt === undefined) d.earlyBonusPaidAt = null;
     if (d.photoUrl === undefined) d.photoUrl = null;
+    if (d.payoutCard === undefined) d.payoutCard = null;
     const _pp = parseIraqiPlate(d.plate); if (_pp) d.plate = _pp.plate;
   }
   for (const r of db.rides) {
@@ -867,6 +868,7 @@ function driverView(d) {
     documentWarnings: documentWarnings(d),
     fraudSuspendedUntil: fraudSuspended(d) ? d.fraudSuspendedUntil : null,
     earlyBonusPaidAt: d.earlyBonusPaidAt || null,
+    payoutCard: payoutCardView(d),
   };
 }
 function merchantSourceRefs(m) {
@@ -924,6 +926,45 @@ function recordTx(userId, amount, balanceAfter, type, reason, rideId, orderId) {
   if (orderId) tx.orderId = orderId;
   db.transactions.push(tx);
   return tx;
+}
+/* ---------- بطاقة ماستركارد السائق وطلبات السحب (v32) ----------
+ * لا يُحفظ رقم البطاقة الكامل أبداً: يُتحقق منه (Luhn + نطاق ماستركارد)
+ * ثم يُحفظ مقنّعاً فقط (آخر ٤ أرقام + اسم صاحب البطاقة + بصمة للتمييز).
+ * التحويل الفعلي تنفّذه الإدارة/البنك حتى ربط بوابة صرف، وتؤكّده من لوحتها
+ * فيُخصم من محفظة السائق ويُسجَّل تسوية. الطلب المعلّق يحجز مبلغه من الرصيد. */
+function luhnOk(num) {
+  let sum = 0; let alt = false;
+  for (let i = num.length - 1; i >= 0; i--) {
+    let d = Number(num[i]);
+    if (alt) { d *= 2; if (d > 9) d -= 9; }
+    sum += d; alt = !alt;
+  }
+  return num.length >= 13 && sum % 10 === 0;
+}
+function isMastercard(num) {
+  if (!/^\d{16}$/.test(num)) return false;
+  const two = Number(num.slice(0, 2)); const four = Number(num.slice(0, 4));
+  return (two >= 51 && two <= 55) || (four >= 2221 && four <= 2720);
+}
+function payoutCardView(d) {
+  const c = d && d.payoutCard;
+  if (!c) return null;
+  return { brand: 'mastercard', holderName: c.holderName, last4: c.last4,
+    masked: '•••• •••• •••• ' + c.last4, updatedAt: c.updatedAt || null };
+}
+function pendingPayoutTotal(driverId) {
+  return (db.payoutRequests || [])
+    .filter((x) => x.driverId === driverId && x.status === 'pending')
+    .reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+}
+function payoutAvailable(driver) {
+  return Math.max(0, (Number(driver.wallet) || 0) - pendingPayoutTotal(driver.id));
+}
+function payoutRequestView(x) {
+  return { id: x.id, driverId: x.driverId, driverName: x.driverName, driverPhone: x.driverPhone,
+    amount: x.amount, status: x.status, holderName: x.holderName, last4: x.last4,
+    masked: '•••• •••• •••• ' + x.last4, note: x.note || '', adminNote: x.adminNote || '',
+    createdAt: x.createdAt, decidedAt: x.decidedAt || null };
 }
 /* حجز المحفظة: الرصيد المتاح = الرصيد ناقص التزامات مشاوير/طلبات محفظة
    لم تُخصم بعد، فلا يُنفق الرصيد نفسه مرتين ولا ينتهي سالباً. */
@@ -3171,6 +3212,61 @@ app.get('/api/driver/report', requireAuth(['driver']), (req, res) => {
     statement: driverStatement(req.account.id, range), settlements,
   });
 });
+
+/* بطاقة ماستركارد لاستلام المستحقات + سحب من المحفظة (v32) */
+function driverPayoutState(d) {
+  return { ok: true, card: payoutCardView(d), wallet: d.wallet || 0,
+    pendingTotal: pendingPayoutTotal(d.id), available: payoutAvailable(d),
+    withdrawals: (db.payoutRequests || []).filter((x) => x.driverId === d.id)
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50).map(payoutRequestView) };
+}
+app.get('/api/driver/payout-card', requireAuth(['driver']), (req, res) => {
+  res.json(driverPayoutState(req.account));
+});
+app.post('/api/driver/payout-card', requireAuth(['driver']), (req, res) => {
+  const d = req.account; const b = req.body || {};
+  if (pendingPayoutTotal(d.id) > 0) {
+    return res.status(400).json({ error: 'لديك طلب سحب معلّق — لا يمكن تغيير البطاقة حتى تحسمه الإدارة' });
+  }
+  const holderName = String(b.holderName || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  const num = String(b.cardNumber || '').replace(/[\s-]/g, '');
+  if (holderName.length < 3) return res.status(400).json({ error: 'أدخل اسم صاحب البطاقة كما هو مكتوب عليها' });
+  if (!/^\d{16}$/.test(num)) return res.status(400).json({ error: 'رقم البطاقة يجب أن يكون 16 رقماً' });
+  if (!isMastercard(num)) return res.status(400).json({ error: 'هذه ليست بطاقة ماستركارد — أدخل بطاقة ماستركارد لاستلام مستحقاتك' });
+  if (!luhnOk(num)) return res.status(400).json({ error: 'رقم البطاقة غير صحيح، تأكد من الأرقام وحاول مجدداً' });
+  // يُحفظ مقنّعاً فقط: آخر ٤ + بصمة، والرقم الكامل لا يُخزَّن ولا يُعرض لأحد
+  d.payoutCard = { brand: 'mastercard', holderName, last4: num.slice(-4),
+    fingerprint: crypto.createHash('sha256').update('wassalni-payout:' + num).digest('hex').slice(0, 24),
+    updatedAt: Date.now() };
+  saveDb(); broadcastAdmin();
+  emitTo('driver', d.id, 'driver:account', { driver: driverView(d) });
+  res.json(driverPayoutState(d));
+});
+app.delete('/api/driver/payout-card', requireAuth(['driver']), (req, res) => {
+  const d = req.account;
+  if (pendingPayoutTotal(d.id) > 0) {
+    return res.status(400).json({ error: 'لديك طلب سحب معلّق — لا يمكن حذف البطاقة حتى تحسمه الإدارة' });
+  }
+  d.payoutCard = null; saveDb(); broadcastAdmin();
+  emitTo('driver', d.id, 'driver:account', { driver: driverView(d) });
+  res.json(driverPayoutState(d));
+});
+app.post('/api/driver/withdrawals', requireAuth(['driver']), (req, res) => {
+  const d = req.account; const b = req.body || {};
+  if (!d.payoutCard) return res.status(400).json({ error: 'أضف بطاقة ماستركارد أولاً حتى تنزل مستحقاتك في حسابك' });
+  const amount = Math.round(Number(b.amount));
+  if (!(amount > 0)) return res.status(400).json({ error: 'أدخل مبلغ سحب موجباً' });
+  if (amount > payoutAvailable(d)) {
+    return res.status(400).json({ error: `المبلغ أكبر من رصيدك المتاح للسحب (${payoutAvailable(d)} د.ع) بعد حجز طلباتك المعلّقة` });
+  }
+  const request = { id: id('wd'), driverId: d.id, driverName: d.name, driverPhone: d.phone,
+    amount, status: 'pending', holderName: d.payoutCard.holderName, last4: d.payoutCard.last4,
+    note: String(b.note || '').trim().slice(0, 200), adminNote: '',
+    createdAt: Date.now(), decidedAt: null };
+  db.payoutRequests.push(request); saveDb(); broadcastAdmin();
+  notifyAdmin('طلب سحب سائق جديد', `${d.name} — ${amount} د.ع إلى ماستركارد •••• ${request.last4}`, 'payout-' + request.id);
+  res.json({ ...driverPayoutState(d), request: payoutRequestView(request) });
+});
 app.post('/api/driver/profile-media', requireAuth(['driver']), async (req, res) => {
   const d = req.account; const b = req.body || {};
   if (b.plate !== undefined || b.plateGovernorate !== undefined) {
@@ -3939,6 +4035,7 @@ function createServiceRide(passenger, b, q, payment, payerId) {
     distanceKm: q.distanceKm, durationMin: q.durationMin, total: q.total,
     fare: q.fare || { total: q.total, breakdown: q.breakdown }, commission: 0,
     status: q.serviceType === 'moving' ? 'pending_confirmation'
+      : payment === 'superqi' ? 'awaiting_payment'
       : scheduledAt && scheduledAt > Date.now() + 60000 ? 'scheduled' : 'searching',
     paymentId: null, paymentStatus: null, scheduledAt: scheduledAt || null,
     searchStartedAt: null, etaMin: null, rating: null, comment: '',
@@ -3947,13 +4044,14 @@ function createServiceRide(passenger, b, q, payment, payerId) {
   db.rides.push(r); saveDb();
   if (r.status === 'scheduled') { pushRide(r); armScheduled(r); }
   else if (r.status === 'searching') startSearch(r, false);
+  else if (r.status === 'awaiting_payment') pushRide(r); // الدفع الأونلاين أولاً ثم البحث
   else {
     pushRide(r);
     notifyAdmin('طلب نقل أثاث بانتظار التأكيد', `${passenger.name} — تقدير ${r.total} د.ع`, 'moving-' + r.id);
   }
   return r;
 }
-app.post('/api/expansions/request', requireAuth(['passenger']), (req, res) => {
+app.post('/api/expansions/request', requireAuth(['passenger']), async (req, res) => {
   const b = req.body || {}; const passenger = req.account;
   if (fraudSuspended(passenger)) return res.status(403).json({ error: fraudSuspendMsg(passenger) });
   const q = expansionQuote(b);
@@ -3970,9 +4068,12 @@ app.post('/api/expansions/request', requireAuth(['passenger']), (req, res) => {
   if (passengerHasActiveRide(passenger.id)) {
     return res.status(400).json({ error: 'لديك مشوار أو خدمة جارية، أنهِها أو ألغِها أولاً' });
   }
-  const payment = ['wallet', 'family'].includes(b.payment) ? b.payment : 'cash';
+  const payment = ['wallet', 'family', 'superqi'].includes(b.payment) ? b.payment : 'cash';
+  if (payment === 'superqi' && !superQiEnabled()) {
+    return res.status(400).json({ error: 'الدفع الأونلاين قيد التفعيل قريباً — اختر النقد أو المحفظة الآن' });
+  }
   let payerId = null;
-  if (q.serviceType === 'shared') {
+  if (q.serviceType === 'shared' && payment !== 'superqi') {
     const joined = tryJoinShared(passenger, q, payment, payerId);
     if (joined && joined.error) return res.status(400).json({ error: joined.error });
     if (joined) return res.json({ ok: true, joinedShared: true, sharedMatched: true,
@@ -3987,14 +4088,27 @@ app.post('/api/expansions/request', requireAuth(['passenger']), (req, res) => {
     payerId = fam.owner.id;
   }
   const r = createServiceRide(passenger, b, q, payment, payerId);
-  res.json({ ok: true, joinedShared: false,
+  let paymentViewOut = null;
+  if (payment === 'superqi' && r.status === 'awaiting_payment') {
+    try {
+      const pay = await initiateSuperQiPayment({ passenger, purpose: 'service:' + q.serviceType, ride: r, amount: r.total, req });
+      paymentViewOut = paymentView(pay);
+      pushRide(r);
+    } catch (e) {
+      r.status = 'cancelled'; r.cancelReason = 'تعذّر بدء الدفع الأونلاين'; r.updatedAt = Date.now();
+      saveDb(); pushRide(r);
+      return res.status(502).json({ error: 'تعذّر فتح صفحة الدفع الأونلاين الآن — حاول مجدداً أو اختر النقد' });
+    }
+  }
+  res.json({ ok: true, joinedShared: false, payment: paymentViewOut,
     sharedMatched: q.serviceType === 'shared' ? false : undefined,
     sharedNote: q.serviceType === 'shared'
       ? 'لم يوجد شريك متوافق الآن — مشوارك فردي بالسعر العادي، وإن انضم شريك أثناء البحث سيُطبق الخصم ويصلك إشعار' : undefined,
     ride: publicRide(r, { role: 'passenger', id: passenger.id }) });
 });
 app.get('/api/expansions/config', (req, res) => {
-  res.json({ ok: true, settings: db.expansionSettings });
+  res.json({ ok: true, settings: db.expansionSettings,
+    payments: { superqi: { enabled: superQiEnabled() } } });
 });
 /* عائلة */
 function familySummary(userId) {
@@ -4347,7 +4461,7 @@ app.put('/api/admin/expansions/settings', requireAuth(['admin']), (req, res) => 
   db.expansionSettings = next; saveDb(); broadcastAdmin();
   res.json({ ok: true, settings: next });
 });
-app.post('/api/admin/rides/:id/confirm-moving', requireAuth(['admin']), (req, res) => {
+app.post('/api/admin/rides/:id/confirm-moving', requireAuth(['admin']), async (req, res) => {
   const r = db.rides.find((x) => x.id === req.params.id && x.serviceType === 'moving');
   if (!r || r.status !== 'pending_confirmation') return res.status(404).json({ error: 'طلب النقل غير موجود أو تم تأكيده' });
   const total = Number((req.body || {}).total);
@@ -4368,6 +4482,24 @@ app.post('/api/admin/rides/:id/confirm-moving', requireAuth(['admin']), (req, re
   r.serviceDetails.confirmedAt = Date.now(); r.serviceDetails.confirmedBy = 'admin';
   r.serviceDetails.estimate = false;
   saveDb();
+  if (r.payment === 'superqi') {
+    // السعر النهائي تأكد الآن: الدفع الأونلاين قبل البحث عن سيارة حمل
+    if (!superQiEnabled()) {
+      return res.status(400).json({ error: 'الدفع الأونلاين غير مفعّل حالياً — فعّله من إعدادات الدفع أو تواصل مع الزبون لتغيير طريقة الدفع' });
+    }
+    r.status = 'awaiting_payment'; saveDb(); pushRide(r);
+    try {
+      const passenger = db.users.find((u) => u.id === r.passengerId);
+      const pay = await initiateSuperQiPayment({ passenger, purpose: 'service:moving', ride: r, amount: r.total, req });
+      pushRide(r);
+      notifyPush('passenger', r.passengerId, { title: 'تأكد سعر نقل الأثاث — أتمم الدفع الأونلاين',
+        body: `السعر المؤكد ${r.total} د.ع — افتح التطبيق لإتمام الدفع ثم نبحث عن سيارة حمل`, url: '/', tag: 'moving-' + r.id });
+      return res.json({ ok: true, ride: publicRide(r, { role: 'admin' }), payment: paymentView(pay) });
+    } catch (e) {
+      r.status = 'pending_confirmation'; saveDb(); pushRide(r);
+      return res.status(502).json({ error: 'تعذّر بدء الدفع الأونلاين للزبون الآن: ' + e.message });
+    }
+  }
   if (r.scheduledAt && r.scheduledAt > Date.now() + 60000) {
     r.status = 'scheduled'; pushRide(r); armScheduled(r);
   } else startSearch(r, false);
@@ -4471,6 +4603,7 @@ function overview() {
     backups: [...db.backups].sort((a, b) => b.createdAt - a.createdAt).map(backupMeta),
     fraudEvents: [...db.fraudEvents].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
     settlements: [...db.settlements].sort((a, b) => b.paidAt - a.paidAt).slice(0, 100),
+    payoutRequests: [...(db.payoutRequests || [])].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(payoutRequestView),
     marketingRewards: [...db.marketingRewards].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
     docAlerts: [...db.docAlerts].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
     expansions: {
@@ -5165,6 +5298,9 @@ app.post('/api/admin/wallet-adjust', (req, res) => {
   if (!account) return res.status(404).json({ error: 'الحساب غير موجود' });
   const next = (account.wallet || 0) + amount;
   if (next < 0) return res.status(400).json({ error: 'الرصيد الحالي لا يكفي لهذا الخصم' });
+  if (db.drivers.includes(account) && next < pendingPayoutTotal(account.id)) {
+    return res.status(400).json({ error: 'جزء من الرصيد محجوز لطلب سحب معلّق، لا يمكن خصمه الآن' });
+  }
   if (db.users.includes(account) && next < walletReserved(account.id)) {
     return res.status(400).json({ error: 'جزء من الرصيد محجوز لطلبات/مشاوير محفظة جارية، لا يمكن خصمه الآن' });
   }
@@ -5469,6 +5605,47 @@ app.get('/api/admin/reports.csv', (req, res) => {
     .set('Content-Disposition', `attachment; filename="${name}"`)
     .send(toCsv(rows));
 });
+
+/* حسم طلب سحب سائق: التأكيد بعد التحويل الفعلي من الإدارة/البنك يخصم
+   من محفظة السائق ويسجّل تسوية؛ الرفض يحرّر الحجز دون خصم. */
+app.post('/api/admin/payout-requests/:id/decision', requireAuth(['admin']), async (req, res) => {
+  const x = (db.payoutRequests || []).find((r) => r.id === req.params.id);
+  if (!x) return res.status(404).json({ error: 'طلب السحب غير موجود' });
+  if (x.status !== 'pending') return res.status(400).json({ error: 'طلب السحب حُسم سابقاً' });
+  const b = req.body || {};
+  const driver = db.drivers.find((d) => d.id === x.driverId);
+  if (!driver) return res.status(404).json({ error: 'السائق غير موجود' });
+  x.adminNote = String(b.note || '').trim().slice(0, 300);
+  x.decidedAt = Date.now();
+  if (b.decision === 'reject') {
+    x.status = 'rejected'; saveDb(); broadcastAdmin();
+    emitTo('driver', driver.id, 'payout:update', { request: payoutRequestView(x) });
+    notifyPush('driver', driver.id, { title: 'طلب السحب لم يُنفَّذ',
+      body: x.adminNote || 'تواصل مع الإدارة لمعرفة السبب', url: '/driver.html', tag: 'payout-' + x.id });
+    return res.json({ ok: true, request: payoutRequestView(x) });
+  }
+  if (b.decision !== 'confirm') return res.status(400).json({ error: 'القرار يجب أن يكون تأكيداً أو رفضاً' });
+  if ((driver.wallet || 0) < x.amount) {
+    return res.status(400).json({ error: 'رصيد محفظة السائق الحالي أقل من مبلغ السحب — لا يمكن التأكيد' });
+  }
+  x.status = 'paid';
+  driver.wallet = (driver.wallet || 0) - x.amount;
+  const tx = recordTx(driver.id, -x.amount, driver.wallet, 'payout_withdrawal',
+    `سحب إلى ماستركارد •••• ${x.last4}${x.adminNote ? ' — ' + x.adminNote : ''}`);
+  db.settlements.push({ id: id('set'), targetType: 'driver', targetId: driver.id,
+    targetName: driver.name, amount: x.amount,
+    note: `سحب ماستركارد •••• ${x.last4}${x.adminNote ? ' — ' + x.adminNote : ''}`,
+    paidAt: Date.now(), createdAt: Date.now(), admin: ADMIN_USER, payoutRequestId: x.id });
+  try { await persistNow(); } catch (e) {
+    return res.status(503).json({ error: 'تعذّر حفظ تأكيد السحب الآن: ' + e.message });
+  }
+  broadcastAdmin();
+  emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
+  emitTo('driver', driver.id, 'payout:update', { request: payoutRequestView(x) });
+  notifyPush('driver', driver.id, { title: 'نزل سحبك في حسابك',
+    body: `${x.amount} د.ع إلى ماستركارد •••• ${x.last4}`, url: '/driver.html', tag: 'payout-' + x.id });
+  res.json({ ok: true, request: payoutRequestView(x) });
+});
 app.get('/api/admin/settlements', (_req, res) => res.json({
   ok: true,
   settlements: [...db.settlements].sort((a, b) => b.paidAt - a.paidAt).slice(0, 200),
@@ -5492,10 +5669,10 @@ app.post('/api/admin/settlements', async (req, res) => {
   if (b.targetType === 'driver') {
     account = db.drivers.find((d) => d.id === b.targetId);
     if (!account) return res.status(404).json({ error: 'السائق غير موجود' });
-    outstanding = Math.max(0, account.wallet || 0);
+    outstanding = payoutAvailable(account); // بعد حجز طلبات السحب المعلّقة
     if (amount > outstanding) {
       return res.status(400).json({
-        error: `مبلغ التسوية أكبر من مستحق السائق القابل للصرف من محفظته (${outstanding} د.ع)`,
+        error: `مبلغ التسوية أكبر من مستحق السائق القابل للصرف من محفظته (${outstanding} د.ع) بعد حجز طلبات سحبه المعلّقة`,
       });
     }
   } else {

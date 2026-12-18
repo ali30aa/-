@@ -63,6 +63,11 @@
       pickupTruck: ['بيك أب', 'Pickup truck'], truck: ['شاحنة نقل', 'Moving truck'],
       payment: ['طريقة الدفع', 'Payment method'], cash: ['نقداً', 'Cash'], wallet: ['المحفظة', 'Wallet'],
       familyPay: ['المحفظة العائلية', 'Family wallet'],
+      onlinePay: ['الدفع أونلاين', 'Online payment'],
+      onlineSoon: ['قيد التفعيل قريباً', 'Coming soon'],
+      onlineSoonMsg: ['الدفع الأونلاين قيد التفعيل قريباً — اختر النقد أو المحفظة الآن', 'Online payment is coming soon — choose cash or wallet for now'],
+      onlineNote: ['سوبر كي وبطاقة عبر صفحة بوابة QiCard المستضافة — لا نحفظ بيانات بطاقتك', 'SuperQi & card via the hosted QiCard gateway page — we never store your card details'],
+      payNowOnline: ['إتمام الدفع الأونلاين', 'Complete online payment'],
       confirmTitle: ['تأكيد الطلب', 'Confirm request'], confirmSend: ['تأكيد وإرسال الطلب', 'Confirm & send'],
       back: ['رجوع للتعديل', 'Back to edit'], sending: ['جارٍ الإرسال…', 'Sending…'],
       description: ['وصف الطلب', 'Description'], optional: ['اختياري', 'optional'],
@@ -410,8 +415,10 @@
               <div class="wx-chips" data-wx-pay>
                 <button type="button" class="wx-chip on" data-v="cash">${icon('cash')}${esc(t('cash'))}</button>
                 <button type="button" class="wx-chip" data-v="wallet">${icon('wallet')}${esc(t('wallet'))}</button>
+                <button type="button" class="wx-chip wx-pay-online" data-v="superqi">${icon('card')}${esc(t('onlinePay'))}<small data-wx-online-sub>${esc(t('onlineSoon'))}</small></button>
                 <button type="button" class="wx-chip" data-v="family">${icon('users')}${esc(t('familyPay'))}</button>
-              </div></div>
+              </div>
+              <p class="wx-note" data-wx-online-note style="margin:8px 0 0">${esc(t('onlineNote'))}</p></div>
           </div>
           <div data-wx-quote-slot></div>
           <div data-wx-msg></div>
@@ -435,7 +442,23 @@
       };
       chipGroup('[data-wx-size]', (v) => { state.size = v; });
       chipGroup('[data-wx-cat]', (v) => { state.category = v; });
-      chipGroup('[data-wx-pay]', (v) => { state.payment = v; });
+      state.onlineEnabled = false;
+      loadConfig().then((cfg) => {
+        state.onlineEnabled = Boolean(cfg && cfg.payments && cfg.payments.superqi && cfg.payments.superqi.enabled);
+        const sub = body.querySelector('[data-wx-online-sub]');
+        if (sub) sub.textContent = state.onlineEnabled ? 'QiCard' : t('onlineSoon');
+        const chip = body.querySelector('.wx-pay-online');
+        if (chip) chip.classList.toggle('wx-soon', !state.onlineEnabled);
+      });
+      chipGroup('[data-wx-pay]', (v) => {
+        if (v === 'superqi' && !state.onlineEnabled) {
+          toast(t('onlineSoonMsg'));
+          const g = body.querySelector('[data-wx-pay]');
+          g.querySelectorAll('.wx-chip').forEach((x) => x.classList.toggle('on', x.dataset.v === state.payment));
+          return;
+        }
+        state.payment = v;
+      });
       const stepper = (btnSel, get, set, min, max, labelSel) => {
         body.querySelectorAll(btnSel).forEach((b) => b.addEventListener('click', () => {
           const v = Math.max(min, Math.min(max, get() + Number(b.dataset.wxH || b.dataset.wxHelp || b.dataset.wxFl || 0)));
@@ -519,7 +542,7 @@
       if (state.serviceType === 'hourly') rows.push([t('category'), t(state.category)], [t('hours'), state.hours + ' ' + t('hourWord')]);
       if (state.serviceType === 'moving') rows.push([t('helpers'), state.helpers], [t('floors'), state.floors],
         [t('elevator'), state.elevator ? '✓' : '—']);
-      rows.push([t('payment'), state.payment === 'cash' ? t('cash') : state.payment === 'wallet' ? t('wallet') : t('familyPay')]);
+      rows.push([t('payment'), state.payment === 'cash' ? t('cash') : state.payment === 'wallet' ? t('wallet') : state.payment === 'superqi' ? t('onlinePay') : t('familyPay')]);
       if (state.quote && state.quote.total !== undefined) rows.push([t('total'), fmt(state.quote.total)]);
       return rows;
     }
@@ -553,6 +576,7 @@
         });
         try {
           const res = await api('/api/expansions/request', { method: 'POST', token: token(), body: payload });
+          if (res && res.payment && res.payment.formUrl) { window.location.href = res.payment.formUrl; return; }
           showResult(body, state, res || {});
         } catch (e) {
           conf.querySelector('[data-wx-conf-msg]').innerHTML = errBox(e.message || t('loadFail'));

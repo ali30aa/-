@@ -1714,6 +1714,52 @@
       el.addEventListener('click', () => settlePrompt(el));
     });
     renderSettlements();
+    renderPayoutRequests();
+  }
+
+  function renderPayoutRequests() {
+    if (!S.data || !$('payoutRequestsList')) return;
+    const list = S.data.payoutRequests || [];
+    const statusText = { pending: 'بانتظار التنفيذ', paid: 'نُفّذ ونزل بحسابه', rejected: 'مرفوض' };
+    $('payoutRequestsList').innerHTML = list.map((x) => `
+      <div class="list-row" style="cursor:default;align-items:flex-start">
+        <span class="row-ic">${icon('card')}</span>
+        <span class="row-main"><span class="row-title">${esc(x.driverName || '')} — <span class="num">${fmt(x.amount)}</span></span>
+        <br><span class="row-sub num">${esc(x.driverPhone || '')} • ماستركارد ${esc(x.masked || ('•••• ' + x.last4))} • ${esc(x.holderName || '')}</span>
+        <br><span class="row-sub">${fmtDateTime(x.createdAt)}${x.adminNote ? ' • ' + esc(x.adminNote) : ''}</span></span>
+        <span class="row-end">${x.status === 'pending'
+          ? `<button class="mini-act yellow" type="button" data-payout-confirm="${esc(x.id)}" data-name="${esc(x.driverName || '')}" data-amount="${x.amount}">${icon('check')}تأكيد التنفيذ</button>
+             <button class="mini-act" type="button" data-payout-reject="${esc(x.id)}" data-name="${esc(x.driverName || '')}">رفض</button>`
+          : `<span class="wd-status wd-${esc(x.status)}">${esc(statusText[x.status] || x.status)}</span>`}</span>
+      </div>`).join('');
+    $('payoutRequestsEmpty').innerHTML = list.length ? ''
+      : T.emptyState('card', 'لا طلبات سحب بعد', 'طلبات سحب السائقين إلى بطاقات ماستركارد ستظهر هنا لتنفيذها وتأكيدها.');
+    $('payoutRequestsList').querySelectorAll('[data-payout-confirm]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        if (!confirm(`تأكيد تنفيذ تحويل ${fmt(Number(el.dataset.amount))} إلى بطاقة «${el.dataset.name}»؟\nسيُخصم المبلغ من محفظته ويُسجَّل تسوية ويصله إشعار.`)) return;
+        const note = prompt('ملاحظة التحويل (اختيارية، مثال: رقم عملية البنك):', '') || '';
+        try {
+          await api(`/api/admin/payout-requests/${el.dataset.payoutConfirm}/decision`, {
+            method: 'POST', token: S.token, body: { decision: 'confirm', note },
+          });
+          toast('أُكّد تنفيذ السحب وخُصم من محفظة السائق');
+          await loadOverview(); loadReport();
+        } catch (e) { toast(e.message); }
+      });
+    });
+    $('payoutRequestsList').querySelectorAll('[data-payout-reject]').forEach((el) => {
+      el.addEventListener('click', async () => {
+        const note = prompt(`سبب رفض طلب سحب «${el.dataset.name}» (يظهر للسائق):`, '');
+        if (note === null) return;
+        try {
+          await api(`/api/admin/payout-requests/${el.dataset.payoutReject}/decision`, {
+            method: 'POST', token: S.token, body: { decision: 'reject', note },
+          });
+          toast('رُفض طلب السحب وحُرّر حجزه');
+          await loadOverview(); loadReport();
+        } catch (e) { toast(e.message); }
+      });
+    });
   }
   function renderSettlements() {
     if (!S.data) return;

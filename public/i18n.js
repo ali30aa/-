@@ -32,7 +32,7 @@
     'اختر فئة الرحلة':'Choose ride class','السعر ثابت — تدفع ما تراه هنا':'Fixed price — you pay what you see here',
     'مجدولة':'Scheduled','موعد الانطلاق':'Departure time','طريقة الدفع':'Payment method','نقداً':'Cash',
     'للسائق عند الوصول':'Pay the driver on arrival','الرصيد: —':'Balance: —','سوبر كي':'SuperQi',
-    'ادفع الآن عبر بوابة QiCard':'Pay now via the QiCard gateway','عندك رمز خصم؟ أدخله هنا':'Have a promo code? Enter it here',
+    'ادفع الآن عبر بوابة QiCard':'Pay now via the QiCard gateway','الدفع أونلاين':'Online payment','سوبر كي وبطاقة عبر بوابة QiCard':'SuperQi & card via the QiCard gateway','قيد التفعيل قريباً':'Coming soon','الانطلاق':'Pickup','سائقك':'Your driver','عندك رمز خصم؟ أدخله هنا':'Have a promo code? Enter it here',
     'تطبيق':'Apply','المجموع الثابت':'Fixed total','اطلب الآن':'Request now','رجوع':'Back',
     'جارٍ البحث عن أقرب سائق':'Finding your nearest driver','نرسل طلبك إلى السائقين المتصلين قربك الآن':'Sending your request to drivers online near you now',
     'إتمام الدفع بسوبر كي':'Complete SuperQi payment','إلغاء الطلب':'Cancel request',

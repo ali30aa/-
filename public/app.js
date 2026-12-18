@@ -692,7 +692,7 @@
       S.driverLoc = { lat: p.lat, lng: p.lng };
       if (typeof p.etaMin === 'number') S.etaMin = p.etaMin;
       if (typeof p.routeDistanceKm === 'number') S.ride.routeDistanceKm = p.routeDistanceKm;
-      setVehicleMarker('driver', S.driverLoc, S.ride.driver && S.ride.driver.vehicleType, 'تكسيك',
+      setVehicleMarker('driver', S.driverLoc, S.ride.driver && S.ride.driver.vehicleType, 'سائقك',
         typeof p.heading === 'number' ? p.heading : undefined);
       updateEta();
       drawRideLiveRoute();
@@ -1075,8 +1075,11 @@
     if (S.payment === 'superqi' && !S.superQiEnabled) S.payment = 'cash';
     $('payCash').classList.toggle('on', S.payment === 'cash');
     $('payWallet').classList.toggle('on', S.payment === 'wallet');
-    $('paySuperQi').classList.toggle('hidden', !S.superQiEnabled);
     $('paySuperQi').classList.toggle('on', S.payment === 'superqi');
+    $('paySuperQi').classList.toggle('pay-soon', !S.superQiEnabled);
+    $('paySuperQi').setAttribute('aria-disabled', String(!S.superQiEnabled));
+    if ($('payOnlineSub')) $('payOnlineSub').textContent = S.superQiEnabled
+      ? 'سوبر كي وبطاقة عبر بوابة QiCard' : 'قيد التفعيل قريباً';
     if ($('payFamily')) $('payFamily').classList.toggle('on', S.payment === 'family');
     const balance = S.user
       ? (typeof S.user.walletAvailable === 'number' ? S.user.walletAvailable : (S.user.wallet || 0)) : 0;
@@ -1217,7 +1220,7 @@
     if (ride.driver && typeof ride.driver.lat === 'number'
       && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
       S.driverLoc = { lat: ride.driver.lat, lng: ride.driver.lng };
-      setVehicleMarker('driver', S.driverLoc, ride.driver.vehicleType, 'تكسيك',
+      setVehicleMarker('driver', S.driverLoc, ride.driver.vehicleType, 'سائقك',
         typeof ride.driver.heading === 'number' ? ride.driver.heading : undefined);
     }
     renderNearby();
@@ -1279,7 +1282,7 @@
           if (ride.status === 'arrived') { toast('سائقك وصل إلى نقطة الانطلاق'); T.beep(2); }
           if (ride.status === 'accepted') toast('قبل سائق رحلتك، تابع موقعه على الخريطة');
         }
-        if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon(), 'نقطة الانطلاق');
+        if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon(), 'الانطلاق');
         if (ride.to) setMarker('to', [ride.to.lat, ride.to.lng], T.destIcon(), 'الوجهة');
         showStage('stageTracking');
         updateEta();
@@ -2294,8 +2297,11 @@
     if (S.orderPayment === 'superqi' && !S.superQiEnabled) S.orderPayment = 'cash';
     $('orderPayCash').classList.toggle('on', S.orderPayment === 'cash');
     $('orderPayWallet').classList.toggle('on', S.orderPayment === 'wallet');
-    $('orderPaySuperQi').classList.toggle('hidden', !S.superQiEnabled);
     $('orderPaySuperQi').classList.toggle('on', S.orderPayment === 'superqi');
+    $('orderPaySuperQi').classList.toggle('pay-soon', !S.superQiEnabled);
+    $('orderPaySuperQi').setAttribute('aria-disabled', String(!S.superQiEnabled));
+    if ($('orderPayOnlineSub')) $('orderPayOnlineSub').textContent = S.superQiEnabled
+      ? 'سوبر كي وبطاقة عبر بوابة QiCard' : 'قيد التفعيل قريباً';
     if ($('orderPayFamily')) $('orderPayFamily').classList.toggle('on', S.orderPayment === 'family');
     if ($('fulfillmentDelivery')) $('fulfillmentDelivery').classList.toggle('on', S.fulfillment === 'delivery');
     if ($('fulfillmentPickup')) $('fulfillmentPickup').classList.toggle('on', S.fulfillment === 'pickup');
@@ -2593,14 +2599,16 @@
     const d = o.driver || {};
     const hasDriver = Boolean(o.driverId || d.name || o.driverName);
     $('orderDriverSlot').innerHTML = hasDriver ? `
-      <div class="driver-card">
-        ${T.driverAvatarHtml({ name: d.name || o.driverName, photoUrl: d.photoUrl })}
+      <div class="driver-card driver-card-v32">
+        <div class="dc-fare"><div class="lbl">المجموع</div><div class="val">${fmt(o.total)}</div></div>
         <div class="driver-info">
           <div class="driver-name"><span>${esc(d.name || o.driverName || 'الدلفري')}</span>${T.ratingText(d.rating)}</div>
           <div class="driver-car">${esc([d.vehicleType ? T.vehicleLabel(d) : 'دراجة نارية', d.car, d.color].filter(Boolean).join(' • '))}</div>
+        </div>
+        <div class="dc-photo-plate">
+          ${T.driverAvatarHtml({ name: d.name || o.driverName, photoUrl: d.photoUrl })}
           ${T.plateHtml(d.plate, d.vehicleType)}
         </div>
-        <div class="confirm-price"><div class="lbl">المجموع</div><div class="val">${fmt(o.total)}</div></div>
       </div>` : `
       <div class="banner banner-info">${icon('bike')}<div>
         <b>${o.status === 'ready' ? 'في انتظار الدلفري' : 'الدلفري لم يُسند بعد'}</b>
@@ -4566,7 +4574,10 @@
     });
     $('orderPayCash').addEventListener('click', () => { S.orderPayment = 'cash'; renderCheckout(); });
     $('orderPayWallet').addEventListener('click', () => { S.orderPayment = 'wallet'; renderCheckout(); });
-    $('orderPaySuperQi').addEventListener('click', () => { S.orderPayment = 'superqi'; renderCheckout(); });
+    $('orderPaySuperQi').addEventListener('click', () => {
+      if (!S.superQiEnabled) { toast('الدفع الأونلاين قيد التفعيل قريباً — اختر النقد أو المحفظة الآن'); return; }
+      S.orderPayment = 'superqi'; renderCheckout();
+    });
     if ($('orderPayFamily')) $('orderPayFamily').addEventListener('click', () => { S.orderPayment = 'family'; renderCheckout(); });
     if ($('fulfillmentDelivery')) $('fulfillmentDelivery').addEventListener('click', () => { S.fulfillment = 'delivery'; renderCheckout(); });
     if ($('fulfillmentPickup')) $('fulfillmentPickup').addEventListener('click', () => { S.fulfillment = 'pickup'; renderCheckout(); });
@@ -4639,7 +4650,10 @@
     });
     $('payCash').addEventListener('click', () => { S.payment = 'cash'; updatePayState(); });
     $('payWallet').addEventListener('click', () => { S.payment = 'wallet'; updatePayState(); });
-    $('paySuperQi').addEventListener('click', () => { S.payment = 'superqi'; updatePayState(); });
+    $('paySuperQi').addEventListener('click', () => {
+      if (!S.superQiEnabled) { toast('الدفع الأونلاين قيد التفعيل قريباً — اختر النقد أو المحفظة الآن'); return; }
+      S.payment = 'superqi'; updatePayState();
+    });
     if ($('payFamily')) $('payFamily').addEventListener('click', () => { S.payment = 'family'; updatePayState(); });
     $('btnPayNow').addEventListener('click', async () => {
       if (!S.ride || !S.ride.paymentId) return;

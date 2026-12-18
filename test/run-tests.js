@@ -742,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v31') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v32') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2237,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v31'));
+      && swJs21.includes('taxi-iraq-v32'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2640,7 +2640,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v31'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v32'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3046,7 +3046,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v31')
+      swF.includes('taxi-iraq-v32')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3236,7 +3236,7 @@ async function main() {
         && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
         && /cart/i.test(appJs27));
       check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v29',
-        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v31'));
+        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v32'));
     } finally {
       socks27.forEach((s) => { try { s.close(); } catch {} });
       if (srv27) await stopServer(srv27);
@@ -3486,7 +3486,7 @@ async function main() {
         expJs29.includes('SpeechRecognition') && expJs29.includes('wassalni:guest')
         && expJs29.includes('wassalni:voice') && expJs29.includes('wx-center-pin') && expJs29.includes('tile.openstreetmap.org') && appJs29.includes('enterGuest')
         && appJs29.includes('flagShared') && index29.includes('/expansions.js')
-        && sw29.includes('taxi-iraq-v31') && sw29.includes('/expansions.js'));
+        && sw29.includes('taxi-iraq-v32') && sw29.includes('/expansions.js'));
     } finally {
       socks29.forEach((s) => { try { s.close(); } catch {} });
       if (srv29) await stopServer(srv29);
@@ -3517,7 +3517,7 @@ async function main() {
       app30.includes("$('btnPickConfirm').disabled = false; // التأكيد متاح فوراً")
       && common30.includes('AbortSignal.timeout(6000)'));
     check('v30: عامل الخدمة شبكة أولاً حتى لا يقدّم نسخة قديمة بلا دبوس',
-      sw30.includes('taxi-iraq-v31') && sw30.includes('شبكة أولاً لملفات الهيكل')
+      sw30.includes('taxi-iraq-v32') && sw30.includes('شبكة أولاً لملفات الهيكل')
       && common30.includes('controllerchange') && common30.includes('reg.update()'));
     check('v30: صوت المكالمة يُفتح بلمسة الاتصال والقبول مع زر تشغيل احتياطي',
       common30.includes('function unlockCallAudio()')
@@ -3587,7 +3587,7 @@ async function main() {
       common31.includes('data-call-diag') && common31.includes('function diag(')
       && common31.includes('outgoingIce') && common31.includes('offerSent')
       && common31.includes('err.fromServer') && common31.includes("emitSignal('ringing')")
-      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v31'));
+      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v32'));
 
     const tmp31 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v31-'));
     const port31 = 18931;
@@ -3677,6 +3677,189 @@ async function main() {
       socks31.forEach((x) => { try { x.close(); } catch { /* مغلق */ } });
       if (srv31) await stopServer(srv31);
       fs.rmSync(tmp31, { recursive: true, force: true });
+    }
+  }
+
+
+  /* ---------- v32: دفع أونلاين + ماستركارد سائق وسحب + بطاقة قبول مرتبة ---------- */
+  {
+    console.log('— v32: دفع أونلاين وماستركارد السائق وترتيب قبول الرحلة —');
+    const read32 = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+    const index32 = read32('index.html'); const app32 = read32('app.js');
+    const exp32 = read32('expansions.js'); const css32 = read32('styles.css');
+    const drv32 = read32('driver.js'); const drvHtml32 = read32('driver.html');
+    const adm32 = read32('admin.js'); const sw32 = read32('sw.js');
+    check('v32: خيار الدفع أونلاين ظاهر دائماً في التكسي والطلب مع قيد التفعيل',
+      index32.includes('id="paySuperQi" class="pay-card pay-online"')
+      && index32.includes('id="orderPaySuperQi" class="pay-card pay-online"')
+      && (index32.match(/الدفع أونلاين/g) || []).length >= 2
+      && app32.includes('الدفع الأونلاين قيد التفعيل قريباً')
+      && !app32.includes("classList.toggle('hidden', !S.superQiEnabled)"));
+    check('v32: دفع أونلاين في الطرود والساعة والنقل والجماعية مع تحويل للبوابة',
+      exp32.includes('data-v="superqi"') && exp32.includes('onlinePay')
+      && exp32.includes('res.payment.formUrl') && exp32.includes('onlineSoonMsg'));
+    check('v32: بطاقة السائق — الأجرة يميناً والصورة واللوحة يساراً بخط متناسق',
+      index32.includes('driver-card driver-card-v32')
+      && index32.indexOf('dc-fare') < index32.indexOf('driver-info')
+      && index32.indexOf('driver-info') < index32.indexOf('dc-photo-plate')
+      && css32.includes('.driver-card-v32{display:grid;grid-template-columns:auto 1fr auto')
+      && css32.includes('.dc-fare .val{font-size:19px;font-weight:800')
+      && css32.includes('.driver-card-v32 .iq-plate-main b{font-size:19px;font-weight:800')
+      && app32.includes('driver-card driver-card-v32'));
+    check('v32: شاشة قبول مدمجة وعناوين خريطة قصيرة لا تتداخل',
+      css32.includes('body[data-stage="stageTracking"] .sheet{max-height:57dvh')
+      && css32.includes('.map-label{font-size:11px')
+      && app32.includes("'الانطلاق'") && app32.includes("'سائقك'")
+      && sw32.includes('taxi-iraq-v32'));
+    check('v32: واجهة ماستركارد والسحب عند السائق والإدارة',
+      drvHtml32.includes('data-panel-d="payout"') && drv32.includes('/api/driver/payout-card')
+      && drv32.includes('/api/driver/withdrawals') && drv32.includes('mc-card-visual')
+      && adm32.includes('renderPayoutRequests') && adm32.includes('/decision'));
+
+    const tmp32 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v32-'));
+    const port32 = 18932;
+    const srv32 = startServer(port32, path.join(tmp32, 'db.json'),
+      { SEARCH_TIMEOUT_MS: '30000', OFFER_TIMEOUT_MS: '30000' });
+    try {
+      await waitHealth(port32);
+      const req32 = api(port32);
+      const admin32 = await req32('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+      const aTok32 = admin32.json.token;
+      const pass32 = await req32('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون دفع', phone: '07732000001', password: 'secret32' });
+      const pTok32 = pass32.json.token;
+      // دفع أونلاين قبل التفعيل: يُرفض بصدق في التوسعات
+      const parcelSoon = await req32('POST', '/api/expansions/request', {
+        serviceType: 'parcel', from: FROM, to: TO, size: 'small', weightKg: 1,
+        description: 'مستندات', recipientName: 'مستلم', recipientPhone: '07732000002',
+        payment: 'superqi',
+      }, pTok32);
+      check('v32: دفع أونلاين للطرد قبل التفعيل يُرفض برسالة قيد التفعيل',
+        parcelSoon.status === 400 && /قيد التفعيل/.test(parcelSoon.json.error));
+      const cfg32 = await req32('GET', '/api/expansions/config');
+      check('v32: حالة الدفع الأونلاين معلنة في إعدادات التوسعات',
+        cfg32.json.payments.superqi.enabled === false);
+
+      // سائق + رصيد + بطاقة ماستركارد
+      const drvCreate32 = await req32('POST', '/api/admin/drivers', {
+        name: 'سائق سحب', phone: '07832000001', password: 'driver32',
+        vehicleType: 'car', category: 'economy', car: 'سوناتا', color: 'أبيض',
+      }, aTok32);
+      const drvId32 = drvCreate32.json.driver.id;
+      const drv32login = await req32('POST', '/api/auth/login',
+        { role: 'driver', phone: '07832000001', password: 'driver32' });
+      const dTok32 = drv32login.json.token;
+      await req32('POST', '/api/admin/wallet-adjust',
+        { userId: drvId32, amount: 20000, reason: 'أرباح اختبار سحب' }, aTok32);
+      const wdNoCard = await req32('POST', '/api/driver/withdrawals', { amount: 5000 }, dTok32);
+      check('v32: سحب بلا بطاقة يُرفض', wdNoCard.status === 400 && /ماستركارد/.test(wdNoCard.json.error));
+      const visa32 = await req32('POST', '/api/driver/payout-card',
+        { holderName: 'Driver Withdraw', cardNumber: '4111111111111111' }, dTok32);
+      check('v32: بطاقة غير ماستركارد تُرفض', visa32.status === 400 && /ماستركارد/.test(visa32.json.error));
+      const badLuhn32 = await req32('POST', '/api/driver/payout-card',
+        { holderName: 'Driver Withdraw', cardNumber: '5555555555554445' }, dTok32);
+      check('v32: رقم ماستركارد خاطئ Luhn يُرفض', badLuhn32.status === 400);
+      const mc32 = await req32('POST', '/api/driver/payout-card',
+        { holderName: 'Driver Withdraw', cardNumber: '5555 5555 5555 4444' }, dTok32);
+      check('v32: حفظ ماستركارد مقنّعة بآخر ٤ فقط دون الرقم الكامل',
+        mc32.status === 200 && mc32.json.card.last4 === '4444'
+        && mc32.json.card.masked.includes('••••')
+        && !JSON.stringify(mc32.json).includes('5555555555554444'));
+      const wd32 = await req32('POST', '/api/driver/withdrawals', { amount: 12000 }, dTok32);
+      check('v32: طلب سحب يحجز مبلغه من الرصيد المتاح',
+        wd32.status === 200 && wd32.json.request.status === 'pending'
+        && wd32.json.available === 8000 && wd32.json.pendingTotal === 12000);
+      const wdOver32 = await req32('POST', '/api/driver/withdrawals', { amount: 9000 }, dTok32);
+      check('v32: سحب فوق المتاح بعد الحجز يُرفض', wdOver32.status === 400);
+      const editBlocked32 = await req32('DELETE', '/api/driver/payout-card', undefined, dTok32);
+      check('v32: حذف البطاقة أثناء طلب معلّق يُرفض', editBlocked32.status === 400);
+      const overview32 = await req32('GET', '/api/admin/overview', undefined, aTok32);
+      check('v32: طلب السحب يصل الإدارة مقنّعاً دون رقم كامل',
+        overview32.json.payoutRequests.length === 1
+        && overview32.json.payoutRequests[0].last4 === '4444'
+        && !JSON.stringify(overview32.json).includes('5555555555554444'));
+      const confirm32 = await req32('POST',
+        `/api/admin/payout-requests/${wd32.json.request.id}/decision`,
+        { decision: 'confirm', note: 'عملية بنك اختبار' }, aTok32);
+      const after32 = await req32('GET', '/api/driver/payout-card', undefined, dTok32);
+      check('v32: تأكيد الإدارة يخصم من المحفظة ويسجّل الحالة مدفوعة',
+        confirm32.status === 200 && confirm32.json.request.status === 'paid'
+        && after32.json.wallet === 8000 && after32.json.available === 8000
+        && after32.json.withdrawals[0].status === 'paid');
+      const wd2_32 = await req32('POST', '/api/driver/withdrawals', { amount: 3000 }, dTok32);
+      const reject32 = await req32('POST',
+        `/api/admin/payout-requests/${wd2_32.json.request.id}/decision`,
+        { decision: 'reject', note: 'بيانات غير مطابقة' }, aTok32);
+      const afterReject32 = await req32('GET', '/api/driver/payout-card', undefined, dTok32);
+      check('v32: رفض الإدارة يحرّر الحجز دون خصم',
+        reject32.status === 200 && afterReject32.json.wallet === 8000
+        && afterReject32.json.available === 8000
+        && afterReject32.json.withdrawals[0].status === 'rejected');
+
+      // دفع أونلاين مفعّل ببوابة محاكاة: طرد يبدأ awaiting_payment ثم يبحث بعد النجاح
+      const http32 = require('http'); const crypto32 = require('crypto');
+      const keys32 = crypto32.generateKeyPairSync('rsa', { modulusLength: 2048 });
+      const pub32 = keys32.publicKey.export({ type: 'spki', format: 'pem' });
+      const pays32 = new Map();
+      const gw32 = http32.createServer((rq, rs) => {
+        let raw = ''; rq.on('data', (c) => { raw += c; });
+        rq.on('end', () => {
+          const send = (code, obj) => { rs.writeHead(code, { 'Content-Type': 'application/json' }); rs.end(JSON.stringify(obj)); };
+          const body = raw ? JSON.parse(raw) : {};
+          if (rq.method === 'POST' && rq.url === '/api/v1/payment') {
+            const paymentId = crypto32.randomUUID();
+            const pay = { requestId: body.requestId, paymentId, status: 'CREATED', canceled: false,
+              amount: body.amount, currency: body.currency, creationDate: '2026-12-18T01:00:00',
+              formUrl: `http://127.0.0.1:${gw32.address().port}/pay/${paymentId}` };
+            pays32.set(paymentId, pay); return send(200, pay);
+          }
+          const m = rq.url.match(/^\/api\/v1\/payment\/([^/]+)\/(status|cancel|refund)$/);
+          if (m) {
+            const pay = pays32.get(m[1]); if (!pay) return send(404, {});
+            if (m[2] === 'refund') return send(200, { refundId: crypto32.randomUUID(), status: 'SUCCESS' });
+            if (m[2] === 'cancel') pay.canceled = true;
+            return send(200, pay);
+          }
+          return send(404, {});
+        });
+      });
+      await new Promise((r) => gw32.listen(0, '127.0.0.1', r));
+      try {
+        const set32 = await req32('POST', '/api/admin/payment-settings', {
+          enabled: true, environment: 'sandbox',
+          baseUrl: `http://127.0.0.1:${gw32.address().port}/api/v1`,
+          terminalId: 'term32', username: 'qi32', password: 'qi32-pass',
+          gatewayPublicKey: pub32, publicBaseUrl: `http://127.0.0.1:${port32}`,
+        }, aTok32);
+        check('v32: تفعيل بوابة الدفع الأونلاين بمحاكاة محلية', set32.status === 200 && set32.json.superqi.active === true);
+        const parcelPay32 = await req32('POST', '/api/expansions/request', {
+          serviceType: 'parcel', from: FROM, to: TO, size: 'small', weightKg: 1,
+          description: 'مستندات', recipientName: 'مستلم', recipientPhone: '07732000002',
+          payment: 'superqi',
+        }, pTok32);
+        check('v32: طرد بدفع أونلاين يبدأ awaiting_payment مع رابط بوابة',
+          parcelPay32.status === 200 && parcelPay32.json.ride.status === 'awaiting_payment'
+          && Boolean(parcelPay32.json.payment.formUrl));
+        const pay32 = pays32.get(parcelPay32.json.payment.providerPaymentId);
+        pay32.status = 'SUCCESS';
+        const data32 = [pay32.paymentId, Number(pay32.amount).toFixed(3), pay32.currency, pay32.creationDate, pay32.status].join('|');
+        const signer32 = crypto32.createSign('sha256'); signer32.update(data32); signer32.end();
+        const wh32 = await fetch(`http://127.0.0.1:${port32}/api/payments/superqi/webhook`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Signature': signer32.sign(keys32.privateKey, 'base64') },
+          body: JSON.stringify({ requestId: pay32.requestId, paymentId: pay32.paymentId, status: pay32.status,
+            amount: pay32.amount, currency: pay32.currency, creationDate: pay32.creationDate, canceled: false }),
+        });
+        await sleep(300);
+        const mine32 = await req32('GET', '/api/me/expansions', undefined, pTok32);
+        const ride32 = (mine32.json.services || mine32.json.rides || [])
+          .find((r) => r.id === parcelPay32.json.ride.id);
+        check('v32: نجاح الدفع الأونلاين يفعّل طلب الطرد للبحث عن منفّذ',
+          wh32.status === 200 && ride32 && ride32.status === 'searching');
+      } finally { gw32.close(); }
+    } finally {
+      await stopServer(srv32);
+      fs.rmSync(tmp32, { recursive: true, force: true });
     }
   }
 

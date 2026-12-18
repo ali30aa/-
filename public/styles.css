@@ -1584,3 +1584,44 @@ html[data-theme="dark"][data-contrast="high"]{--muted:#d3e6dc;--faint:#b7d2c4;--
 html[data-motion="reduce"] *,html[data-motion="reduce"] *::before,html[data-motion="reduce"] *::after{
   animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important;scroll-behavior:auto!important}
 .pick-bar{max-height:54dvh;overflow-y:auto}
+
+/* ---------- v32: دفع أونلاين + بطاقة سائق مرتبة + شاشة قبول مدمجة ---------- */
+.pay-card.pay-soon{border-style:dashed;opacity:.78}
+.pay-card.pay-soon .pay-sub{color:#b07d10;font-weight:800}
+.pay-card.pay-online .ic{color:var(--brand)}
+/* الأجرة يميناً، الاسم والسيارة وسطاً، الصورة واللوحة يساراً (RTL: الأول يمين) */
+.driver-card-v32{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px}
+.dc-fare{text-align:right;flex:none}
+.dc-fare .lbl{font-size:12px;color:var(--muted);font-weight:700}
+.dc-fare .val{font-size:19px;font-weight:800;color:var(--brand-dark);
+  font-variant-numeric:tabular-nums;line-height:1.25;white-space:nowrap}
+.dc-photo-plate{display:flex;flex-direction:column;align-items:center;gap:6px;flex:none}
+.dc-photo-plate .avatar{width:54px;height:54px;border-radius:17px}
+/* خط متناسق: رقم اللوحة بنفس حجم ووزن الأجرة */
+.driver-card-v32 .iq-plate-main b{font-size:19px;font-weight:800;letter-spacing:.5px}
+.driver-card-v32 .driver-info{min-width:0}
+.driver-card-v32 .driver-car{white-space:normal;line-height:1.5}
+/* شاشة قبول/تتبع الرحلة: بطاقة مدمجة قابلة للتمرير، عنوان بارز، بلا قص */
+body[data-stage="stageTracking"] .sheet{max-height:57dvh;overscroll-behavior:contain}
+body[data-stage="stageTracking"] .sheet-handle{width:52px;height:6px;margin:2px auto 8px;touch-action:none}
+body[data-stage="stageTracking"] #trackStatusTitle{font-size:20px;font-weight:900;line-height:1.3}
+body[data-stage="stageTracking"] #trackStatusSub{font-size:14px;font-weight:700;color:var(--brand-dark)}
+body[data-stage="stageTracking"] .steps{margin:9px 0 0}
+body[data-stage="stageTracking"] .driver-card{margin:8px 0;padding:11px 13px}
+body[data-stage="stageTracking"] .action-row{gap:7px;margin:8px 0}
+body[data-stage="stageTracking"] .action-btn{padding:9px 1px;font-size:11.5px;border-radius:13px}
+body[data-stage="stageTracking"] .route-line b{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.5}
+body[data-stage="stageTracking"] .route-meta{white-space:normal;overflow:visible}
+body[data-stage="stageTracking"] #trackRoute{margin:0 0 8px!important;padding:10px 13px}
+/* عناوين خريطة قصيرة لا تتداخل */
+.map-label{font-size:11px;padding:2px 8px!important;max-width:130px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+/* بطاقة ماستركارد والسحب عند السائق */
+.mc-card-visual{background:linear-gradient(135deg,#1b1f2a,#3a4157);color:#fff;border-radius:18px;
+  padding:16px;margin:10px 0;box-shadow:0 10px 24px rgba(20,26,40,.35)}
+.mc-card-visual .mc-brand{font-weight:900;letter-spacing:.4px;display:flex;justify-content:space-between;align-items:center}
+.mc-circles{display:inline-flex}.mc-circles i{width:26px;height:26px;border-radius:50%;display:block}
+.mc-circles i:first-child{background:#eb001b}.mc-circles i:last-child{background:#f79e1b;margin-inline-start:-11px;opacity:.9}
+.mc-card-visual .mc-num{font-size:19px;font-weight:800;letter-spacing:2px;margin:14px 0 6px;direction:ltr;text-align:left}
+.mc-card-visual .mc-holder{font-size:13px;opacity:.85}
+.wd-status{font-weight:800}.wd-pending{color:#b07d10}.wd-paid{color:var(--ok,#0a8a5f)}.wd-rejected{color:var(--danger)}

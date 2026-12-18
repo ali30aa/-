@@ -1226,6 +1226,100 @@
       render();
       refreshMe().then(render);
     },
+
+    async payout(body) {
+      const statusText = { pending: 'بانتظار تنفيذ الإدارة', paid: 'نزل في حسابك', rejected: 'لم يُنفَّذ' };
+      const render = async () => {
+        let data;
+        try { data = await api('/api/driver/payout-card', { token: S.token }); }
+        catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل بيانات السحب', e.message)}</div>`; return; }
+        const card = data.card;
+        body.innerHTML = `
+          <div class="wallet-hero">
+            <div class="lbl">${icon('wallet')} رصيد محفظتك</div>
+            <div class="amount">${fmt(data.wallet || 0)}</div>
+            <p class="note">المتاح للسحب الآن: <b>${fmt(data.available || 0)}</b>${data.pendingTotal ? ` • محجوز لطلبات معلّقة: ${fmt(data.pendingTotal)}` : ''}</p>
+          </div>
+          <div class="card"><h3>بطاقة ماستركارد لاستلام مستحقاتك</h3>
+            ${card ? `<div class="mc-card-visual">
+                <div class="mc-brand"><span>Mastercard</span><span class="mc-circles"><i></i><i></i></span></div>
+                <div class="mc-num num">${esc(card.masked)}</div>
+                <div class="mc-holder">${esc(card.holderName)}</div>
+              </div>
+              <p class="small muted" style="line-height:1.7">بطاقتك محفوظة مقنّعة — يظهر آخر ٤ أرقام فقط، ورقمها الكامل لا يُحفظ ولا يظهر لأحد.</p>
+              <div style="display:flex;gap:9px;margin-top:10px">
+                <button class="btn btn-ghost" type="button" data-mc-edit style="flex:1">${icon('card')} تغيير البطاقة</button>
+                <button class="btn btn-danger" type="button" data-mc-delete style="flex:1">حذف البطاقة</button>
+              </div>`
+            : `<p class="small muted" style="line-height:1.7;margin-bottom:10px">أضف بطاقة ماستركارد حتى تنزل مستحقاتك في حسابك الشخصي. يُحفظ آخر ٤ أرقام فقط ولا يُحفظ الرقم الكامل.</p>`}
+            <form data-mc-form class="${card ? 'hidden' : ''}" autocomplete="off" style="margin-top:12px">
+              <div class="field"><label>اسم صاحب البطاقة</label>
+                <input class="input" type="text" data-mc-holder placeholder="كما هو مكتوب على البطاقة" autocomplete="cc-name"></div>
+              <div class="field"><label>رقم بطاقة ماستركارد</label>
+                <input class="input ltr num" type="text" data-mc-number inputmode="numeric" autocomplete="cc-number"
+                  placeholder="5xxx xxxx xxxx xxxx" maxlength="23" dir="ltr"></div>
+              <button class="btn btn-primary" type="submit">${icon('check')} حفظ البطاقة</button>
+            </form>
+          </div>
+          <div class="card"><h3>طلب سحب إلى بطاقتك</h3>
+            <div class="field"><label>مبلغ السحب (د.ع)</label>
+              <input class="input num" type="number" data-wd-amount inputmode="numeric" min="1"
+                placeholder="المتاح: ${fmtNum(data.available || 0)}"></div>
+            <button class="btn btn-yellow" type="button" data-wd-send ${card ? '' : 'disabled'}>${icon('send')} إرسال طلب السحب للإدارة</button>
+            <p class="small muted" style="line-height:1.7;margin-top:9px">يصل طلبك للإدارة لتنفيذ التحويل إلى بطاقتك وتأكيده، ويُحجز مبلغه من رصيدك حتى الحسم. التحويل الفعلي يتم من الإدارة/البنك حتى ربط بوابة صرف آلية.</p>
+          </div>
+          <div class="card"><h3>سجل طلبات السحب</h3>
+            ${(data.withdrawals || []).length ? data.withdrawals.map((x) => `
+              <div class="list-row" style="cursor:default">
+                <span class="row-ic">${icon('card')}</span>
+                <span class="row-main"><span class="row-title num">${fmt(x.amount)} — ماستركارد •••• ${esc(x.last4)}</span>
+                <br><span class="row-sub">${fmtDateTime(x.createdAt)}${x.adminNote ? ' • ' + esc(x.adminNote) : ''}</span></span>
+                <span class="row-end wd-status wd-${esc(x.status)}">${esc(statusText[x.status] || x.status)}</span>
+              </div>`).join('')
+              : T.emptyState('card', 'لا طلبات سحب بعد', 'عند طلب سحب مستحقاتك إلى بطاقتك سيظهر سجله وحالته هنا.')}
+          </div>`;
+        T.hydrateIcons(body);
+        const form = body.querySelector('[data-mc-form]');
+        const numInput = body.querySelector('[data-mc-number]');
+        if (numInput) numInput.addEventListener('input', () => {
+          const digits = numInput.value.replace(/\D/g, '').slice(0, 16);
+          numInput.value = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+        });
+        if (form) form.addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          const holderName = body.querySelector('[data-mc-holder]').value.trim();
+          const cardNumber = numInput.value.replace(/\D/g, '');
+          if (holderName.length < 3) { toast('أدخل اسم صاحب البطاقة'); return; }
+          if (!/^\d{16}$/.test(cardNumber)) { toast('رقم البطاقة يجب أن يكون 16 رقماً'); return; }
+          const btn = form.querySelector('button[type="submit"]'); btn.disabled = true;
+          try {
+            await api('/api/driver/payout-card', { method: 'POST', token: S.token, body: { holderName, cardNumber } });
+            toast('حُفظت بطاقتك مقنّعة بآخر ٤ أرقام');
+            render();
+          } catch (e) { toast(e.message); btn.disabled = false; }
+        });
+        const editBtn = body.querySelector('[data-mc-edit]');
+        if (editBtn) editBtn.addEventListener('click', () => form.classList.toggle('hidden'));
+        const delBtn = body.querySelector('[data-mc-delete]');
+        if (delBtn) delBtn.addEventListener('click', async () => {
+          if (!confirm('حذف بطاقة ماستركارد المحفوظة؟ لن تستطيع طلب سحب حتى تضيف بطاقة.')) return;
+          try { await api('/api/driver/payout-card', { method: 'DELETE', token: S.token }); toast('حُذفت البطاقة'); render(); }
+          catch (e) { toast(e.message); }
+        });
+        body.querySelector('[data-wd-send]').addEventListener('click', async (ev) => {
+          const amount = Math.round(Number(body.querySelector('[data-wd-amount]').value));
+          if (!(amount > 0)) { toast('أدخل مبلغ سحب موجباً'); return; }
+          if (!confirm(`طلب سحب ${fmt(amount)} إلى ماستركارد •••• ${card ? card.last4 : ''}؟`)) return;
+          ev.currentTarget.disabled = true;
+          try {
+            await api('/api/driver/withdrawals', { method: 'POST', token: S.token, body: { amount } });
+            toast('وصل طلب السحب للإدارة لتنفيذه وتأكيده');
+            render();
+          } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
+        });
+      };
+      render();
+    },
     account(body) {
       const d = S.driver || {};
       const status = T.docStatus(d);
@@ -1286,7 +1380,7 @@
     $('btnLogoutD').addEventListener('click', () => logout());
     document.querySelectorAll('[data-panel-d]').forEach((el) => {
       el.addEventListener('click', () => {
-        const titles = { earnings: 'أرباحي ورحلاتي', orders: 'سجل طلبات التوصيل', documents: 'مستنداتي', account: 'حسابي' };
+        const titles = { earnings: 'أرباحي ورحلاتي', orders: 'سجل طلبات التوصيل', documents: 'مستنداتي', payout: 'بطاقة ماستركارد والسحب', account: 'حسابي' };
         openPanel(titles[el.dataset.panelD], PANELS[el.dataset.panelD]);
       });
     });
