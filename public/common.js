@@ -1960,15 +1960,33 @@ window.Taxi = (() => {
   /* تطبيق أندرويد الأصلي (APK): رمز Firebase يأتي من الجسر الأصلي */
   const nativePush = () => Boolean(window.WassalniNative && window.WassalniNative.getFcmToken);
   async function enableNativePush(getToken) {
-    if (window.WassalniNative.requestPushPermission) window.WassalniNative.requestPushPermission();
-    let token = window.WassalniNative.getFcmToken();
-    for (let i = 0; !token && i < 20; i += 1) {
+    const bridge = window.WassalniNative;
+    if (bridge.requestPushPermission) bridge.requestPushPermission();
+    /* رمز FCM لا يتطلب إذن الإشعارات؛ نطلبه صراحة ونعيد المحاولة أثناء
+       الانتظار، فأول إصدار رمز قد يحتاج اتصالاً بخدمات غوغل. */
+    let token = bridge.requestFcmToken ? bridge.requestFcmToken() : bridge.getFcmToken();
+    for (let i = 0; !token && i < 60; i += 1) {
       await new Promise((r) => setTimeout(r, 500));
-      token = window.WassalniNative.getFcmToken();
+      if (i % 10 === 9 && bridge.requestFcmToken) bridge.requestFcmToken();
+      token = bridge.getFcmToken();
     }
-    if (!token) throw new Error('تعذّر الحصول على رمز إشعارات الجهاز — تأكد من السماح بالإشعارات ثم حاول مجدداً');
+    if (!token) {
+      const detail = bridge.getFcmTokenError ? bridge.getFcmTokenError() : '';
+      throw new Error('تعذّر الحصول على رمز إشعارات الجهاز — تأكد من الإنترنت وخدمات غوغل ثم حاول مجدداً'
+        + (detail ? ` (${detail})` : ''));
+    }
     await api('/api/push/fcm-token', { method: 'POST', token: getToken(), body: { token, platform: 'android' } });
     try { localStorage.setItem('wassalni-fcm-registered', '1'); } catch { /* تجاهل */ }
+    /* انتظر قرار المستخدم في نافذة الإذن قليلاً؛ الرمز سُجّل على أي حال،
+       لكن الإشعار لن يظهر حتى يُسمح به من إعدادات الهاتف. */
+    if (bridge.getPushPermissionState) {
+      for (let i = 0; i < 20 && bridge.getPushPermissionState() !== 'granted'; i += 1) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      if (bridge.getPushPermissionState() !== 'granted') {
+        throw new Error('سُجّل الجهاز، لكن الإشعارات غير مسموحة — فعّلها من إعدادات الهاتف لتطبيق وصلني سائق');
+      }
+    }
     return token;
   }
   async function enablePush(getToken) {
@@ -2004,10 +2022,14 @@ window.Taxi = (() => {
       if (nativePush()) {
         let done = false;
         try { done = localStorage.getItem('wassalni-fcm-registered') === '1'; } catch { /* تجاهل */ }
-        label.textContent = done
-          ? 'الإشعارات مفعّلة — تصلك نغمة حتى والتطبيق مغلق'
-          : 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
-        setHint(done);
+        const denied = window.WassalniNative.getPushPermissionState
+          && window.WassalniNative.getPushPermissionState() !== 'granted';
+        label.textContent = done && denied
+          ? 'الإشعارات غير مسموحة — فعّلها من إعدادات الهاتف'
+          : done
+            ? 'الإشعارات مفعّلة — تصلك نغمة حتى والتطبيق مغلق'
+            : 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
+        setHint(done && !denied);
         return;
       }
       if (!pushSupported()) {
