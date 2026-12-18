@@ -49,7 +49,6 @@
     $('homeScreen').classList.add('hidden');
     $('sheet').classList.remove('hidden');
     document.body.classList.toggle('map-hidden', !MAP_STAGES.includes(id));
-    $('btnWazeTraffic').classList.toggle('hidden', !MAP_STAGES.includes(id));
     document.body.dataset.stage = id;
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
     requestAnimationFrame(() => {
@@ -66,7 +65,6 @@
     STAGES.forEach((s) => $(s).classList.remove('on'));
     $('sheet').classList.add('hidden');
     document.body.classList.add('map-hidden');
-    $('btnWazeTraffic').classList.add('hidden');
     $('homeScreen').classList.remove('hidden');
     document.querySelectorAll('[data-nav]').forEach((el) =>
       el.classList.toggle('on', el.dataset.nav === 'home'));
@@ -229,7 +227,7 @@
       S.markers[key].bindTooltip(label, {
         permanent: true, direction: 'top', offset: [0, -18], className: 'map-label',
       });
-    }
+    } else if (S.markers[key].unbindTooltip) S.markers[key].unbindTooltip();
     return S.markers[key];
   }
   function clearMarker(key) {
@@ -286,6 +284,9 @@
       if (S.smooth[key].vehicleType !== vehicleType) {
         S.smooth[key].setIcon(T.vehicleMapIcon(true, vehicleType));
         S.smooth[key].vehicleType = vehicleType;
+      }
+      if (!label && S.smooth[key].marker && S.smooth[key].marker.unbindTooltip) {
+        S.smooth[key].marker.unbindTooltip();
       }
       S.smooth[key].moveTo({ lat: loc.lat, lng: loc.lng }, heading);
     }
@@ -681,7 +682,7 @@
       S.driverLoc = { lat: p.lat, lng: p.lng };
       if (typeof p.etaMin === 'number') S.etaMin = p.etaMin;
       if (typeof p.routeDistanceKm === 'number') S.ride.routeDistanceKm = p.routeDistanceKm;
-      setVehicleMarker('driver', S.driverLoc, S.ride.driver && S.ride.driver.vehicleType, 'سائقك',
+      setVehicleMarker('driver', S.driverLoc, S.ride.driver && S.ride.driver.vehicleType, null,
         typeof p.heading === 'number' ? p.heading : undefined);
       updateEta();
       drawRideLiveRoute();
@@ -1227,10 +1228,10 @@
     const etaMin = typeof S.etaMin === 'number'
       ? Math.max(1, Math.round(S.etaMin))
       : Math.max(1, Math.round(straight * 1.35 / 30 * 60));
-    const label = ride.status === 'in_progress' ? 'الوصول المتوقع إلى وجهتك' : 'وصول السائق المتوقع إليك';
+    const label = ride.status === 'in_progress' ? 'الوصول المتوقع' : 'وصول السائق';
     $('trackStatusSub').textContent = ride.status === 'arrived'
       ? 'السائق بانتظارك عند نقطة الانطلاق'
-      : `${label}: نحو ${fmtNum(etaMin)} ${etaMin === 1 ? 'دقيقة' : 'دقائق'} • المسافة المتبقية ${fmtKm(straight)}`;
+      : `${label}: نحو ${fmtNum(etaMin)} ${etaMin === 1 ? 'دقيقة' : 'دقائق'} • ${fmtKm(straight)}`;
     clearTimeout(etaTimer);
     if (typeof S.etaMin === 'number') return;
     etaTimer = setTimeout(async () => {
@@ -1239,7 +1240,7 @@
       if (!S.ride || S.ride.id !== ride.id) return;
       $('trackStatusSub').textContent = ride.status === 'arrived'
         ? 'السائق بانتظارك عند نقطة الانطلاق'
-        : `${label}: نحو ${fmtNum(Math.max(1, r.durationMin))} دقائق • يبعد ${fmtKm(r.distanceKm)} بالطريق`;
+        : `${label}: نحو ${fmtNum(Math.max(1, r.durationMin))} دقائق • ${fmtKm(r.distanceKm)}`;
     }, 600);
   }
   function onRideUpdate(ride) {
@@ -1250,7 +1251,7 @@
     if (ride.driver && typeof ride.driver.lat === 'number'
       && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
       S.driverLoc = { lat: ride.driver.lat, lng: ride.driver.lng };
-      setVehicleMarker('driver', S.driverLoc, ride.driver.vehicleType, 'سائقك',
+      setVehicleMarker('driver', S.driverLoc, ride.driver.vehicleType, null,
         typeof ride.driver.heading === 'number' ? ride.driver.heading : undefined);
     }
     renderNearby();
@@ -1302,7 +1303,6 @@
         const call = $('btnCallDriver');
         if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
         else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
-        $('trackRoute').innerHTML = rideSummaryHtml(ride, false);
         $('trackPassengerNote').innerHTML = passengerNoteHtml(ride.passengerFor, 'ride');
         if (S.shareInfo && S.shareInfo.rideId !== ride.id) S.shareInfo = null;
         renderShareBox();
@@ -1312,8 +1312,8 @@
           if (ride.status === 'arrived') { toast('سائقك وصل إلى نقطة الانطلاق'); T.beep(2); }
           if (ride.status === 'accepted') toast('قبل سائق رحلتك، تابع موقعه على الخريطة');
         }
-        if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon(), 'الانطلاق');
-        if (ride.to) setMarker('to', [ride.to.lat, ride.to.lng], T.destIcon(), 'الوجهة');
+        if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon());
+        if (ride.to) setMarker('to', [ride.to.lat, ride.to.lng], T.destIcon());
         showStage('stageTracking');
         updateEta();
         drawRideLiveRoute(true);
@@ -1505,7 +1505,7 @@
         <div class="fare-line"><span>أماكن مفضلة محفوظة</span><b>${fmtNum(S.favorites.length)}</b></div>
       </div>
       <div class="card"><h3>سلامتك أولاً</h3>
-        <p class="muted small" style="line-height:1.7">قبل الركوب تأكد من لوحة السيارة واسم السائق كما يظهران في التطبيق، وشارك تفاصيل رحلتك مع من تثق به من زر «مشاركة» أثناء الرحلة.</p>
+        <p class="muted small" style="line-height:1.7">قبل الركوب تأكد من لوحة السيارة واسم السائق كما يظهران في التطبيق، وشارك تفاصيل رحلتك مع من تثق به من زر «أمان ومشاركة» أثناء الرحلة.</p>
       </div>
       <div data-support-slot></div>
       ${T.changePasswordHtml()}
@@ -4377,23 +4377,6 @@
         if (!S.from) setFrom({ name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng }, false);
       } catch (e) { toast(e.message); }
     });
-    /* ازدحام Waze الحي: طبقة عرض فقط، مركزها الدبوس أو الانطلاق أو موقعي */
-    T.initWazeTraffic({
-      button: $('btnWazeTraffic'),
-      getPoint: () => {
-        if (S.picking && S.map) {
-          const c = S.map.getCenter();
-          return { lat: c.lat, lng: c.lng, zoom: Math.min(15, Math.max(12, S.map.getZoom())) };
-        }
-        if (S.ride && S.ride.from) return { ...S.ride.from, zoom: 13 };
-        if (S.order && typeof S.order.deliveryLat === 'number') {
-          return { lat: S.order.deliveryLat, lng: S.order.deliveryLng, zoom: 13 };
-        }
-        if (S.from) return { ...S.from, zoom: 13 };
-        const me = S.markers.me && S.markers.me.getLatLng && S.markers.me.getLatLng();
-        return me ? { lat: me.lat, lng: me.lng, zoom: 13 } : null;
-      },
-    });
     /* صور خدمات واقعية مضمّنة (service-art.js)؛ رسم SVG احتياط إن غابت */
     document.querySelectorAll('[data-art]').forEach((el) => {
       const photo = window.WASSALNI_SERVICE_ART && window.WASSALNI_SERVICE_ART[el.dataset.art];
@@ -4617,8 +4600,9 @@
     $('btnChatClose').addEventListener('click', () => $('chatPanel').classList.remove('on'));
     $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInput').value); });
     $('btnShareRide').addEventListener('click', shareRide);
-    $('btnSos').addEventListener('click', () => {
+    $('btnSafetyShare').addEventListener('click', () => {
       $('sosModal').classList.add('on');
+      renderShareBox();
       renderSosEmergency();
       if (!S.plus) loadCustomerPlus().then(renderSosEmergency);
     });

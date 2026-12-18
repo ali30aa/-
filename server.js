@@ -1954,7 +1954,7 @@ app.use((req, res, next) => {
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
       "connect-src 'self' ws: wss: https://nominatim.openstreetmap.org https://router.project-osrm.org",
-      "frame-src https://embed.waze.com",
+      "frame-src 'none'",
       "media-src 'self' blob:",
       "worker-src 'self'",
       "manifest-src 'self'",

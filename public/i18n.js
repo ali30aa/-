@@ -5,12 +5,6 @@
   const KEY = 'wassalni-lang';
   const D = {
     'وصلني':'Wassalni','وصلني — مشاوير وتوصيل':'Wassalni — Rides & Delivery',
-    'ازدحام Waze':'Waze traffic','عرض ازدحام Waze الحي':'Show live Waze traffic',
-    'ازدحام Waze الحي':'Live Waze traffic',
-    'ازدحام وتنبيهات حية من Waze حول النقطة المحددة. تحديد النقطة والتتبع يبقيان على خريطة وصلني.':'Live traffic and alerts from Waze around the selected point. Pin selection and tracking stay on the Wassalni map.',
-    'جارٍ تحميل الازدحام الحي…':'Loading live traffic…','فتح في Waze':'Open in Waze',
-    'إغلاق الازدحام الحي':'Close live traffic',
-    'تعذّر تحديد موقعك — نعرض ازدحام وسط بغداد.':'Could not determine your location — showing central Baghdad traffic.',
     'لحظة… نستعيد جلستك':'One moment… restoring your session','خريطة':'Map','القائمة':'Menu',
     'مشاوير وتوصيل — اختر خدمتك':'Rides & delivery — choose a service','أهلاً بك':'Welcome',
     'ابحث عن منتج، مطعم، أو وجهة':'Search for a product, restaurant, or destination',
@@ -46,7 +40,7 @@
     'تمت جدولة رحلتك':'Your ride is scheduled',
     'سنبدأ البحث عن سائق عند موعد الانطلاق، وسيصلك إشعار هنا عند قبول سائق. يمكنك إلغاؤها من الرئيسية في أي وقت قبل الموعد.':'We will start finding a driver at departure time and notify you here when one accepts. You can cancel from Home any time before then.',
     'تمام':'OK','إلغاء الرحلة المجدولة':'Cancel scheduled ride','سائقك في الطريق':'Your driver is on the way',
-    'الأجرة':'Fare','اتصال أونلاين':'Online call','هاتفي':'Phone','مراسلة':'Message','مشاركة':'Share','طوارئ':'Emergency',
+    'الأجرة':'Fare','اتصال أونلاين':'Online call','هاتفي':'Phone','مراسلة':'Message','مشاركة':'Share','طوارئ':'Emergency','أمان ومشاركة':'Safety & share','مشاركة تتبع حي':'Share live tracking','مشاركة رابط التتبع الحي':'Share live tracking link','طوارئ فورية':'Instant emergency','شارك رحلتك مع من تثق به، أو اطلب المساعدة فوراً عند الحاجة.':'Share your ride with someone you trust, or get help instantly when needed.','من تشاركه الرابط يتبع موقعك وموقع سائقك على الخريطة لحظة بلحظة دون حساب، ويمكنك إيقاف المشاركة في أي وقت.':'Whoever you share the link with follows your location and your driver on the map live, without an account. You can stop sharing any time.',
     'إلغاء الرحلة':'Cancel ride','وصلت بالسلامة':'You have arrived safely','تقييم الرحلة':'Rate your ride',
     'تعليق اختياري عن الرحلة':'Optional comment about the ride','إرسال التقييم':'Submit rating','تخطي':'Skip',
     'المطاعم':'Restaurants','المتاجر':'Stores','ابحث بالاسم أو الصنف…':'Search by name or category…','الكل':'All',

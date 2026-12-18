@@ -46,7 +46,6 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
   <div id="nearbyPill" class="nearby-pill is-online hidden"><span class="pulse-dot"></span><span id="nearbyText"></span></div>
 </header>
 <button id="btnGps" class="fab gps-fab" aria-label="موقعي الحالي"><span data-icon="target"></span></button>
-<button id="btnWazeTraffic" class="waze-traffic-btn hidden" type="button" aria-label="عرض ازدحام Waze الحي"><span data-icon="gauge"></span><span>ازدحام Waze</span></button>
 
 <div id="centerPin" class="center-pin hidden" aria-hidden="true"><span class="center-pin-label">حرّك الخريطة تحت الدبوس</span><span data-icon="pin"></span></div>
 <div id="pickBar" class="pick-bar hidden">
@@ -400,16 +399,13 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
         <span id="driverPlate">—</span>
       </div>
     </div>
-    <div class="action-row" style="grid-template-columns:repeat(5,1fr)">
+    <div class="action-row" style="grid-template-columns:repeat(4,1fr)">
       <button id="btnOnlineCallDriver" class="action-btn call-online" type="button" aria-label="مكالمة صوتية داخل التطبيق مع السائق"><span data-icon="phone"></span>اتصال أونلاين</button>
       <a id="btnCallDriver" class="action-btn" href="#" aria-label="اتصال هاتفي بالسائق"><span data-icon="phone"></span>هاتفي</a>
       <button id="btnChat" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="chatBadge" class="unread hidden">٠</span></button>
-      <button id="btnShareRide" class="action-btn" type="button"><span data-icon="share"></span>مشاركة</button>
-      <button id="btnSos" class="action-btn sos" type="button"><span data-icon="shield"></span>طوارئ</button>
+      <button id="btnSafetyShare" class="action-btn safety-share" type="button"><span data-icon="shield"></span>أمان ومشاركة</button>
     </div>
     <div id="trackPassengerNote"></div>
-    <div id="shareLiveBox"></div>
-    <div id="trackRoute" class="ride-mini" style="margin:4px 0 13px"></div>
     <button id="btnCancelRide" class="btn btn-danger" type="button">إلغاء الرحلة</button>
   </section>
 
@@ -620,21 +616,30 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
   </form>
 </section>
 
-<!-- الطوارئ -->
-<div id="sosModal" class="modal-wrap" role="dialog" aria-label="الطوارئ">
-  <div class="modal">
+<!-- أمان ومشاركة: تتبع حي + جهة طوارئ + طوارئ فورية في لوحة واحدة -->
+<div id="sosModal" class="modal-wrap" role="dialog" aria-label="أمان ومشاركة">
+  <div class="modal safety-modal">
     <div class="sheet-handle"></div>
-    <h2>الطوارئ والسلامة</h2>
-    <p class="sub">إذا كنت في خطر اتصل فوراً، أو شارك موقعك الحالي مع من تثق به.</p>
-    <div id="sosEmergency"></div>
-    <div class="sos-actions">
-      <a class="sos-call" href="tel:104"><span data-icon="phone"></span>الشرطة<span class="num">104</span></a>
-      <a class="sos-call" href="tel:122"><span data-icon="phone"></span>الإسعاف<span class="num">122</span></a>
-      <a class="sos-call" href="tel:115"><span data-icon="phone"></span>الدفاع المدني<span class="num">115</span></a>
-      <button id="sosShareLoc" class="btn btn-primary" type="button"><span data-icon="share"></span>مشاركة موقعي الحالي الآن</button>
-      <button id="sosCopyLoc" class="btn btn-ghost" type="button"><span data-icon="copy"></span>نسخ إحداثيات موقعي</button>
-      <button id="btnSosClose" class="btn btn-outline" type="button">إغلاق</button>
+    <h2>أمان ومشاركة</h2>
+    <p class="sub">شارك رحلتك مع من تثق به، أو اطلب المساعدة فوراً عند الحاجة.</p>
+    <div class="safety-sec">
+      <h3><span data-icon="share"></span>مشاركة تتبع حي</h3>
+      <p class="small muted">من تشاركه الرابط يتبع موقعك وموقع سائقك على الخريطة لحظة بلحظة دون حساب، ويمكنك إيقاف المشاركة في أي وقت.</p>
+      <button id="btnShareRide" class="btn btn-primary" type="button"><span data-icon="share"></span>مشاركة رابط التتبع الحي</button>
+      <div id="shareLiveBox"></div>
     </div>
+    <div id="sosEmergency"></div>
+    <div class="safety-sec safety-danger">
+      <h3><span data-icon="shield"></span>طوارئ فورية</h3>
+      <div class="sos-actions">
+        <a class="sos-call" href="tel:104"><span data-icon="phone"></span>الشرطة<span class="num">104</span></a>
+        <a class="sos-call" href="tel:122"><span data-icon="phone"></span>الإسعاف<span class="num">122</span></a>
+        <a class="sos-call" href="tel:115"><span data-icon="phone"></span>الدفاع المدني<span class="num">115</span></a>
+        <button id="sosShareLoc" class="btn btn-primary" type="button"><span data-icon="share"></span>مشاركة موقعي الحالي الآن</button>
+        <button id="sosCopyLoc" class="btn btn-ghost" type="button"><span data-icon="copy"></span>نسخ إحداثيات موقعي</button>
+      </div>
+    </div>
+    <button id="btnSosClose" class="btn btn-outline" type="button">إغلاق</button>
   </div>
 </div>
 
