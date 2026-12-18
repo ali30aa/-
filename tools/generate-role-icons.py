@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """أيقونتا «وصلني سائق» (عجلة قيادة ذهبية على برتقالي داكن) و«وصلني تاجر»
 (حقيبة تسوق ذهبية على بنفسجي عميق) — مختلفتان عن الزبون الأخضر والإدارة الكحلية."""
-import base64, math, os, textwrap
+import math, os, subprocess, sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
@@ -114,21 +114,11 @@ def main():
     files = {}
     files.update(emit('driver', driver_master()))
     files.update(emit('merchant', merchant_master()))
-    # دمج في icons-data.js (استبدال أي إدخال سابق لنفس الاسم)
-    data_path = os.path.join(ROOT, 'icons-data.js')
-    src = open(data_path, encoding='utf8').read()
+    # ضغط كل الأيقونات وتضمينها نصياً بحجم ينجح معه رفع GitHub دفعة واحدة
     for fname, p in files.items():
-        b64 = base64.b64encode(open(p, 'rb').read()).decode()
-        chunks = ' +\n    '.join(f"'{c}'" for c in textwrap.wrap(b64, 100))
-        entry = f"  '{fname}':\n    {chunks},\n"
-        if f"'{fname}'" in src:
-            start = src.index(f"  '{fname}':")
-            end = src.index(",\n", src.rindex("'", start, src.index('\n};', start))) + 2
-            src = src[:start] + entry + src[end:]
-        else:
-            src = src.replace('\n};', '\n' + entry + '};')
         print(fname, os.path.getsize(p))
-    open(data_path, 'w', encoding='utf8').write(src)
+    subprocess.run([sys.executable,
+                    os.path.join(ROOT, 'tools', 'compress-icons.py')], check=True)
 
 if __name__ == '__main__':
     main()

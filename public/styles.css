@@ -109,6 +109,7 @@ body.picking #map{visibility:visible!important}
   position:relative;overflow:hidden;flex:none;box-shadow:0 4px 12px rgba(4,63,52,.28)}
 .brand-mark [data-icon]{display:block;width:100%;height:100%}
 .brand-art{display:block;width:100%;height:100%}
+img.brand-art{object-fit:cover;border-radius:inherit}
 .home-brand{width:46px;height:46px;border-radius:14px;overflow:hidden;flex:none;
   box-shadow:0 6px 16px rgba(0,0,0,.25)}
 .home-brand [data-icon]{display:block;width:100%;height:100%}

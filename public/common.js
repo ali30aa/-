@@ -86,30 +86,15 @@ window.Taxi = (() => {
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.dot}</svg>`;
   const starIcon = (filled, cls = '') =>
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${P.star}</svg>`;
-  /* علامة «وصلني»: دبوس موقع ذهبي يحمل حرف «و» — نفس رسم أيقونة التطبيق */
-  let brandUid = 0;
+  /* شعار «وصلني» داخل الواجهة: أيقونة الزبون الرسمية (تكسي ودلفري
+     أمام زقورة أور)، وللسائق والتاجر والإدارة أيقوناتهم المميزة بألوانهم */
   function brandArt(cls = '') {
-    const u = 'b' + (++brandUid);
-    return `<svg class="brand-art ${cls}" viewBox="0 0 96 96" aria-hidden="true">
-      <defs>
-        <linearGradient id="${u}bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1e2"/>
-        </linearGradient>
-        <linearGradient id="${u}pin" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#ffa03d"/><stop offset="1" stop-color="#e65300"/>
-        </linearGradient>
-      </defs>
-      <rect width="96" height="96" rx="24" fill="url(#${u}bg)"/>
-      <circle cx="14" cy="80" r="1.8" fill="#00a6a6" opacity=".7"/>
-      <circle cx="23" cy="73" r="2.1" fill="#00a6a6" opacity=".75"/>
-      <circle cx="33" cy="67" r="2.4" fill="#00a6a6" opacity=".8"/>
-      <path d="M50 12a26 26 0 0 1 26 26c0 17-26 42-26 42S24 55 24 38a26 26 0 0 1 26-26z" fill="url(#${u}pin)"/>
-      <ellipse cx="39" cy="24" rx="9" ry="5.5" fill="#fff" opacity=".35"/>
-      <circle cx="50" cy="38" r="17" fill="#fff8f0"/>
-      <text x="50" y="48" text-anchor="middle" font-size="27" font-weight="900"
-        font-family="inherit" fill="#f96d00">و</text>
-      <ellipse cx="50" cy="83" rx="7" ry="2" fill="none" stroke="#00a6a6" stroke-width="1.6"/>
-    </svg>`;
+    const body = document.body ? document.body.className : '';
+    const src = body.includes('driver-body') ? '/icons/driver-192.png'
+      : body.includes('merchant-body') ? '/icons/merchant-192.png'
+      : body.includes('admin-body') ? '/icons/admin-192.png'
+      : '/icons/icon-192.png';
+    return `<img class="brand-art ${cls}" src="${src}" alt="" aria-hidden="true">`;
   }
   function hydrateIcons(root = document) {
     root.querySelectorAll('[data-icon]').forEach((el) => {
