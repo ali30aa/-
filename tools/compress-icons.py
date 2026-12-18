@@ -38,8 +38,13 @@ def main():
         path = os.path.join(ICONS, fname)
         total_before += os.path.getsize(path)
         img = Image.open(path).convert('RGB')
-        img.quantize(colors=color_budget(fname),
-                     method=Image.MEDIANCUT).save(path, optimize=True)
+        if 'apple-touch-icon' in fname:
+            # أيقونة الشاشة الرئيسية في آيفون: PNG حقيقي الألوان معتم
+            # بلا لوحة ألوان ولا شفافية — الصيغة الأسلم لسفاري.
+            img.save(path, optimize=True)
+        else:
+            img.quantize(colors=color_budget(fname),
+                         method=Image.MEDIANCUT).save(path, optimize=True)
         data = open(path, 'rb').read()
         total_after += len(data)
         entries.append((fname, base64.b64encode(data).decode()))

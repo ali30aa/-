@@ -1,6 +1,6 @@
 'use strict';
-/* وصلني — عامل خدمة v55: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
-const CACHE = 'taxi-iraq-v57';
+/* وصلني — عامل خدمة v58: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
+const CACHE = 'taxi-iraq-v58';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
@@ -9,7 +9,7 @@ const SHELL = [
   '/manifest-driver.webmanifest', '/manifest-merchant.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   '/icons/admin-192.png', '/icons/admin-512.png', '/icons/admin-apple-touch-icon.png',
-  '/icons/driver-192.png', '/icons/driver-512.png', '/icons/driver-apple-touch-icon.png',
+  '/icons/driver-192.png?v=58', '/icons/driver-512.png?v=58', '/icons/driver-apple-touch-icon.png?v=58',
   '/icons/merchant-192.png', '/icons/merchant-512.png', '/icons/merchant-apple-touch-icon.png',
   '/socket.io/socket.io.js',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',

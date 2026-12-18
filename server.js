@@ -2304,11 +2304,19 @@ app.use(express.json({ limit: '1mb' }));
 
 try {
   const ICONS = require('./icons-data');
-  app.get('/icons/:name', (req, res, next) => {
-    const data = ICONS[req.params.name];
+  const sendIcon = (name, res, next) => {
+    const data = ICONS[name];
     if (!data) return next();
-    res.type('image/png').set('Cache-Control', 'public, max-age=604800').send(Buffer.from(data, 'base64'));
-  });
+    return res.type('image/png')
+      .set('Cache-Control', 'public, max-age=604800')
+      .send(Buffer.from(data, 'base64'));
+  };
+  app.get('/icons/:name', (req, res, next) => sendIcon(req.params.name, res, next));
+  /* سفاري يطلب أحياناً المسار التقليدي في الجذر عند الإضافة للشاشة
+     الرئيسية؛ نخدم أيقونة الزبون هناك بدل 404 (صفحة السائق تشير
+     صراحة لأيقونتها الخاصة في driver.html). */
+  app.get(['/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'],
+    (_req, res, next) => sendIcon('apple-touch-icon.png', res, next));
 } catch { /* الأيقونات تُولّد لاحقاً */ }
 /* تحقق روابط أندرويد (TWA): express.static يتجاهل dotfiles افتراضياً،
  * فنقرأ الملف صراحة إن وُجد، وإلا 404 صادق بلا محتوى مخترع. */
