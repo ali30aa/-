@@ -667,32 +667,21 @@
       </div>
 
       <div class="card">
-        <h3>نقاط الولاء ودعوة صديق</h3>
+        <h3>دعوة صديق</h3>
         <p class="muted small" style="line-height:1.8;margin-bottom:12px">
-          يكسب الزبون نقاطاً عن كل ١٠٠٠ دينار يدفعها، ويستبدلها خصماً على طلباته
-          القادمة بقيمة النقطة المضبوطة هنا، بحد أدنى للنقاط المستبدلة وحد أقصى
-          لنسبة الخصم من قيمة الطلب. ودعوة صديق تمنح المكافأة المضبوطة عند
-          تسجيل الصديق برقم الدعوة، وتُطبق القيم المحفوظة هنا على الزبائن فوراً.
+          يشارك الزبون رمز دعوته، وعندما يكمل صديقه أول مشوار أو طلب
+          تُضاف المكافأة المضبوطة هنا إلى محفظتيهما. تُطبق القيم المحفوظة
+          على الزبائن فوراً.
         </p>
         <form id="loyaltyForm">
           <div class="pricing-grid">
-            <div class="field"><label for="loyaltyEnabled">نقاط الولاء</label>
-              <select id="loyaltyEnabled" class="input"><option value="false">موقوفة</option><option value="true">مفعّلة للزبائن</option></select></div>
-            <div class="field"><label for="loyaltyEarnPer1000">نقاط مكتسبة لكل ١٠٠٠ د.ع</label>
-              <input id="loyaltyEarnPer1000" class="input num" type="number" min="0" max="100" step="any"></div>
-            <div class="field"><label for="loyaltyRedeemValue">قيمة النقطة عند الاستبدال (د.ع)</label>
-              <input id="loyaltyRedeemValue" class="input num" type="number" min="0" max="1000" step="any"></div>
-            <div class="field"><label for="loyaltyMinRedeem">أقل نقاط للاستبدال</label>
-              <input id="loyaltyMinRedeem" class="input num" type="number" min="0" step="1"></div>
-            <div class="field"><label for="loyaltyMaxDiscount">أقصى خصم بالنقاط ٪ من الطلب</label>
-              <input id="loyaltyMaxDiscount" class="input num" type="number" min="0" max="90" step="any"></div>
             <div class="field"><label for="referralEnabled">دعوة صديق</label>
               <select id="referralEnabled" class="input"><option value="false">موقوفة</option><option value="true">مفعّلة للزبائن</option></select></div>
             <div class="field"><label for="referralReward">مكافأة الدعوة (د.ع)</label>
               <input id="referralReward" class="input num" type="number" min="0" max="100000" step="250"></div>
           </div>
           <p class="small muted" id="loyaltySummary" style="line-height:1.8;margin:4px 0 12px"></p>
-          <button class="btn btn-primary" type="submit" style="max-width:340px">حفظ إعدادات الولاء والدعوة</button>
+          <button class="btn btn-primary" type="submit" style="max-width:340px">حفظ إعدادات الدعوة</button>
         </form>
       </div>
 

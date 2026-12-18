@@ -1,6 +1,6 @@
 'use strict';
-/* وصلني v29 — توسعات الزبون (يُحمّل بعد app.js): طرود، سيارة بالساعة، نقل أثاث، رحلة جماعية،
-   مساعد صوتي، تصفح كضيف، محفظة عائلية، حجوزات طاولات، عروض ذكية.
+/* وصلني — توسعات الزبون (يُحمّل بعد app.js): طرود، سيارة بالساعة، نقل أثاث، رحلة جماعية،
+   تصفح كضيف، محفظة عائلية، حجوزات طاولات، عروض ذكية.
    آمن تماماً إن غابت العناصر أو الجلسة أو الخادم — لا يكسر الصفحة أبداً. */
 (() => {
   try {
@@ -40,7 +40,7 @@
       hourly: ['سيارة بالساعة', 'Car by the hour'], hourlySub: ['سائق معك لمشاويرك المتعددة', 'A driver stays with you for multiple stops'],
       moving: ['نقل أثاث', 'Furniture moving'], movingSub: ['بيك أب أو شاحنة مع عمال تحميل', 'Pickup or truck with loading helpers'],
       shared: ['رحلة جماعية', 'Shared ride'], sharedSub: ['شارك المشوار وادفع أقل', 'Share the ride and pay less'],
-      voice: ['المساعد الصوتي', 'Voice assistant'], guest: ['تصفح كضيف', 'Browse as guest'],
+      guest: ['تصفح كضيف', 'Browse as guest'],
       guestSub: ['شاهد المطاعم والأسعار دون حساب — سجّل عند الطلب', 'See restaurants and prices without an account — sign in to order'],
       myServices: ['خدماتي', 'My services'], family: ['المحفظة العائلية', 'Family wallet'],
       reservations: ['حجوزات طاولاتي', 'My table reservations'], smart: ['العروض الذكية', 'Smart offers'],
@@ -128,21 +128,6 @@
       smartSaved: ['حُفظت إعدادات العروض الذكية', 'Smart offer settings saved'],
       smartStopped: ['أُوقفت العروض الذكية فوراً', 'Smart offers stopped instantly'],
       noOffers: ['لا عروض قريبة الآن — ستظهر هنا عند توفرها وضمن سقفك الأسبوعي', 'No nearby offers right now — they will appear here within your weekly cap'],
-      voiceTitle: ['المساعد الصوتي', 'Voice assistant'],
-      voiceHint: ['قل مثلاً: «اطلب تكسي إلى المنصور»، «ابحث عن بيتزا»، «افتح المطاعم»، «اطلب طرد إلى الكرادة»', 'Say e.g. "Order a taxi to Mansour", "Search for pizza", "Open restaurants", "Send a parcel to Karrada"'],
-      voiceTap: ['اضغط وتكلم', 'Tap and speak'], voiceListening: ['أستمع إليك… تكلّم الآن', 'Listening… speak now'],
-      voiceHeard: ['سمعتك تقول:', 'You said:'], voiceConfirm: ['تنفيذ هذا الأمر؟', 'Run this command?'],
-      voiceYes: ['نعم، نفّذ', 'Yes, do it'], voiceNo: ['إلغاء', 'Cancel'],
-      voiceUnsupported: ['هذا الجهاز/المتصفح لا يدعم التعرف على الصوت (شائع على آيفون داخل التطبيق المثبّت). اكتب أمرك في الخانة أدناه وسيُنفَّذ بنفس الطريقة.', 'This device/browser does not support speech recognition (common on iPhone installed apps). Type your command below and it runs the same way.'],
-      voiceDenied: ['رُفض إذن الميكروفون. فعّله من إعدادات الهاتف ← وصلني ← الميكروفون، أو اكتب أمرك أدناه.', 'Microphone permission denied. Enable it in phone settings, or type your command below.'],
-      voiceType: ['أو اكتب أمرك هنا… مثال: اطلب تكسي إلى المنصور', 'Or type your command… e.g. order a taxi to Mansour'],
-      voiceRun: ['تنفيذ الأمر المكتوب', 'Run typed command'],
-      voiceStop: ['إيقاف الاستماع', 'Stop listening'],
-      voiceNoSpeech: ['لم أسمع شيئاً — حاول مجدداً وتكلم بوضوح', 'I heard nothing — try again and speak clearly'],
-      voiceUnknown: ['لم أفهم الأمر. جرّب: «اطلب تكسي إلى…» أو «ابحث عن…» أو «افتح المطاعم»', 'I did not understand. Try: "Order a taxi to…", "Search for…" or "Open restaurants"'],
-      actTaxi: ['طلب تكسي إلى', 'Order a taxi to'], actSearch: ['البحث عن', 'Search for'],
-      actRestaurants: ['فتح المطاعم', 'Open restaurants'], actMarket: ['فتح السوبر ماركت', 'Open supermarket'],
-      actParcel: ['إرسال طرد إلى', 'Send a parcel to'],
     };
     const t = (k) => (L[k] ? L[k][en() ? 1 : 0] : k);
     const svcName = (s) => t(s) || s;
@@ -952,161 +937,6 @@
       });
     }
 
-    /* ---------- المساعد الصوتي ---------- */
-    let recognition = null;
-    function stopVoice() {
-      if (recognition) { try { recognition.abort(); } catch { /* صامت */ } recognition = null; }
-    }
-    function parseVoice(raw) {
-      const s = String(raw || '').trim();
-      const low = s.toLowerCase();
-      const after = (re) => { const m = s.match(re); return m ? m[1].trim().replace(/[؟?.!]+$/, '') : null; };
-      let q;
-      if ((q = after(/(?:اطلب|أطلب|ارسل|أرسل|ودّي|ودي)\s+(?:طرد|طرود|باكج)\s+(?:إلى|الى|لـ|ل)\s*(.+)/))
-        || (q = after(/(?:send|ship)\s+(?:a\s+)?parcel\s+to\s+(.+)/i))) return { action: 'parcel', query: q };
-      if ((q = after(/(?:اطلب|أطلب|اريد|أريد|خذني|ودّيني|وديني)\s+(?:تكسي|تاكسي|سيارة)?\s*(?:إلى|الى|لـ|ل)\s*(.+)/))
-        || (q = after(/(?:order|book|get)\s+(?:a\s+)?(?:taxi|car|ride)\s+to\s+(.+)/i))) return { action: 'taxi', query: q };
-      if (/افتح\s+(?:المطاعم|مطاعم)|المطاعم$|open\s+restaurants?/i.test(low)) return { action: 'restaurants', query: '' };
-      if (/افتح\s+(?:السوبر\s*ماركت|السوق|المتجر)|open\s+(?:supermarket|market|store)/i.test(low)) return { action: 'market', query: '' };
-      if ((q = after(/(?:ابحث|دوّر|دور)\s+(?:عن|على)\s+(.+)/)) || (q = after(/search\s+(?:for\s+)?(.+)/i)))
-        return { action: 'search', query: q };
-      return null;
-    }
-    function voiceActionLabel(cmd) {
-      if (cmd.action === 'taxi') return `${t('actTaxi')} «${cmd.query}»`;
-      if (cmd.action === 'parcel') return `${t('actParcel')} «${cmd.query}»`;
-      if (cmd.action === 'search') return `${t('actSearch')} «${cmd.query}»`;
-      if (cmd.action === 'restaurants') return t('actRestaurants');
-      return t('actMarket');
-    }
-    function openVoice() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      const body = openPanel(t('voiceTitle'), t('voiceHint'), 'mic', `
-        <div class="wx-sec" style="text-align:center">
-          <div class="wx-mic-live" data-wx-mic-ic>${icon('mic')}</div>
-          <div class="wx-heard hidden" data-wx-heard></div>
-          <div data-wx-voice-msg></div>
-          <button type="button" class="wx-btn wx-btn-primary" data-wx-voice-start>${icon('mic')}${esc(t('voiceTap'))}</button>
-          <div class="wx-field" style="text-align:start;margin-top:16px">
-            <label>${esc(t('voiceType'))}</label>
-            <input class="wx-input" data-wx-voice-text autocomplete="off"
-              placeholder="${esc(en() ? 'Order a taxi to Mansour' : 'اطلب تكسي إلى المنصور')}">
-          </div>
-          <button type="button" class="wx-btn wx-btn-outline" data-wx-voice-run>${esc(t('voiceRun'))}</button>
-          <div data-wx-voice-confirm></div>
-        </div>`);
-      const msgEl = body.querySelector('[data-wx-voice-msg]');
-      const heardEl = body.querySelector('[data-wx-heard]');
-      const confirmEl = body.querySelector('[data-wx-voice-confirm]');
-      const startBtn = body.querySelector('[data-wx-voice-start]');
-      const micIc = body.querySelector('[data-wx-mic-ic]');
-      const textEl = body.querySelector('[data-wx-voice-text]');
-      function showConfirm(text) {
-        const cmd = parseVoice(text);
-        heardEl.classList.remove('hidden');
-        heardEl.textContent = `${t('voiceHeard')} ${text}`;
-        if (!cmd) { msgEl.innerHTML = errBox(t('voiceUnknown')); confirmEl.innerHTML = ''; return; }
-        msgEl.innerHTML = '';
-        confirmEl.innerHTML = `<div class="wx-ok" style="margin-top:14px;text-align:start">
-            <b>${esc(t('voiceConfirm'))}</b><br>${esc(voiceActionLabel(cmd))}</div>
-          <div class="wx-actions">
-            <button type="button" class="wx-btn wx-btn-outline" data-wx-voice-no>${esc(t('voiceNo'))}</button>
-            <button type="button" class="wx-btn wx-btn-gold" data-wx-voice-yes>${icon('check')}${esc(t('voiceYes'))}</button>
-          </div>`;
-        confirmEl.querySelector('[data-wx-voice-no]').addEventListener('click', () => { confirmEl.innerHTML = ''; });
-        confirmEl.querySelector('[data-wx-voice-yes]').addEventListener('click', () => {
-          if (cmd.action === 'parcel') { openService('parcel', { toQuery: cmd.query }); return; }
-          closePanel();
-          window.dispatchEvent(new CustomEvent('wassalni:voice', { detail: { action: cmd.action, query: cmd.query } }));
-        });
-      }
-      /* البديل الكتابي يعمل دائماً — خصوصاً آيفون حيث التعرف الصوتي غير متاح غالباً */
-      body.querySelector('[data-wx-voice-run]').addEventListener('click', () => {
-        const text = textEl.value.trim();
-        if (!text) { textEl.focus(); return; }
-        showConfirm(text);
-      });
-      textEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); body.querySelector('[data-wx-voice-run]').click(); } });
-      if (!SR) {
-        msgEl.innerHTML = errBox(t('voiceUnsupported'));
-        startBtn.disabled = true;
-        return;
-      }
-      let listening = false;
-      function setListening(on) {
-        listening = on;
-        micIc.classList.toggle('listening', on);
-        startBtn.innerHTML = on
-          ? `${icon('mic')}${esc(t('voiceStop'))}`
-          : `${icon('mic')}${esc(t('voiceTap'))}`;
-      }
-      async function startListening(lang, retried) {
-        /* إذن الميكروفون صراحة أولاً حتى يظهر طلب الإذن على آيفون/أندرويد
-           بدل فشل صامت؛ نوقف المسار فوراً حتى لا يحجز الميكروفون عن التعرف */
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            stream.getTracks().forEach((tr) => tr.stop());
-          } catch (e) {
-            setListening(false);
-            msgEl.innerHTML = errBox(t('voiceDenied'));
-            return;
-          }
-        }
-        stopVoice();
-        recognition = new SR();
-        recognition.lang = lang;
-        recognition.interimResults = true;
-        recognition.continuous = false;
-        recognition.maxAlternatives = 1;
-        let finalText = '';
-        let heardAny = false;
-        const noSpeechTimer = setTimeout(() => {
-          if (!heardAny && recognition) { try { recognition.stop(); } catch { /* صامت */ } }
-        }, 12000);
-        recognition.onstart = () => {
-          setListening(true);
-          heardEl.classList.remove('hidden');
-          heardEl.textContent = t('voiceListening');
-        };
-        recognition.onresult = (ev) => {
-          heardAny = true;
-          let interim = '';
-          for (const r of ev.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
-          heardEl.textContent = `${t('voiceHeard')} ${finalText || interim}`;
-        };
-        recognition.onerror = (ev) => {
-          clearTimeout(noSpeechTimer);
-          setListening(false);
-          if ((ev.error === 'language-not-supported') && !retried) {
-            startListening(en() ? 'en-US' : 'ar-SA', true);
-            return;
-          }
-          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') msgEl.innerHTML = errBox(t('voiceDenied'));
-          else if (ev.error === 'no-speech' || ev.error === 'audio-capture') msgEl.innerHTML = errBox(t('voiceNoSpeech'));
-          else if (ev.error !== 'aborted') msgEl.innerHTML = errBox(t('voiceUnsupported'));
-        };
-        recognition.onend = () => {
-          clearTimeout(noSpeechTimer);
-          setListening(false);
-          const text = finalText.trim();
-          if (text) showConfirm(text);
-          else if (!heardAny && !msgEl.innerHTML) {
-            heardEl.classList.add('hidden');
-          }
-        };
-        try { recognition.start(); }
-        catch { setListening(false); msgEl.innerHTML = errBox(t('voiceUnsupported')); }
-      }
-      startBtn.addEventListener('click', () => {
-        if (listening) { stopVoice(); setListening(false); return; }
-        confirmEl.innerHTML = ''; msgEl.innerHTML = '';
-        heardEl.classList.remove('hidden');
-        heardEl.textContent = t('voiceListening');
-        startListening(en() ? 'en-US' : 'ar-IQ', false);
-      });
-    }
-
     /* ---------- حقن الواجهة في الصفحة ---------- */
     function injectServiceCards() {
       const grid = document.querySelector('.service-grid');
@@ -1120,8 +950,11 @@
           btn.type = 'button';
           btn.className = `service-card wx-card svc-${svc}`;
           btn.dataset.wxService = svc;
-          btn.innerHTML = `<span class="svc-ic">${icon(svcIcon[svc])}</span>
-            <span class="svc-label">${esc(svcName(svc))}</span>
+          const photo = window.WASSALNI_SERVICE_ART && window.WASSALNI_SERVICE_ART[svc];
+          btn.innerHTML = (photo
+            ? `<span class="svc-art"><img class="svc-photo" src="${photo}" alt="" decoding="async"></span>`
+            : `<span class="svc-ic">${icon(svcIcon[svc])}</span>`)
+            + `<span class="svc-label">${esc(svcName(svc))}</span>
             <span class="svc-sub">${esc(t(svc + 'Sub'))}</span>`;
           grid.appendChild(btn);
         }
@@ -1130,18 +963,6 @@
           btn.addEventListener('click', () => openService(svc));
         }
       });
-      let row = document.querySelector('.wx-voice-row');
-      if (!row) {
-        row = document.createElement('div');
-        row.className = 'wx-voice-row';
-        row.innerHTML = `<button type="button" class="wx-voice-btn" data-wx-voice>${icon('mic')}${esc(t('voice'))}</button>`;
-        grid.insertAdjacentElement('afterend', row);
-      }
-      const voiceBtn = row.querySelector('[data-wx-voice]');
-      if (voiceBtn && !voiceBtn.dataset.wxBound) {
-        voiceBtn.dataset.wxBound = '1';
-        voiceBtn.addEventListener('click', openVoice);
-      }
     }
     function injectDrawerLinks() {
       const nav = document.querySelector('#drawer nav');
@@ -1201,7 +1022,7 @@
         sec.innerHTML = `<p class="section-label">${icon('ticket')}${esc(t('smart'))}</p>`
           + offers.slice(0, 3).map((o) => offerHtml(o, true)).join('')
           + `<button type="button" class="wx-btn wx-btn-danger wx-btn-sm" data-wx-smart-stop-home>${icon('ban')}${esc(t('stopNow'))}</button>`;
-        const anchor = document.querySelector('.wx-voice-row') || grid;
+        const anchor = grid;
         anchor.insertAdjacentElement('afterend', sec);
         sec.querySelectorAll('[data-wx-offer]').forEach((el) => {
           const b = el.querySelector('[data-wx-offer-dismiss]');
@@ -1237,7 +1058,7 @@
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
-    window.WassalniExpansions = { openService, openHub, openVoice, closePanel };
+    window.WassalniExpansions = { openService, openHub, closePanel };
   } catch (e) {
     if (window.console) console.warn('[expansions] disabled:', e && e.message);
   }

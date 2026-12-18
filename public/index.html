@@ -110,26 +110,22 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
       <!-- خدمات التوسعات ثابتة في الصفحة نفسها حتى تظهر دائماً في الرئيسية
            حتى لو تأخر expansions.js أو جاء من كاش قديم؛ expansions.js يربط الضغط -->
       <button class="service-card wx-card svc-parcel" type="button" data-wx-service="parcel">
-        <span class="svc-ic"><span data-icon="box"></span></span>
+        <span class="svc-art" data-art="parcel"></span>
         <span class="svc-label">إرسال طرد</span><span class="svc-sub">دراجة أو سيارة حسب الحجم</span>
       </button>
       <button class="service-card wx-card svc-hourly" type="button" data-wx-service="hourly">
-        <span class="svc-ic"><span data-icon="clock"></span></span>
+        <span class="svc-art" data-art="hourly"></span>
         <span class="svc-label">سيارة بالساعة</span><span class="svc-sub">سائق معك لمشاويرك</span>
       </button>
       <button class="service-card wx-card svc-moving" type="button" data-wx-service="moving">
-        <span class="svc-ic"><span data-icon="store"></span></span>
+        <span class="svc-art" data-art="moving"></span>
         <span class="svc-label">نقل أثاث</span><span class="svc-sub">بيك أب مع عمال تحميل</span>
       </button>
       <button class="service-card wx-card svc-shared" type="button" data-wx-service="shared">
-        <span class="svc-ic"><span data-icon="users"></span></span>
+        <span class="svc-art" data-art="shared"></span>
         <span class="svc-label">رحلة جماعية</span><span class="svc-sub">شارك المشوار وادفع أقل</span>
       </button>
     </div>
-    <div class="wx-voice-row">
-      <button type="button" class="wx-voice-btn" data-wx-voice><span data-icon="mic"></span>المساعد الصوتي</button>
-    </div>
-
     <div id="pushGuideSlot"></div>
     <div id="homePlusSlot"></div>
     <div id="welcomeOfferSlot"></div>
@@ -146,11 +142,6 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
       <p class="section-label"><span data-icon="heart"></span>أماكني المفضلة</p>
       <div id="favChips" class="chips"></div>
     </div>
-    <div id="recentSection" class="hidden">
-      <p class="section-label"><span data-icon="history"></span>وجهات سابقة</p>
-      <div id="recentList" class="home-card"></div>
-    </div>
-
     <p class="small muted home-drivers-note hidden" id="homeDriversNote">
       <span data-icon="info"></span><span id="homeDriversText"></span>
     </p>
@@ -329,7 +320,6 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
     </div>
     <div id="ridePassengerSlot"></div>
     <div id="rideRecurringSlot"></div>
-    <div id="rideLoyaltySlot"></div>
     <div class="coupon-row">
       <div class="input-wrap"><span data-icon="ticket"></span>
         <input id="couponInput" class="input" type="text" placeholder="عندك رمز خصم؟ أدخله هنا" autocomplete="off">
@@ -521,7 +511,6 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
       </button>
     </div>
     <div id="orderPassengerSlot"></div>
-    <div id="orderLoyaltySlot"></div>
     <div id="orderTotals" class="fare-box"></div>
     <div class="confirm-bar" style="margin-top:13px">
       <div class="confirm-price"><div class="lbl">المجموع</div><div class="val" id="orderConfirmTotal">—</div></div>
@@ -575,7 +564,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
     <button class="drawer-item" data-panel="orders" type="button"><span data-icon="bag"></span>طلباتي (توصيل)<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="wallet" type="button"><span data-icon="wallet"></span>محفظتي ومعاملاتي<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="favorites" type="button"><span data-icon="heart"></span>أماكني المفضلة<span class="chev" data-icon="back"></span></button>
-    <button class="drawer-item" data-panel="loyalty" type="button"><span data-icon="star"></span>نقاط الولاء ودعوة صديق<span class="chev" data-icon="back"></span></button>
+    <button class="drawer-item" data-panel="referral" type="button"><span data-icon="users"></span>دعوة صديق<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="recurring" type="button"><span data-icon="refresh"></span>مشاويري المتكررة<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="invoices" type="button"><span data-icon="doc"></span>فواتيري وسجلّي<span class="chev" data-icon="back"></span></button>
     <button class="drawer-item" data-panel="settings" type="button"><span data-icon="sliders"></span>الإعدادات والوصول والطوارئ<span class="chev" data-icon="back"></span></button>
@@ -653,6 +642,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common.js"></script>
 <script src="/i18n.js"></script>
+<script src="/service-art.js"></script>
 <script src="/app.js"></script>
 <script src="/expansions.js"></script>
 </body>

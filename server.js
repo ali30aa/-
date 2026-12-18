@@ -160,11 +160,9 @@ function defaultOpsSettings() {
       intervalMin: 5, searchingThreshold: 5, readyThreshold: 5,
       lastCheckAt: null, dbOk: null, lastError: null, searching: 0, readyWaiting: 0,
     },
-    loyalty: {
-      enabled: true, earnPer1000: 1, redeemValuePerPoint: 10,
-      minRedeemPoints: 100, maxDiscountPercent: 20,
-      referralEnabled: true, referralRewardIqd: 1000,
-    },
+    /* دعوة صديق فقط — نقاط الولاء حُذفت بطلب صاحب المنصة (v33)؛
+       يبقى مفتاح loyalty في البيانات المحفوظة لتوافق النسخ القديمة */
+    loyalty: { referralEnabled: true, referralRewardIqd: 1000 },
     marketing: {
       firstOrder: {
         enabled: false, type: 'percent', percent: 0, amount: 0, maxDiscount: 0,
@@ -741,7 +739,6 @@ function passengerView(u) {
     firstOrderEligible: passengerFirstOrderEligible(u.id),
     referralCode: ensureReferralCode(u),
     emergencyContact: u.emergencyContact || null,
-    loyalty: loyaltySummary(u.id),
   };
 }
 function driverEarnings(driverId) {
@@ -2713,7 +2710,7 @@ app.get('/api/me/tickets', requireAuth(['passenger', 'driver', 'merchant']), (re
   res.json({ tickets });
 });
 
-/* ---------- تحسينات الزبون: ولاء، دعوة، تقييم، مشاركة، فواتير، متكرر ---------- */
+/* ---------- تحسينات الزبون: دعوة، تقييم، مشاركة، فواتير، متكرر ---------- */
 function loyaltyCfg() { return (db.opsSettings && db.opsSettings.loyalty) || {}; }
 function ensureReferralCode(u) {
   if (!u.referralCode) u.referralCode = 'WSL-' + crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -2729,57 +2726,6 @@ function completedSpend(userId) {
     total: rideTotal + orders.reduce((s, o) => s + (o.total || 0), 0),
     count: rides.length + orders.length,
   };
-}
-function loyaltyEarned(userId) {
-  const cfg = loyaltyCfg();
-  if (!cfg.enabled) return 0;
-  return Math.floor(completedSpend(userId).total / 1000 * (Number(cfg.earnPer1000) || 0));
-}
-function loyaltyRedeemed(userId) {
-  return (db.loyaltyLedger || []).filter((x) => x.userId === userId && x.type === 'redeem')
-    .filter((x) => {
-      const e = x.kind === 'ride' ? db.rides.find((r) => r.id === x.entityId)
-        : db.orders.find((o) => o.id === x.entityId);
-      return e && !['cancelled', 'no_driver'].includes(e.status);
-    }).reduce((s, x) => s + (x.points || 0), 0);
-}
-function loyaltySummary(userId) {
-  const cfg = loyaltyCfg();
-  const earned = loyaltyEarned(userId);
-  const redeemed = loyaltyRedeemed(userId);
-  const points = Math.max(0, earned - redeemed);
-  return {
-    enabled: Boolean(cfg.enabled), points, earned, redeemed,
-    pointsValueIqd: Math.round(points * (Number(cfg.redeemValuePerPoint) || 0)),
-    earnPer1000: Number(cfg.earnPer1000) || 0,
-    redeemValuePerPoint: Number(cfg.redeemValuePerPoint) || 0,
-    minRedeemPoints: Number(cfg.minRedeemPoints) || 0,
-    maxDiscountPercent: Number(cfg.maxDiscountPercent) || 0,
-    ledger: (db.loyaltyLedger || []).filter((x) => x.userId === userId)
-      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
-  };
-}
-function loyaltyDiscount(userId, total, requestedPoints) {
-  const cfg = loyaltyCfg();
-  const points = Math.floor(Number(requestedPoints) || 0);
-  if (!cfg.enabled || points <= 0) return { points: 0, discount: 0 };
-  if (points < (Number(cfg.minRedeemPoints) || 0)) {
-    return { error: `الحد الأدنى لاستبدال النقاط ${cfg.minRedeemPoints} نقطة` };
-  }
-  const available = loyaltySummary(userId).points;
-  if (points > available) return { error: 'نقاط الولاء المتاحة لا تكفي' };
-  const maxDiscount = Math.floor(total * (Number(cfg.maxDiscountPercent) || 0) / 100);
-  const discount = Math.min(maxDiscount, Math.round(points * (Number(cfg.redeemValuePerPoint) || 0)), total);
-  const usedPoints = discount > 0 && cfg.redeemValuePerPoint > 0
-    ? Math.min(points, Math.ceil(discount / cfg.redeemValuePerPoint)) : 0;
-  return { points: usedPoints, discount };
-}
-function recordLoyaltyRedeem(userId, kind, entityId, points, discount) {
-  if (!points || !discount) return;
-  db.loyaltyLedger.push({
-    id: id('loy'), userId, type: 'redeem', kind, entityId,
-    points, discount, createdAt: Date.now(),
-  });
 }
 function applyReferralCode(user, code) {
   const cfg = loyaltyCfg();
@@ -2848,8 +2794,7 @@ function invoiceView(kind, e) {
     items: isRide ? [] : (e.items || []),
     subtotal: isRide ? e.total + (e.discount || 0) : e.subtotal,
     deliveryFee: isRide ? 0 : (e.deliveryFee || 0),
-    discount: e.discount || 0, loyaltyPoints: e.loyaltyPoints || 0,
-    loyaltyDiscount: e.loyaltyDiscount || 0,
+    discount: e.discount || 0,
     total: e.total, payment: e.payment, payerId: e.payerId || null, fulfillment: e.fulfillment || null, serviceType: e.serviceType || null,
     distanceKm: isRide ? e.distanceKm : (e.routeDistanceKm || null),
     driverName: e.driverName || null,
@@ -2869,16 +2814,12 @@ app.get('/api/me/customer-plus', requireAuth(['passenger']), (req, res) => {
   res.json({
     ok: true, favorites: req.account.favorites || [],
     recurring: (db.recurringRides || []).filter((x) => x.passengerId === req.account.id),
-    loyalty: loyaltySummary(req.account.id), referral: referralSummary(req.account),
+    referral: referralSummary(req.account),
     emergencyContact: req.account.emergencyContact || null,
     ratings: (db.ratings || []).filter((x) => x.passengerId === req.account.id)
       .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
     invoices: passengerInvoices(req.account.id).slice(0, 50),
   });
-});
-app.get('/api/me/loyalty', requireAuth(['passenger']), (req, res) => {
-  maybeReferralReward(req.account.id);
-  res.json({ ok: true, loyalty: loyaltySummary(req.account.id), referral: referralSummary(req.account) });
 });
 app.post('/api/me/referral/apply', requireAuth(['passenger']), (req, res) => {
   const r = applyReferralCode(req.account, (req.body || {}).code);
@@ -2967,7 +2908,7 @@ function createRecurringRide(item, passenger) {
     passengerFor: item.passengerFor || null, recurringId: item.id,
     driverId: null, driverName: null, driver: null, from: item.from, to: item.to,
     category: item.category, payment: item.payment, intercity: fare.intercity, coupon: null,
-    discount: 0, firstOrderDiscount: false, loyaltyPoints: 0, loyaltyDiscount: 0,
+    discount: 0, firstOrderDiscount: false,
     distanceKm: fare.distanceKm, durationMin: fare.durationMin, total: fare.total, fare,
     commission: 0, status: 'searching', paymentId: null, paymentStatus: null,
     scheduledAt: null, searchStartedAt: null, etaMin: null, rating: null, comment: '',
@@ -3625,9 +3566,6 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   if (firstDiscount > 0) total -= firstDiscount;
   const passengerFor = cleanPassengerFor(b.passengerFor);
   if (passengerFor && passengerFor.error) return res.status(400).json({ error: passengerFor.error });
-  const loyalty = loyaltyDiscount(passenger.id, total, b.loyaltyPoints);
-  if (loyalty.error) return res.status(400).json({ error: loyalty.error });
-  if (loyalty.discount > 0) total -= loyalty.discount;
   let payerId = null;
   if (payment === 'wallet' && walletAvailable(passenger) < total) {
     return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي لقيمة هذا الطلب بعد حجز طلباتك/مشاويرك الجارية، اختر الدفع النقدي أو تواصل مع الإدارة' });
@@ -3653,8 +3591,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     passengerFor: passengerFor || null,
     items, subtotal, deliveryFee, deliveryFeeBase, priceIncludesDelivery, total, payment, payerId, fulfillment,
     pickupCode: fulfillment === 'pickup' ? String(crypto.randomInt(1000, 10000)) : null,
-    discount: firstDiscount + loyalty.discount, firstOrderDiscount: firstDiscount > 0,
-    loyaltyPoints: loyalty.points, loyaltyDiscount: loyalty.discount,
+    discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
     deliveryAddress, deliveryLat, deliveryLng,
     note: String(b.note || '').slice(0, 300),
     status: payment === 'superqi' ? 'awaiting_payment' : 'pending_merchant', driverId: null, driverName: null,
@@ -3672,7 +3609,6 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   recordOrderStage(o, o.status, o.createdAt);
   refreshOrderEta(o);
   db.orders.push(o);
-  recordLoyaltyRedeem(passenger.id, 'order', o.id, loyalty.points, loyalty.discount);
   if (o.status === 'pending_merchant') armMerchantApproval(o);
   saveDb();
   if (payment === 'superqi') {
@@ -4031,7 +3967,7 @@ function createServiceRide(passenger, b, q, payment, payerId) {
     serviceDetails: details,
     driverId: null, driverName: null, driver: null, from: q.from, to: q.to,
     category: q.category, payment, intercity: false, coupon: null,
-    discount: 0, firstOrderDiscount: false, loyaltyPoints: 0, loyaltyDiscount: 0,
+    discount: 0, firstOrderDiscount: false,
     distanceKm: q.distanceKm, durationMin: q.durationMin, total: q.total,
     fare: q.fare || { total: q.total, breakdown: q.breakdown }, commission: 0,
     status: q.serviceType === 'moving' ? 'pending_confirmation'
@@ -5373,12 +5309,8 @@ app.post('/api/admin/ops-settings', async (req, res) => {
     err = err || applyNum('fraud', 'farCompleteKm', 0, 50, 'حد الإكمال البعيد (كم، 0 = تعطيل)');
   }
   if (b.loyalty) {
-    if (b.loyalty.enabled !== undefined) next.loyalty.enabled = Boolean(b.loyalty.enabled);
+    /* دعوة صديق فقط — حقول نقاط الولاء القديمة تُتجاهل بعد حذفها (v33) */
     if (b.loyalty.referralEnabled !== undefined) next.loyalty.referralEnabled = Boolean(b.loyalty.referralEnabled);
-    err = err || applyNum('loyalty', 'earnPer1000', 0, 100, 'نقاط كل 1000 دينار');
-    err = err || applyNum('loyalty', 'redeemValuePerPoint', 0, 1000, 'قيمة النقطة بالدينار');
-    err = err || applyNum('loyalty', 'minRedeemPoints', 0, 100000, 'الحد الأدنى لاستبدال النقاط', true);
-    err = err || applyNum('loyalty', 'maxDiscountPercent', 0, 90, 'أقصى خصم نقاط ٪');
     err = err || applyNum('loyalty', 'referralRewardIqd', 0, 100000, 'مكافأة الدعوة بالدينار', true);
   }
   if (b.health) {
@@ -6816,13 +6748,6 @@ io.on('connection', (socket) => {
     }
     const passengerFor = cleanPassengerFor(p.passengerFor);
     if (passengerFor && passengerFor.error) return reply({ ok: false, error: passengerFor.error });
-    const loyalty = loyaltyDiscount(passenger.id, fare.total, p.loyaltyPoints);
-    if (loyalty.error) return reply({ ok: false, error: loyalty.error });
-    if (loyalty.discount > 0) {
-      fare.total -= loyalty.discount;
-      fare.discount = (fare.discount || 0) + loyalty.discount;
-      fare.loyaltyDiscount = loyalty.discount;
-    }
     if (p.payment && !['cash', 'wallet', 'superqi', 'family'].includes(p.payment)) {
       return reply({ ok: false, error: 'طريقة الدفع هذه غير متاحة حالياً' });
     }
@@ -6859,8 +6784,7 @@ io.on('connection', (socket) => {
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
-      discount: firstDiscount + loyalty.discount, firstOrderDiscount: firstDiscount > 0,
-      loyaltyPoints: loyalty.points, loyaltyDiscount: loyalty.discount,
+      discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin,
       total: fare.total, fare, commission: 0,
       status: payment === 'superqi' ? 'awaiting_payment'
@@ -6871,7 +6795,6 @@ io.on('connection', (socket) => {
       createdAt: Date.now(), updatedAt: Date.now(),
     };
     db.rides.push(r);
-    recordLoyaltyRedeem(passenger.id, 'ride', r.id, loyalty.points, loyalty.discount);
     saveDb();
     if (payment === 'superqi') {
       try {

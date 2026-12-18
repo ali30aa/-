@@ -833,17 +833,21 @@ body.map-hidden .sheet{inset:0;width:auto;max-width:640px;margin:0 auto;max-heig
   body.map-hidden .sheet{inset-inline:0}
 }
 .home-screen{position:fixed;inset:0;z-index:655;display:flex;flex-direction:column;
-  background:linear-gradient(180deg,var(--brand-dark) 0,#006b54 210px,var(--bg) 211px)}
+  background:linear-gradient(180deg,var(--brand-dark) 0,#006b54 196px,var(--bg) 197px)}
 .home-scroll{flex:1;overflow-y:auto;padding:calc(16px + var(--safe-t)) 18px 22px;
   max-width:640px;width:100%;margin:0 auto;scrollbar-width:none}
 .home-scroll::-webkit-scrollbar{display:none}
-.home-head{display:flex;align-items:center;gap:13px;color:#eafff6;margin-bottom:17px}
-.home-head .fab{background:rgba(255,255,255,.16);color:#fff;box-shadow:none}
-.home-hello{flex:1;min-width:0}
-.home-hello h2{font-size:23px;font-weight:800;line-height:1.3}
-.home-hello .sub{color:#bfe9db;font-size:13.5px}
-.home-wallet{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.16);
-  color:#fff;border-radius:999px;padding:9px 15px;font-weight:800;font-size:14px}
+.home-head{display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:8px 10px;
+  color:#eafff6;margin-bottom:13px}
+.home-head .fab{background:rgba(255,255,255,.16);color:#fff;box-shadow:none;width:42px;height:42px}
+.home-brand{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;
+  background:rgba(255,255,255,.16)}
+.home-brand .ic{width:26px;height:26px}
+.home-hello{grid-column:1/-1;display:flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
+.home-hello h2{font-size:18px;font-weight:800;line-height:1.35;overflow:hidden;text-overflow:ellipsis}
+.home-hello .sub{color:#bfe9db;font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.home-wallet{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);
+  color:#fff;border-radius:999px;padding:8px 13px;font-weight:800;font-size:13.5px;white-space:nowrap}
 .home-wallet .ic{width:18px;height:18px;color:var(--yellow)}
 .home-search{margin:0 0 16px;box-shadow:var(--shadow-pop)}
 .service-grid-6{grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 6px}
@@ -928,6 +932,7 @@ body.map-hidden .sheet{padding-inline:14px}
 .service-grid-lux .service-card:active{transform:scale(.965);box-shadow:0 4px 12px rgba(3,46,38,.22)}
 .service-grid-lux .svc-art{display:block;line-height:0}
 .service-grid-lux .svc-art-svg{width:100%;height:auto;display:block}
+.service-grid-lux .svc-photo{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
 .service-grid-lux .svc-label{font-size:13px;font-weight:800;line-height:1.3;padding:2px 3px 0;
   text-shadow:0 1px 8px rgba(0,0,0,.18)}
 .service-grid-lux .svc-sub{display:block;font-size:10px;font-weight:600;color:rgba(255,255,255,.85);padding:0 4px;line-height:1.35}
@@ -1467,20 +1472,9 @@ html[dir="ltr"] .chev{transform:scaleX(-1)}
 
 .surge-banner{margin:12px 0}
 .surge-banner span{display:block;line-height:1.75;font-size:13.5px}
-.loyalty-box{display:flex;gap:12px;align-items:flex-start}
-.loyalty-box>.ic{width:26px;height:26px;color:var(--yellow-2);flex:none;margin-top:2px}
-.loyalty-box b{display:block}
-.loyalty-box span span{display:block;color:var(--muted);font-size:13px;line-height:1.65}
-.loyalty-head{display:flex;gap:12px;align-items:flex-start;width:100%}
-.loyalty-head>.ic{width:26px;height:26px;color:var(--yellow-2);flex:none;margin-top:2px}
-.loyalty-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;width:100%}
-.loyalty-controls input[type="range"]{flex:1;min-width:130px;accent-color:var(--brand);height:34px}
-.loyalty-val{font-weight:800;color:var(--brand-dark);font-size:13.5px}
-.plus-box.loyalty-box{flex-wrap:wrap}
 .referral-code-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:13px 0}
 .referral-code{font-size:21px;font-weight:900;letter-spacing:2px;background:var(--yellow-soft);
   border:1.5px dashed var(--yellow-2);border-radius:13px;padding:9px 16px;color:var(--ink)}
-.loyalty-hero .amount{font-size:34px}
 
 .share-live-box{background:var(--brand-softer);border:1.5px solid var(--line);border-radius:17px;
   padding:14px 15px;margin:4px 0 13px}

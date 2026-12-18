@@ -1980,11 +1980,6 @@
       setVal('bonusAmount', bonus.amount);
       setVal('bonusMaxDrivers', bonus.maxDrivers);
       const loyalty = ops.loyalty || {};
-      setVal('loyaltyEnabled', String(Boolean(loyalty.enabled)));
-      setVal('loyaltyEarnPer1000', loyalty.earnPer1000);
-      setVal('loyaltyRedeemValue', loyalty.redeemValuePerPoint);
-      setVal('loyaltyMinRedeem', loyalty.minRedeemPoints);
-      setVal('loyaltyMaxDiscount', loyalty.maxDiscountPercent);
       setVal('referralEnabled', String(Boolean(loyalty.referralEnabled)));
       setVal('referralReward', loyalty.referralRewardIqd);
     }
@@ -2003,21 +1998,10 @@
   function renderLoyaltySummary() {
     const el = $('loyaltySummary');
     if (!el) return;
-    const earn = Number($('loyaltyEarnPer1000').value) || 0;
-    const value = Number($('loyaltyRedeemValue').value) || 0;
-    const min = Number($('loyaltyMinRedeem').value) || 0;
-    const maxPct = Number($('loyaltyMaxDiscount').value) || 0;
     const reward = Number($('referralReward').value) || 0;
-    const parts = [];
-    parts.push($('loyaltyEnabled').value === 'true'
-      ? `الولاء مفعّل: كل ١٠٠٠ د.ع تمنح ${fmtNum(earn)} نقطة، والنقطة تساوي ${fmt(value)} عند الاستبدال`
-        + `${min ? `، ولا استبدال قبل ${fmtNum(min)} نقطة` : ''}`
-        + `${maxPct ? `، وبحد أقصى ${fmtNum(maxPct)}٪ من قيمة الطلب` : ''}.`
-      : 'نقاط الولاء موقوفة حالياً ولا تظهر للزبائن.');
-    parts.push($('referralEnabled').value === 'true'
-      ? `دعوة صديق مفعّلة بمكافأة ${fmt(reward)}.`
-      : 'دعوة صديق موقوفة حالياً.');
-    el.textContent = parts.join(' ');
+    el.textContent = $('referralEnabled').value === 'true'
+      ? `دعوة صديق مفعّلة بمكافأة ${fmt(reward)} لكل طرف بعد أول طلب مكتمل للمدعو.`
+      : 'دعوة صديق موقوفة حالياً.';
   }
   async function saveOpsSettings(body, successMsg) {
     try {
@@ -2291,28 +2275,14 @@
     $('loyaltyForm').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const loyalty = {
-        enabled: $('loyaltyEnabled').value === 'true',
-        earnPer1000: Number($('loyaltyEarnPer1000').value) || 0,
-        redeemValuePerPoint: Number($('loyaltyRedeemValue').value) || 0,
-        minRedeemPoints: Math.max(0, Math.round(Number($('loyaltyMinRedeem').value) || 0)),
-        maxDiscountPercent: Number($('loyaltyMaxDiscount').value) || 0,
         referralEnabled: $('referralEnabled').value === 'true',
         referralRewardIqd: Math.max(0, Math.round(Number($('referralReward').value) || 0)),
       };
-      if (loyalty.earnPer1000 < 0 || loyalty.redeemValuePerPoint < 0
-        || loyalty.maxDiscountPercent < 0 || loyalty.maxDiscountPercent > 90) {
-        toast('راجع القيم: لا أرقام سالبة، وأقصى خصم بالنقاط بين ٠ و٩٠٪');
-        return;
-      }
-      if (loyalty.enabled && (!(loyalty.earnPer1000 > 0) || !(loyalty.redeemValuePerPoint > 0))) {
-        toast('لتفعيل الولاء أدخل نقاطاً لكل ١٠٠٠ د.ع وقيمة موجبة للنقطة');
-        return;
-      }
       if (loyalty.referralEnabled && !(loyalty.referralRewardIqd > 0)) {
         toast('لتفعيل دعوة صديق أدخل مبلغ مكافأة موجباً');
         return;
       }
-      saveOpsSettings({ loyalty }, 'حُفظت إعدادات نقاط الولاء ودعوة صديق');
+      saveOpsSettings({ loyalty }, 'حُفظت إعدادات دعوة صديق');
     });
   }
   function init() {
