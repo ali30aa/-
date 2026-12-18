@@ -35,13 +35,16 @@
     /* أنماط ذاتية (صفحة السائق لا تحمّل expansions.css) */
     const style = document.createElement('style');
     style.textContent = `
-      .dx-fab{position:fixed;inset-inline-end:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:900;
-        display:flex;align-items:center;gap:8px;min-height:52px;padding:10px 18px;border-radius:999px;border:1.5px solid rgba(255,217,77,.65);
+      /* داخل تدفق بطاقة عمل السائق — لا زر عائم يغطي الكتابة */
+      .dx-fab{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;
+        margin-top:10px;padding:10px 18px;border-radius:16px;border:1.5px solid rgba(255,217,77,.65);
         background:linear-gradient(150deg,#043f34,#00795f);color:#fff;font-weight:900;font-size:14.5px;font-family:inherit;
-        box-shadow:0 12px 28px rgba(4,63,52,.4);cursor:pointer}
-      .dx-fab .ic{color:#ffd94d}.dx-fab:active{transform:scale(.96)}
+        box-shadow:0 8px 20px rgba(4,63,52,.28);cursor:pointer}
+      .dx-fab .ic{color:#ffd94d}.dx-fab:active{transform:scale(.98)}
       .dx-fab .dx-count{background:#ffc61a;color:#433200;border-radius:999px;min-width:24px;height:24px;padding:0 7px;
         display:inline-flex;align-items:center;justify-content:center;font-size:13px}
+      .dx-drawer-count{background:#ffc61a;color:#433200;border-radius:999px;min-width:22px;height:22px;padding:0 6px;
+        display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;margin-inline-start:8px}
       .dx-overlay{position:fixed;inset:0;z-index:1200;background:rgba(3,46,38,.55);display:flex;align-items:flex-end;justify-content:center}
       .dx-overlay.hidden{display:none!important}
       .dx-sheet{background:#eef4f1;width:100%;max-width:640px;max-height:94dvh;overflow-y:auto;border-radius:26px 26px 0 0;
@@ -207,22 +210,52 @@
       });
     }
     function updateFabCount(n) {
-      if (!fab) return;
-      const c = fab.querySelector('.dx-count');
-      if (c) { c.textContent = n; c.style.display = n > 0 ? '' : 'none'; }
+      [fab, drawerBtn].forEach((btn) => {
+        if (!btn) return;
+        const c = btn.querySelector('.dx-count, .dx-drawer-count');
+        if (c) { c.textContent = n; c.style.display = n > 0 ? '' : 'none'; }
+      });
     }
+    let drawerBtn = null;
     function injectFab() {
-      if (!token() || (fab && document.body.contains(fab))) return;
-      fab = document.createElement('button');
-      fab.type = 'button'; fab.className = 'dx-fab';
-      fab.innerHTML = `${icon('box')}خدماتي الإضافية<span class="dx-count" style="display:none">0</span>`;
-      fab.addEventListener('click', () => { const body = openPanel(''); loadAndRender(body); });
-      document.body.appendChild(fab);
-      /* عدّاد صامت عند الإقلاع — لا يظهر شيء إن فشل أو لا خدمات */
-      api('/api/driver/expansions', { token: token() }).then((data) => {
-        const rides = data && Array.isArray(data.rides) ? data.rides : [];
-        updateFabCount(rides.filter((r) => !['completed', 'cancelled'].includes(r.status)).length);
-      }).catch(() => { /* صامت */ });
+      if (!token()) return;
+      /* الزر داخل بطاقة العمل في الرئيسية (بعد زر بدء العمل وقبل الإشعارات)
+         ضمن التدفق الطبيعي — لا يطفو فوق أي نص ولا يغطي الكتابة */
+      const home = document.getElementById('stageHomeD');
+      if (home && !(fab && home.contains(fab))) {
+        fab = document.createElement('button');
+        fab.type = 'button'; fab.className = 'dx-fab'; fab.dataset.dxServices = '1';
+        fab.innerHTML = `${icon('box')}خدماتي الإضافية<span class="dx-count" style="display:none">0</span>`;
+        fab.addEventListener('click', () => { const body = openPanel(''); loadAndRender(body); });
+        const anchor = document.getElementById('btnPushD');
+        if (anchor && home.contains(anchor)) home.insertBefore(fab, anchor);
+        else home.appendChild(fab);
+      }
+      /* ومدخل ثانٍ مرتب في القائمة الجانبية بجانب بقية الأقسام */
+      const nav = document.querySelector('#drawerD nav');
+      if (nav && !(drawerBtn && nav.contains(drawerBtn))) {
+        drawerBtn = document.createElement('button');
+        drawerBtn.type = 'button'; drawerBtn.className = 'drawer-item'; drawerBtn.dataset.dxServices = '1';
+        drawerBtn.innerHTML = `${icon('box')}خدماتي الإضافية<span class="dx-drawer-count" style="display:none">0</span><span class="chev">${icon('back')}</span>`;
+        drawerBtn.addEventListener('click', () => {
+          const drawer = document.getElementById('drawerD');
+          const ov = document.getElementById('drawerOverlayD');
+          if (drawer) drawer.classList.remove('on');
+          if (ov) ov.classList.remove('on');
+          const body = openPanel(''); loadAndRender(body);
+        });
+        const logout = document.getElementById('btnLogoutD');
+        if (logout && nav.contains(logout)) nav.insertBefore(drawerBtn, logout);
+        else nav.appendChild(drawerBtn);
+      }
+      if (!injectFab.counted) {
+        injectFab.counted = true;
+        /* عدّاد صامت عند الإقلاع — لا يظهر شيء إن فشل أو لا خدمات */
+        api('/api/driver/expansions', { token: token() }).then((data) => {
+          const rides = data && Array.isArray(data.rides) ? data.rides : [];
+          updateFabCount(rides.filter((r) => !['completed', 'cancelled'].includes(r.status)).length);
+        }).catch(() => { /* صامت */ });
+      }
     }
     function init() {
       injectFab();

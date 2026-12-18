@@ -1198,6 +1198,7 @@ window.Taxi = (() => {
     let isCaller = false; let iceRestartTried = false; let connectTimer = null;
     let statsInt = null; let lastAudioBytes = 0; let audioHeard = false;
     let iceServersCache = null; let remoteStream = null;
+    let offerSent = false; const outgoingIce = [];
     let overlay = null; let els = {};
     function ensureOverlay() {
       if (overlay) return overlay;
@@ -1213,6 +1214,7 @@ window.Taxi = (() => {
           <div class="call-timer num hidden" data-call-timer>00:00</div>
           <p class="call-note hidden" data-call-note></p>
           <p class="call-audio-state hidden" data-call-audio-state></p>
+          <p class="call-diag hidden" data-call-diag></p>
           <button type="button" class="call-sound hidden" data-call-sound>${icon('phone')}<span>اضغط لتشغيل الصوت</span></button>
           <div class="call-actions">
             <button type="button" class="call-btn call-accept hidden" data-call-accept aria-label="قبول المكالمة">${icon('phone')}<span>قبول</span></button>
@@ -1235,6 +1237,7 @@ window.Taxi = (() => {
         fallback: overlay.querySelector('[data-call-fallback]'),
         sound: overlay.querySelector('[data-call-sound]'),
         audioState: overlay.querySelector('[data-call-audio-state]'),
+        diag: overlay.querySelector('[data-call-diag]'),
       };
       els.sound.addEventListener('click', () => { unlockCallAudio(); playRemote(true); });
       els.accept.addEventListener('click', acceptIncoming);
@@ -1294,6 +1297,20 @@ window.Taxi = (() => {
       els.audioState.textContent = text || '';
       els.audioState.classList.toggle('hidden', !text);
     }
+    /* تشخيص مراحل المكالمة داخل الشاشة: يبين أين وقفت بالضبط بدل «مو شغال» */
+    const diagSteps = [];
+    function diag(step) {
+      if (!diagSteps.includes(step)) diagSteps.push(step);
+      ensureOverlay();
+      els.diag.textContent = diagSteps.join(' ← ');
+      els.diag.classList.remove('hidden');
+    }
+    function diagReset() {
+      diagSteps.length = 0;
+      ensureOverlay();
+      els.diag.textContent = '';
+      els.diag.classList.add('hidden');
+    }
     function playRemote(fromTap) {
       const el = ensureRemoteAudio();
       if (remoteStream && el.srcObject !== remoteStream) el.srcObject = remoteStream;
@@ -1319,7 +1336,10 @@ window.Taxi = (() => {
       ];
       try {
         const token = opts.getToken ? opts.getToken() : null;
-        const data = await api('/api/call/ice-servers', { token });
+        const data = await Promise.race([
+          api('/api/call/ice-servers', { token }),
+          new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
+        ]);
         if (data && Array.isArray(data.iceServers) && data.iceServers.length) {
           iceServersCache = data.iceServers;
           return iceServersCache;
@@ -1327,10 +1347,11 @@ window.Taxi = (() => {
       } catch { /* STUN احتياطي */ }
       return fallback;
     }
-    function emitSignal(type, data = {}) {
+    function emitSignal(type, data = {}, onAck) {
       const s = getSocket();
-      if (!s || !ctx) return;
-      s.emit('call:signal', { kind: ctx.kind, id: ctx.id, callId, type, ...data });
+      if (!s || !ctx) { if (onAck) onAck({ ok: false, error: 'الاتصال بالخادم غير جاهز' }); return; }
+      if (onAck) s.emit('call:signal', { kind: ctx.kind, id: ctx.id, callId, type, ...data }, onAck);
+      else s.emit('call:signal', { kind: ctx.kind, id: ctx.id, callId, type, ...data });
     }
     function cleanup() {
       ring.stop();
@@ -1342,6 +1363,7 @@ window.Taxi = (() => {
       if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
       if (remoteAudio) { remoteAudio.srcObject = null; remoteAudio.remove(); remoteAudio = null; }
       pendingOffer = null; pendingIce = []; mutedMic = false;
+      offerSent = false; outgoingIce.length = 0;
     }
     function finish(message) {
       cleanup();
@@ -1388,7 +1410,12 @@ window.Taxi = (() => {
       let lastErr = null;
       for (const constraints of attempts) {
         try {
-          return await navigator.mediaDevices.getUserMedia(constraints);
+          return await Promise.race([
+            navigator.mediaDevices.getUserMedia(constraints),
+            new Promise((_, reject) => setTimeout(() => {
+              const e = new Error('مهلة الميكروفون'); e.name = 'AbortError'; reject(e);
+            }, 15000)),
+          ]);
         } catch (e) {
           lastErr = e;
           if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
@@ -1407,12 +1434,32 @@ window.Taxi = (() => {
         rtcpMuxPolicy: 'require',
       });
       peer.onicecandidate = (e) => {
-        if (e.candidate) emitSignal('ice', { candidate: e.candidate.toJSON() });
+        if (e.candidate) {
+          const typ = (e.candidate.candidate || '').match(/ typ (\w+)/);
+          if (typ) diag('شبكة:' + ({ host: 'محلية', srflx: 'عامة', relay: 'مرحّلة', prflx: 'عامة' }[typ[1]] || typ[1]));
+          /* مرشحات المتصل قد تجهز قبل إرسال العرض فتصل الطرف الآخر قبله
+             وتُسقَط لجهلها بالمكالمة — تُحجز وتُرسل بعد العرض مباشرة */
+          if (isCaller && !offerSent) outgoingIce.push(e.candidate.toJSON());
+          else emitSignal('ice', { candidate: e.candidate.toJSON() });
+        }
+      };
+      peer.oniceconnectionstatechange = () => {
+        if (!pc || peer !== pc) return;
+        if (peer.iceConnectionState === 'checking') diag('فحص الشبكة');
+        if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') diag('اتصلت الشبكة');
+        if (peer.iceConnectionState === 'failed' && state !== 'idle') {
+          if (!tryIceRestart()) {
+            setNote('فشل الاتصال الصوتي المباشر على هذه الشبكة — غالباً تحتاج خادم ترحيل TURN لم يُضبط بعد من الإدارة. جرّب شبكة واي فاي أخرى أو الاتصال الهاتفي.');
+            render('تعذّر الاتصال الصوتي');
+          }
+        }
       };
       peer.ontrack = (e) => {
         /* Safari قد لا يملأ e.streams — نبني المسار من المسار الصوتي نفسه */
         remoteStream = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+        diag('وصل مسار الصوت');
         ensureRemoteAudio();
+        remoteAudio.onplaying = () => { diag('الصوت يُشغَّل'); };
         playRemote(false);
         setAudioState('وصل صوت الطرف الآخر — جارٍ تشغيله…');
       };
@@ -1420,6 +1467,7 @@ window.Taxi = (() => {
         if (!pc || peer !== pc) return;
         if (peer.connectionState === 'connected' && state !== 'active') {
           state = 'active'; startedAt = Date.now(); ring.stop();
+          diag('المكالمة متصلة');
           clearTimeout(connectTimer); connectTimer = null;
           playRemote(false);
           setAudioState(audioHeard ? 'الصوت يعمل' : 'متصل — بانتظار سماع صوت الطرف الآخر');
@@ -1470,7 +1518,15 @@ window.Taxi = (() => {
       }, 2000);
     }
     function tryIceRestart() {
-      if (!pc || !isCaller || iceRestartTried || state === 'idle') return false;
+      if (!pc || iceRestartTried || state === 'idle') return false;
+      if (!isCaller) {
+        /* المتصل به يطلب من المتصل إعادة ICE بدل الاستسلام */
+        iceRestartTried = true;
+        diag('طلب إعادة توصيل');
+        emitSignal('restart-request');
+        armConnectTimeout();
+        return true;
+      }
       iceRestartTried = true;
       setNote('نعيد محاولة الاتصال الصوتي مرة أخرى…');
       (async () => {
@@ -1486,10 +1542,11 @@ window.Taxi = (() => {
       clearTimeout(connectTimer);
       connectTimer = setTimeout(() => {
         if (state === 'connecting' || state === 'calling') {
-          if (!tryIceRestart()) {
-            setNote('طال توصيل الصوت — قد تكون الشبكة صارمة وتحتاج خادم TURN. جرّب شبكة أخرى أو الاتصال الهاتفي من شاشة المشوار، أو أنهِ وحاول مجدداً.');
-            render('جارٍ توصيل المكالمة…');
-          } else armConnectTimeout();
+          if (tryIceRestart()) { armConnectTimeout(); return; }
+          diag('انتهت مهلة التوصيل');
+          setNote('تعذّر توصيل الصوت على هذه الشبكة — غالباً تحتاج خادم ترحيل TURN لم يُضبط بعد من الإدارة. جرّب شبكة أخرى أو الاتصال الهاتفي من شاشة المشوار.');
+          render('تعذّر الاتصال الصوتي');
+          setAudioState('');
         }
       }, 25000);
     }
@@ -1501,10 +1558,11 @@ window.Taxi = (() => {
       ctx = callCtx; isCaller = true; iceRestartTried = false; audioHeard = false;
       callId = 'call-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       state = 'calling';
-      setNote('');
+      setNote(''); setAudioState(''); diagReset();
       render('جارٍ الاتصال داخل التطبيق…');
       try {
         localStream = await getMic();
+        diag('الميكروفون يعمل');
         localStream.getAudioTracks().forEach((t) => { t.enabled = true; });
         pc = makePc(await loadIceServers());
         localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
@@ -1517,12 +1575,15 @@ window.Taxi = (() => {
             { kind: ctx.kind, id: ctx.id, callId, type: 'offer', sdp: pc.localDescription },
             (res) => { if (!done) { done = true; clearTimeout(to); resolve(res || { ok: true }); } });
         });
-        if (!ack.ok) throw new Error(ack.error || 'تعذّر بدء المكالمة');
+        if (!ack.ok) { const err = new Error(ack.error || 'تعذّر بدء المكالمة'); err.fromServer = true; throw err; }
+        offerSent = true;
+        while (outgoingIce.length) emitSignal('ice', { candidate: outgoingIce.shift() });
+        diag('أُرسل طلب المكالمة');
         armConnectTimeout();
-        render('يرن الآن عند الطرف الآخر…');
+        render('بانتظار رد الطرف الآخر…');
         return true;
       } catch (e) {
-        const msg = micErrorMessage(e);
+        const msg = e && e.fromServer ? e.message : micErrorMessage(e);
         finish(null);
         toast(msg, 5200);
         return false;
@@ -1536,6 +1597,7 @@ window.Taxi = (() => {
       render('جارٍ توصيل المكالمة…');
       try {
         localStream = await getMic();
+        diag('الميكروفون يعمل');
         localStream.getAudioTracks().forEach((t) => { t.enabled = true; });
         pc = makePc(await loadIceServers());
         localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
@@ -1544,7 +1606,10 @@ window.Taxi = (() => {
         pendingIce = [];
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        emitSignal('answer', { sdp: pc.localDescription });
+        emitSignal('answer', { sdp: pc.localDescription }, (ack) => {
+          if (ack && ack.ok) diag('أُرسل الجواب');
+          else setNote('تعذّر إرسال جواب المكالمة للخادم — تحقق من اتصالك وحاول مجدداً.');
+        });
         armConnectTimeout();
         playRemote(false);
       } catch (e) {
@@ -1569,15 +1634,24 @@ window.Taxi = (() => {
           return;
         }
         if (state !== 'idle') {
-          const s = getSocket();
-          if (s) s.emit('call:signal', { kind: p.kind, id: p.id, callId: p.callId, type: 'busy' });
-          return;
+          /* اتصال متزامن من الطرفين: الأصغر callId يفوز حتى لا يموت الطرفان بـbusy */
+          const glare = state === 'calling' && ctx && ctx.kind === p.kind && ctx.id === p.id
+            && String(p.callId) < String(callId);
+          if (!glare) {
+            const s = getSocket();
+            if (s) s.emit('call:signal', { kind: p.kind, id: p.id, callId: p.callId, type: 'busy' });
+            return;
+          }
+          cleanup(); // نتخلى عن محاولتنا ونستقبل مكالمته
         }
         isCaller = false; iceRestartTried = false; audioHeard = false;
         ctx = { kind: p.kind, id: p.id, peerName: p.fromName || 'مكالمة واردة', fallbackPhone: p.fallbackPhone || null };
         callId = p.callId;
         pendingOffer = p.sdp;
+        pendingIce = [];
         state = 'incoming';
+        diagReset(); diag('وصل طلب المكالمة');
+        emitSignal('ringing'); // يؤكد للمتصل أن الرنين وصل جهاز الطرف الآخر فعلاً
         setNote('مكالمة صوتية داخل التطبيق — رقمك لا يظهر للطرف الآخر');
         render('مكالمة واردة داخل التطبيق');
         ring.start();
@@ -1587,7 +1661,15 @@ window.Taxi = (() => {
         return;
       }
       if (!callId || p.callId !== callId) return;
-      if (p.type === 'answer' && pc) {
+      if (p.type === 'ringing') {
+        diag('يرن عند الطرف الآخر');
+        if (state === 'calling') render('يرن الآن عند الطرف الآخر…');
+      } else if (p.type === 'restart-request') {
+        diag('طلب الطرف إعادة التوصيل');
+        iceRestartTried = false;
+        tryIceRestart();
+      } else if (p.type === 'answer' && pc) {
+        diag('أجاب الطرف الآخر');
         try { await pc.setRemoteDescription(p.sdp); } catch { /* وصف مكرر */ }
         for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch { /* مرشح قديم */ } }
         pendingIce = [];

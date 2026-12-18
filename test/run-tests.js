@@ -742,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v30') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v31') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2237,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v30'));
+      && swJs21.includes('taxi-iraq-v31'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2640,7 +2640,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v30'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v31'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3046,7 +3046,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v30')
+      swF.includes('taxi-iraq-v31')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3236,7 +3236,7 @@ async function main() {
         && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
         && /cart/i.test(appJs27));
       check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v29',
-        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v30'));
+        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v31'));
     } finally {
       socks27.forEach((s) => { try { s.close(); } catch {} });
       if (srv27) await stopServer(srv27);
@@ -3486,7 +3486,7 @@ async function main() {
         expJs29.includes('SpeechRecognition') && expJs29.includes('wassalni:guest')
         && expJs29.includes('wassalni:voice') && expJs29.includes('wx-center-pin') && expJs29.includes('tile.openstreetmap.org') && appJs29.includes('enterGuest')
         && appJs29.includes('flagShared') && index29.includes('/expansions.js')
-        && sw29.includes('taxi-iraq-v30') && sw29.includes('/expansions.js'));
+        && sw29.includes('taxi-iraq-v31') && sw29.includes('/expansions.js'));
     } finally {
       socks29.forEach((s) => { try { s.close(); } catch {} });
       if (srv29) await stopServer(srv29);
@@ -3517,7 +3517,7 @@ async function main() {
       app30.includes("$('btnPickConfirm').disabled = false; // التأكيد متاح فوراً")
       && common30.includes('AbortSignal.timeout(6000)'));
     check('v30: عامل الخدمة شبكة أولاً حتى لا يقدّم نسخة قديمة بلا دبوس',
-      sw30.includes('taxi-iraq-v30') && sw30.includes('شبكة أولاً لملفات الهيكل')
+      sw30.includes('taxi-iraq-v31') && sw30.includes('شبكة أولاً لملفات الهيكل')
       && common30.includes('controllerchange') && common30.includes('reg.update()'));
     check('v30: صوت المكالمة يُفتح بلمسة الاتصال والقبول مع زر تشغيل احتياطي',
       common30.includes('function unlockCallAudio()')
@@ -3549,6 +3549,134 @@ async function main() {
     } finally {
       if (srv30) await stopServer(srv30);
       fs.rmSync(tmp30, { recursive: true, force: true });
+    }
+  }
+
+
+  /* ---------- v31: مكالمة/بطاقات توسعات/صوت/شبكة مدمجة/خدمات سائق ---------- */
+  {
+    console.log('— إصلاحات v31 —');
+    const read31 = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+    const index31 = read31('index.html'); const exp31 = read31('expansions.js');
+    const expCss31 = read31('expansions.css'); const css31 = read31('styles.css');
+    const common31 = read31('common.js'); const app31 = read31('app.js');
+    const drvExp31 = read31('driver-expansions.js'); const sw31 = read31('sw.js');
+    check('v31: بطاقات الطرد والساعة والأثاث والجماعية ثابتة في الرئيسية وملوّنة مقروءة',
+      ['parcel', 'hourly', 'moving', 'shared'].every((x) => index31.includes(`data-wx-service="${x}"`)
+        && index31.includes(`svc-${x}`) && expCss31.includes(`.svc-${x}{background:linear-gradient`))
+      && index31.includes('إرسال طرد') && index31.includes('سيارة بالساعة')
+      && index31.includes('نقل أثاث') && index31.includes('رحلة جماعية')
+      && index31.includes('data-wx-voice') && exp31.includes('wxBound')
+      && app31.includes('WassalniExpansions'));
+    check('v31: أيقونات الخدمات أصغر ومتقاربة في شبكة أربعة أعمدة',
+      css31.includes('.service-grid-lux{grid-template-columns:repeat(4,1fr);gap:8px')
+      && css31.includes('.service-grid-lux .svc-label{font-size:13px')
+      && !css31.includes('.service-grid-lux .svc-taxi{grid-column:1/-1}'));
+    check('v31: مساعد صوتي بإذن ميكروفون ومؤشر استماع وبديل كتابي يعمل دائماً',
+      exp31.includes('data-wx-voice-text') && exp31.includes('data-wx-voice-run')
+      && exp31.includes('getUserMedia({ audio: true })')
+      && exp31.includes("micIc.classList.toggle('listening'")
+      && exp31.includes("'ar-SA'") && exp31.includes('language-not-supported')
+      && app31.includes('language-not-supported'));
+    check('v31: خدمات السائق الإضافية داخل بطاقة العمل والقائمة لا عائمة فوق النص',
+      drvExp31.includes("getElementById('stageHomeD')")
+      && drvExp31.includes("getElementById('btnPushD')")
+      && drvExp31.includes('#drawerD nav')
+      && !drvExp31.includes('.dx-fab{position:fixed'));
+    check('v31: تشخيص مراحل مكالمة وحجز ICE حتى العرض وخطأ خادم محفوظ',
+      common31.includes('data-call-diag') && common31.includes('function diag(')
+      && common31.includes('outgoingIce') && common31.includes('offerSent')
+      && common31.includes('err.fromServer') && common31.includes("emitSignal('ringing')")
+      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v31'));
+
+    const tmp31 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v31-'));
+    const port31 = 18931;
+    let srv31 = startServer(port31, path.join(tmp31, 'db.json'),
+      { SEARCH_TIMEOUT_MS: '30000', OFFER_TIMEOUT_MS: '30000' });
+    const socks31 = [];
+    try {
+      await waitHealth(port31);
+      const req31 = api(port31);
+      const admin31 = await req31('POST', '/api/admin/login',
+        { username: 'boss', password: 'boss-pass-1' });
+      const pass31 = await req31('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون مكالمة', phone: '07731000001', password: 'secret31' });
+      await req31('POST', '/api/admin/drivers', {
+        name: 'سائق مكالمة', phone: '07831000001', password: 'driver31',
+        vehicleType: 'car', category: 'economy', car: 'كيا', color: 'أبيض',
+      }, admin31.json.token);
+      const drv31 = await req31('POST', '/api/auth/login',
+        { role: 'driver', phone: '07831000001', password: 'driver31' });
+      const pSock31 = await connect(port31, pass31.json.token); socks31.push(pSock31);
+      const dSock31 = await connect(port31, drv31.json.token); socks31.push(dSock31);
+      const dSock31b = await connect(port31, drv31.json.token); socks31.push(dSock31b);
+      await emitAck(dSock31, 'driver:online', { lat: 33.312, lng: 44.385 });
+      const offer31Wait = waitEvent(dSock31, 'ride:offer', () => true, 8000);
+      const ride31 = await emitAck(pSock31, 'ride:request',
+        { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+      await offer31Wait;
+      const accept31 = await emitAck(dSock31, 'ride:accept', { rideId: ride31.ride.id });
+      check('v31: مشوار نشط لمحاكاة المكالمة', accept31.ok === true);
+
+      /* محاكاة طرفين كاملة: عرض ← رنين مؤكد ← ICE ← جواب ← رفض جهاز ثانٍ
+         يُتجاهل ← عرض إعادة ICE يصل بعلم restart ← طلب إعادة ← إنهاء */
+      const offerWait31 = waitEvent(dSock31, 'call:signal',
+        (m) => m.type === 'offer' && m.callId === 'call31', 5000);
+      const offerAck31 = await emitAck(pSock31, 'call:signal', {
+        kind: 'ride', id: ride31.ride.id, callId: 'call31', type: 'offer',
+        sdp: { type: 'offer', sdp: 'v=0 offer31' },
+      });
+      const offer31 = await offerWait31;
+      const ringingWait31 = waitEvent(pSock31, 'call:signal',
+        (m) => m.type === 'ringing' && m.callId === 'call31', 5000);
+      await emitAck(dSock31, 'call:signal',
+        { kind: 'ride', id: ride31.ride.id, callId: 'call31', type: 'ringing' });
+      await ringingWait31;
+      const iceWait31 = waitEvent(dSock31, 'call:signal',
+        (m) => m.type === 'ice' && m.callId === 'call31', 5000);
+      await emitAck(pSock31, 'call:signal', {
+        kind: 'ride', id: ride31.ride.id, callId: 'call31', type: 'ice',
+        candidate: { candidate: 'candidate:1 1 udp 1 1.2.3.4 5000 typ srflx', sdpMid: '0' },
+      });
+      const ice31 = await iceWait31;
+      const answerWait31 = waitEvent(pSock31, 'call:signal',
+        (m) => m.type === 'answer' && m.callId === 'call31', 5000);
+      await emitAck(dSock31, 'call:signal', {
+        kind: 'ride', id: ride31.ride.id, callId: 'call31', type: 'answer',
+        sdp: { type: 'answer', sdp: 'v=0 answer31' },
+      });
+      await answerWait31;
+      let rejectReached31 = false;
+      pSock31.on('call:signal', (m) => {
+        if (m.type === 'reject' && m.callId === 'call31') rejectReached31 = true;
+      });
+      const rejectAck31 = await emitAck(dSock31b, 'call:signal',
+        { kind: 'ride', id: ride31.ride.id, callId: 'call31', type: 'reject' });
+      await sleep(400);
+      const restartWait31 = waitEvent(dSock31, 'call:signal',
+        (m) => m.type === 'offer' && m.callId === 'call31' && m.restart === true, 5000);
+      await emitAck(pSock31, 'call:signal', {
+        kind: 'ride', id: ride31.ride.id, callId: 'call31', type: 'offer', restart: true,
+        sdp: { type: 'offer', sdp: 'v=0 restart31' },
+      });
+      const restart31 = await restartWait31;
+      const restartReqWait31 = waitEvent(pSock31, 'call:signal',
+        (m) => m.type === 'restart-request' && m.callId === 'call31', 5000);
+      await emitAck(dSock31, 'call:signal',
+        { kind: 'ride', id: ride31.ride.id, callId: 'call31', type: 'restart-request' });
+      await restartReqWait31;
+      await emitAck(pSock31, 'call:signal',
+        { kind: 'ride', id: ride31.ride.id, callId: 'call31', type: 'end' });
+      check('v31: إشارة مكالمة كاملة بين الطرفين عبر الخادم الحقيقي',
+        offerAck31.ok === true && offer31.sdp.sdp === 'v=0 offer31'
+        && ice31.candidate.candidate.includes('srflx'));
+      check('v31: رفض جهاز ثانٍ بعد الجواب لا يقتل المكالمة وعلم restart يصل',
+        rejectAck31.ok === true && rejectAck31.ignored === 'already-answered'
+        && rejectReached31 === false && restart31.restart === true);
+    } finally {
+      socks31.forEach((x) => { try { x.close(); } catch { /* مغلق */ } });
+      if (srv31) await stopServer(srv31);
+      fs.rmSync(tmp31, { recursive: true, force: true });
     }
   }
 

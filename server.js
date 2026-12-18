@@ -5535,6 +5535,9 @@ app.get('/api/admin/export.csv', (_req, res) => {
 
 /* ---------- الزمن الحقيقي والمطابقة الحقيقية ---------- */
 const sockets = new Map(); // socketId -> {role, id, name}
+/* مكالمات أُجيبت فعلاً: رفض/انشغال من جهاز ثانٍ لنفس الحساب (تبويب آخر يرن)
+   يجب ألا يقتل مكالمة جارية — كان يقتلها بعد ٤٥ ثانية من الرنين */
+const answeredCalls = new Map(); // callId -> at
 const offerTimers = new Map(); // rideId -> timer عرض على سائق
 const orderOfferTimers = new Map(); // orderId -> timer عرض طلب توصيل على سائق
 const merchantApprovalTimers = new Map(); // orderId -> timer مهلة موافقة التاجر
@@ -6953,7 +6956,7 @@ io.on('connection', (socket) => {
   socket.on('call:signal', (p = {}, ack) => {
     const reply = replyOf(ack);
     const s = me();
-    const types = ['offer', 'answer', 'ice', 'reject', 'busy', 'end'];
+    const types = ['offer', 'answer', 'ice', 'reject', 'busy', 'end', 'ringing', 'restart-request'];
     if (!s || !types.includes(p.type) || !p.callId || String(p.callId).length > 80) {
       return reply({ ok: false, error: 'إشارة مكالمة غير صالحة' });
     }
@@ -6982,9 +6985,20 @@ io.on('connection', (socket) => {
       || JSON.stringify(p.candidate).length > 2000)) {
       return reply({ ok: false, error: 'بيانات مكالمة غير صالحة' });
     }
-    if (!socketsOf(peer.role, peer.id).length && p.type === 'offer') {
+    if (!socketsOf(peer.role, peer.id).length && p.type === 'offer' && !p.restart) {
       return reply({ ok: false, error: 'الطرف الآخر غير متصل الآن — جرّب المراسلة أو الاتصال الهاتفي' });
     }
+    /* بعد الجواب: رفض/انشغال من جهاز آخر لنفس الطرف لا يُمرَّر */
+    if ((p.type === 'reject' || p.type === 'busy') && answeredCalls.has(String(p.callId))) {
+      return reply({ ok: true, ignored: 'already-answered' });
+    }
+    if (p.type === 'answer') {
+      answeredCalls.set(String(p.callId), Date.now());
+      for (const [cid, at] of answeredCalls) {
+        if (Date.now() - at > 2 * 3600000) answeredCalls.delete(cid);
+      }
+    }
+    if (p.type === 'end') answeredCalls.delete(String(p.callId));
     if (p.type === 'offer') {
       notifyPush(peer.role, peer.id, {
         title: 'مكالمة واردة داخل التطبيق',
@@ -6996,6 +7010,9 @@ io.on('connection', (socket) => {
     emitTo(peer.role, peer.id, 'call:signal', {
       kind: p.kind, id: p.id, callId: p.callId, type: p.type,
       sdp: p.sdp || null, candidate: p.candidate || null,
+      /* restart كان يُسقَط هنا فيعامل الطرف الآخر عرض إعادة ICE كمكالمة
+         جديدة وهو مشغول فيرد busy وتموت المكالمة — سبب مثبت لانقطاعها */
+      restart: Boolean(p.restart),
       fromName: s.name || (s.role === 'driver' ? 'السائق' : 'الزبون'),
       fromRole: s.role,
     });

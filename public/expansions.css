@@ -1,7 +1,17 @@
 /* وصلني v29 — توسعات الزبون: طرود، بالساعة، نقل أثاث، جماعية، عائلة، حجوزات، عروض ذكية، صوت */
-.wx-card{position:relative}
-.wx-card .svc-ic{background:linear-gradient(150deg,#043f34,#00795f);color:#ffd94d!important;box-shadow:0 8px 18px rgba(4,63,52,.28)}
-.wx-card .svc-label{font-weight:800}
+/* بطاقات التوسعات داخل شبكة الخدمات: خلفية ملوّنة لكل خدمة ونص أبيض مقروء
+   (قبلاً بلا خلفية فظهر النص الأبيض على خلفية فاتحة وبدت البطاقات فارغة) */
+.wx-card{position:relative;color:#fff}
+.svc-parcel{background:linear-gradient(150deg,#b7791f 0%,#8a5a12 55%,#5f3d08 100%)}
+.svc-hourly{background:linear-gradient(150deg,#6d4fc2 0%,#4c3396 55%,#31205f 100%)}
+.svc-moving{background:linear-gradient(150deg,#c2452d 0%,#96301c 55%,#631f10 100%)}
+.svc-shared{background:linear-gradient(150deg,#0e7c86 0%,#0a5a63 55%,#06383e 100%)}
+.wx-card .svc-ic{width:42px;height:42px;margin:10px auto 4px;border-radius:14px;
+  background:rgba(255,255,255,.16);border:1.5px solid rgba(255,217,77,.65);
+  color:#ffd94d!important;box-shadow:0 6px 14px rgba(0,0,0,.25)}
+.wx-card .svc-ic .ic{width:23px;height:23px}
+.wx-card .svc-label{font-weight:800;color:#fff}
+.wx-card .svc-sub{color:rgba(255,255,255,.88)}
 .wx-voice-row{display:flex;gap:10px;margin:12px 0 2px}
 .wx-voice-btn{flex:1;display:flex;align-items:center;justify-content:center;gap:9px;min-height:52px;border-radius:16px;
   background:linear-gradient(150deg,#043f34,#006b54);color:#fff;font-weight:800;font-size:15px;
@@ -133,7 +143,8 @@ textarea.wx-input{min-height:84px;resize:vertical;line-height:1.6}
   animation:wxspin .8s linear infinite;display:inline-block}
 @keyframes wxspin{to{transform:rotate(360deg)}}
 .wx-mic-live{width:92px;height:92px;margin:14px auto;border-radius:50%;display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(150deg,#043f34,#00795f);color:#ffd94d;box-shadow:0 0 0 0 rgba(0,168,126,.45);animation:wxpulse 1.6s infinite}
+  background:linear-gradient(150deg,#043f34,#00795f);color:#ffd94d;box-shadow:0 0 0 0 rgba(0,168,126,.45)}
+.wx-mic-live.listening{background:linear-gradient(150deg,#b42318,#d92d20);color:#fff;animation:wxpulse 1.1s infinite}
 .wx-mic-live .ic{width:42px;height:42px}
 @keyframes wxpulse{70%{box-shadow:0 0 0 26px rgba(0,168,126,0)}100%{box-shadow:0 0 0 0 rgba(0,168,126,0)}}
 .wx-heard{font-size:19px;font-weight:800;text-align:center;line-height:1.8;color:var(--brand-dark,#043f34);

@@ -107,6 +107,27 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
         <span class="svc-art" data-art="intercity"></span>
         <span class="svc-label">بين المحافظات</span><span class="svc-sub">مشاوير طويلة</span>
       </button>
+      <!-- خدمات التوسعات ثابتة في الصفحة نفسها حتى تظهر دائماً في الرئيسية
+           حتى لو تأخر expansions.js أو جاء من كاش قديم؛ expansions.js يربط الضغط -->
+      <button class="service-card wx-card svc-parcel" type="button" data-wx-service="parcel">
+        <span class="svc-ic"><span data-icon="box"></span></span>
+        <span class="svc-label">إرسال طرد</span><span class="svc-sub">دراجة أو سيارة حسب الحجم</span>
+      </button>
+      <button class="service-card wx-card svc-hourly" type="button" data-wx-service="hourly">
+        <span class="svc-ic"><span data-icon="clock"></span></span>
+        <span class="svc-label">سيارة بالساعة</span><span class="svc-sub">سائق معك لمشاويرك</span>
+      </button>
+      <button class="service-card wx-card svc-moving" type="button" data-wx-service="moving">
+        <span class="svc-ic"><span data-icon="store"></span></span>
+        <span class="svc-label">نقل أثاث</span><span class="svc-sub">بيك أب مع عمال تحميل</span>
+      </button>
+      <button class="service-card wx-card svc-shared" type="button" data-wx-service="shared">
+        <span class="svc-ic"><span data-icon="users"></span></span>
+        <span class="svc-label">رحلة جماعية</span><span class="svc-sub">شارك المشوار وادفع أقل</span>
+      </button>
+    </div>
+    <div class="wx-voice-row">
+      <button type="button" class="wx-voice-btn" data-wx-voice><span data-icon="mic"></span>المساعد الصوتي</button>
     </div>
 
     <div id="pushGuideSlot"></div>

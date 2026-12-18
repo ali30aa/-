@@ -128,8 +128,11 @@
       voiceTap: ['اضغط وتكلم', 'Tap and speak'], voiceListening: ['أستمع إليك… تكلّم الآن', 'Listening… speak now'],
       voiceHeard: ['سمعتك تقول:', 'You said:'], voiceConfirm: ['تنفيذ هذا الأمر؟', 'Run this command?'],
       voiceYes: ['نعم، نفّذ', 'Yes, do it'], voiceNo: ['إلغاء', 'Cancel'],
-      voiceUnsupported: ['المتصفح الحالي لا يدعم التعرف على الصوت. جرّب Chrome على أندرويد، أو استخدم البحث الكتابي.', 'This browser does not support speech recognition. Try Chrome on Android, or use typed search.'],
-      voiceDenied: ['رُفض إذن الميكروفون. فعّله من إعدادات المتصفح ثم حاول مجدداً.', 'Microphone permission denied. Enable it in browser settings and retry.'],
+      voiceUnsupported: ['هذا الجهاز/المتصفح لا يدعم التعرف على الصوت (شائع على آيفون داخل التطبيق المثبّت). اكتب أمرك في الخانة أدناه وسيُنفَّذ بنفس الطريقة.', 'This device/browser does not support speech recognition (common on iPhone installed apps). Type your command below and it runs the same way.'],
+      voiceDenied: ['رُفض إذن الميكروفون. فعّله من إعدادات الهاتف ← وصلني ← الميكروفون، أو اكتب أمرك أدناه.', 'Microphone permission denied. Enable it in phone settings, or type your command below.'],
+      voiceType: ['أو اكتب أمرك هنا… مثال: اطلب تكسي إلى المنصور', 'Or type your command… e.g. order a taxi to Mansour'],
+      voiceRun: ['تنفيذ الأمر المكتوب', 'Run typed command'],
+      voiceStop: ['إيقاف الاستماع', 'Stop listening'],
       voiceNoSpeech: ['لم أسمع شيئاً — حاول مجدداً وتكلم بوضوح', 'I heard nothing — try again and speak clearly'],
       voiceUnknown: ['لم أفهم الأمر. جرّب: «اطلب تكسي إلى…» أو «ابحث عن…» أو «افتح المطاعم»', 'I did not understand. Try: "Order a taxi to…", "Search for…" or "Open restaurants"'],
       actTaxi: ['طلب تكسي إلى', 'Order a taxi to'], actSearch: ['البحث عن', 'Search for'],
@@ -960,81 +963,161 @@
           <div class="wx-heard hidden" data-wx-heard></div>
           <div data-wx-voice-msg></div>
           <button type="button" class="wx-btn wx-btn-primary" data-wx-voice-start>${icon('mic')}${esc(t('voiceTap'))}</button>
+          <div class="wx-field" style="text-align:start;margin-top:16px">
+            <label>${esc(t('voiceType'))}</label>
+            <input class="wx-input" data-wx-voice-text autocomplete="off"
+              placeholder="${esc(en() ? 'Order a taxi to Mansour' : 'اطلب تكسي إلى المنصور')}">
+          </div>
+          <button type="button" class="wx-btn wx-btn-outline" data-wx-voice-run>${esc(t('voiceRun'))}</button>
           <div data-wx-voice-confirm></div>
         </div>`);
       const msgEl = body.querySelector('[data-wx-voice-msg]');
       const heardEl = body.querySelector('[data-wx-heard]');
       const confirmEl = body.querySelector('[data-wx-voice-confirm]');
       const startBtn = body.querySelector('[data-wx-voice-start]');
-      if (!SR) { msgEl.innerHTML = errBox(t('voiceUnsupported')); startBtn.disabled = true; return; }
-      startBtn.addEventListener('click', () => {
-        stopVoice();
-        confirmEl.innerHTML = ''; msgEl.innerHTML = '';
+      const micIc = body.querySelector('[data-wx-mic-ic]');
+      const textEl = body.querySelector('[data-wx-voice-text]');
+      function showConfirm(text) {
+        const cmd = parseVoice(text);
         heardEl.classList.remove('hidden');
-        heardEl.textContent = t('voiceListening');
+        heardEl.textContent = `${t('voiceHeard')} ${text}`;
+        if (!cmd) { msgEl.innerHTML = errBox(t('voiceUnknown')); confirmEl.innerHTML = ''; return; }
+        msgEl.innerHTML = '';
+        confirmEl.innerHTML = `<div class="wx-ok" style="margin-top:14px;text-align:start">
+            <b>${esc(t('voiceConfirm'))}</b><br>${esc(voiceActionLabel(cmd))}</div>
+          <div class="wx-actions">
+            <button type="button" class="wx-btn wx-btn-outline" data-wx-voice-no>${esc(t('voiceNo'))}</button>
+            <button type="button" class="wx-btn wx-btn-gold" data-wx-voice-yes>${icon('check')}${esc(t('voiceYes'))}</button>
+          </div>`;
+        confirmEl.querySelector('[data-wx-voice-no]').addEventListener('click', () => { confirmEl.innerHTML = ''; });
+        confirmEl.querySelector('[data-wx-voice-yes]').addEventListener('click', () => {
+          if (cmd.action === 'parcel') { openService('parcel', { toQuery: cmd.query }); return; }
+          closePanel();
+          window.dispatchEvent(new CustomEvent('wassalni:voice', { detail: { action: cmd.action, query: cmd.query } }));
+        });
+      }
+      /* البديل الكتابي يعمل دائماً — خصوصاً آيفون حيث التعرف الصوتي غير متاح غالباً */
+      body.querySelector('[data-wx-voice-run]').addEventListener('click', () => {
+        const text = textEl.value.trim();
+        if (!text) { textEl.focus(); return; }
+        showConfirm(text);
+      });
+      textEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); body.querySelector('[data-wx-voice-run]').click(); } });
+      if (!SR) {
+        msgEl.innerHTML = errBox(t('voiceUnsupported'));
         startBtn.disabled = true;
+        return;
+      }
+      let listening = false;
+      function setListening(on) {
+        listening = on;
+        micIc.classList.toggle('listening', on);
+        startBtn.innerHTML = on
+          ? `${icon('mic')}${esc(t('voiceStop'))}`
+          : `${icon('mic')}${esc(t('voiceTap'))}`;
+      }
+      async function startListening(lang, retried) {
+        /* إذن الميكروفون صراحة أولاً حتى يظهر طلب الإذن على آيفون/أندرويد
+           بدل فشل صامت؛ نوقف المسار فوراً حتى لا يحجز الميكروفون عن التعرف */
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach((tr) => tr.stop());
+          } catch (e) {
+            setListening(false);
+            msgEl.innerHTML = errBox(t('voiceDenied'));
+            return;
+          }
+        }
+        stopVoice();
         recognition = new SR();
-        recognition.lang = en() ? 'en-US' : 'ar-IQ';
+        recognition.lang = lang;
         recognition.interimResults = true;
+        recognition.continuous = false;
         recognition.maxAlternatives = 1;
         let finalText = '';
+        let heardAny = false;
+        const noSpeechTimer = setTimeout(() => {
+          if (!heardAny && recognition) { try { recognition.stop(); } catch { /* صامت */ } }
+        }, 12000);
+        recognition.onstart = () => {
+          setListening(true);
+          heardEl.classList.remove('hidden');
+          heardEl.textContent = t('voiceListening');
+        };
         recognition.onresult = (ev) => {
+          heardAny = true;
           let interim = '';
           for (const r of ev.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
           heardEl.textContent = `${t('voiceHeard')} ${finalText || interim}`;
         };
         recognition.onerror = (ev) => {
-          startBtn.disabled = false;
-          heardEl.classList.add('hidden');
+          clearTimeout(noSpeechTimer);
+          setListening(false);
+          if ((ev.error === 'language-not-supported') && !retried) {
+            startListening(en() ? 'en-US' : 'ar-SA', true);
+            return;
+          }
           if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') msgEl.innerHTML = errBox(t('voiceDenied'));
-          else if (ev.error === 'no-speech') msgEl.innerHTML = errBox(t('voiceNoSpeech'));
+          else if (ev.error === 'no-speech' || ev.error === 'audio-capture') msgEl.innerHTML = errBox(t('voiceNoSpeech'));
           else if (ev.error !== 'aborted') msgEl.innerHTML = errBox(t('voiceUnsupported'));
         };
         recognition.onend = () => {
-          startBtn.disabled = false;
+          clearTimeout(noSpeechTimer);
+          setListening(false);
           const text = finalText.trim();
-          if (!text) return;
-          heardEl.textContent = `${t('voiceHeard')} ${text}`;
-          const cmd = parseVoice(text);
-          if (!cmd) { msgEl.innerHTML = errBox(t('voiceUnknown')); return; }
-          confirmEl.innerHTML = `<div class="wx-ok" style="margin-top:14px;text-align:start">
-              <b>${esc(t('voiceConfirm'))}</b><br>${esc(voiceActionLabel(cmd))}</div>
-            <div class="wx-actions">
-              <button type="button" class="wx-btn wx-btn-outline" data-wx-voice-no>${esc(t('voiceNo'))}</button>
-              <button type="button" class="wx-btn wx-btn-gold" data-wx-voice-yes>${icon('check')}${esc(t('voiceYes'))}</button>
-            </div>`;
-          confirmEl.querySelector('[data-wx-voice-no]').addEventListener('click', () => { confirmEl.innerHTML = ''; });
-          confirmEl.querySelector('[data-wx-voice-yes]').addEventListener('click', () => {
-            if (cmd.action === 'parcel') { openService('parcel', { toQuery: cmd.query }); return; }
-            closePanel();
-            window.dispatchEvent(new CustomEvent('wassalni:voice', { detail: { action: cmd.action, query: cmd.query } }));
-          });
+          if (text) showConfirm(text);
+          else if (!heardAny && !msgEl.innerHTML) {
+            heardEl.classList.add('hidden');
+          }
         };
         try { recognition.start(); }
-        catch { startBtn.disabled = false; msgEl.innerHTML = errBox(t('voiceUnsupported')); }
+        catch { setListening(false); msgEl.innerHTML = errBox(t('voiceUnsupported')); }
+      }
+      startBtn.addEventListener('click', () => {
+        if (listening) { stopVoice(); setListening(false); return; }
+        confirmEl.innerHTML = ''; msgEl.innerHTML = '';
+        heardEl.classList.remove('hidden');
+        heardEl.textContent = t('voiceListening');
+        startListening(en() ? 'en-US' : 'ar-IQ', false);
       });
     }
 
     /* ---------- حقن الواجهة في الصفحة ---------- */
     function injectServiceCards() {
       const grid = document.querySelector('.service-grid');
-      if (!grid || grid.querySelector('[data-wx-service]')) return;
+      if (!grid) return;
+      /* البطاقات ثابتة في index.html حتى تظهر دائماً؛ هنا نربط الضغط فقط
+         ونضيف أي بطاقة ناقصة (صفحة قديمة من الكاش) دون تكرار */
       ['parcel', 'hourly', 'moving', 'shared'].forEach((svc) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'service-card wx-card';
-        btn.dataset.wxService = svc;
-        btn.innerHTML = `<span class="svc-ic">${icon(svcIcon[svc])}</span>
-          <span class="svc-label">${esc(svcName(svc))}</span>
-          <span class="svc-sub">${esc(t(svc + 'Sub'))}</span>`;
-        btn.addEventListener('click', () => openService(svc));
-        grid.appendChild(btn);
+        let btn = grid.querySelector(`[data-wx-service="${svc}"]`);
+        if (!btn) {
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `service-card wx-card svc-${svc}`;
+          btn.dataset.wxService = svc;
+          btn.innerHTML = `<span class="svc-ic">${icon(svcIcon[svc])}</span>
+            <span class="svc-label">${esc(svcName(svc))}</span>
+            <span class="svc-sub">${esc(t(svc + 'Sub'))}</span>`;
+          grid.appendChild(btn);
+        }
+        if (!btn.dataset.wxBound) {
+          btn.dataset.wxBound = '1';
+          btn.addEventListener('click', () => openService(svc));
+        }
       });
-      const row = document.createElement('div');
-      row.className = 'wx-voice-row';
-      row.innerHTML = `<button type="button" class="wx-voice-btn" data-wx-voice>${icon('mic')}${esc(t('voice'))}</button>`;
-      row.querySelector('[data-wx-voice]').addEventListener('click', openVoice);
-      grid.insertAdjacentElement('afterend', row);
+      let row = document.querySelector('.wx-voice-row');
+      if (!row) {
+        row = document.createElement('div');
+        row.className = 'wx-voice-row';
+        row.innerHTML = `<button type="button" class="wx-voice-btn" data-wx-voice>${icon('mic')}${esc(t('voice'))}</button>`;
+        grid.insertAdjacentElement('afterend', row);
+      }
+      const voiceBtn = row.querySelector('[data-wx-voice]');
+      if (voiceBtn && !voiceBtn.dataset.wxBound) {
+        voiceBtn.dataset.wxBound = '1';
+        voiceBtn.addEventListener('click', openVoice);
+      }
     }
     function injectDrawerLinks() {
       const nav = document.querySelector('#drawer nav');
@@ -1050,8 +1133,8 @@
         btn.innerHTML = `${icon(ic)}${esc(t(lbl))}<span class="chev">${icon('back')}</span>`;
         btn.addEventListener('click', () => {
           const drawer = $('drawer'); const ov = $('drawerOverlay');
-          if (drawer) drawer.classList.remove('open');
-          if (ov) ov.classList.remove('show');
+          if (drawer) drawer.classList.remove('on');
+          if (ov) ov.classList.remove('on');
           openHub(tab);
         });
         if (anchor) nav.insertBefore(btn, anchor); else nav.appendChild(btn);

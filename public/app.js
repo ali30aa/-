@@ -3655,19 +3655,21 @@
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       btn.classList.add('voice-unsupported');
-      btn.addEventListener('click', () =>
-        toast('البحث الصوتي غير مدعوم في هذا المتصفح — اكتب بحثك بدلاً من ذلك', 5200));
+      btn.addEventListener('click', () => {
+        toast('البحث الصوتي غير مدعوم على هذا الجهاز — اكتب بحثك هنا', 5200);
+        input.focus();
+      });
       return;
     }
     let rec = null;
-    btn.addEventListener('click', () => {
-      if (rec) { rec.stop(); return; }
+    function startRec(lang, retried) {
       rec = new SR();
-      rec.lang = (window.WassalniLang && window.WassalniLang.get() === 'en') ? 'en-US' : 'ar-IQ';
+      rec.lang = lang;
       rec.interimResults = true;
+      rec.continuous = false;
       rec.maxAlternatives = 1;
       btn.classList.add('listening');
-      toast('استمع إليك الآن… تحدّث باسم المكان أو الصنف');
+      rec.onstart = () => toast('أستمع إليك الآن… تحدّث باسم المكان أو الصنف');
       rec.onresult = (ev) => {
         const text = [...ev.results].map((r) => r[0].transcript).join('').trim();
         if (text) {
@@ -3677,12 +3679,36 @@
         }
       };
       rec.onerror = (ev) => {
-        toast(ev.error === 'not-allowed'
-          ? 'لم يُسمح باستخدام الميكروفون — فعّله من إعدادات المتصفح أو اكتب بحثك'
-          : 'تعذّر البحث الصوتي الآن — اكتب بحثك بدلاً من ذلك', 5200);
+        if (ev.error === 'language-not-supported' && !retried) {
+          btn.classList.remove('listening'); rec = null;
+          startRec('ar-SA', true);
+          return;
+        }
+        toast(ev.error === 'not-allowed' || ev.error === 'service-not-allowed'
+          ? 'لم يُسمح باستخدام الميكروفون — فعّله من إعدادات الهاتف أو اكتب بحثك'
+          : ev.error === 'no-speech'
+            ? 'لم أسمع شيئاً — حاول مجدداً وتكلم بوضوح'
+            : 'تعذّر البحث الصوتي الآن — اكتب بحثك بدلاً من ذلك', 5200);
+        input.focus();
       };
       rec.onend = () => { btn.classList.remove('listening'); rec = null; };
       try { rec.start(); } catch { btn.classList.remove('listening'); rec = null; }
+    }
+    btn.addEventListener('click', async () => {
+      if (rec) { try { rec.stop(); } catch { /* صامت */ } return; }
+      /* إذن ميكروفون صريح أولاً حتى لا يفشل التعرف صامتاً على آيفون */
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach((tr) => tr.stop());
+        } catch {
+          toast('لم يُسمح باستخدام الميكروفون — فعّله من إعدادات الهاتف أو اكتب بحثك', 5200);
+          input.focus();
+          return;
+        }
+      }
+      const en = window.WassalniLang && window.WassalniLang.get() === 'en';
+      startRec(en ? 'en-US' : 'ar-IQ', false);
     });
   }
 
@@ -4477,6 +4503,14 @@
     });
     document.querySelectorAll('[data-service]').forEach((el) =>
       el.addEventListener('click', () => selectService(el.dataset.service)));
+    /* احتياط بطاقات التوسعات والمساعد الصوتي إن لم يُحمَّل expansions.js
+       (كاش قديم/شبكة): الضغط لا يموت صامتاً — نعيد تحميل الصفحة مرة لجلب الجديد */
+    document.querySelectorAll('[data-wx-service], [data-wx-voice]').forEach((el) =>
+      el.addEventListener('click', () => {
+        if (window.WassalniExpansions) return; // expansions.js ربط ضغطه بنفسه
+        toast('جارٍ تحميل هذه الخدمة — لحظة…', 3000);
+        setTimeout(() => window.location.reload(), 600);
+      }));
     $('btnMenuHome').addEventListener('click', () => { if (S.user) openDrawer(); else toast('سجّل دخولك أولاً'); });
     $('homeWalletChip').addEventListener('click', () => { if (!S.user) { requireAccount('فتح المحفظة'); return; } openPanel('محفظتي ومعاملاتي', PANELS.wallet); });
     document.querySelectorAll('[data-nav]').forEach((el) =>
