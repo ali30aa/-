@@ -2430,10 +2430,10 @@ app.get('/healthz', (_req, res) => res.json({
    والتطبيق ينزّله ويثبّته فوق القديم دون حذف ودون فقدان الجلسة.
    رابط التنزيل قابل للضبط بمتغير بيئة لكل تطبيق، وإلا يُخدم من /updates. */
 const APP_RELEASES = {
-  customer: { pkg: 'com.wassalni.app', versionCode: 10, versionName: '2.0' },
-  driver: { pkg: 'com.wassalni.driver', versionCode: 10, versionName: '2.0' },
-  merchant: { pkg: 'com.wassalni.merchant', versionCode: 10, versionName: '2.0' },
-  admin: { pkg: 'com.wassalni.admin', versionCode: 10, versionName: '2.0' },
+  customer: { pkg: 'com.wassalni.app', versionCode: 11, versionName: '2.1' },
+  driver: { pkg: 'com.wassalni.driver', versionCode: 11, versionName: '2.1' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 11, versionName: '2.1' },
+  admin: { pkg: 'com.wassalni.admin', versionCode: 11, versionName: '2.1' },
 };
 app.get('/api/app-version', (req, res) => {
   const q = String(req.query.app || 'customer');

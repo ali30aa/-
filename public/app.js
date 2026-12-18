@@ -7,7 +7,7 @@
 
   const S = {
     token: null, user: null, socket: null, map: null,
-    from: null, to: null, routeInfo: null, category: 'economy', payment: 'cash',
+    from: null, to: null, myLocation: null, routeInfo: null, category: 'economy', payment: 'cash',
     coupon: null, flags: { scheduled: false, intercity: false, shared: false }, guest: false, fulfillment: 'delivery', health: { halal: false, vegetarian: false, maxCalories: null, allergenFree: [] },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
     picking: null, pickReturn: 'stageOptions', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
@@ -537,13 +537,14 @@
     loadCustomerPlus();
     renderPushGuide();
     renderHomeCart();
-    locateMe(false).then(async (p) => {
-      if (!S.from) {
-        const name = await T.reverseName(p.lat, p.lng);
-        setFrom({ name, lat: p.lat, lng: p.lng }, false);
-      }
-      if (S.map) S.map.flyTo([p.lat, p.lng], 13, { duration: .8 });
-    }).catch(() => { /* يبقى مركز بغداد حتى يختار الراكب */ });
+    /* لا طلب إذن عند الفتح ولا تحديد انطلاق تلقائياً: موقعي للعرض فقط
+       إن كان الإذن ممنوحاً، والمبدأ لا يثبت إلا بتأكيد الزبون بالدبوس */
+    T.geolocateIfGranted().then(async (p) => {
+      if (!p) return;
+      S.myLocation = { name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng };
+      setMarker('me', [p.lat, p.lng], T.meIcon());
+      renderHomeLocation();
+    }).catch(() => {});
   }
   /* تحقق OTP: يظهر فقط عندما يعلن الخادم إلزامه (مفعّل + مزود مضبوط) */
   function showFormError(id, msg) {
@@ -824,9 +825,10 @@
   }
   function renderHomeLocation() {
     const txt = $('homeLocationText'); if (!txt) return;
-    if (S.from && S.from.name) {
+    const shown = S.myLocation || S.from;
+    if (shown && shown.name) {
       $('homeLocationLabel').textContent = 'موقعك الحالي';
-      txt.textContent = shortAddress(S.from.name, S.from.name);
+      txt.textContent = shortAddress(shown.name, shown.name);
       $('homeLocationChange').textContent = 'تغيير الموقع';
     } else {
       $('homeLocationLabel').textContent = 'وصلني يخدمك في';
@@ -989,7 +991,7 @@
     $('pickSearchResults').innerHTML = '';
     $('pickSearchResults').classList.add('hidden');
     $('btnPickSearchClear').classList.add('hidden');
-    const target = field === 'from' ? S.from : field === 'delivery' ? S.deliveryPlace : S.to;
+    const target = field === 'from' ? (S.from || S.myLocation) : field === 'delivery' ? S.deliveryPlace : S.to;
     if (target && typeof target.lat === 'number' && S.map) S.map.flyTo([target.lat, target.lng], 15);
     pickResolved = null;
     $('btnPickConfirm').disabled = !mapReady;
@@ -1969,9 +1971,8 @@
     if (!r) return;
     closeHomeSearch(true);
     if (r.type === 'place') {
-      selectService('taxi');
       setTo({ name: r.name, lat: r.lat, lng: r.lng });
-      goOptions();
+      selectService('taxi'); // يبدأ بالمبدأ، ثم المقصد للتأكيد/التعديل
       return;
     }
     if (r.type === 'category' && r.scope === 'sources') {
@@ -3147,8 +3148,9 @@
         stopPicking();
         if (field === 'from') {
           setFrom(place, false);
-          if (flow && !S.to) { startPicking('to', 'stageOptions', true); return; }
-          if (flow && S.to) { goOptions(); return; }
+          /* المقصد لا يُحدد وحده: حتى إن وُجد سابقاً يمر الزبون بشاشة
+             المقصد ليؤكده أو يعدّله بنفسه قبل خيارات الرحلة */
+          if (flow) { startPicking('to', 'stageOptions', true); return; }
           $('inputTo').focus();
         } else if (field === 'delivery') {
           S.deliveryPlace = place;
@@ -4062,7 +4064,7 @@
         el.addEventListener('click', () => {
           const f = S.favorites[Number(el.dataset.favFrom)];
           closePanel(); setFrom({ name: f.name, lat: f.lat, lng: f.lng });
-          if (S.to) goOptions(); else startPicking('to', 'stageOptions', true);
+          startPicking('to', 'stageOptions', true);
         }));
       body.querySelectorAll('[data-fav-to]').forEach((el) =>
         el.addEventListener('click', () => {
@@ -4556,7 +4558,8 @@
     $('btnGps').addEventListener('click', async () => {
       try {
         const p = await locateMe(true);
-        if (!S.from) setFrom({ name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng }, false);
+        S.myLocation = { name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng };
+        renderHomeLocation(); // عرض موقعي فقط، لا تثبيت مبدأ دون تأكيد
       } catch (e) { toast(e.message); }
     });
     /* صور خدمات واقعية مضمّنة (service-art.js)؛ رسم SVG احتياط إن غابت */
@@ -4627,8 +4630,9 @@
       try {
         const pos = await T.geolocate();
         const name = await T.reverseName(pos.lat, pos.lng);
-        setFrom({ name, lat: pos.lat, lng: pos.lng }, false);
-        toast('حُدد موقعك الحالي نقطة انطلاق');
+        S.myLocation = { name, lat: pos.lat, lng: pos.lng };
+        renderHomeLocation();
+        toast('هذا موقعك الحالي — عند طلب مشوار أكّد نقطة الانطلاق بالدبوس');
       } catch (e) { toast(e.message || 'تعذّر تحديد موقعك — فعّل إذن الموقع وحاول مجدداً'); }
       finally { btn.classList.remove('busy'); }
     });
@@ -4774,8 +4778,7 @@
       stopPicking();
       if (field === 'from') {
         setFrom(place, false);
-        if (flow && !S.to) { startPicking('to', 'stageOptions', true); return; }
-        if (flow && S.to) { goOptions(); return; }
+        if (flow) { startPicking('to', 'stageOptions', true); return; }
         $('inputTo').focus();
       }
       else if (field === 'delivery') {

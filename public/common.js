@@ -741,15 +741,34 @@ window.Taxi = (() => {
         district: a.county || a.city_district || a.district || a.city || a.town || a.village || '' };
     } catch { return { governorate: '', district: '' }; }
   }
+  /* إذن الموقع: طلب واضح مرة واحدة عند فعل صريح من المستخدم فقط.
+     الفتح التلقائي لا يطلب الإذن ولا يزعج برسالة «فعّل الموقع»؛
+     يستخدم الموقع فقط إن كان الإذن ممنوحاً أصلاً. */
+  async function geolocationPermissionState() {
+    try {
+      if (!navigator.permissions || !navigator.permissions.query) return 'unknown';
+      const st = await navigator.permissions.query({ name: 'geolocation' });
+      return st.state; // granted | prompt | denied
+    } catch { return 'unknown'; }
+  }
+  let geolocateInFlight = null;
   function geolocate() {
-    return new Promise((resolve, reject) => {
+    if (geolocateInFlight) return geolocateInFlight;
+    geolocateInFlight = new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject(new Error('جهازك لا يدعم تحديد الموقع'));
       navigator.geolocation.getCurrentPosition(
         (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
-        () => reject(new Error('تعذّر تحديد موقعك — فعّل إذن الموقع أو اختر النقطة على الخريطة')),
+        (e) => reject(new Error(e && e.code === 1
+          ? 'إذن الموقع مرفوض — فعّله من إعدادات الهاتف لتطبيق وصلني، أو اختر النقطة على الخريطة بنفسك'
+          : 'تعذّر تحديد موقعك الآن — تأكد أن GPS مفعّل، أو اختر النقطة على الخريطة بنفسك')),
         { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
       );
-    });
+    }).finally(() => { geolocateInFlight = null; });
+    return geolocateInFlight;
+  }
+  async function geolocateIfGranted() {
+    if ((await geolocationPermissionState()) !== 'granted') return null;
+    try { return await geolocate(); } catch { return null; }
   }
 
   /* صوت تنبيه قصير عبر WebAudio (لطلبات السائق) */
@@ -2198,7 +2217,7 @@ window.Taxi = (() => {
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
-    haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, beep, shareText,
+    haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,

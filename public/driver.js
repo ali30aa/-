@@ -406,8 +406,12 @@
     loadEarnings();
     loadDriverOrders(true);
     S.followMe = true;
-    startWatch();
-    locateOnce(15);
+    /* لا طلب إذن موقع عند كل فتح: إن كان ممنوحاً نتابع، وإلا يطلبه
+       زر «ابدأ العمل» أو زر GPS مرة واحدة بوضوح */
+    T.geolocationPermissionState().then((st) => {
+      if (st === 'granted') { startWatch(); locateOnce(15); }
+      else if (S.onlineIntent) renderReadiness();
+    });
   }
   /* تحقق OTP: يظهر فقط عندما يعلن الخادم إلزامه (مفعّل + مزود مضبوط) */
   function showFormError(id, msg) {
@@ -620,7 +624,7 @@
       }
       emitLocation();
       if (S.ride || S.order) drawNavRouteThrottled();
-    }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    }, () => { renderReadiness(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
   function stopWatch() {
     if (S.watchId !== null) { navigator.geolocation.clearWatch(S.watchId); S.watchId = null; }
@@ -666,7 +670,7 @@
     if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
     if (!S.loc) {
       const p = await locateOnce(15);
-      if (!p) { toast('فعّل إذن الموقع أولاً حتى يراك الركاب القريبون'); return; }
+      if (!p) { toast('نحتاج إذن الموقع مرة واحدة حتى يراك الركاب القريبون — اسمح به من نافذة النظام أو إعدادات الهاتف', 6000); return; }
     }
     const sw = $('onlineSwitch');
     sw.disabled = true;
