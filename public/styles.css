@@ -2249,3 +2249,20 @@ body.picking .topbar{z-index:650}
 body.picking .gps-fab{z-index:640}
 body.picking .pick-bar{z-index:700}
 body.picking .center-pin{z-index:760}
+
+/* ---------- v59: شاشة سائق هادئة بلا هوسة ---------- */
+.driver-home-sheet .sheet-handle{margin-bottom:6px}
+.driver-home-head{margin-bottom:2px}
+.driver-home-head h2{font-size:19px}
+.driver-home-head .sub{font-size:12.5px}
+.driver-home .vehicle-strip{background:transparent;border:0;padding:6px 2px;margin-bottom:0;min-height:44px}
+.driver-home .vehicle-strip .vc-ic{width:34px;height:34px;box-shadow:none;background:var(--brand-softer)}
+.driver-home .driver-today-strip{background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;padding:10px 2px;margin-bottom:12px;min-height:46px}
+.driver-home .driver-online-cta{min-height:62px;border-radius:18px;justify-content:center;text-align:center;padding:10px 16px;box-shadow:0 10px 24px rgba(0,121,95,.28)}
+.driver-home .online-copy{align-items:center}
+.driver-home .driver-online-cta .os-title{font-size:18px}
+.driver-home .driver-online-cta .os-sub{font-size:12.5px}
+.driver-home-chips{display:flex;gap:8px;margin-top:10px}
+.driver-home-chip{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-height:42px;padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink-2);font:inherit;font-size:13px;font-weight:700;cursor:pointer;min-width:0}
+.driver-home-chip [data-push-label]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.driver-home-chip .ic{width:18px;height:18px;color:var(--brand);flex:none}

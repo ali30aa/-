@@ -214,16 +214,16 @@ html.boot-home #bootSplash{display:none!important}
       <span class="today-chev" data-icon="back"></span>
     </button>
     <button id="onlineSwitch" class="online-switch driver-online-cta" type="button" role="switch" aria-checked="false">
-      <span class="online-power" aria-hidden="true"><span data-icon="power"></span></span>
       <span class="online-copy">
         <span class="os-title" id="onlineStateText">ابدأ العمل</span>
         <span class="os-sub" id="onlineStateSub">اتصل لاستقبال الطلبات القريبة منك</span>
       </span>
-      <span class="switch-track" aria-hidden="true"><span class="switch-knob"><span data-icon="power"></span></span></span>
     </button>
-    <button id="btnPushD" class="ring-mute-btn" type="button" style="width:100%;justify-content:center;margin-top:10px">
-      <span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)</span>
-    </button>
+    <div class="driver-home-chips" id="driverHomeChips">
+      <button id="btnPushD" class="driver-home-chip" type="button">
+        <span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات</span>
+      </button>
+    </div>
     <p class="small muted hidden" data-push-hint style="line-height:1.7;margin-top:8px">فعّل الإشعارات وابقَ «متصلاً» حتى تصلك نغمة الطلب الجديد والتطبيق مغلق. على آيفون أضف التطبيق للشاشة الرئيسية أولاً.</p>
   </section>
 

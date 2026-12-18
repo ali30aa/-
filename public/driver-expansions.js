@@ -36,11 +36,8 @@
     const style = document.createElement('style');
     style.textContent = `
       /* داخل تدفق بطاقة عمل السائق — لا زر عائم يغطي الكتابة */
-      .dx-fab{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;
-        margin-top:10px;padding:10px 18px;border-radius:16px;border:1.5px solid rgba(255,217,77,.65);
-        background:linear-gradient(150deg,#043f34,#00795f);color:#fff;font-weight:900;font-size:14.5px;font-family:inherit;
-        box-shadow:0 8px 20px rgba(4,63,52,.28);cursor:pointer}
-      .dx-fab .ic{color:#ffd94d}.dx-fab:active{transform:scale(.98)}
+      .dx-fab{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-height:42px;padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--brand-dark);font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
+      .dx-fab .ic{color:var(--brand);width:18px;height:18px}.dx-fab:active{transform:scale(.98)}
       .dx-fab .dx-count{background:#ffc61a;color:#433200;border-radius:999px;min-width:24px;height:24px;padding:0 7px;
         display:inline-flex;align-items:center;justify-content:center;font-size:13px}
       .dx-drawer-count{background:#ffc61a;color:#433200;border-radius:999px;min-width:22px;height:22px;padding:0 6px;
@@ -227,8 +224,10 @@
         fab.type = 'button'; fab.className = 'dx-fab'; fab.dataset.dxServices = '1';
         fab.innerHTML = `${icon('box')}خدماتي الإضافية<span class="dx-count" style="display:none">0</span>`;
         fab.addEventListener('click', () => { const body = openPanel(''); loadAndRender(body); });
+        const chips = document.getElementById('driverHomeChips');
         const anchor = document.getElementById('btnPushD');
-        if (anchor && home.contains(anchor)) home.insertBefore(fab, anchor);
+        if (chips && anchor && chips.contains(anchor)) chips.insertBefore(fab, anchor);
+        else if (anchor && home.contains(anchor)) home.insertBefore(fab, anchor);
         else home.appendChild(fab);
       }
       /* ومدخل ثانٍ مرتب في القائمة الجانبية بجانب بقية الأقسام */

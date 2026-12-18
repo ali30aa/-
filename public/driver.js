@@ -302,7 +302,7 @@
     $('vehicleCard').innerHTML = `<div class="vehicle-strip">
       <span class="vc-ic">${icon(bike ? 'bike' : 'car')}</span>
       <span class="vehicle-strip-main"><b>${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</b>
-      <span>${T.plateHtml(driver.plate, driver.vehicleType)} ${esc(driver.city || '')}</span></span>
+      <span>${T.plateHtml(driver.plate, driver.vehicleType)}</span></span>
       <span class="vehicle-badge">${bike ? 'دلفري' : esc(T.CATEGORIES[driver.category]?.name || T.vehicleLabel(driver))}</span>
     </div>`;
     renderDocsBanner();
@@ -639,7 +639,7 @@
       : S.socketConnected ? 'متصل — بانتظار الطلبات' : 'جارٍ إعادة الاتصال…';
     $('driverSub').textContent = S.online
       ? (S.socketConnected ? 'بانتظار طلب قريب منك' : 'انقطع الاتصال مؤقتاً — جارٍ إعادة المحاولة')
-      : approved ? 'جاهز للعمل — اضغط ابدأ العمل' : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك';
+      : approved ? 'جاهز للعمل' : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك';
     requestAnimationFrame(updateSheetHeight);
     syncRadar();
     renderReadiness();
