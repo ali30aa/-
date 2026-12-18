@@ -156,7 +156,10 @@ function defaultOpsSettings() {
   return {
     backup: { enabled: true, intervalHours: 24, keep: 7, lastAutoAt: null, lastBackupAt: null },
     fraud: {
-      passengerCancelMax: 10, driverCancelMax: 8, windowHours: 24,
+      /* الزبون: لا يُحسب إلا إلغاؤه بعد قبول السائق (أو موافقة التاجر)؛
+         10 إلغاءات من هذا النوع خلال الفترة = حظر ساعة واحدة فقط (v41) */
+      passengerCancelMax: 10, passengerSuspendHours: 1,
+      driverCancelMax: 8, windowHours: 24,
       suspendHours: 24, farCompleteKm: 1.5,
     },
     health: {
@@ -742,6 +745,11 @@ function passengerView(u) {
     favorites: u.favorites || [], banned: Boolean(u.banned),
     banReason: u.banReason != null ? u.banReason : null, createdAt: u.createdAt,
     fraudSuspendedUntil: fraudSuspended(u) ? u.fraudSuspendedUntil : null,
+    /* عدّاد إلغاءات الزبون بعد قبول السائق فقط — يظهر له قبل الإلغاء (v41) */
+    postAcceptCancelCount: passengerCancelState(u).count,
+    postAcceptCancelMax: passengerCancelState(u).max,
+    postAcceptCancelRemaining: passengerCancelState(u).remaining,
+    passengerCancelSuspendHours: passengerCancelState(u).suspendHours,
     firstOrderEligible: passengerFirstOrderEligible(u.id),
     referralCode: ensureReferralCode(u),
     emergencyContact: u.emergencyContact || null,
@@ -1148,27 +1156,67 @@ function recordFraudEvent(ev) {
   return e;
 }
 /**
+ * عدّاد إلغاءات الزبون المحسوبة: فقط إلغاؤه بعد قبول السائق للرحلة
+ * (أو موافقة التاجر على الطلب). إلغاء ما قبل القبول لا يُحسب أبداً ولا
+ * يحظر، والسجلات القديمة بلا علامة afterAcceptance لا تُحسب على الزبون
+ * حتى لا يُحظر رجعياً بإلغاءات لم يقبلها سائق (v41).
+ */
+function passengerCancelState(account, now = Date.now()) {
+  const f = (db.opsSettings && db.opsSettings.fraud) || {};
+  const max = Number(f.passengerCancelMax) || 0;
+  const windowMs = (Number(f.windowHours) || 24) * 3600000;
+  const count = (db.cancelLog || []).filter((c) => c.role === 'passenger'
+    && c.accountId === (account && account.id) && c.afterAcceptance === true
+    && c.counted !== false && now - c.at < windowMs).length;
+  return {
+    count, max,
+    remaining: max > 0 ? Math.max(0, max - count) : null,
+    suspendHours: Number(f.passengerSuspendHours) > 0 ? Number(f.passengerSuspendHours) : 1,
+    windowHours: Number(f.windowHours) || 24,
+  };
+}
+/**
  * تسجيل إلغاء من زبون/سائق: تنبيه عند الاقتراب من الحد (قبل الأخير)،
  * وإيقاف مؤقت عند بلوغه — العدد والفترة ومدة الإيقاف من إعدادات الإدارة.
  * حدّ = 0 يعني تعطيل الإيقاف لهذا الدور (يبقى التسجيل في السجل).
+ * opts.counted=false (إلغاء زبون قبل قبول السائق/موافقة التاجر) يُسجَّل
+ * للمراجعة فقط ولا يدخل العدّ ولا يسبب تنبيهاً أو حظراً أبداً (v41).
  */
-function recordCancellation(role, account, kind, entityId) {
+function recordCancellation(role, account, kind, entityId, opts = {}) {
   const now = Date.now();
-  db.cancelLog.push({ id: id('cx'), role, accountId: account.id, kind, entityId, at: now });
+  const counted = opts.counted !== false;
+  const afterAcceptance = Boolean(opts.afterAcceptance);
+  db.cancelLog.push({
+    id: id('cx'), role, accountId: account.id, kind, entityId, at: now,
+    counted, afterAcceptance,
+  });
   db.cancelLog = db.cancelLog.filter((c) => now - c.at < 90 * 86400000).slice(-2000);
   const f = db.opsSettings.fraud;
   const max = role === 'driver' ? f.driverCancelMax : f.passengerCancelMax;
+  const suspendHours = role === 'passenger'
+    ? (Number(f.passengerSuspendHours) > 0 ? Number(f.passengerSuspendHours) : 1)
+    : f.suspendHours;
   const windowMs = f.windowHours * 3600000;
   const count = db.cancelLog.filter((c) => c.role === role && c.accountId === account.id
+    && c.counted !== false
+    && (role !== 'passenger' || c.afterAcceptance === true)
     && now - c.at < windowMs).length;
+  const state = {
+    count, max, remaining: max > 0 ? Math.max(0, max - count) : null,
+    suspendHours, counted, afterAcceptance,
+  };
+  if (!counted) { saveDb(); return { action: 'not_counted', ...state }; }
   const pushRole = role === 'driver' ? 'driver' : 'passenger';
   const url = role === 'driver' ? '/driver.html' : '/';
   if (max > 0 && count >= max && !fraudSuspended(account)) {
-    account.fraudSuspendedUntil = now + f.suspendHours * 3600000;
-    account.fraudSuspendReason = `إلغاءات متكررة: ${count} خلال ${f.windowHours} ساعة`;
+    account.fraudSuspendedUntil = now + suspendHours * 3600000;
+    account.fraudSuspendReason = role === 'passenger'
+      ? `إلغاءات بعد قبول السائق: ${count} خلال ${f.windowHours} ساعة`
+      : `إلغاءات متكررة: ${count} خلال ${f.windowHours} ساعة`;
     recordFraudEvent({
       type: 'repeated_cancellation', role, accountId: account.id, accountName: account.name,
       entityKind: kind, entityId, count, windowHours: f.windowHours, action: 'suspended',
+      afterAcceptance,
       suspendedUntil: account.fraudSuspendedUntil, details: account.fraudSuspendReason,
     });
     if (role === 'driver') {
@@ -1179,26 +1227,28 @@ function recordCancellation(role, account, kind, entityId) {
       title: 'إيقاف مؤقت للحساب', body: fraudSuspendMsg(account), url, tag: 'fraud-suspend',
     });
     emitTo(pushRole, account.id, 'account:fraud-suspended',
-      { error: fraudSuspendMsg(account), fraudSuspendedUntil: account.fraudSuspendedUntil });
+      { error: fraudSuspendMsg(account), fraudSuspendedUntil: account.fraudSuspendedUntil, ...state });
     saveDb(); broadcastAdmin(); broadcastNearby();
-    return { action: 'suspended', count };
+    return { action: 'suspended', ...state };
   }
   if (max > 1 && count === max - 1) {
-    const details = `تنبيه: ${count} إلغاءات خلال ${f.windowHours} ساعة — إلغاء آخر واحد يوقف الحساب مؤقتاً ${f.suspendHours} ساعة`;
+    const details = role === 'passenger'
+      ? `تنبيه: هذا إلغاؤك رقم ${count} من ${max} بعد قبول السائق خلال ${f.windowHours} ساعة — إلغاء آخر بعد قبول سائق يحظر حسابك ${suspendHours} ساعة`
+      : `تنبيه: ${count} إلغاءات خلال ${f.windowHours} ساعة — إلغاء آخر واحد يوقف الحساب مؤقتاً ${suspendHours} ساعة`;
     recordFraudEvent({
       type: 'repeated_cancellation', role, accountId: account.id, accountName: account.name,
       entityKind: kind, entityId, count, windowHours: f.windowHours,
-      action: 'warning', details,
+      action: 'warning', afterAcceptance, details,
     });
     notifyPush(pushRole, account.id, {
       title: 'تنبيه إلغاءات متكررة', body: details, url, tag: 'fraud-warning',
     });
-    emitTo(pushRole, account.id, 'account:fraud-warning', { message: details, count });
+    emitTo(pushRole, account.id, 'account:fraud-warning', { message: details, ...state });
     saveDb(); broadcastAdmin();
-    return { action: 'warning', count };
+    return { action: 'warning', ...state };
   }
   saveDb();
-  return { action: 'recorded', count };
+  return { action: 'recorded', ...state };
 }
 /** إكمال مشوار/توصيل بعيداً عن الوجهة يُسجَّل حدث احتيال ولا يُمنع الإكمال. */
 function checkFarCompletion(kind, entity, driver) {
@@ -3700,10 +3750,16 @@ app.post('/api/orders/:id/cancel', requireAuth(['passenger']), (req, res) => {
   if (!['pending_merchant', 'accepted', 'new', 'awaiting_payment'].includes(o.status)) {
     return res.status(400).json({ error: 'لا يمكن إلغاء الطلب بعد بدء تحضيره، تواصل مع الدعم' });
   }
+  /* يُحسب على الزبون فقط إن وافق التاجر على الطلب؛ قبل الموافقة لا حظر (v41) */
+  const afterAcceptance = o.status === 'accepted';
   o.cancelledBy = 'passenger';
   cancelOrder(o, 'ألغاه الزبون');
-  recordCancellation('passenger', req.account, 'order', o.id);
-  res.json({ ok: true, order: publicOrder(o, { role: 'passenger', id: req.account.id }) });
+  const cancellation = recordCancellation('passenger', req.account, 'order', o.id,
+    { counted: afterAcceptance, afterAcceptance });
+  res.json({
+    ok: true, cancellation,
+    order: publicOrder(o, { role: 'passenger', id: req.account.id }),
+  });
 });
 
 /* ---------- حسابات التجار: المطعم/المتجر يوافق على الطلب أولاً ---------- */
@@ -5364,7 +5420,8 @@ app.post('/api/admin/ops-settings', async (req, res) => {
     err = err || applyNum('backup', 'keep', 1, 50, 'عدد النسخ المحفوظة', true);
   }
   if (b.fraud) {
-    err = err || applyNum('fraud', 'passengerCancelMax', 0, 100, 'حد إلغاء الزبون (0 = تعطيل)', true);
+    err = err || applyNum('fraud', 'passengerCancelMax', 0, 100, 'حد إلغاء الزبون بعد قبول السائق (0 = تعطيل)', true);
+    err = err || applyNum('fraud', 'passengerSuspendHours', 0.01, 720, 'مدة حظر الزبون بعد بلوغ الحد (ساعة)');
     err = err || applyNum('fraud', 'driverCancelMax', 0, 100, 'حد إلغاء السائق (0 = تعطيل)', true);
     err = err || applyNum('fraud', 'windowHours', 0.01, 720, 'فترة عدّ الإلغاءات (ساعة)');
     err = err || applyNum('fraud', 'suspendHours', 0.01, 720, 'مدة الإيقاف المؤقت (ساعة)');
@@ -6982,17 +7039,25 @@ io.on('connection', (socket) => {
       }
       r.coPassenger = null;
     }
+    /* يُحسب على الزبون فقط إن قبل سائق الرحلة فعلاً؛ البحث/الجدولة/
+       انتظار الدفع أو تأكيد الإدارة لا تُحسب ولا تحظر أبداً (v41) */
+    const afterAcceptance = isPassenger
+      && ['accepted', 'arriving', 'arrived'].includes(r.status);
     clearRideTimers(r.id);
     r.offeredTo = null;
     r.cancelledBy = isPassenger ? 'passenger' : 'driver';
     r.cancelReason = isPassenger ? 'ألغاها الراكب' : 'ألغاها السائق';
     setStatus(r, 'cancelled');
+    let cancellation = null;
     if (isPassenger) {
       const pax = db.users.find((x) => x.id === s.id);
-      if (pax) recordCancellation('passenger', pax, 'ride', r.id);
+      if (pax) {
+        cancellation = recordCancellation('passenger', pax, 'ride', r.id,
+          { counted: afterAcceptance, afterAcceptance });
+      }
     }
     refundEntityPayment('ride', r, 'أُلغيت الرحلة');
-    reply({ ok: true, ride: publicRide(r, { role: s.role, id: s.id }) });
+    reply({ ok: true, cancellation, ride: publicRide(r, { role: s.role, id: s.id }) });
   });
   socket.on('ride:rate', (p = {}, ack) => {
     const reply = replyOf(ack);

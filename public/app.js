@@ -45,16 +45,109 @@
   const MAP_STAGES = ['stageSearch', 'stageOptions', 'stageSearching', 'stageNoDriver',
     'stageScheduled', 'stageTracking', 'stageDone', 'stageOrder'];
   function showStage(id) {
-    if (currentStage !== id) { $('sheet').scrollTop = 0; currentStage = id; }
+    if (currentStage !== id) {
+      $('sheet').scrollTop = 0; currentStage = id;
+      /* بطاقة السائق تبدأ ظاهرة دائماً، والإخفاء بالسحب داخل التتبع فقط */
+      setSheetCollapsed(false, true);
+    }
     $('homeScreen').classList.add('hidden');
     $('sheet').classList.remove('hidden');
     document.body.classList.toggle('map-hidden', !MAP_STAGES.includes(id));
     document.body.dataset.stage = id;
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
     requestAnimationFrame(() => {
-      const h = $('sheet').offsetHeight;
-      document.documentElement.style.setProperty('--sheet-h', h + 'px');
+      document.documentElement.style.setProperty('--sheet-h', sheetVisibleHeight() + 'px');
       if (S.map) S.map.invalidateSize();
+    });
+  }
+  /* بطاقة معلومات السائق: صغيرة، تُخفى بالسحب للأسفل حتى مقبض وشريط
+     مصغّر فيه زر اتصال، وتُظهَر بالسحب للأعلى أو ضغط المقبض (v41) */
+  const SHEET_PEEK_PX = 72;
+  function sheetVisibleHeight() {
+    const el = $('sheet');
+    if (!el || el.classList.contains('hidden')) return 0;
+    if (currentStage === 'stageTracking' && el.classList.contains('sheet-collapsed')) {
+      return SHEET_PEEK_PX;
+    }
+    return el.offsetHeight;
+  }
+  function setSheetCollapsed(collapsed, instant) {
+    const el = $('sheet');
+    if (!el) return;
+    const on = Boolean(collapsed) && currentStage === 'stageTracking';
+    el.classList.toggle('sheet-collapsed', on);
+    el.style.transform = '';
+    const handle = $('sheetDragHandle');
+    if (handle) handle.setAttribute('aria-expanded', on ? 'false' : 'true');
+    const peek = $('sheetPeek');
+    if (peek) peek.setAttribute('aria-hidden', on ? 'false' : 'true');
+    requestAnimationFrame(() => {
+      document.documentElement.style.setProperty('--sheet-h', sheetVisibleHeight() + 'px');
+      if (S.map) S.map.invalidateSize();
+    });
+    void instant;
+  }
+  function initSheetDrag() {
+    const el = $('sheet');
+    const handle = $('sheetDragHandle');
+    const peek = $('sheetPeek');
+    if (!el || !handle || handle.dataset.dragReady) return;
+    handle.dataset.dragReady = '1';
+    let drag = null;
+    let suppressClick = false;
+    const maxShift = () => Math.max(0, el.offsetHeight - SHEET_PEEK_PX);
+    const baseShift = () => (el.classList.contains('sheet-collapsed') ? maxShift() : 0);
+    function onDown(ev) {
+      if (currentStage !== 'stageTracking') return;
+      if (ev.target.closest && ev.target.closest('#btnPeekCall')) return;
+      drag = {
+        id: ev.pointerId, startY: ev.clientY, base: baseShift(),
+        lastY: ev.clientY, lastAt: performance.now(), velocity: 0, moved: false,
+      };
+      el.classList.add('sheet-dragging');
+      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (_) { /* متصفح قديم */ }
+    }
+    function onMove(ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      const dy = ev.clientY - drag.startY;
+      if (Math.abs(dy) > 4) drag.moved = true;
+      const now = performance.now();
+      if (now > drag.lastAt) {
+        drag.velocity = (ev.clientY - drag.lastY) / (now - drag.lastAt);
+        drag.lastY = ev.clientY; drag.lastAt = now;
+      }
+      const shift = Math.min(maxShift(), Math.max(0, drag.base + dy));
+      el.style.transform = `translateY(${shift}px)`;
+      document.documentElement.style.setProperty('--sheet-h',
+        Math.max(SHEET_PEEK_PX, el.offsetHeight - shift) + 'px');
+      if (ev.cancelable) ev.preventDefault();
+    }
+    function onUp(ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      const dy = ev.clientY - drag.startY;
+      const wasCollapsed = el.classList.contains('sheet-collapsed');
+      el.classList.remove('sheet-dragging');
+      el.style.transform = '';
+      if (drag.moved) {
+        suppressClick = true;
+        /* سحب واضح أو رمية سريعة: للأسفل يُخفي، وللأعلى يُظهر */
+        if (dy > 48 || drag.velocity > 0.45) setSheetCollapsed(true);
+        else if (dy < -48 || drag.velocity < -0.45) setSheetCollapsed(false);
+        else setSheetCollapsed(wasCollapsed);
+      }
+      drag = null;
+    }
+    [handle, peek].forEach((target) => {
+      if (!target) return;
+      target.addEventListener('pointerdown', onDown);
+      target.addEventListener('pointermove', onMove, { passive: false });
+      target.addEventListener('pointerup', onUp);
+      target.addEventListener('pointercancel', onUp);
+    });
+    handle.addEventListener('click', () => {
+      if (currentStage !== 'stageTracking') return;
+      if (suppressClick) { suppressClick = false; return; }
+      setSheetCollapsed(!el.classList.contains('sheet-collapsed'));
     });
   }
   /* الشاشة الرئيسية أول ما يراه الزبون بعد الدخول — تحية وخدمات، بلا خريطة */
@@ -237,8 +330,7 @@
   }
   /* ارتفاع البطاقة السفلية فعلياً — حتى لا تختبئ العلامات والمسار خلفها */
   function sheetHeight() {
-    const el = $('sheet');
-    return el && !el.classList.contains('hidden') ? el.offsetHeight : 0;
+    return sheetVisibleHeight();
   }
   /* تأطير نقاط داخل الجزء المرئي من الخريطة فوق البطاقة وتحت الشريط العلوي */
   function fitVisible(pts, animate = true) {
@@ -689,8 +781,8 @@
       followVehicle(S.driverLoc);
     });
     S.socket.on('call:signal', (p) => voiceCall.handleSignal(p));
-    S.socket.on('account:fraud-warning', (p) => { if (p && p.message) toast(p.message, 8000); });
-    S.socket.on('account:fraud-suspended', (p) => { if (p && p.error) toast(p.error, 9000); });
+    S.socket.on('account:fraud-warning', (p) => { if (p && p.message) toast(p.message, 8000); refreshMe(); });
+    S.socket.on('account:fraud-suspended', (p) => { if (p && p.error) toast(p.error, 9000); refreshMe(); });
     S.socket.on('wallet:update', (p) => {
       if (p && typeof p.wallet === 'number' && S.user) {
         S.user.wallet = p.wallet;
@@ -1304,6 +1396,10 @@
         if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
         else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
         $('trackPassengerNote').innerHTML = passengerNoteHtml(ride.passengerFor, 'ride');
+        $('sheetPeekName').textContent = d.name || ride.driverName || 'السائق';
+        $('sheetPeekSub').textContent = [d.plate,
+          fmt(ride.total)].filter(Boolean).join(' • ');
+        renderTrackCancelCount();
         if (S.shareInfo && S.shareInfo.rideId !== ride.id) S.shareInfo = null;
         renderShareBox();
         $('btnCancelRide').classList.toggle('hidden', ride.status === 'in_progress');
@@ -1364,10 +1460,44 @@
         break;
     }
   }
+  /* عدّاد الإلغاءات المحسوبة: بعد قبول السائق فقط (v41) */
+  function renderTrackCancelCount() {
+    const el = $('trackCancelCount');
+    if (!el) return;
+    const u = S.user || {};
+    const max = Number(u.postAcceptCancelMax) || 0;
+    if (!max || !S.ride || !['accepted', 'arriving', 'arrived'].includes(S.ride.status)) {
+      el.textContent = ''; el.classList.remove('warn'); return;
+    }
+    const count = Number(u.postAcceptCancelCount) || 0;
+    const hours = Number(u.passengerCancelSuspendHours) || 1;
+    el.textContent = `إلغاءاتك بعد قبول السائق: ${fmtNum(count)} من ${fmtNum(max)}`
+      + ` — عند بلوغ ${fmtNum(max)} يُحظر حسابك ${fmtNum(hours)} ساعة`;
+    el.classList.toggle('warn', count >= max - 1);
+  }
   async function cancelRide() {
     if (!S.ride) return;
-    if (!await T.confirmDialog('هل تريد إلغاء هذه الرحلة؟')) return;
-    S.socket.emit('ride:cancel', { rideId: S.ride.id });
+    const afterAcceptance = ['accepted', 'arriving', 'arrived'].includes(S.ride.status);
+    let message = 'هل تريد إلغاء هذه الرحلة؟';
+    if (afterAcceptance) {
+      const u = S.user || {};
+      const max = Number(u.postAcceptCancelMax) || 10;
+      const next = (Number(u.postAcceptCancelCount) || 0) + 1;
+      const hours = Number(u.passengerCancelSuspendHours) || 1;
+      message = next >= max
+        ? `تنبيه: هذا إلغاؤك رقم ${fmtNum(next)} من ${fmtNum(max)} بعد قبول السائق، وسيُحظر حسابك ${fmtNum(hours)} ساعة. هل تريد إلغاء هذه الرحلة؟`
+        : `السائق قبل رحلتك، فسيُحسب هذا الإلغاء (${fmtNum(next)} من ${fmtNum(max)}). عند بلوغ ${fmtNum(max)} يُحظر حسابك ${fmtNum(hours)} ساعة. هل تريد إلغاء هذه الرحلة؟`;
+    } else {
+      message = 'هل تريد إلغاء هذه الرحلة؟ إلغاؤك قبل قبول سائق لا يُحسب عليك ولا يسبب حظراً.';
+    }
+    if (!await T.confirmDialog(message)) return;
+    S.socket.emit('ride:cancel', { rideId: S.ride.id }, (res) => {
+      const c = res && res.cancellation;
+      if (c && c.counted && c.action !== 'suspended' && c.action !== 'warning') {
+        toast(`سُجّل الإلغاء بعد قبول السائق: ${fmtNum(c.count)} من ${fmtNum(c.max)}`, 6000);
+      }
+      refreshMe();
+    });
   }
   function resetToHome() {
     S.ride = null; S.chatUnread = 0; renderChatBadge();
@@ -4584,6 +4714,8 @@
       confirmRide();
     });
     $('btnNoDriverBack').addEventListener('click', () => { S.ride = null; showStage('stageOptions'); loadQuotes(); });
+    initSheetDrag();
+    $('btnPeekCall').addEventListener('click', () => $('btnOnlineCallDriver').click());
     $('btnOnlineCallDriver').addEventListener('click', () => {
       if (!S.ride || !S.ride.driver) { toast('المكالمة متاحة بعد قبول سائق مشوارك'); return; }
       voiceCall.start({ kind: 'ride', id: S.ride.id,

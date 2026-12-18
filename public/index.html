@@ -160,7 +160,13 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
 </section>
 
 <main id="sheet" class="sheet">
-  <div class="sheet-handle" aria-hidden="true"></div>
+  <button id="sheetDragHandle" class="sheet-drag-handle" type="button" aria-label="اسحب للأسفل لإخفاء معلومات السائق، وللأعلى لإظهارها" aria-expanded="true">
+    <span class="sheet-handle" aria-hidden="true"></span>
+  </button>
+  <div id="sheetPeek" class="sheet-peek" aria-hidden="true">
+    <span class="sheet-peek-text"><b id="sheetPeekName">السائق</b><span id="sheetPeekSub"></span></span>
+    <button id="btnPeekCall" class="sheet-peek-call" type="button" aria-label="اتصال أونلاين بالسائق"><span data-icon="phone"></span></button>
+  </div>
 
   <!-- الدخول / إنشاء حساب -->
   <section id="stageAuth" class="stage">
@@ -406,6 +412,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
       <button id="btnSafetyShare" class="action-btn safety-share" type="button"><span data-icon="shield"></span>أمان ومشاركة</button>
     </div>
     <div id="trackPassengerNote"></div>
+    <p id="trackCancelCount" class="track-cancel-count" role="status"></p>
     <button id="btnCancelRide" class="btn btn-danger" type="button">إلغاء الرحلة</button>
   </section>
 

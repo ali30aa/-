@@ -632,19 +632,23 @@
       <div class="card">
         <h3>منع الاحتيال</h3>
         <p class="muted small" style="line-height:1.8;margin-bottom:12px">
-          إلغاءات متكررة: تنبيه قبل بلوغ الحد ثم إيقاف مؤقت. وإكمال مشوار أو توصيل
+          إلغاء الزبون قبل قبول السائق لا يُحسب ولا يحظر أبداً؛ يُحسب فقط إلغاؤه
+          بعد قبول السائق، وبعد 10 إلغاءات من هذا النوع يُحظر ساعة واحدة (قابل للضبط).
+          تنبيه قبل بلوغ الحد ثم إيقاف مؤقت. وإكمال مشوار أو توصيل
           بعيداً عن الوجهة أكثر من الحد يُسجَّل هنا للمراجعة دون منع الإكمال.
           حدّ صفر يعطّل ذلك البند.
         </p>
         <form id="fraudSettingsForm">
           <div class="pricing-grid">
-            <div class="field"><label for="fraudPassengerMax">حد إلغاء الزبون خلال الفترة</label>
+            <div class="field"><label for="fraudPassengerMax">حد إلغاء الزبون بعد قبول السائق</label>
               <input id="fraudPassengerMax" class="input num" type="number" min="0" max="100" step="1"></div>
+            <div class="field"><label for="fraudPassengerSuspendHours">مدة حظر الزبون (ساعة)</label>
+              <input id="fraudPassengerSuspendHours" class="input num" type="number" min="0.01" max="720" step="any"></div>
             <div class="field"><label for="fraudDriverMax">حد إلغاء السائق خلال الفترة</label>
               <input id="fraudDriverMax" class="input num" type="number" min="0" max="100" step="1"></div>
             <div class="field"><label for="fraudWindowHours">فترة العدّ (ساعة)</label>
               <input id="fraudWindowHours" class="input num" type="number" min="0.01" max="720" step="any"></div>
-            <div class="field"><label for="fraudSuspendHours">مدة الإيقاف المؤقت (ساعة)</label>
+            <div class="field"><label for="fraudSuspendHours">مدة إيقاف السائق (ساعة)</label>
               <input id="fraudSuspendHours" class="input num" type="number" min="0.01" max="720" step="any"></div>
             <div class="field"><label for="fraudFarKm">حد الإكمال البعيد عن الوجهة (كم)</label>
               <input id="fraudFarKm" class="input num" type="number" min="0" max="50" step="any"></div>

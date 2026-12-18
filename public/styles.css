@@ -1753,3 +1753,30 @@ body[data-stage="stageTracking"] #btnCancelRide{min-height:40px;font-size:13.5px
 .safety-danger h3 .ic{color:var(--danger)}
 .safety-danger .sos-actions{margin-top:10px}
 html[data-theme="dark"] .safety-danger{border-color:#6e332c}
+
+/* ---------- v41: بطاقة سائق صغيرة قابلة للسحب للإخفاء/الإظهار ---------- */
+.sheet{transition:transform .34s cubic-bezier(.3,1,.3,1)}
+.sheet.sheet-dragging{transition:none}
+.sheet-drag-handle{display:block;width:100%;padding:7px 0 3px;margin:-4px 0 2px;
+  background:none;border:0;cursor:grab;touch-action:none;-webkit-tap-highlight-color:transparent}
+.sheet-drag-handle:active{cursor:grabbing}
+.sheet-drag-handle .sheet-handle{display:block;margin:0 auto}
+body[data-stage="stageTracking"] .sheet-drag-handle{padding:8px 0 5px;margin:-2px 0 0}
+body[data-stage="stageTracking"] .sheet{max-height:46dvh}
+.sheet-peek{display:none}
+body[data-stage="stageTracking"] .sheet.sheet-collapsed{
+  transform:translateY(calc(100% - 72px - var(--safe-b)));overflow:hidden}
+body[data-stage="stageTracking"] .sheet.sheet-collapsed .sheet-peek{
+  display:flex;align-items:center;gap:10px;padding:2px 2px 8px;touch-action:none;cursor:grab}
+.sheet-peek-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.sheet-peek-text b{font-size:14px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-peek-text span{font-size:11.5px;color:var(--muted);font-weight:700;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-peek-call{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+  background:var(--grad);color:#fff;box-shadow:0 6px 16px rgba(0,121,95,.35)}
+.sheet-peek-call .ic{width:19px;height:19px}
+.track-cancel-count{font-size:11px;font-weight:700;color:var(--muted);
+  text-align:center;margin:2px 0 6px;line-height:1.5}
+.track-cancel-count.warn{color:var(--danger)}
+.track-cancel-count:empty{display:none}
+@media (prefers-reduced-motion:reduce){.sheet{transition:none}}

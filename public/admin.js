@@ -1962,6 +1962,7 @@
       setVal('backupIntervalHours', ops.backup?.intervalHours);
       setVal('backupKeep', ops.backup?.keep);
       setVal('fraudPassengerMax', ops.fraud?.passengerCancelMax);
+      setVal('fraudPassengerSuspendHours', ops.fraud?.passengerSuspendHours ?? 1);
       setVal('fraudDriverMax', ops.fraud?.driverCancelMax);
       setVal('fraudWindowHours', ops.fraud?.windowHours);
       setVal('fraudSuspendHours', ops.fraud?.suspendHours);
@@ -2231,6 +2232,7 @@
       ev.preventDefault();
       saveOpsSettings({ fraud: {
         passengerCancelMax: Number($('fraudPassengerMax').value),
+        passengerSuspendHours: Number($('fraudPassengerSuspendHours').value),
         driverCancelMax: Number($('fraudDriverMax').value),
         windowHours: Number($('fraudWindowHours').value),
         suspendHours: Number($('fraudSuspendHours').value),

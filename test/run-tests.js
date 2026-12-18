@@ -742,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v40') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v41') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2237,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v40'));
+      && swJs21.includes('taxi-iraq-v41'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2640,7 +2640,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v40'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v41'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -2686,12 +2686,13 @@ async function main() {
         { backup: { keep: 0 } }, aTokOps);
       const opsSet = await reqOps('POST', '/api/admin/ops-settings', {
         backup: { enabled: true, intervalHours: 24, keep: 3 },
-        fraud: { passengerCancelMax: 2, driverCancelMax: 2, windowHours: 24, suspendHours: 1, farCompleteKm: 1 },
+        fraud: { passengerCancelMax: 2, passengerSuspendHours: 1, driverCancelMax: 2, windowHours: 24, suspendHours: 1, farCompleteKm: 1 },
         health: { intervalMin: 0.05, searchingThreshold: 2, readyThreshold: 2 },
       }, aTokOps);
       check('إعدادات تشغيل: ضبط حدود الاحتيال والصحة والنسخ ورفض قيم خارج النطاق',
         badOps.status === 400 && opsSet.status === 200
         && opsSet.json.opsSettings.fraud.passengerCancelMax === 2
+        && opsSet.json.opsSettings.fraud.passengerSuspendHours === 1
         && opsSet.json.opsSettings.backup.keep === 3);
       const badMarketing = await reqOps('POST', '/api/admin/ops-settings',
         { marketing: { firstOrder: { enabled: true, type: 'percent', percent: 0 } } }, aTokOps);
@@ -2895,22 +2896,45 @@ async function main() {
         && merchantReport2.json.statement.outstanding === 6000
         && merchantReport2.json.settlements.length === 1);
 
-      // احتيال زبون: تنبيه ثم إيقاف مؤقت ثم رفع يدوي
+      // احتيال زبون v41: قبل قبول السائق لا يُحسب ولا يحظر؛ بعد القبول تنبيه ثم حظر ساعة ثم رفع يدوي
       const pass3 = await reqOps('POST', '/api/auth/register',
         { role: 'passenger', name: 'زبون إلغاءات', phone: '07715550004', password: 'secret1' });
       const sockP3 = await connect(portOps, pass3.json.token); socketsOps.push(sockP3);
-      for (let i = 0; i < 2; i++) {
+      let preCancel = null;
+      for (let i = 0; i < 3; i++) {
         const rr = await emitAck(sockP3, 'ride:request',
           { from: FROM, to: TO, category: 'economy', payment: 'cash' });
-        await emitAck(sockP3, 'ride:cancel', { rideId: rr.ride.id });
+        preCancel = await emitAck(sockP3, 'ride:cancel', { rideId: rr.ride.id });
+      }
+      const mePreCancel = await reqOps('GET', '/api/me', undefined, pass3.json.token);
+      check('v41: إلغاء الزبون قبل قبول السائق لا يُحسب ولا يحظر مهما تكرر',
+        preCancel.cancellation && preCancel.cancellation.action === 'not_counted'
+        && preCancel.cancellation.count === 0
+        && mePreCancel.json.user.postAcceptCancelCount === 0
+        && !mePreCancel.json.user.fraudSuspendedUntil);
+      let postCancel1 = null; let postCancel2 = null;
+      for (let i = 0; i < 2; i++) {
+        const offerWait = waitEvent(sockA, 'ride:offer', null, 8000);
+        const rr = await emitAck(sockP3, 'ride:request',
+          { from: FROM, to: TO, category: 'economy', payment: 'cash' });
+        await offerWait;
+        await emitAck(sockA, 'ride:accept', { rideId: rr.ride.id });
+        const cc = await emitAck(sockP3, 'ride:cancel', { rideId: rr.ride.id });
+        if (i === 0) postCancel1 = cc; else postCancel2 = cc;
       }
       const blockedRide = await emitAck(sockP3, 'ride:request',
         { from: FROM, to: TO, category: 'economy', payment: 'cash' });
       const fraud2 = await reqOps('GET', '/api/admin/fraud-events', undefined, aTokOps);
-      check('احتيال: إلغاءات زبون متكررة تنبيه ثم إيقاف مؤقت يمنع الطلب ويُسجَّل',
-        blockedRide.ok === false && blockedRide.error.includes('موقوف مؤقتاً')
-        && fraud2.json.fraudEvents.some((e) => e.accountId === pass3.json.user.id && e.action === 'warning')
-        && fraud2.json.fraudEvents.some((e) => e.accountId === pass3.json.user.id && e.action === 'suspended'));
+      const meSuspended41 = await reqOps('GET', '/api/me', undefined, pass3.json.token);
+      const suspendMs41 = meSuspended41.json.user.fraudSuspendedUntil - Date.now();
+      check('v41: إلغاء بعد قبول السائق يُحسب بعدّاد وتنبيه، وعند الحد حظر ساعة واحدة يمنع الطلب',
+        postCancel1.cancellation.action === 'warning' && postCancel1.cancellation.count === 1
+        && postCancel1.cancellation.max === 2 && postCancel1.cancellation.remaining === 1
+        && postCancel2.cancellation.action === 'suspended' && postCancel2.cancellation.count === 2
+        && suspendMs41 > 55 * 60000 && suspendMs41 <= 61 * 60000
+        && blockedRide.ok === false && blockedRide.error.includes('موقوف مؤقتاً')
+        && fraud2.json.fraudEvents.some((e) => e.accountId === pass3.json.user.id && e.action === 'warning' && e.afterAcceptance === true)
+        && fraud2.json.fraudEvents.some((e) => e.accountId === pass3.json.user.id && e.action === 'suspended' && e.afterAcceptance === true));
       await reqOps('POST', '/api/admin/fraud/clear-suspension',
         { role: 'passenger', accountId: pass3.json.user.id }, aTokOps);
       const afterClear = await emitAck(sockP3, 'ride:request',
@@ -3029,7 +3053,9 @@ async function main() {
       && cancelHtml.includes('قبل بدء تحضيره')
       && cancelHtml.includes('يُحرَّر الحجز')
       && cancelHtml.includes('استرداد كامل المبلغ')
-      && cancelHtml.includes('10 إلغاءات للزبون و8 للسائق')
+      && cancelHtml.includes('قبل قبول أي سائق لا يُحسب')
+      && cancelHtml.includes('10 إلغاءات محسوبة')
+      && cancelHtml.includes('يُحظر حساب الزبون ساعة واحدة')
       && cancelHtml.includes(WA) && cancelHtml.includes('/legal.js'));
     check('الخصوصية: واتساب ظاهر وبريد الإدارة يحل محل المؤقت برمجياً',
       privacyHtmlF.includes(WA) && privacyHtmlF.includes('07800546064')
@@ -3046,7 +3072,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v40')
+      swF.includes('taxi-iraq-v41')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3236,7 +3262,7 @@ async function main() {
         && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
         && /cart/i.test(appJs27));
       check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v29',
-        i18n27.includes('Invite a friend') && !i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v40'));
+        i18n27.includes('Invite a friend') && !i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v41'));
     } finally {
       socks27.forEach((s) => { try { s.close(); } catch {} });
       if (srv27) await stopServer(srv27);
@@ -3486,7 +3512,7 @@ async function main() {
         expJs29.includes('wassalni:guest')
         && expJs29.includes('wx-center-pin') && expJs29.includes('tile.openstreetmap.org') && appJs29.includes('enterGuest')
         && appJs29.includes('flagShared') && index29.includes('/expansions.js')
-        && sw29.includes('taxi-iraq-v40') && sw29.includes('/expansions.js'));
+        && sw29.includes('taxi-iraq-v41') && sw29.includes('/expansions.js'));
     } finally {
       socks29.forEach((s) => { try { s.close(); } catch {} });
       if (srv29) await stopServer(srv29);
@@ -3517,7 +3543,7 @@ async function main() {
       app30.includes("$('btnPickConfirm').disabled = false; // التأكيد متاح فوراً")
       && common30.includes('AbortSignal.timeout(6000)'));
     check('v30: عامل الخدمة شبكة أولاً حتى لا يقدّم نسخة قديمة بلا دبوس',
-      sw30.includes('taxi-iraq-v40') && sw30.includes('شبكة أولاً لملفات الهيكل')
+      sw30.includes('taxi-iraq-v41') && sw30.includes('شبكة أولاً لملفات الهيكل')
       && common30.includes('controllerchange') && common30.includes('reg.update()'));
     check('v30: صوت المكالمة يُفتح بلمسة الاتصال والقبول مع زر تشغيل احتياطي',
       common30.includes('function unlockCallAudio()')
@@ -3583,7 +3609,7 @@ async function main() {
       !common31.includes('data-call-diag') && !common31.includes('function diag(')
       && common31.includes('outgoingIce') && common31.includes('offerSent')
       && common31.includes('err.fromServer') && common31.includes("emitSignal('ringing')")
-      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v40'));
+      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v41'));
 
     const tmp31 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v31-'));
     const port31 = 18931;
@@ -3706,7 +3732,7 @@ async function main() {
       css32.includes('body[data-stage="stageTracking"] .sheet{max-height:48dvh')
       && !app32.includes("T.originIcon(), 'الانطلاق'")
       && !app32.includes("vehicleType, 'سائقك'")
-      && sw32.includes('taxi-iraq-v40'));
+      && sw32.includes('taxi-iraq-v41'));
     check('v32: واجهة ماستركارد والسحب عند السائق والإدارة',
       drvHtml32.includes('data-panel-d="payout"') && drv32.includes('/api/driver/payout-card')
       && drv32.includes('/api/driver/withdrawals') && drv32.includes('mc-card-visual')
@@ -3875,7 +3901,7 @@ async function main() {
       && art33.length < 220000 && index33.includes('/service-art.js')
       && app33.includes('WASSALNI_SERVICE_ART') && app33.includes('svc-photo')
       && exp33.includes('svc-photo') && css33.includes('.svc-photo{width:100%;aspect-ratio:4/3;object-fit:cover')
-      && sw33.includes('taxi-iraq-v40') && sw33.includes('/service-art.js'));
+      && sw33.includes('taxi-iraq-v41') && sw33.includes('/service-art.js'));
     check('v33: المساعد الصوتي محذوف زراً ولوحة ومستمعاً',
       !index33.includes('المساعد الصوتي') && !index33.includes('data-wx-voice')
       && !exp33.includes('openVoice') && !exp33.includes('المساعد الصوتي')
@@ -3918,7 +3944,7 @@ async function main() {
       && font34.includes('font-weight:500') && font34.includes('font-weight:700')
       && font34.includes('data:font/woff2;base64,')
       && css34.includes('--font:"Wassalni Kufi"')
-      && sw34.includes("'/font.css'") && sw34.includes('taxi-iraq-v40'));
+      && sw34.includes("'/font.css'") && sw34.includes('taxi-iraq-v41'));
     check('v34: بطاقات الخدمات بلا وصف — اسم الخدمة فقط كما طلب صاحب المنصة',
       !index34.includes('svc-sub')
       && ['تكسي','مطاعم','سوبر ماركت','بين المحافظات','إرسال طرد','نقل أثاث','رحلة جماعية']
@@ -3946,7 +3972,7 @@ async function main() {
       !server35.includes("cors: { origin: '*'")
       && server35.includes("host === 'taxi-iraq.onrender.com'")
       && server35.includes('hits.length >= 60')
-      && sw35.includes('taxi-iraq-v40'));
+      && sw35.includes('taxi-iraq-v41'));
   }
 
 
@@ -3981,7 +4007,7 @@ async function main() {
       && common36.includes('requestWakeLock'));
     check('v36: المكالمة المشتركة نفسها في الزبون والسائق وكاش v36',
       app36.includes('T.createVoiceCall') && driver36.includes('T.createVoiceCall')
-      && sw36.includes('taxi-iraq-v40'));
+      && sw36.includes('taxi-iraq-v41'));
   }
 
   /* ---------- v37: نوافذ داخلية + فئات مدمجة + زر رجوع داخلي ---------- */
@@ -3999,7 +4025,7 @@ async function main() {
       && common37.includes('confirmDialog') && common37.includes('promptDialog')
       && css37.includes('.app-dialog-wrap{z-index:1200'));
     check('v37: إلغاء الرحلة بنافذة وصلني الداخلية لا نافذة المتصفح',
-      app37.includes("await T.confirmDialog('هل تريد إلغاء هذه الرحلة؟')"));
+      app37.includes('await T.confirmDialog(message)'));
     check('v37: شاشة فئة مدمجة وخيارات ثانوية مطوية وزر طلب ثابت',
       index37.includes('<details class="options-more" id="rideOptionsMore">')
       && index37.indexOf('id="ridePassengerSlot"') > index37.indexOf('id="rideOptionsMore"')
@@ -4020,7 +4046,7 @@ async function main() {
     check('v37: حارس الرجوع مركّب في الزبون والسائق والتاجر والإدارة وكاش v37',
       ['app.js','driver.js','merchant.js','admin.js'].every((f) => read37(f).includes('T.installBackGuard'))
       && app37.includes("stageOptions: 'stageSearch'") && app37.includes('showHome()')
-      && sw37.includes('taxi-iraq-v40'));
+      && sw37.includes('taxi-iraq-v41'));
   }
 
   /* ---------- v38: طبقة ازدحام Waze (أُلغيت في v40) ---------- */
@@ -4043,7 +4069,7 @@ async function main() {
       && common38.includes('https://waze.com/ul?ll=')
       && common38.includes('&navigate=yes')
       && driver38.includes('btnNavWaze'));
-    check('v40: كاش v40', sw38.includes('taxi-iraq-v40'));
+    check('v40: كاش v41', sw38.includes('taxi-iraq-v41'));
   }
 
   /* ---------- v39: شريط إشعارات صغير وحذف بالساعة وبحث الدبوس ---------- */
@@ -4080,10 +4106,10 @@ async function main() {
       && app39.includes('ابحث عن نقطة الانطلاق…') && app39.includes('ابحث عن المقصد…')
       && app39.includes('S.map.flyTo([place.lat, place.lng], 15)')
       && css39.includes('.pick-search{display:flex'));
-    check('v39: ترجمة إنجليزية وكاش v40',
+    check('v39: ترجمة إنجليزية وكاش v41',
       i18n39.includes("'ابحث عن نقطة الانطلاق…':'Search for the pickup point…'")
       && i18n39.includes("'ابحث عن المقصد…':'Search for the destination…'")
-      && sw39.includes('taxi-iraq-v40'));
+      && sw39.includes('taxi-iraq-v41'));
   }
 
   /* ---------- v40: شاشة رحلة مدمجة وأمان ومشاركة ---------- */
@@ -4120,9 +4146,43 @@ async function main() {
       && app40.includes('/share') && app40.includes('renderShareBox()'));
     check('v40: لا معلومات مبدأ ومقصد فوق زر إلغاء الرحلة',
       !index40.includes('id="trackRoute"') && !app40.includes('trackRoute'));
-    check('v40: ترجمة أمان ومشاركة وكاش v40',
+    check('v40: ترجمة أمان ومشاركة وكاش v41',
       i18n40.includes("'أمان ومشاركة':'Safety & share'")
-      && sw40.includes('taxi-iraq-v40'));
+      && sw40.includes('taxi-iraq-v41'));
+  }
+
+  /* ---------- v41: حظر بعد القبول فقط + بطاقة سائق قابلة للسحب ---------- */
+  {
+    console.log('— v41: لا حظر قبل قبول السائق وبطاقة معلومات تُخفى بالسحب —');
+    const read41 = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+    const index41 = read41('index.html'); const app41 = read41('app.js');
+    const css41 = read41('styles.css'); const sw41 = read41('sw.js');
+    const server41 = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    check('v41: الخادم يحسب إلغاء الزبون بعد قبول السائق فقط وافتراضيه 10 وحظر ساعة',
+      server41.includes('passengerCancelMax: 10, passengerSuspendHours: 1')
+      && server41.includes("['accepted', 'arriving', 'arrived'].includes(r.status)")
+      && server41.includes('counted: afterAcceptance, afterAcceptance')
+      && server41.includes("action: 'not_counted'")
+      && server41.includes('c.afterAcceptance === true'));
+    check('v41: عدّاد وتحذير واضح للزبون قبل إلغاء رحلة قبلها سائق',
+      index41.includes('id="trackCancelCount"')
+      && app41.includes('function renderTrackCancelCount()')
+      && app41.includes('إلغاءاتك بعد قبول السائق')
+      && app41.includes('إلغاؤك قبل قبول سائق لا يُحسب عليك ولا يسبب حظراً')
+      && app41.includes('سيُحظر حسابك'));
+    check('v41: بطاقة السائق صغيرة تُخفى بالسحب للأسفل وتُظهَر للأعلى بمقبض وشريط مصغّر وزر اتصال',
+      index41.includes('id="sheetDragHandle"') && index41.includes('id="sheetPeek"')
+      && index41.includes('id="btnPeekCall"')
+      && app41.includes('function initSheetDrag()')
+      && app41.includes('function setSheetCollapsed(collapsed')
+      && app41.includes("target.addEventListener('pointerdown', onDown)")
+      && app41.includes("target.addEventListener('pointermove', onMove")
+      && app41.includes('dy > 48') && app41.includes('dy < -48')
+      && css41.includes('.sheet.sheet-collapsed')
+      && css41.includes('translateY(calc(100% - 72px - var(--safe-b)))')
+      && css41.includes('touch-action:none')
+      && css41.includes('body[data-stage="stageTracking"] .sheet{max-height:46dvh}'));
+    check('v41: كاش v41', sw41.includes('taxi-iraq-v41'));
   }
 
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);
