@@ -46,7 +46,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}</scri
 </header>
 <button id="btnGps" class="fab gps-fab" aria-label="موقعي الحالي"><span data-icon="target"></span></button>
 
-<div id="centerPin" class="center-pin hidden"><span data-icon="pin"></span></div>
+<div id="centerPin" class="center-pin hidden" aria-hidden="true"><span class="center-pin-label">حرّك الخريطة تحت الدبوس</span><span data-icon="pin"></span></div>
 <div id="pickBar" class="pick-bar hidden">
   <p class="pick-title" id="pickTitle">اختر النقطة على الخريطة</p>
   <p class="pick-addr" id="pickAddr">حرّك الخريطة حتى يستقر الدبوس على المكان المطلوب</p>

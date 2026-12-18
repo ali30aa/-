@@ -2556,6 +2556,23 @@ app.post('/api/auth/logout', async (req, res) => {
   res.json({ ok: true });
 });
 /* اشتراكات إشعارات الدفع: مفتاح عام فقط للعميل، والخاص يبقى بالخادم */
+/* خوادم ICE للمكالمة الأونلاين: STUN عام دائماً، وTURN اختياري من متغيرات
+   البيئة (TURN_URLS مفصولة بفواصل + TURN_USERNAME + TURN_CREDENTIAL).
+   بلا TURN قد يفشل الصوت على شبكات NAT الصارمة — لا ندّعي غير ذلك.
+   بيانات TURN لا تُرسل إلا لمستخدم مسجل (زبون/سائق). */
+app.get('/api/call/ice-servers', requireAuth(['passenger', 'driver']), (_req, res) => {
+  const iceServers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+  ];
+  const turnUrls = String(process.env.TURN_URLS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const turnConfigured = Boolean(turnUrls.length && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL);
+  if (turnConfigured) {
+    iceServers.push({ urls: turnUrls, username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
+  }
+  res.json({ ok: true, iceServers, turnConfigured });
+});
 app.get('/api/push/key', (_req, res) => {
   res.json({ ok: true, publicKey: vapidKeys().publicKey });
 });

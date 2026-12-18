@@ -50,3 +50,11 @@ services:
         sync: false
       - key: VAPID_SUBJECT
         sync: false
+      # TURN للمكالمة الأونلاين على الشبكات الصارمة — اتركها فارغة حتى
+      # تملك حساب/خادم TURN؛ بدونها STUN فقط وقد يفشل الصوت على NAT صارم.
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false

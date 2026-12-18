@@ -14,7 +14,7 @@
     accuracyCircle: null, socketConnected: false, onlineIntent: false,
   };
   const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
-  const voiceCall = T.createVoiceCall({ getSocket: () => S.socket });
+  const voiceCall = T.createVoiceCall({ getSocket: () => S.socket, getToken: () => S.token });
   const offerRing = T.createAlertRingtone({
     onBlocked: () => { const n = $('offerAudioNote'); if (n) n.classList.remove('hidden'); },
   });

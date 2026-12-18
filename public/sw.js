@@ -1,6 +1,6 @@
 'use strict';
 /* وصلني — عامل خدمة: هيكل التطبيق فقط، بلا لمس /api أو /socket.io */
-const CACHE = 'taxi-iraq-v29';
+const CACHE = 'taxi-iraq-v30';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
@@ -33,14 +33,15 @@ self.addEventListener('fetch', (e) => {
       .then((r) => r || caches.match(knownPages.includes(url.pathname) ? url.pathname : '/'))));
     return;
   }
-  e.respondWith(caches.match(e.request).then((hit) => {
-    const net = fetch(e.request).then((res) => {
+  /* شبكة أولاً لملفات الهيكل (JS/CSS): الكاش أولاً كان يقدّم نسخة قديمة
+     بعد كل نشر (دبوس/إصلاح لا يظهر عند المستخدم) — الكاش احتياط دون اتصال فقط. */
+  e.respondWith(fetch(e.request).then((res) => {
+    if (res && res.ok) {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy));
-      return res;
-    }).catch(() => hit);
-    return hit || net;
-  }));
+    }
+    return res;
+  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
 });
 
 /* إشعارات دفع: نغمة واهتزاز النظام حتى والتطبيق مغلق، والضغط يفتح الشاشة الصحيحة */

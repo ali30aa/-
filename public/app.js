@@ -25,7 +25,7 @@
     cartChanges: [], shareInfo: null, surgeAck: '', supportPoll: null, a11y: null,
   };
 
-  const voiceCall = T.createVoiceCall({ getSocket: () => S.socket });
+  const voiceCall = T.createVoiceCall({ getSocket: () => S.socket, getToken: () => S.token });
 
   /* ---------- مراحل البطاقة ---------- */
   const STAGES = ['stageAuth', 'stageSearch', 'stageOptions', 'stageSearching',
@@ -50,6 +50,7 @@
   }
   /* الشاشة الرئيسية أول ما يراه الزبون بعد الدخول — تحية وخدمات، بلا خريطة */
   function showHome() {
+    if (S.picking) { S.picking = null; document.body.classList.remove('picking'); $('centerPin').classList.add('hidden'); $('pickBar').classList.add('hidden'); }
     currentStage = 'home';
     document.body.dataset.stage = 'home';
     STAGES.forEach((s) => $(s).classList.remove('on'));
@@ -831,16 +832,38 @@
   let pickAddrTimer = null;
   let pickSeq = 0;
   let pickResolved = null;
+  let leafletRetryTried = false;
+  function ensureMapForPicking() {
+    if (S.map) return true;
+    initMap(); // إعادة محاولة: قد يكون Leaflet تأخر/فشل عند فتح الصفحة
+    if (S.map) return true;
+    if (!leafletRetryTried && typeof L === 'undefined') {
+      leafletRetryTried = true;
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(css);
+      const js = document.createElement('script');
+      js.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+      js.onload = () => { initMap(); if (S.map && S.picking) { S.map.invalidateSize(); updatePickAddr(true); } };
+      js.onerror = () => { if (S.picking) $('pickAddr').textContent = 'تعذّر تحميل الخريطة — تحقق من اتصالك، أو اختر بالبحث'; };
+      document.head.appendChild(js);
+    }
+    return Boolean(S.map);
+  }
   function startPicking(field, returnStage = 'stageSearch', flow = false) {
-    if (!S.map) { toast('الخريطة غير متاحة الآن — تحقق من اتصالك وحدّث الصفحة', 5500); return; }
     S.picking = field;
     S.pickReturn = returnStage;
     S.pickFlow = flow;
     document.body.classList.remove('map-hidden');
-    if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
+    document.body.classList.add('picking');
+    $('homeScreen').classList.add('hidden');
+    /* الدبوس يظهر فوراً فوق كل شيء حتى لو الخريطة لم تجهز بعد */
     $('centerPin').classList.remove('hidden');
     $('pickBar').classList.remove('hidden');
     $('sheet').classList.add('hidden');
+    const mapReady = ensureMapForPicking();
+    if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
     $('pickTitle').textContent = field === 'from' ? 'حدّد نقطة الانطلاق بالدبوس'
       : field === 'delivery' ? 'حدّد عنوان التوصيل بالدبوس' : 'حدّد المقصد بالدبوس';
     $('btnPickConfirm').textContent = field === 'from' ? 'تأكيد نقطة الانطلاق'
@@ -849,13 +872,14 @@
     const target = field === 'from' ? S.from : field === 'delivery' ? S.deliveryPlace : S.to;
     if (target && typeof target.lat === 'number' && S.map) S.map.flyTo([target.lat, target.lng], 15);
     pickResolved = null;
-    $('btnPickConfirm').disabled = true;
-    $('pickAddr').textContent = 'جارٍ تحديد العنوان…';
+    $('btnPickConfirm').disabled = !mapReady;
+    $('pickAddr').textContent = mapReady ? 'جارٍ تحديد العنوان…' : 'جارٍ تحميل الخريطة… الدبوس جاهز، لحظة';
     renderPickFavRow();
-    updatePickAddr(true);
+    if (mapReady) updatePickAddr(true);
   }
   function stopPicking() {
     S.picking = null;
+    document.body.classList.remove('picking');
     $('centerPin').classList.add('hidden');
     $('pickBar').classList.add('hidden');
     $('sheet').classList.remove('hidden');
@@ -865,8 +889,9 @@
     if (!S.map) return;
     clearTimeout(pickAddrTimer);
     const seq = ++pickSeq;
-    pickResolved = null;
-    $('btnPickConfirm').disabled = true;
+    const c0 = S.map.getCenter();
+    pickResolved = { name: 'نقطة على الخريطة', lat: c0.lat, lng: c0.lng };
+    $('btnPickConfirm').disabled = false; // التأكيد متاح فوراً، والاسم يصل حياً
     $('pickAddr').textContent = 'جارٍ تحديد العنوان…';
     const run = async () => {
       const c = S.map.getCenter();
@@ -1792,7 +1817,7 @@
     setFlag('intercity', svc === 'intercity');
     showStage('stageSearch');
     // الدبوس المركزي يظهر فوراً: حرّك الخريطة تحته لتحديد الانطلاق ثم المقصد
-    setTimeout(() => { if (currentStage === 'stageSearch' && !S.picking) startPicking('from', 'stageSearch', true); }, 80);
+    startPicking('from', 'stageSearch', true); // فوراً بلا تأخير: الدبوس أول ما يراه الزبون
   }
 
   const sourceNouns = {

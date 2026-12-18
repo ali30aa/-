@@ -742,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v29') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v30') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2237,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v29'));
+      && swJs21.includes('taxi-iraq-v30'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2640,7 +2640,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v29'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v30'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3046,7 +3046,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v29')
+      swF.includes('taxi-iraq-v30')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3236,7 +3236,7 @@ async function main() {
         && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
         && /cart/i.test(appJs27));
       check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v29',
-        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v29'));
+        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v30'));
     } finally {
       socks27.forEach((s) => { try { s.close(); } catch {} });
       if (srv27) await stopServer(srv27);
@@ -3486,11 +3486,69 @@ async function main() {
         expJs29.includes('SpeechRecognition') && expJs29.includes('wassalni:guest')
         && expJs29.includes('wassalni:voice') && expJs29.includes('wx-center-pin') && expJs29.includes('tile.openstreetmap.org') && appJs29.includes('enterGuest')
         && appJs29.includes('flagShared') && index29.includes('/expansions.js')
-        && sw29.includes('taxi-iraq-v29') && sw29.includes('/expansions.js'));
+        && sw29.includes('taxi-iraq-v30') && sw29.includes('/expansions.js'));
     } finally {
       socks29.forEach((s) => { try { s.close(); } catch {} });
       if (srv29) await stopServer(srv29);
       fs.rmSync(tmp29, { recursive: true, force: true });
+    }
+  }
+
+
+  /* ---------- v30: دبوس يظهر فوراً + صوت مكالمة لا يصمت ---------- */
+  {
+    const app30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    const common30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'common.js'), 'utf8');
+    const css30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
+    const index30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const sw30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
+    const selectSvc = app30.slice(app30.indexOf('function selectService'), app30.indexOf('const sourceNouns'));
+    check('v30: فتح التكسي يبدأ الدبوس فوراً بلا تأخير أو خطوة إضافية',
+      selectSvc.includes("startPicking('from', 'stageSearch', true)")
+      && !selectSvc.includes('setTimeout'));
+    const startPick = app30.slice(app30.indexOf('function startPicking'), app30.indexOf('function stopPicking'));
+    check('v30: الدبوس يظهر قبل تجهيز الخريطة وفوق البطاقة والرئيسية',
+      startPick.indexOf("$('centerPin').classList.remove('hidden')") > -1
+      && startPick.indexOf("$('centerPin').classList.remove('hidden')") < startPick.indexOf('ensureMapForPicking()')
+      && startPick.includes("document.body.classList.add('picking')")
+      && css30.includes('z-index:760') && css30.includes('.center-pin:not(.hidden)')
+      && css30.includes('body.picking .sheet') && index30.includes('center-pin-label'));
+    check('v30: تأكيد الدبوس متاح فوراً ولا يعلق بانتظار اسم العنوان',
+      app30.includes("$('btnPickConfirm').disabled = false; // التأكيد متاح فوراً")
+      && common30.includes('AbortSignal.timeout(6000)'));
+    check('v30: عامل الخدمة شبكة أولاً حتى لا يقدّم نسخة قديمة بلا دبوس',
+      sw30.includes('taxi-iraq-v30') && sw30.includes('شبكة أولاً لملفات الهيكل')
+      && common30.includes('controllerchange') && common30.includes('reg.update()'));
+    check('v30: صوت المكالمة يُفتح بلمسة الاتصال والقبول مع زر تشغيل احتياطي',
+      common30.includes('function unlockCallAudio()')
+      && common30.includes('unlockCallAudio(); // داخل لمسة زر الاتصال')
+      && common30.includes('unlockCallAudio(); // داخل لمسة زر القبول')
+      && common30.includes('data-call-sound') && common30.includes('اضغط لتشغيل الصوت')
+      && common30.includes('new MediaStream([e.track])'));
+    check('v30: حالة صوت صادقة وإعادة ICE ومهلة توصيل ورسالة TURN',
+      common30.includes('startAudioStats') && common30.includes('inbound-rtp')
+      && common30.includes('iceRestart: true') && common30.includes('armConnectTimeout')
+      && common30.includes('/api/call/ice-servers') && common30.includes('خادم TURN'));
+    const tmp30 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v30-'));
+    const port30 = 18930;
+    let srv30 = startServer(port30, path.join(tmp30, 'db.json'), {
+      TURN_URLS: 'turn:turn.example.com:3478,turns:turn.example.com:5349',
+      TURN_USERNAME: 'turn-user', TURN_CREDENTIAL: 'turn-secret-test',
+    });
+    try {
+      await waitHealth(port30);
+      const req30 = api(port30);
+      const unauth30 = await req30('GET', '/api/call/ice-servers');
+      const reg30 = await req30('POST', '/api/auth/register',
+        { role: 'passenger', name: 'زبون صوت', phone: '07730000001', password: 'secret1' });
+      const ice30 = await req30('GET', '/api/call/ice-servers', undefined, reg30.json.token);
+      check('v30: خوادم ICE بـSTUN وTURN من البيئة للمسجل فقط',
+        unauth30.status === 401 && ice30.status === 200 && ice30.json.turnConfigured === true
+        && ice30.json.iceServers.some((x) => String(x.urls).includes('stun:'))
+        && ice30.json.iceServers.some((x) => Array.isArray(x.urls) && x.urls[0].startsWith('turn:')));
+    } finally {
+      if (srv30) await stopServer(srv30);
+      fs.rmSync(tmp30, { recursive: true, force: true });
     }
   }
 

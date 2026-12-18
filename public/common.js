@@ -645,7 +645,8 @@ window.Taxi = (() => {
   }
   async function reverseName(lat, lng) {
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=${(()=>{try{return localStorage.getItem('wassalni-lang')==='en'?'en':'ar';}catch{return 'ar';}})()}&lat=${lat}&lon=${lng}`);
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=${(()=>{try{return localStorage.getItem('wassalni-lang')==='en'?'en':'ar';}catch{return 'ar';}})()}&lat=${lat}&lon=${lng}`,
+        { signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined });
       const d = await res.json();
       if (d.display_name) return d.display_name.split(',').slice(0, 3).map((s) => s.trim()).join('، ');
     } catch { /* رجوع صامت */ }
@@ -1194,6 +1195,9 @@ window.Taxi = (() => {
     let state = 'idle'; let ctx = null; let callId = null;
     let pendingOffer = null; let pendingIce = [];
     let startedAt = 0; let timerInt = null; let mutedMic = false;
+    let isCaller = false; let iceRestartTried = false; let connectTimer = null;
+    let statsInt = null; let lastAudioBytes = 0; let audioHeard = false;
+    let iceServersCache = null; let remoteStream = null;
     let overlay = null; let els = {};
     function ensureOverlay() {
       if (overlay) return overlay;
@@ -1208,6 +1212,8 @@ window.Taxi = (() => {
           <div class="call-status" data-call-status>—</div>
           <div class="call-timer num hidden" data-call-timer>00:00</div>
           <p class="call-note hidden" data-call-note></p>
+          <p class="call-audio-state hidden" data-call-audio-state></p>
+          <button type="button" class="call-sound hidden" data-call-sound>${icon('phone')}<span>اضغط لتشغيل الصوت</span></button>
           <div class="call-actions">
             <button type="button" class="call-btn call-accept hidden" data-call-accept aria-label="قبول المكالمة">${icon('phone')}<span>قبول</span></button>
             <button type="button" class="call-btn call-mute hidden" data-call-mute aria-label="كتم المايك">${icon('mic')}<span>كتم</span></button>
@@ -1227,7 +1233,10 @@ window.Taxi = (() => {
         end: overlay.querySelector('[data-call-end]'),
         endLabel: overlay.querySelector('[data-call-end-label]'),
         fallback: overlay.querySelector('[data-call-fallback]'),
+        sound: overlay.querySelector('[data-call-sound]'),
+        audioState: overlay.querySelector('[data-call-audio-state]'),
       };
+      els.sound.addEventListener('click', () => { unlockCallAudio(); playRemote(true); });
       els.accept.addEventListener('click', acceptIncoming);
       els.end.addEventListener('click', () => endCall(true));
       els.mute.addEventListener('click', () => {
@@ -1257,6 +1266,67 @@ window.Taxi = (() => {
       els.note.textContent = text || '';
       els.note.classList.toggle('hidden', !text);
     }
+    /* عنصر الصوت البعيد يُنشأ ويُفتح داخل لمسة المستخدم (الاتصال/القبول)
+       لا عند وصول المسار — iOS يرفض play() خارج لمسة فيصمت الطرف الآخر
+       رغم نجاح الاتصال، وهذا كان سبب «أجاب ولا صوت». */
+    function ensureRemoteAudio() {
+      if (remoteAudio) return remoteAudio;
+      remoteAudio = document.createElement('audio');
+      remoteAudio.autoplay = true;
+      remoteAudio.playsInline = true;
+      remoteAudio.setAttribute('playsinline', '');
+      remoteAudio.setAttribute('webkit-playsinline', '');
+      remoteAudio.muted = false; remoteAudio.volume = 1;
+      remoteAudio.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;bottom:0;inset-inline-start:0';
+      document.body.appendChild(remoteAudio);
+      return remoteAudio;
+    }
+    function unlockCallAudio() {
+      ensureRemoteAudio();
+      const actx = ensureAudio();
+      if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+      if (remoteStream && remoteAudio.srcObject !== remoteStream) remoteAudio.srcObject = remoteStream;
+      if (remoteAudio.srcObject) playRemote(false);
+      else remoteAudio.play().catch(() => {}); // فتح مسار التشغيل بلمسة المستخدم
+    }
+    function setAudioState(text) {
+      ensureOverlay();
+      els.audioState.textContent = text || '';
+      els.audioState.classList.toggle('hidden', !text);
+    }
+    function playRemote(fromTap) {
+      const el = ensureRemoteAudio();
+      if (remoteStream && el.srcObject !== remoteStream) el.srcObject = remoteStream;
+      el.muted = false; el.volume = 1;
+      const p = el.play();
+      if (p && p.catch) p.catch(() => {
+        /* التشغيل التلقائي مرفوض: زر واضح يضغطه المستخدم فيعمل الصوت */
+        ensureOverlay();
+        els.sound.classList.remove('hidden');
+        setAudioState('الصوت جاهز لكن الجهاز ينتظر لمسة لتشغيله');
+        if (fromTap) setNote('إن بقي الصوت صامتاً ارفع صوت الهاتف وتأكد أنه ليس على الصامت، أو استخدم الاتصال الهاتفي.');
+      });
+      if (p && p.then) p.then(() => {
+        ensureOverlay(); els.sound.classList.add('hidden');
+      }).catch(() => {});
+    }
+    async function loadIceServers() {
+      if (iceServersCache) return iceServersCache;
+      const fallback = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+      ];
+      try {
+        const token = opts.getToken ? opts.getToken() : null;
+        const data = await api('/api/call/ice-servers', { token });
+        if (data && Array.isArray(data.iceServers) && data.iceServers.length) {
+          iceServersCache = data.iceServers;
+          return iceServersCache;
+        }
+      } catch { /* STUN احتياطي */ }
+      return fallback;
+    }
     function emitSignal(type, data = {}) {
       const s = getSocket();
       if (!s || !ctx) return;
@@ -1265,6 +1335,9 @@ window.Taxi = (() => {
     function cleanup() {
       ring.stop();
       clearInterval(timerInt); timerInt = null;
+      clearInterval(statsInt); statsInt = null;
+      clearTimeout(connectTimer); connectTimer = null;
+      remoteStream = null; audioHeard = false; lastAudioBytes = 0; iceRestartTried = false;
       if (pc) { try { pc.close(); } catch { /* مغلقة */ } pc = null; }
       if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
       if (remoteAudio) { remoteAudio.srcObject = null; remoteAudio.remove(); remoteAudio = null; }
@@ -1323,29 +1396,34 @@ window.Taxi = (() => {
       }
       throw lastErr || new Error('تعذّر تشغيل المايكروفون');
     }
-    function makePc() {
+    function makePc(iceServers) {
       const peer = new RTCPeerConnection({
-        iceServers: [
+        iceServers: iceServers && iceServers.length ? iceServers : [
           { urls: 'stun:stun.l.google.com:19302' },
           { urls: 'stun:stun1.l.google.com:19302' },
         ],
+        iceCandidatePoolSize: 4,
+        bundlePolicy: 'max-bundle',
+        rtcpMuxPolicy: 'require',
       });
       peer.onicecandidate = (e) => {
         if (e.candidate) emitSignal('ice', { candidate: e.candidate.toJSON() });
       };
       peer.ontrack = (e) => {
-        if (!remoteAudio) {
-          remoteAudio = document.createElement('audio');
-          remoteAudio.autoplay = true; remoteAudio.playsInline = true;
-          document.body.appendChild(remoteAudio);
-        }
-        remoteAudio.srcObject = e.streams[0];
-        remoteAudio.play().catch(() => {});
+        /* Safari قد لا يملأ e.streams — نبني المسار من المسار الصوتي نفسه */
+        remoteStream = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+        ensureRemoteAudio();
+        playRemote(false);
+        setAudioState('وصل صوت الطرف الآخر — جارٍ تشغيله…');
       };
       peer.onconnectionstatechange = () => {
         if (!pc || peer !== pc) return;
         if (peer.connectionState === 'connected' && state !== 'active') {
           state = 'active'; startedAt = Date.now(); ring.stop();
+          clearTimeout(connectTimer); connectTimer = null;
+          playRemote(false);
+          setAudioState(audioHeard ? 'الصوت يعمل' : 'متصل — بانتظار سماع صوت الطرف الآخر');
+          startAudioStats();
           render('مكالمة جارية داخل التطبيق');
           clearInterval(timerInt);
           timerInt = setInterval(() => {
@@ -1353,30 +1431,84 @@ window.Taxi = (() => {
             els.timer.textContent = String(Math.floor(sec / 60)).padStart(2, '0')
               + ':' + String(sec % 60).padStart(2, '0');
           }, 500);
-        } else if (['failed', 'disconnected'].includes(peer.connectionState) && state !== 'idle') {
-          setNote('تعذّر الاتصال الصوتي على هذه الشبكة. جرّب الاتصال الهاتفي بدلاً من ذلك.');
-          render('انقطع الاتصال الصوتي');
-          setTimeout(() => { if (state !== 'idle') finish(null); }, 3500);
+        } else if (peer.connectionState === 'disconnected' && state !== 'idle') {
+          setNote('تذبذب الاتصال الصوتي — نحاول استعادته، انتظر لحظات…');
+          setTimeout(() => {
+            if (pc === peer && peer.connectionState === 'disconnected') tryIceRestart();
+          }, 6000);
+        } else if (peer.connectionState === 'failed' && state !== 'idle') {
+          if (!tryIceRestart()) {
+            setNote('تعذّر إنشاء اتصال صوتي مباشر على هذه الشبكة (قد تحتاج الشبكة خادم TURN). جرّب شبكة أخرى أو الاتصال الهاتفي من شاشة المشوار.');
+            render('تعذّر الاتصال الصوتي');
+            setAudioState('');
+          }
         } else if (peer.connectionState === 'closed' && state !== 'idle') {
           finish(null);
         }
       };
       return peer;
     }
+    function startAudioStats() {
+      clearInterval(statsInt);
+      statsInt = setInterval(async () => {
+        if (!pc || state !== 'active') return;
+        try {
+          const stats = await pc.getStats();
+          let bytes = 0;
+          stats.forEach((r) => {
+            if (r.type === 'inbound-rtp' && (r.kind === 'audio' || r.mediaType === 'audio')) {
+              bytes += Number(r.bytesReceived || 0);
+            }
+          });
+          if (bytes > lastAudioBytes + 200) {
+            lastAudioBytes = bytes;
+            if (!audioHeard) { audioHeard = true; setAudioState('الصوت يعمل — نسمع الطرف الآخر'); }
+          } else if (!audioHeard && Date.now() - startedAt > 8000) {
+            setAudioState('متصل لكن لا يصل صوت بعد — تأكد أن الطرف الآخر ألغى الكتم ورفع الصوت');
+          }
+        } catch { /* إحصاءات اختيارية */ }
+      }, 2000);
+    }
+    function tryIceRestart() {
+      if (!pc || !isCaller || iceRestartTried || state === 'idle') return false;
+      iceRestartTried = true;
+      setNote('نعيد محاولة الاتصال الصوتي مرة أخرى…');
+      (async () => {
+        try {
+          const offer = await pc.createOffer({ iceRestart: true, offerToReceiveAudio: true });
+          await pc.setLocalDescription(offer);
+          emitSignal('offer', { sdp: pc.localDescription, restart: true });
+        } catch { /* تبقى الرسالة الصادقة */ }
+      })();
+      return true;
+    }
+    function armConnectTimeout() {
+      clearTimeout(connectTimer);
+      connectTimer = setTimeout(() => {
+        if (state === 'connecting' || state === 'calling') {
+          if (!tryIceRestart()) {
+            setNote('طال توصيل الصوت — قد تكون الشبكة صارمة وتحتاج خادم TURN. جرّب شبكة أخرى أو الاتصال الهاتفي من شاشة المشوار، أو أنهِ وحاول مجدداً.');
+            render('جارٍ توصيل المكالمة…');
+          } else armConnectTimeout();
+        }
+      }, 25000);
+    }
     async function start(callCtx) {
+      unlockCallAudio(); // داخل لمسة زر الاتصال قبل أي انتظار
       if (state !== 'idle') { toast('عندك مكالمة جارية الآن'); return false; }
       const s = getSocket();
       if (!s || !s.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return false; }
-      ctx = callCtx;
+      ctx = callCtx; isCaller = true; iceRestartTried = false; audioHeard = false;
       callId = 'call-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       state = 'calling';
       setNote('');
       render('جارٍ الاتصال داخل التطبيق…');
       try {
         localStream = await getMic();
-        pc = makePc();
+        localStream.getAudioTracks().forEach((t) => { t.enabled = true; });
+        pc = makePc(await loadIceServers());
         localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
-        const offer = await pc.createOffer();
+        const offer = await pc.createOffer({ offerToReceiveAudio: true });
         await pc.setLocalDescription(offer);
         const ack = await new Promise((resolve) => {
           let done = false;
@@ -1386,6 +1518,7 @@ window.Taxi = (() => {
             (res) => { if (!done) { done = true; clearTimeout(to); resolve(res || { ok: true }); } });
         });
         if (!ack.ok) throw new Error(ack.error || 'تعذّر بدء المكالمة');
+        armConnectTimeout();
         render('يرن الآن عند الطرف الآخر…');
         return true;
       } catch (e) {
@@ -1396,13 +1529,15 @@ window.Taxi = (() => {
       }
     }
     async function acceptIncoming() {
+      unlockCallAudio(); // داخل لمسة زر القبول: هذا ما يسمح بتشغيل الصوت على آيفون
       if (state !== 'incoming' || !pendingOffer) return;
       state = 'connecting';
       ring.stop();
       render('جارٍ توصيل المكالمة…');
       try {
         localStream = await getMic();
-        pc = makePc();
+        localStream.getAudioTracks().forEach((t) => { t.enabled = true; });
+        pc = makePc(await loadIceServers());
         localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
         await pc.setRemoteDescription(pendingOffer);
         for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch { /* مرشح قديم */ } }
@@ -1410,6 +1545,8 @@ window.Taxi = (() => {
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         emitSignal('answer', { sdp: pc.localDescription });
+        armConnectTimeout();
+        playRemote(false);
       } catch (e) {
         emitSignal('reject');
         finish(null);
@@ -1419,11 +1556,24 @@ window.Taxi = (() => {
     async function handleSignal(p = {}) {
       if (!p || !p.type) return;
       if (p.type === 'offer') {
+        if (p.restart && pc && callId === p.callId && state !== 'idle' && state !== 'incoming') {
+          try {
+            await pc.setRemoteDescription(p.sdp);
+            for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch { /* قديم */ } }
+            pendingIce = [];
+            const ans = await pc.createAnswer();
+            await pc.setLocalDescription(ans);
+            emitSignal('answer', { sdp: pc.localDescription });
+            if (state !== 'active') { state = 'connecting'; render('جارٍ توصيل المكالمة…'); }
+          } catch { /* إعادة تفاوض فاشلة: تبقى الحالة الصادقة */ }
+          return;
+        }
         if (state !== 'idle') {
           const s = getSocket();
           if (s) s.emit('call:signal', { kind: p.kind, id: p.id, callId: p.callId, type: 'busy' });
           return;
         }
+        isCaller = false; iceRestartTried = false; audioHeard = false;
         ctx = { kind: p.kind, id: p.id, peerName: p.fromName || 'مكالمة واردة', fallbackPhone: p.fallbackPhone || null };
         callId = p.callId;
         pendingOffer = p.sdp;
@@ -1442,6 +1592,7 @@ window.Taxi = (() => {
         for (const c of pendingIce) { try { await pc.addIceCandidate(c); } catch { /* مرشح قديم */ } }
         pendingIce = [];
         if (state === 'calling') { state = 'connecting'; render('جارٍ توصيل المكالمة…'); }
+        playRemote(false);
       } else if (p.type === 'ice' && p.candidate) {
         if (pc && pc.remoteDescription) {
           try { await pc.addIceCandidate(p.candidate); } catch { /* مرشح قديم */ }
@@ -1549,7 +1700,16 @@ window.Taxi = (() => {
     && document.querySelector('[data-support-whatsapp]')) hydrateSupportLinks();
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let swReloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !swReloaded) { swReloaded = true; window.location.reload(); }
+    });
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js')
+        .then((reg) => { if (reg && reg.update) reg.update().catch(() => {}); })
+        .catch(() => {});
+    });
   }
 
   /* ---------- لوحة عراقية وصورة سائق ---------- */
