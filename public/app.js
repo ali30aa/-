@@ -455,14 +455,8 @@
     S.nearbySmooth.forEach((sm, id) => {
       if (!seen.has(id)) { sm.remove(); S.nearbySmooth.delete(id); }
     });
-    const n = seen.size;
-    /* شارة إيجابية فقط عند وجود سائقين — بلا أي تنبيه مسبق عند عدم وجودهم */
-    $('nearbyPill').classList.toggle('hidden', !S.user || n === 0);
-    $('nearbyText').textContent = n > 0
-      ? `${fmtNum(n)} ${n === 1 ? 'سائق متصل الآن' : 'سائقين متصلين الآن'}` : '';
-    $('homeDriversNote').classList.toggle('hidden', n === 0);
-    $('homeDriversText').textContent = n > 0
-      ? `يوجد ${fmtNum(n)} ${n === 1 ? 'سائق متصل' : 'سائقين متصلين'} الآن — السيارات على الخريطة حقيقية ومباشرة.` : '';
+    /* السيارات القريبة الحقيقية تظهر على الخريطة فقط، بلا أي عبارة
+       عن عدد السائقين المتصلين في تطبيق الزبون (قرار المستخدم v43) */
   }
 
   async function locateMe(moveMap = true) {
@@ -704,8 +698,6 @@
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     closeDrawer(); closePanel();
     $('chatPanel').classList.remove('on');
-    $('nearbyPill').classList.add('hidden');
-    $('homeDriversNote').classList.add('hidden');
     renderChatBadge(); renderOrderChatBadge(); renderFavorites();
     showStage('stageAuth');
   }

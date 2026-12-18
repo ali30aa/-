@@ -138,6 +138,8 @@ function defaultExpansionSettings() {
     parcel: { base: 2000, perKm: 500, perKg: 100, maxBikeKg: 10 },
     hourly: { economy: 10000, super: 13000, plus: 18000, minHours: 1, maxHours: 12 },
     moving: { base: 25000, perKm: 1500, perHelper: 10000, floorFee: 3000 },
+    /* تك تك: أرخص من التكسي الاقتصادي، تضبطه الإدارة (v44) */
+    tuktuk: { base: 750, perKm: 300, perMin: 35, minFare: 1500 },
     shared: { discountPercent: 25, maxDetourKm: 2, maxWaitMin: 20 },
   };
 }
@@ -2186,7 +2188,7 @@ app.post('/api/quote', (req, res) => {
 const PHONE_RE = /^07\d{9}$/;
 const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
 const CATEGORIES = ['economy', 'super', 'plus']; // فئات مشاوير الأفراد (سيارات فقط)
-const VEHICLE_TYPES = ['car', 'motorbike', 'truck'];
+const VEHICLE_TYPES = ['car', 'motorbike', 'truck', 'tuktuk'];
 /* حدّ محاولات كلمة السر: فشل متكرر لنفس الحساب/IP يُقفل مؤقتاً. */
 const AUTH_FAIL_WINDOW_MS = Number(process.env.AUTH_FAIL_WINDOW_MS) || 15 * 60000;
 const AUTH_FAIL_MAX = Number(process.env.AUTH_FAIL_MAX) || 12;
@@ -2557,7 +2559,7 @@ app.post('/api/auth/register', async (req, res) => {
     if (role === 'driver') {
       if (b.car) account.car = String(b.car).slice(0, 60);
       account.plate = driverPlate.plate; account.photoUrl = driverPhotoUrl;
-      if (CATEGORIES.includes(b.category) || b.category === 'moving') account.category = b.category;
+      if (CATEGORIES.includes(b.category) || ['moving', 'tuktuk'].includes(b.category)) account.category = b.category;
       if (VEHICLE_TYPES.includes(b.vehicleType)) account.vehicleType = b.vehicleType;
       if (b.color) account.color = String(b.color).slice(0, 30);
       if (b.city) account.city = String(b.city).slice(0, 40);
@@ -2578,7 +2580,7 @@ app.post('/api/auth/register', async (req, res) => {
       car: String(b.car || '').slice(0, 60), plate: driverPlate.plate, photoUrl: driverPhotoUrl,
       color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
       vehicleType, createdByAdmin: false,
-      category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
+      category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : vehicleType === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
       rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
       banned: false, banReason: null, bannedAt: null, bannedBy: null,
       lat: null, lng: null,
@@ -3995,6 +3997,16 @@ function expansionQuote(b) {
       breakdown: { base: cfg.moving.base, distance: Math.round(cfg.moving.perKm * metrics.distanceKm),
         helpers: helpers * cfg.moving.perHelper, floors: floorCharge } };
   }
+  if (serviceType === 'tuktuk') {
+    const t = cfg.tuktuk;
+    const total = Math.max(t.minFare,
+      round250(t.base + t.perKm * metrics.distanceKm + t.perMin * metrics.durationMin));
+    return { serviceType, from, to, category: 'tuktuk', total,
+      distanceKm: Math.round(metrics.distanceKm * 10) / 10,
+      durationMin: Math.round(metrics.durationMin), vehicleTypes: ['tuktuk'],
+      breakdown: { base: t.base, distance: Math.round(t.perKm * metrics.distanceKm),
+        time: Math.round(t.perMin * metrics.durationMin), minFare: t.minFare } };
+  }
   if (serviceType === 'shared' || serviceType === 'taxi') {
     const fare = calculateFare(db.pricing, { distanceKm: metrics.distanceKm, durationMin: metrics.durationMin, category });
     const discountPercent = cfg.shared.discountPercent;
@@ -4003,7 +4015,7 @@ function expansionQuote(b) {
       distanceKm: fare.distanceKm, durationMin: fare.durationMin, vehicleTypes: ['car'], fare,
       breakdown: fare.breakdown };
   }
-  return { error: 'حدّد نوع الخدمة: طرد أو ساعة أو نقل أثاث أو رحلة جماعية' };
+  return { error: 'حدّد نوع الخدمة: طرد أو تك تك أو رحلة جماعية' };
 }
 app.post('/api/expansions/quote', (req, res) => {
   const q = expansionQuote(req.body || {});
@@ -4501,6 +4513,7 @@ app.put('/api/admin/expansions/settings', requireAuth(['admin']), (req, res) => 
     ['hourly', 'minHours', 0.5, 12], ['hourly', 'maxHours', 1, 24],
     ['moving', 'base', 0, 1000000], ['moving', 'perKm', 0, 100000], ['moving', 'perHelper', 0, 500000], ['moving', 'floorFee', 0, 100000],
     ['shared', 'discountPercent', 0, 70], ['shared', 'maxDetourKm', 0, 20], ['shared', 'maxWaitMin', 1, 120],
+    ['tuktuk', 'base', 0, 100000], ['tuktuk', 'perKm', 0, 20000], ['tuktuk', 'perMin', 0, 5000], ['tuktuk', 'minFare', 0, 100000],
   ];
   for (const [section, field, min, max] of ranges) {
     const value = Number(next[section][field]);
@@ -4847,11 +4860,11 @@ function parseDriverBody(b, existing) {
     out.password = password;
   }
   if (b.vehicleType !== undefined) {
-    if (!VEHICLE_TYPES.includes(b.vehicleType)) return { error: 'نوع المركبة يجب أن يكون سيارة أو دراجة أو سيارة حمل' };
+    if (!VEHICLE_TYPES.includes(b.vehicleType)) return { error: 'نوع المركبة يجب أن يكون سيارة أو دراجة أو سيارة حمل أو تك تك' };
     out.vehicleType = b.vehicleType;
   }
   if (b.category !== undefined) {
-    if (!CATEGORIES.includes(b.category) && !['delivery', 'moving'].includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
+    if (!CATEGORIES.includes(b.category) && !['delivery', 'moving', 'tuktuk'].includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
     out.category = b.category;
   }
   if (isNew || b.plate !== undefined || b.plateGovernorate !== undefined) {
@@ -4887,7 +4900,7 @@ app.post('/api/admin/drivers', (req, res) => {
     id: id('d'), name: f.name, phone: f.phone, salt, passHash,
     car: f.car || '', color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '',
     vehicleType, createdByAdmin: true,
-    category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : (f.category || 'economy'),
+    category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : vehicleType === 'tuktuk' ? 'tuktuk' : (f.category || 'economy'),
     rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
     banned: false, banReason: null, bannedAt: null, bannedBy: null,
     lat: null, lng: null,
@@ -4914,6 +4927,7 @@ app.put('/api/admin/drivers/:id', (req, res) => {
   }
   if (d.vehicleType === 'motorbike') d.category = 'delivery';
   else if (d.vehicleType === 'truck') d.category = 'moving';
+  else if (d.vehicleType === 'tuktuk') d.category = 'tuktuk';
   else if (!CATEGORIES.includes(d.category)) d.category = 'economy';
   if (f.licenseNumber !== undefined) d.documents.licenseNumber = f.licenseNumber;
   if (f.registrationNumber !== undefined) d.documents.registrationNumber = f.registrationNumber;
@@ -6351,7 +6365,7 @@ function offerNext(r) {
   const timeoutMs = stampOffer(r, d);
   saveDb();
   notifyPush('driver', d.id, {
-    title: ({ parcel: 'طلب توصيل طرد جديد', hourly: 'طلب حجز سيارة بالساعة', moving: 'طلب نقل أثاث جديد', shared: 'طلب رحلة جماعية' })[r.serviceType] || 'طلب مشوار تكسي جديد',
+    title: ({ parcel: 'طلب توصيل طرد جديد', hourly: 'طلب حجز سيارة بالساعة', moving: 'طلب نقل أثاث جديد', tuktuk: 'طلب مشوار تك تك جديد', shared: 'طلب رحلة جماعية' })[r.serviceType] || 'طلب مشوار تكسي جديد',
     body: 'افتح تطبيق السائق لقبول المشوار قبل انتهاء المهلة',
     url: '/driver.html', tag: 'ride-offer-' + r.id,
   });

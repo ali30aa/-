@@ -352,7 +352,7 @@ window.Taxi = (() => {
     plus: { name: 'بلس VIP', desc: 'واسعة وفاخرة للمشاوير المهمة' },
   };
   const TAXI_CATEGORIES = ['economy', 'super', 'plus'];
-  const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : (d && d.vehicleType === 'truck') ? 'سيارة حمل' : 'سيارة';
+  const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : (d && d.vehicleType === 'truck') ? 'سيارة حمل' : (d && d.vehicleType === 'tuktuk') ? 'تك تك' : 'سيارة';
   const STATUS = {
     searching: 'جارٍ البحث عن سائق', pending_confirmation: 'بانتظار تأكيد الإدارة', no_driver: 'تعذّر العثور على سائق', scheduled: 'رحلة مجدولة',
     awaiting_payment: 'بانتظار إتمام الدفع',

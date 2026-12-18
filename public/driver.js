@@ -22,11 +22,111 @@
   const offerRing = T.createAlertRingtone({
     onBlocked: () => { const n = $('offerAudioNote'); if (n) n.classList.remove('hidden'); },
   });
+  /* بطاقة الرحلة/التوصيل عند السائق: مدمجة صغيرة، تُخفى بالسحب للأسفل
+     حتى مقبض وشريط مصغّر فيه الراكب والأجرة وزر المرحلة، وتُظهَر
+     بالسحب للأعلى أو ضغط المقبض، حتى تبقى الخريطة ظاهرة (v42) */
+  const SHEET_PEEK_D = 76;
+  let driverStage = '';
+  const jobStageActive = () => driverStage === 'stageRideD' || driverStage === 'stageOrderD';
+  function sheetVisibleHeightD() {
+    const sheet = $('sheetD');
+    if (!sheet) return 0;
+    if (jobStageActive() && sheet.classList.contains('sheet-collapsed')) return SHEET_PEEK_D;
+    return sheet.offsetHeight;
+  }
   function updateSheetHeight() {
     const sheet = $('sheetD');
-    if (sheet) document.documentElement.style.setProperty('--sheet-h', sheet.offsetHeight + 'px');
+    if (sheet) document.documentElement.style.setProperty('--sheet-h', sheetVisibleHeightD() + 'px');
+  }
+  function setSheetCollapsedD(collapsed) {
+    const sheet = $('sheetD');
+    if (!sheet) return;
+    const on = Boolean(collapsed) && jobStageActive();
+    sheet.classList.toggle('sheet-collapsed', on);
+    sheet.style.transform = '';
+    const handle = $('sheetDragHandleD');
+    if (handle) handle.setAttribute('aria-expanded', on ? 'false' : 'true');
+    const peek = $('sheetPeekD');
+    if (peek) peek.setAttribute('aria-hidden', on ? 'false' : 'true');
+    requestAnimationFrame(() => {
+      updateSheetHeight();
+      if (S.map) S.map.invalidateSize();
+    });
+  }
+  function syncPeekD(name, sub, actionLabel) {
+    $('sheetPeekNameD').textContent = name || '—';
+    $('sheetPeekSubD').textContent = sub || '';
+    $('btnPeekActionD').textContent = actionLabel || '—';
+  }
+  function initSheetDragD() {
+    const sheet = $('sheetD');
+    const handle = $('sheetDragHandleD');
+    const peek = $('sheetPeekD');
+    if (!sheet || !handle || handle.dataset.dragReady) return;
+    handle.dataset.dragReady = '1';
+    let drag = null;
+    let suppressClick = false;
+    const maxShift = () => Math.max(0, sheet.offsetHeight - SHEET_PEEK_D);
+    const baseShift = () => (sheet.classList.contains('sheet-collapsed') ? maxShift() : 0);
+    function onDown(ev) {
+      if (!jobStageActive()) return;
+      if (ev.target.closest && ev.target.closest('#btnPeekActionD')) return;
+      drag = { id: ev.pointerId, startY: ev.clientY, base: baseShift(),
+        lastY: ev.clientY, lastAt: performance.now(), velocity: 0, moved: false };
+      sheet.classList.add('sheet-dragging');
+      try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (_) { /* متصفح قديم */ }
+    }
+    function onMove(ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      const dy = ev.clientY - drag.startY;
+      if (Math.abs(dy) > 4) drag.moved = true;
+      const now = performance.now();
+      if (now > drag.lastAt) {
+        drag.velocity = (ev.clientY - drag.lastY) / (now - drag.lastAt);
+        drag.lastY = ev.clientY; drag.lastAt = now;
+      }
+      const shift = Math.min(maxShift(), Math.max(0, drag.base + dy));
+      sheet.style.transform = `translateY(${shift}px)`;
+      document.documentElement.style.setProperty('--sheet-h',
+        Math.max(SHEET_PEEK_D, sheet.offsetHeight - shift) + 'px');
+      if (ev.cancelable) ev.preventDefault();
+    }
+    function onUp(ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      const dy = ev.clientY - drag.startY;
+      const wasCollapsed = sheet.classList.contains('sheet-collapsed');
+      sheet.classList.remove('sheet-dragging');
+      sheet.style.transform = '';
+      if (drag.moved) {
+        suppressClick = true;
+        if (dy > 48 || drag.velocity > 0.45) setSheetCollapsedD(true);
+        else if (dy < -48 || drag.velocity < -0.45) setSheetCollapsedD(false);
+        else setSheetCollapsedD(wasCollapsed);
+      }
+      drag = null;
+    }
+    [handle, peek].forEach((target) => {
+      if (!target) return;
+      target.addEventListener('pointerdown', onDown);
+      target.addEventListener('pointermove', onMove, { passive: false });
+      target.addEventListener('pointerup', onUp);
+      target.addEventListener('pointercancel', onUp);
+    });
+    handle.addEventListener('click', () => {
+      if (!jobStageActive()) return;
+      if (suppressClick) { suppressClick = false; return; }
+      setSheetCollapsedD(!sheet.classList.contains('sheet-collapsed'));
+    });
+    $('btnPeekActionD').addEventListener('click', () => {
+      if (driverStage === 'stageRideD') $('btnRideAction').click();
+      else if (driverStage === 'stageOrderD') $('btnOrderAction').click();
+    });
   }
   function showStage(id) {
+    const prevStage = driverStage;
+    driverStage = id;
+    document.body.dataset.driverStage = id;
+    if (id !== prevStage) setSheetCollapsedD(false); // تبدأ البطاقة ظاهرة في كل مهمة
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
     $('sheetD').classList.toggle('driver-home-sheet', id === 'stageHomeD');
     document.body.classList.toggle('driver-home-open', id === 'stageHomeD');
@@ -379,7 +479,7 @@
           vehicleType: $('dRegVehicleType').value,
           car: $('dRegCar').value.trim(), color: $('dRegColor').value.trim(),
           city: $('dRegCity').value.trim(), ...regPlate, ...regPhoto,
-          category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegVehicleType').value === 'truck' ? 'moving' : $('dRegCategory').value,
+          category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegVehicleType').value === 'truck' ? 'moving' : $('dRegVehicleType').value === 'tuktuk' ? 'tuktuk' : $('dRegCategory').value,
           ...(regOtp.hasCodeFor(phone) ? regOtp.payload() : {}),
         };
       const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
@@ -840,6 +940,7 @@
       else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
       const next = NEXT_ACTION[ride.status];
       $('btnRideAction').textContent = next ? next[1] : '—';
+      syncPeekD(ride.passengerName || 'الراكب', `الأجرة ${fmt(ride.total)}`, next ? next[1] : '—');
       $('btnCancelRideD').classList.toggle('hidden', ride.status === 'in_progress');
       if (ride.status === 'in_progress') {
         clearMarker('pickup'); // ركب الزبون: تبقى الوجهة بدبوس مميز
@@ -950,6 +1051,9 @@
     const next = ORDER_NEXT[order.status];
     $('btnOrderAction').textContent = next ? next[1] : '—';
     $('btnOrderAction').disabled = !next;
+    syncPeekD(order.passengerName || 'الزبون',
+      `ربحك ${fmt(order.driverEarning != null ? order.driverEarning : order.deliveryFee)}`,
+      next ? next[1] : '—');
     if (typeof order.sourceLat === 'number') {
       setMarker('source', [order.sourceLat, order.sourceLng], T.sourceMapIcon(order.type), order.sourceName || srcWord);
     }
@@ -1447,6 +1551,7 @@
     $('btnChatCloseD').addEventListener('click', () => $('chatPanelD').classList.remove('on'));
     $('chatFormD').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInputD').value); });
     window.addEventListener('resize', updateSheetHeight);
+    initSheetDragD();
     if (window.ResizeObserver) new ResizeObserver(updateSheetHeight).observe($('sheetD'));
   }
   async function init() {

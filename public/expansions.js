@@ -39,6 +39,7 @@
       parcel: ['إرسال طرد', 'Send a parcel'], parcelSub: ['لأي مكان', 'To anywhere'],
       hourly: ['سيارة بالساعة', 'Car by the hour'], hourlySub: ['سائق معك', 'Driver stays with you'],
       moving: ['نقل أثاث', 'Furniture moving'], movingSub: ['مع عمال تحميل', 'With loading helpers'],
+      tuktuk: ['تك تك', 'Tuk tuk'], tuktukSub: ['مشوار اقتصادي قريب', 'Budget short ride'],
       shared: ['رحلة جماعية', 'Shared ride'], sharedSub: ['ادفع أقل', 'Pay less'],
       guest: ['تصفح كضيف', 'Browse as guest'],
       guestSub: ['شاهد المطاعم والأسعار دون حساب — سجّل عند الطلب', 'See restaurants and prices without an account — sign in to order'],
@@ -131,7 +132,7 @@
     };
     const t = (k) => (L[k] ? L[k][en() ? 1 : 0] : k);
     const svcName = (s) => t(s) || s;
-    const svcIcon = { parcel: 'box', hourly: 'clock', moving: 'store', shared: 'users' };
+    const svcIcon = { parcel: 'box', hourly: 'clock', moving: 'store', tuktuk: 'car', shared: 'users' };
     const statusText = (s) => {
       const map = {
         searching: ['جارٍ البحث عن سائق', 'Finding a driver'], scheduled: ['مجدول', 'Scheduled'],
@@ -503,7 +504,7 @@
           const bd = q.breakdown && typeof q.breakdown === 'object' ? Object.entries(q.breakdown) : [];
           const veh = Array.isArray(q.vehicleTypes) && q.vehicleTypes.length
             ? q.vehicleTypes.map((v) => ({ motorbike: t('bike'), bike: t('bike'), car: t('car'),
-                pickup: t('pickupTruck'), truck: t('truck') }[v] || v)).join(' / ') : '';
+                pickup: t('pickupTruck'), truck: t('truck'), tuktuk: t('tuktuk') }[v] || v)).join(' / ') : '';
           slot.innerHTML = `<div class="wx-quote">
             <div class="wx-q-lbl">${esc(t('total'))}</div>
             <div class="wx-q-total">${esc(fmt(q.total))}</div>
@@ -943,7 +944,7 @@
       if (!grid) return;
       /* البطاقات ثابتة في index.html حتى تظهر دائماً؛ هنا نربط الضغط فقط
          ونضيف أي بطاقة ناقصة (صفحة قديمة من الكاش) دون تكرار */
-      ['parcel', 'moving', 'shared'].forEach((svc) => {
+      ['parcel', 'tuktuk', 'shared'].forEach((svc) => {
         let btn = grid.querySelector(`[data-wx-service="${svc}"]`);
         if (!btn) {
           btn = document.createElement('button');

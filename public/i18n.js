@@ -81,7 +81,6 @@
     'شامل التوصيل':'Delivery included','مشمول في الأسعار':'Included in prices','الحد الأدنى':'Minimum order',
     'يبعد':'away','جارٍ البحث…':'Searching…','جارٍ البحث عن الأماكن…':'Searching places…','جارٍ التحميل…':'Loading…',
     'جارٍ حسابه…':'Calculating…','لحظة…':'One moment…','أهلاً':'Hello','أهلاً بعودتك':'Welcome back',
-    'سائق متصل الآن':'driver online now','سائقين متصلين الآن':'drivers online now','سائق متصل':'driver online','سائقين متصلين':'drivers online',
     'قبل سائق رحلتك':'A driver accepted your ride','سائقك في الطريق إليك':'Your driver is on the way to you',
     'سائقك وصل':'Your driver has arrived','رحلتك جارية، طريق السلامة':'Your ride is under way — safe travels',
     'قبل سائق مشوارك':'A driver accepted your ride','مشوارك جارٍ':'Your ride is under way','مشوارك جارٍ الآن':'Your ride is under way now',

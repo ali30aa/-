@@ -26,7 +26,7 @@
     const fmtDT = (t) => { if (!t) return '—'; try {
       return new Date(t).toLocaleString('ar-IQ-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
     } catch { return String(t); } };
-    const svcName = { parcel: 'طرد', hourly: 'بالساعة', moving: 'نقل أثاث', shared: 'جماعية' };
+    const svcName = { parcel: 'طرد', hourly: 'بالساعة', moving: 'نقل أثاث', tuktuk: 'تك تك', shared: 'جماعية' };
     const statusText = (s) => ({ pending_confirmation: 'بانتظار مراجعة الإدارة', awaiting_confirmation: 'بانتظار تأكيد السعر',
       pending: 'قيد الانتظار', confirmed: 'مؤكد', approved: 'مقبول', rejected: 'مرفوض', cancelled: 'ملغي',
       active: 'مفعّل', invited: 'بانتظار القبول' }[s] || (T.statusLabel ? T.statusLabel(s) : s) || '—');
@@ -84,6 +84,9 @@
       ['moving', 'store', 'نقل الأثاث', [
         ['base', 'السعر الأساسي (د.ع)'], ['perKm', 'لكل كم (د.ع)'],
         ['perHelper', 'لكل عامل تحميل (د.ع)'], ['floorFee', 'رسوم الطابق بلا مصعد (د.ع)']]],
+      ['tuktuk', 'car', 'تك تك', [
+        ['base', 'السعر الأساسي (د.ع)'], ['perKm', 'لكل كم (د.ع)'],
+        ['perMin', 'لكل دقيقة (د.ع)'], ['minFare', 'الحد الأدنى للأجرة (د.ع)']]],
       ['shared', 'users', 'الرحلة الجماعية', [
         ['discountPercent', 'نسبة خصم المشاركة ٪'], ['maxDetourKm', 'أقصى انحراف عن المسار (كم)'], ['maxWaitMin', 'أقصى انتظار للمطابقة (دقيقة)']]],
     ];

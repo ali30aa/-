@@ -25,7 +25,7 @@
     const fmtDT = (t) => { if (!t) return '—'; try {
       return new Date(t).toLocaleString('ar-IQ-u-nu-latn', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
     } catch { return String(t); } };
-    const svcName = { parcel: 'طرد', hourly: 'سيارة بالساعة', moving: 'نقل أثاث', shared: 'رحلة جماعية' };
+    const svcName = { parcel: 'طرد', hourly: 'سيارة بالساعة', moving: 'نقل أثاث', tuktuk: 'تك تك', shared: 'رحلة جماعية' };
     const svcIcon = { parcel: 'box', hourly: 'clock', moving: 'store', shared: 'users' };
     const statusText = (s) => (T.statusLabel ? T.statusLabel(s) : s) || '—';
     const placeName = (p) => (!p ? '—' : (typeof p === 'string' ? p : (p.name || p.label || p.address || '—')));
@@ -96,7 +96,7 @@
       const ov = ensureOverlay();
       const sheet = ov.querySelector('.dx-sheet');
       sheet.innerHTML = `<div class="dx-head"><span class="dx-ic" style="background:rgba(255,217,77,.16);color:#ffd94d;border:1.5px solid rgba(255,217,77,.6)">${icon('box')}</span>
-        <div><h2>خدماتي الإضافية</h2><p>طرود · بالساعة · نقل أثاث · جماعية</p></div>
+        <div><h2>خدماتي الإضافية</h2><p>طرود · تك تك · جماعية</p></div>
         <button type="button" class="dx-close" data-dx-close aria-label="إغلاق">${icon('x')}</button></div>
         <div data-dx-body>${bodyHtml || ''}</div>`;
       sheet.scrollTop = 0;
