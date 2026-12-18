@@ -16,6 +16,18 @@
 <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/icons/merchant-splash-1290x2796.png">
 <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/icons/merchant-splash-1170x2532.png">
 <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/icons/merchant-splash-750x1334.png">
+<style>/* v51: رسم فوري قبل أي ملف خارجي — لا شاشة سوداء أبداً */
+html,body{margin:0;background:#faf7ff}
+.boot-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;color:#17202a;font-family:system-ui,sans-serif;background:radial-gradient(700px 420px at 85% -10%,rgba(0,166,166,.22),transparent 60%),radial-gradient(600px 420px at 0% 110%,rgba(249,109,0,.20),transparent 55%),#faf7ff}
+.boot-splash .boot-logo{width:104px;height:104px;border-radius:28px;overflow:hidden;box-shadow:0 18px 44px rgba(122,46,0,.28)}
+.boot-splash .boot-logo img{display:block;width:100%;height:100%;object-fit:cover}
+.boot-splash .boot-name{font-size:32px;font-weight:900}
+.boot-splash p{margin:0;color:#5b6b66;font-size:14px;font-weight:700}
+.boot-splash .boot-spin{width:26px;height:26px;border-radius:50%;border:3px solid rgba(249,109,0,.25);border-top-color:#f96d00;animation:boot-spin .8s linear infinite}
+@keyframes boot-spin{to{transform:rotate(360deg)}}
+html.boot-home #homeScreen{display:block!important}
+html.boot-home #bootSplash{display:none!important}
+</style>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body class="merchant-body">
@@ -25,6 +37,7 @@
   <div class="boot-spin"></div>
   <p>لحظة… نستعيد جلستك</p>
 </div>
+<script>/* bootFailsafe v51 */setTimeout(function(){var b=document.getElementById('bootSplash');if(b)b.remove();},6000);</script>
 
 
 <section id="merchantLoginView" class="admin-login">
@@ -146,9 +159,9 @@
 </div>
 
 <div id="toast" role="status"></div>
-<script src="/socket.io/socket.io.js"></script>
-<script src="/common.js"></script>
-<script src="/merchant.js"></script>
-<script src="/merchant-expansions.js"></script>
+<script defer src="/socket.io/socket.io.js"></script>
+<script defer src="/common.js"></script>
+<script defer src="/merchant.js"></script>
+<script defer src="/merchant-expansions.js"></script>
 </body>
 </html>

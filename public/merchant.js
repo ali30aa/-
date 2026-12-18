@@ -550,7 +550,7 @@
     S.token = saved.token;
     enterApp();
   } else {
-    // جرّب كوكي الجلسة؛ عند الفشل العابر يبقى الدخول ظاهراً والكوكي محفوظة
+    T.hideBootSplash(); /* v51: الدخول فوراً، والكوكي خلفياً */
     T.verifyWithRetry('/api/merchant/me', null, 2)
       .then((me) => {
         if (me && me.token) {

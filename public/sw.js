@@ -1,6 +1,6 @@
 'use strict';
-/* وصلني — عامل خدمة: هيكل التطبيق فقط، بلا لمس /api أو /socket.io */
-const CACHE = 'taxi-iraq-v50';
+/* وصلني — عامل خدمة v51: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
+const CACHE = 'taxi-iraq-v51';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
@@ -11,9 +11,12 @@ const SHELL = [
   '/icons/admin-192.png', '/icons/admin-512.png', '/icons/admin-apple-touch-icon.png',
   '/icons/driver-192.png', '/icons/driver-512.png', '/icons/driver-apple-touch-icon.png',
   '/icons/merchant-192.png', '/icons/merchant-512.png', '/icons/merchant-apple-touch-icon.png',
+  '/socket.io/socket.io.js',
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
 ];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(SHELL.map((u) => c.add(u)))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -24,24 +27,35 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname.startsWith('/.well-known/') || url.pathname === '/healthz') return;
-  if (e.request.mode === 'navigate') {
-    const knownPages = ['/admin.html', '/driver.html', '/merchant.html',
-      '/privacy.html', '/terms.html', '/cancellation.html', '/share.html'];
-    e.respondWith(fetch(e.request).catch(() => caches.match(e.request, { ignoreSearch: true })
-      .then((r) => r || caches.match(knownPages.includes(url.pathname) ? url.pathname : '/'))));
-    return;
-  }
-  /* شبكة أولاً لملفات الهيكل (JS/CSS): الكاش أولاً كان يقدّم نسخة قديمة
-     بعد كل نشر (دبوس/إصلاح لا يظهر عند المستخدم) — الكاش احتياط دون اتصال فقط. */
-  e.respondWith(fetch(e.request).then((res) => {
-    if (res && res.ok) {
+  if (e.request.method !== 'GET') return;
+  const isLeaflet = url.origin === 'https://unpkg.com' && url.pathname.startsWith('/leaflet@');
+  if (url.origin !== location.origin && !isLeaflet) return;
+  if (url.origin === location.origin
+    && ((url.pathname.startsWith('/socket.io/') && url.pathname !== '/socket.io/socket.io.js')
+      || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')
+      || url.pathname.startsWith('/.well-known/') || url.pathname === '/healthz')) return;
+  /* v51 كاش أولاً مع تحديث خلفي (stale-while-revalidate): الهيكل يظهر فوراً
+     من الجهاز دون انتظار شبكة أو نوم الخادم، والنسخة الجديدة تُجلب خلفياً.
+     عند نشر جديد يتغيّر sw.js نفسه فيثبّت كاشاً جديداً ويعيد التحميل مرة
+     واحدة (controllerchange في common.js) فلا تعلق نسخة قديمة. */
+  const revalidate = fetch(e.request).then((res) => {
+    if (res && (res.ok || res.type === 'opaque')) {
       const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
+      caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
     }
     return res;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  });
+  e.waitUntil(revalidate.catch(() => {}));
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((cached) => {
+    if (cached) return cached;
+    if (e.request.mode === 'navigate') {
+      const knownPages = ['/admin.html', '/driver.html', '/merchant.html',
+        '/privacy.html', '/terms.html', '/cancellation.html', '/share.html'];
+      return caches.match(knownPages.includes(url.pathname) ? url.pathname : '/')
+        .then((shell) => shell || revalidate);
+    }
+    return revalidate;
+  }));
 });
 
 /* إشعارات دفع: نغمة واهتزاز النظام حتى والتطبيق مغلق، والضغط يفتح الشاشة الصحيحة */

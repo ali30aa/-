@@ -2339,6 +2339,7 @@
       S.token = saved.token;
       enterApp();
     } else {
+      T.hideBootSplash(); /* v51: الدخول فوراً، والكوكي خلفياً */
       T.verifyWithRetry('/api/admin/overview', null, 2)
         .then((data) => {
           if (data && data.token) {

@@ -1573,17 +1573,18 @@
       T.hideBootSplash();
       refreshMe();
     } else {
-      try {
-        const data = await T.verifyWithRetry('/api/me', null, 2);
-        if (data.role === 'driver' && data.token) {
+      /* v51: شاشة الدخول فوراً، وكوكي الجلسة خلفياً دون حجب الإقلاع */
+      showStage('stageAuthD');
+      T.hideBootSplash();
+      T.verifyWithRetry('/api/me', null, 2).then((data) => {
+        if (data.role === 'driver' && data.token && !S.token) {
           S.token = data.token;
           S.sessionExpiresAt = data.sessionExpiresAt || null;
           applyDriver(data.driver || {});
           saveSession();
           enterApp();
-        } else showStage('stageAuthD');
-      } catch { showStage('stageAuthD'); }
-      T.hideBootSplash();
+        }
+      }).catch(() => {});
     }
     renderOnline();
   }

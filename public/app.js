@@ -63,6 +63,7 @@
     $('sheet').classList.remove('hidden');
     document.body.classList.toggle('map-hidden', !MAP_STAGES.includes(id));
     document.body.dataset.stage = id;
+    if (MAP_STAGES.includes(id) && !S.map) ensureMapForPicking();
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
     requestAnimationFrame(() => {
       document.documentElement.style.setProperty('--sheet-h', sheetVisibleHeight() + 'px');
@@ -4807,7 +4808,8 @@
 
   async function init() {
     bind();
-    initMap();
+    /* v51: الخريطة كسولة — لا تُهيَّأ ولا تُحمَّل بلاطاتها قبل أول تدفق مشوار،
+       فتظهر الرئيسية فوراً دون انتظار Leaflet أو الشبكة */
     T.bindPushButton($('btnPush'), () => S.token);
     loadConfig(); // يعرف إلزام OTP قبل التسجيل/الاستعادة
     const saved = session.get('passenger');
@@ -4830,23 +4832,20 @@
           }).catch(() => {});
       }
     } else {
-      // لا جلسة محلية: جرّب كوكي الجلسة قبل إظهار نموذج الدخول
-      try {
-        const data = await T.verifyWithRetry('/api/me', null, 2);
-        if (data.role === 'passenger' && data.token) {
+      /* v51: الرئيسية فوراً بوضع الضيف دون انتظار الشبكة أو الجلسة؛
+         كوكي الجلسة تُتحقق خلفياً وإن صحّت يدخل حسابه تلقائياً */
+      S.guest = true;
+      showHome();
+      T.hideBootSplash();
+      T.verifyWithRetry('/api/me', null, 2).then((data) => {
+        if (data.role === 'passenger' && data.token && !S.token) {
           S.token = data.token;
           S.sessionExpiresAt = data.sessionExpiresAt || null;
           applyUser(data.user || {});
           saveSession();
           enterApp();
-          T.hideBootSplash();
-          return;
         }
-        showStage('stageAuth');
-      } catch {
-        showStage('stageAuth'); // الكوكي إن وُجدت تبقى للفتحة التالية
-      }
-      T.hideBootSplash();
+      }).catch(() => { /* يبقى ضيفاً يتصفح، والتسجيل عند الطلب */ });
     }
   }
   init();

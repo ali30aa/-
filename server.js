@@ -2198,7 +2198,7 @@ app.use((req, res, next) => {
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Content-Security-Policy': [
       "default-src 'self'",
-      "script-src 'self' https://unpkg.com https://cdn.jsdelivr.net",
+      "script-src 'self' https://unpkg.com https://cdn.jsdelivr.net 'unsafe-hashes' 'sha256-KRQRGgr38cpREouNsXkf+Av1D4pVoQ2NJ+podCS9iaI=' 'sha256-k/X83Gxq8bpBTC2SQkvmX9Hk7XTsDvkunkyJz2n41Yc=' 'sha256-1jAmyYXcRq6zFldLe/GCgIDJBiOONdXjTLgEFMDnDSM='",
       "style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
@@ -2309,7 +2309,13 @@ app.get('/.well-known/assetlinks.json', (_req, res) => {
     res.status(404).json({ error: 'assetlinks.json غير موجود' });
   }
 });
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, filePath) {
+    if (/sw\.js$|\.html$|\.webmanifest$/.test(filePath)) {
+      res.set('Cache-Control', 'no-cache');
+    }
+  },
+}));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
