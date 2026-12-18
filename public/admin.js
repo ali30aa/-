@@ -1005,7 +1005,7 @@
         { key: 'password', label: edit ? 'كلمة سر جديدة (اختيارية)' : 'كلمة السر', type: 'password', required: !edit, placeholder: '٦ أحرف على الأقل' },
         {
           key: 'vehicleType', label: 'نوع المركبة', type: 'select',
-          options: [['car', 'سيارة — مشاوير تكسي فقط'], ['motorbike', 'دراجة نارية — دلفري فقط (توصيل طلبات)']],
+          options: [['car', 'سيارة — مشاوير تكسي فقط'], ['motorbike', 'دراجة نارية — دلفري فقط (توصيل طلبات)'], ['truck', 'سيارة حمل — نقل أثاث وطرود كبيرة']],
         },
         {
           key: 'category', label: 'الفئة', type: 'select',
@@ -1034,6 +1034,7 @@
           throw new Error('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً');
         }
         if (v.vehicleType === 'motorbike') v.category = 'delivery';
+        if (v.vehicleType === 'truck') v.category = 'moving';
         if (edit && !v.password) delete v.password;
         if (edit) {
           await api(`/api/admin/drivers/${encodeURIComponent(driver.id)}`,

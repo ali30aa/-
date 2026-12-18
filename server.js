@@ -130,6 +130,20 @@ function defaultSmsSettings() {
     senderId: '', baseUrl: 'https://api.bulksmsiraq.com/api',
   };
 }
+function defaultExpansionSettings() {
+  return {
+    parcel: { base: 2000, perKm: 500, perKg: 100, maxBikeKg: 10 },
+    hourly: { economy: 10000, super: 13000, plus: 18000, minHours: 1, maxHours: 12 },
+    moving: { base: 25000, perKm: 1500, perHelper: 10000, floorFee: 3000 },
+    shared: { discountPercent: 25, maxDetourKm: 2, maxWaitMin: 20 },
+  };
+}
+function mergeExpansionSettings(saved) {
+  const def = defaultExpansionSettings(); const src = saved && typeof saved === 'object' ? saved : {};
+  const out = clone(def);
+  for (const k of Object.keys(def)) if (src[k] && typeof src[k] === 'object') out[k] = { ...def[k], ...src[k] };
+  return out;
+}
 function defaultGeneralSettings() {
   return { supportWhatsapp: '07800546064', supportEmail: '', privacyEmail: '' };
 }
@@ -189,6 +203,8 @@ function emptyDb() {
     backups: [], fraudEvents: [], incidents: [], settlements: [],
     marketingRewards: [], docAlerts: [], cancelLog: [],
     ratings: [], recurringRides: [], loyaltyLedger: [], referrals: [],
+    familyLinks: [], tableReservations: [], smartOffers: [], smartOfferDeliveries: [],
+    expansionSettings: defaultExpansionSettings(),
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -267,12 +283,14 @@ function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
     'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions',
     'backups', 'fraudEvents', 'incidents', 'settlements', 'marketingRewards', 'docAlerts', 'cancelLog',
-    'ratings', 'recurringRides', 'loyaltyLedger', 'referrals']) {
+    'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
+    'tableReservations', 'smartOffers', 'smartOfferDeliveries']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
   db.settings = { ...defaultGeneralSettings(),
     ...(db.settings && typeof db.settings === 'object' ? db.settings : {}) };
   db.opsSettings = mergeOpsSettings(db.opsSettings);
+  db.expansionSettings = mergeExpansionSettings(db.expansionSettings);
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
   // جلسات قديمة بلا انتهاء: تُمنح عمراً طويلاً من إنشائها بدل إخراج أصحابها فجأة
   for (const [t, sess] of Object.entries(db.sessions)) {
@@ -310,13 +328,16 @@ function normalizeDb(db) {
     if (u.bannedBy === undefined) u.bannedBy = null;
     u.favorites = Array.isArray(u.favorites) ? u.favorites : [];
     u.wallet = Number(u.wallet) || 0;
+    if (!u.smartOfferPrefs || typeof u.smartOfferPrefs !== 'object') {
+      u.smartOfferPrefs = { optIn: false, interests: [], maxPerWeek: 2, lat: null, lng: null };
+    }
     if (u.fraudSuspendedUntil === undefined) u.fraudSuspendedUntil = null;
     if (u.fraudSuspendReason === undefined) u.fraudSuspendReason = null;
   }
   // لا اتصال بعد إعادة التشغيل: كل السائقين غير متصلين حتى يتصلوا فعلياً
   for (const d of db.drivers) {
     d.status = 'offline';
-    if (!['car', 'motorbike'].includes(d.vehicleType)) d.vehicleType = 'car';
+    if (!['car', 'motorbike', 'truck'].includes(d.vehicleType)) d.vehicleType = 'car';
     if (d.color === undefined) d.color = '';
     if (d.city === undefined) d.city = '';
     d.createdByAdmin = Boolean(d.createdByAdmin);
@@ -342,6 +363,9 @@ function normalizeDb(db) {
     if (r.completedAt === undefined) {
       r.completedAt = r.status === 'completed' ? (r.updatedAt || r.createdAt || null) : null;
     }
+    if (!r.serviceType) r.serviceType = 'taxi';
+    if (r.payerId === undefined) r.payerId = null;
+    if (r.coPassenger === undefined) r.coPassenger = null;
     if (r.discount === undefined) r.discount = 0;
     if (r.firstOrderDiscount === undefined) r.firstOrderDiscount = false;
   }
@@ -356,12 +380,18 @@ function normalizeDb(db) {
     if (src.shopKind === undefined) src.shopKind = '';
     if (src.instagram === undefined) src.instagram = '';
     src.instagramUrl = src.instagram ? `https://www.instagram.com/${src.instagram}/` : '';
+    if (!src.tableBooking || typeof src.tableBooking !== 'object') {
+      src.tableBooking = { enabled: false, capacity: 0, slots: [] };
+    }
   }
   for (const o of db.orders) {
     o.offeredTo = null;
     o.messages = Array.isArray(o.messages) ? o.messages : [];
     o.triedDrivers = Array.isArray(o.triedDrivers) ? o.triedDrivers : [];
     o.items = Array.isArray(o.items) ? o.items : [];
+    if (!o.fulfillment) o.fulfillment = 'delivery';
+    if (o.payerId === undefined) o.payerId = null;
+    if (o.pickupCode === undefined) o.pickupCode = null;
     if (o.discount === undefined) o.discount = 0;
     if (o.firstOrderDiscount === undefined) o.firstOrderDiscount = false;
     if (o.status === 'new') o.status = 'pending_merchant'; // طلبات قبل حسابات التجار تنتظر الموافقة
@@ -717,7 +747,7 @@ function driverEarnings(driverId) {
   const done = db.rides.filter((r) => r.driverId === driverId && r.status === 'completed');
   const delivered = (db.orders || []).filter((o) => o.driverId === driverId && o.status === 'delivered');
   const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
-  const net = (r) => r.total - (r.commission || Math.round(r.total * db.pricing.commission));
+  const net = (r) => (r.total + ((r.coPassenger && r.coPassenger.total) || 0)) - (r.commission || Math.round((r.total + ((r.coPassenger && r.coPassenger.total) || 0)) * db.pricing.commission));
   const orderNet = (o) => (o.driverEarning != null
     ? o.driverEarning
     : o.deliveryFee - Math.round(o.deliveryFee * db.pricing.delivery.commission));
@@ -897,16 +927,22 @@ function recordTx(userId, amount, balanceAfter, type, reason, rideId, orderId) {
 }
 /* حجز المحفظة: الرصيد المتاح = الرصيد ناقص التزامات مشاوير/طلبات محفظة
    لم تُخصم بعد، فلا يُنفق الرصيد نفسه مرتين ولا ينتهي سالباً. */
-const WALLET_RIDE_STATUSES = ['scheduled', 'searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
+const WALLET_RIDE_STATUSES = ['pending_confirmation', 'scheduled', 'searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
 const WALLET_ORDER_STATUSES = ['pending_merchant', 'accepted', 'new', 'preparing', 'ready',
   'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'];
 function walletReserved(passengerId, except = {}) {
+  const rideAmount = (r) => {
+    let amount = 0;
+    if ((r.payerId || r.passengerId) === passengerId && ['wallet', 'family'].includes(r.payment)) amount += Number(r.total) || 0;
+    const co = r.coPassenger;
+    if (co && (co.payerId || co.id) === passengerId && ['wallet', 'family'].includes(co.payment)) amount += Number(co.total) || 0;
+    return amount;
+  };
   const rides = db.rides
-    .filter((r) => r.passengerId === passengerId && r.payment === 'wallet'
-      && WALLET_RIDE_STATUSES.includes(r.status) && r.id !== except.rideId)
-    .reduce((sum, r) => sum + (Number(r.total) || 0), 0);
+    .filter((r) => WALLET_RIDE_STATUSES.includes(r.status) && r.id !== except.rideId)
+    .reduce((sum, r) => sum + rideAmount(r), 0);
   const orders = db.orders
-    .filter((o) => o.passengerId === passengerId && o.payment === 'wallet'
+    .filter((o) => (o.payerId || o.passengerId) === passengerId && ['wallet', 'family'].includes(o.payment)
       && WALLET_ORDER_STATUSES.includes(o.status) && o.id !== except.orderId)
     .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
   return rides + orders;
@@ -914,6 +950,58 @@ function walletReserved(passengerId, except = {}) {
 function walletAvailable(passenger, except = {}) {
   if (!passenger) return 0;
   return (Number(passenger.wallet) || 0) - walletReserved(passenger.id, except);
+}
+
+/* ---------- محفظة عائلية: موافقة العضو وحدود لكل عضو ---------- */
+function familyLinkForMember(memberId) {
+  return (db.familyLinks || []).find((x) => x.memberId === memberId && x.status === 'accepted') || null;
+}
+function familyMonthSpent(link, except = {}) {
+  const start = baghdadDayStart() - (Number(baghdadDateStr().slice(8, 10)) - 1) * 86400000;
+  let spent = 0;
+  for (const r of db.rides) {
+    if (r.createdAt < start || r.id === except.rideId || ['cancelled', 'no_driver'].includes(r.status)) continue;
+    if (r.payment === 'family' && r.passengerId === link.memberId && r.payerId === link.ownerId) spent += r.total || 0;
+    const co = r.coPassenger;
+    if (co && co.payment === 'family' && co.id === link.memberId && co.payerId === link.ownerId) spent += co.total || 0;
+  }
+  for (const o of db.orders) {
+    if (o.createdAt < start || o.id === except.orderId || o.status === 'cancelled') continue;
+    if (o.payment === 'family' && o.passengerId === link.memberId && o.payerId === link.ownerId) spent += o.total || 0;
+  }
+  return spent;
+}
+function validateFamilyPayment(member, total, except = {}) {
+  const link = familyLinkForMember(member.id);
+  if (!link) return { error: 'لا توجد محفظة عائلية مفعّلة لحسابك — اطلب من رب العائلة إضافتك ووافق على الدعوة' };
+  const owner = db.users.find((u) => u.id === link.ownerId && !u.banned);
+  if (!owner) return { error: 'حساب رب العائلة غير متاح حالياً' };
+  if (link.limitPerRide > 0 && total > link.limitPerRide) {
+    return { error: `يتجاوز المبلغ حدّك لكل عملية في المحفظة العائلية (${link.limitPerRide} د.ع)` };
+  }
+  if (link.monthlyLimit > 0 && familyMonthSpent(link, except) + total > link.monthlyLimit) {
+    return { error: `يتجاوز المبلغ حدّك الشهري في المحفظة العائلية (${link.monthlyLimit} د.ع)` };
+  }
+  if (walletAvailable(owner, except) < total) return { error: 'رصيد محفظة رب العائلة المتاح لا يكفي' };
+  return { link, owner };
+}
+function familyLinkView(link, viewerId) {
+  const owner = db.users.find((u) => u.id === link.ownerId);
+  const member = db.users.find((u) => u.id === link.memberId);
+  return {
+    id: link.id, status: link.status, limitPerRide: link.limitPerRide || 0,
+    monthlyLimit: link.monthlyLimit || 0, monthSpent: familyMonthSpent(link),
+    ownerName: owner ? owner.name : '', memberName: member ? member.name : '',
+    memberPhone: viewerId === link.ownerId && member ? member.phone : null,
+    createdAt: link.createdAt, respondedAt: link.respondedAt || null,
+  };
+}
+function chargeWalletPayer(payerId, amount, type, reason, rideId, orderId) {
+  const payer = db.users.find((u) => u.id === payerId);
+  if (!payer || !(amount > 0)) return;
+  payer.wallet = (payer.wallet || 0) - amount;
+  const tx = recordTx(payer.id, -amount, payer.wallet, type, reason, rideId, orderId);
+  emitTo('passenger', payer.id, 'wallet:update', { wallet: payer.wallet, transaction: tx });
 }
 
 /* ---------- تشغيل المنصة: مستندات، احتيال، تسويق، تقارير، صحة، نسخ ----------
@@ -1820,7 +1908,7 @@ const IMAGE_TYPES = [
   { mime: 'image/png', ext: 'png', test: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
   { mime: 'image/webp', ext: 'webp', test: (b) => b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' },
 ];
-app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['admin', 'merchant', 'driver']), async (req, res) => {
+app.post('/api/uploads/image', express.json({ limit: '4mb' }), requireAuth(['admin', 'merchant', 'driver', 'passenger']), async (req, res) => {
   const dataUrl = String((req.body || {}).dataUrl || '');
   const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);
   if (!m) return res.status(400).json({ error: 'اختر صورة صالحة من الاستوديو (JPG أو PNG أو WebP)' });
@@ -1913,6 +2001,7 @@ app.get('/api/config', (_req, res) => res.json({
   otp: otpPublicStatus(),
   settings: publicSettingsView(),
   marketing: { firstOrder: firstOrderPublicView() },
+  expansions: db.expansionSettings,
 }));
 
 function findCoupon(code) {
@@ -1950,7 +2039,7 @@ app.post('/api/quote', (req, res) => {
 const PHONE_RE = /^07\d{9}$/;
 const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
 const CATEGORIES = ['economy', 'super', 'plus']; // فئات مشاوير الأفراد (سيارات فقط)
-const VEHICLE_TYPES = ['car', 'motorbike'];
+const VEHICLE_TYPES = ['car', 'motorbike', 'truck'];
 /* حدّ محاولات كلمة السر: فشل متكرر لنفس الحساب/IP يُقفل مؤقتاً. */
 const AUTH_FAIL_WINDOW_MS = Number(process.env.AUTH_FAIL_WINDOW_MS) || 15 * 60000;
 const AUTH_FAIL_MAX = Number(process.env.AUTH_FAIL_MAX) || 12;
@@ -2321,7 +2410,7 @@ app.post('/api/auth/register', async (req, res) => {
     if (role === 'driver') {
       if (b.car) account.car = String(b.car).slice(0, 60);
       account.plate = driverPlate.plate; account.photoUrl = driverPhotoUrl;
-      if (CATEGORIES.includes(b.category)) account.category = b.category;
+      if (CATEGORIES.includes(b.category) || b.category === 'moving') account.category = b.category;
       if (VEHICLE_TYPES.includes(b.vehicleType)) account.vehicleType = b.vehicleType;
       if (b.color) account.color = String(b.color).slice(0, 30);
       if (b.city) account.city = String(b.city).slice(0, 40);
@@ -2342,7 +2431,7 @@ app.post('/api/auth/register', async (req, res) => {
       car: String(b.car || '').slice(0, 60), plate: driverPlate.plate, photoUrl: driverPhotoUrl,
       color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
       vehicleType, createdByAdmin: false,
-      category: vehicleType === 'motorbike' ? 'delivery' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
+      category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
       rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
       banned: false, banReason: null, bannedAt: null, bannedBy: null,
       lat: null, lng: null,
@@ -2517,7 +2606,8 @@ app.post('/api/auth/change-password', requireAuth(['passenger', 'driver', 'merch
 
 /* ---------- الراكب ---------- */
 app.get('/api/me/history', requireAuth(['passenger']), (req, res) => {
-  const rides = db.rides.filter((r) => r.passengerId === req.account.id)
+  const rides = db.rides.filter((r) => r.passengerId === req.account.id
+    || (r.coPassenger && r.coPassenger.id === req.account.id))
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
     .map((r) => publicRide(r, { role: 'passenger', id: req.account.id }));
   res.json({ rides });
@@ -2572,11 +2662,13 @@ function ensureReferralCode(u) {
   return u.referralCode;
 }
 function completedSpend(userId) {
-  const rides = db.rides.filter((r) => r.passengerId === userId && r.status === 'completed');
+  const rides = db.rides.filter((r) => r.status === 'completed'
+    && (r.passengerId === userId || (r.coPassenger && r.coPassenger.id === userId)));
   const orders = db.orders.filter((o) => o.passengerId === userId && o.status === 'delivered');
+  const rideTotal = rides.reduce((s, r) => s + (r.passengerId === userId ? (r.total || 0) : (r.coPassenger.total || 0)), 0);
   return {
     rides, orders,
-    total: rides.reduce((s, r) => s + (r.total || 0), 0) + orders.reduce((s, o) => s + (o.total || 0), 0),
+    total: rideTotal + orders.reduce((s, o) => s + (o.total || 0), 0),
     count: rides.length + orders.length,
   };
 }
@@ -2700,14 +2792,16 @@ function invoiceView(kind, e) {
     deliveryFee: isRide ? 0 : (e.deliveryFee || 0),
     discount: e.discount || 0, loyaltyPoints: e.loyaltyPoints || 0,
     loyaltyDiscount: e.loyaltyDiscount || 0,
-    total: e.total, payment: e.payment,
+    total: e.total, payment: e.payment, payerId: e.payerId || null, fulfillment: e.fulfillment || null, serviceType: e.serviceType || null,
     distanceKm: isRide ? e.distanceKm : (e.routeDistanceKm || null),
     driverName: e.driverName || null,
   };
 }
 function passengerInvoices(userId) {
-  const rides = db.rides.filter((r) => r.passengerId === userId && r.status === 'completed')
-    .map((r) => invoiceView('ride', r));
+  const rides = db.rides.filter((r) => r.status === 'completed'
+    && (r.passengerId === userId || (r.coPassenger && r.coPassenger.id === userId)))
+    .map((r) => r.passengerId === userId ? invoiceView('ride', r)
+      : { ...invoiceView('ride', r), total: r.coPassenger.total, payment: r.coPassenger.payment, payerId: r.coPassenger.payerId || null });
   const orders = db.orders.filter((o) => o.passengerId === userId && o.status === 'delivered')
     .map((o) => invoiceView('order', o));
   return [...rides, ...orders].sort((a, b) => (b.completedAt || b.createdAt) - (a.completedAt || a.createdAt));
@@ -3119,6 +3213,10 @@ function publicItemView(item) {
     id: item.id, name: item.name || '', description: item.description || '',
     category: item.category || '', price: Number(item.price) || 0,
     imageUrl: item.imageUrl || '', available: item.available !== false,
+    halal: item.halal === true ? true : item.halal === false ? false : null,
+    vegetarian: item.vegetarian === true ? true : item.vegetarian === false ? false : null,
+    allergens: Array.isArray(item.allergens) ? item.allergens : [],
+    calories: typeof item.calories === 'number' ? item.calories : null,
     ...(item.unit !== undefined ? { unit: item.unit || '' } : {}),
     ...(item.stock !== undefined ? { stock: item.stock } : {}),
   };
@@ -3137,6 +3235,7 @@ function publicSourceView(src, type) {
     priceIncludesDelivery: Boolean(src.priceIncludesDelivery),
     instagram: src.instagram || '', instagramUrl: src.instagramUrl || '',
     shopKind: src.shopKind || '',
+    tableBooking: src.tableBooking || { enabled: false, capacity: 0, slots: [] },
     [itemsKey]: (src[itemsKey] || []).map(publicItemView),
   };
 }
@@ -3194,6 +3293,11 @@ function searchScore(query, fields) {
   return best;
 }
 app.get('/api/search', (req, res) => {
+  const healthFilter = {
+    halal: req.query.halal === '1', vegetarian: req.query.vegetarian === '1',
+    maxCalories: Number(req.query.maxCalories) > 0 ? Number(req.query.maxCalories) : null,
+    allergenFree: String(req.query.allergenFree || '').split(',').map((x) => x.trim()).filter(Boolean),
+  };
   const rawQuery = String(req.query.q || '').slice(0, 80);
   const query = normalizeArabic(rawQuery);
   const limit = Math.min(40, Math.max(1, Number(req.query.limit) || 24));
@@ -3231,6 +3335,10 @@ app.get('/api/search', (req, res) => {
       const available = item.available !== false
         && !(typeof item.stock === 'number' && item.stock <= 0);
       if (!available) continue;
+      if (healthFilter.halal && item.halal !== true) continue;
+      if (healthFilter.vegetarian && item.vegetarian !== true) continue;
+      if (healthFilter.maxCalories != null && !(typeof item.calories === 'number' && item.calories <= healthFilter.maxCalories)) continue;
+      if (healthFilter.allergenFree.some((a) => (item.allergens || []).includes(a))) continue;
       if (item.category) itemCategories.set(item.category, (itemCategories.get(item.category) || 0) + 1);
       push({
         type: isRest ? 'dish' : 'product',
@@ -3239,6 +3347,10 @@ app.get('/api/search', (req, res) => {
         category: item.category || '', description: item.description || '',
         price: Number(item.price) || 0, unit: item.unit || '',
         priceIncludesDelivery: Boolean(e.priceIncludesDelivery),
+        halal: item.halal === true ? true : item.halal === false ? false : null,
+        vegetarian: item.vegetarian === true ? true : item.vegetarian === false ? false : null,
+        allergens: Array.isArray(item.allergens) ? item.allergens : [],
+        calories: typeof item.calories === 'number' ? item.calories : null,
         imageUrl: item.imageUrl || '', isOpen: sourceOpenNow(e),
       }, searchScore(query, [[item.name, 14], [item.category, 3], [e.name, 2], [item.description, 0]]));
     }
@@ -3331,7 +3443,10 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   if (!Array.isArray(b.items) || !b.items.length) {
     return res.status(400).json({ error: 'أضف صنفاً واحداً على الأقل إلى الطلب' });
   }
-  const deliveryAddress = String(b.deliveryAddress || '').trim().slice(0, 200);
+  const fulfillment = b.fulfillment === 'pickup' ? 'pickup' : 'delivery';
+  const deliveryAddress = fulfillment === 'pickup'
+    ? String(b.deliveryAddress || source.address || 'استلام من المطعم/المتجر').trim().slice(0, 200)
+    : String(b.deliveryAddress || '').trim().slice(0, 200);
   if (!deliveryAddress) return res.status(400).json({ error: 'أدخل عنوان التوصيل' });
   const deliveryLat = b.deliveryLat != null ? Number(b.deliveryLat) : null;
   const deliveryLng = b.deliveryLng != null ? Number(b.deliveryLng) : null;
@@ -3339,13 +3454,13 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     || (deliveryLng != null && (Number.isNaN(deliveryLng) || Math.abs(deliveryLng) > 180))) {
     return res.status(400).json({ error: 'إحداثيات عنوان التوصيل غير صالحة' });
   }
-  if (b.payment && !['cash', 'wallet', 'superqi'].includes(b.payment)) {
+  if (b.payment && !['cash', 'wallet', 'superqi', 'family'].includes(b.payment)) {
     return res.status(400).json({ error: 'طريقة الدفع هذه غير متاحة حالياً' });
   }
   if (b.payment === 'superqi' && !superQiEnabled()) {
     return res.status(400).json({ error: 'الدفع بسوبر كي غير مفعّل حالياً' });
   }
-  const payment = ['wallet', 'superqi'].includes(b.payment) ? b.payment : 'cash';
+  const payment = ['wallet', 'superqi', 'family'].includes(b.payment) ? b.payment : 'cash';
   const catalog = b.type === 'restaurant' ? source.menu : source.products;
   const items = [];
   const wanted = new Map(); // itemId -> مجموع الكمية لفحص المخزون
@@ -3375,7 +3490,8 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   }
   // رسم التوصيل الأساسي (أجر الدلفري وعمولته منه دائماً)
   let deliveryFeeBase;
-  if (source.deliveryFee != null) {
+  if (fulfillment === 'pickup') deliveryFeeBase = 0;
+  else if (source.deliveryFee != null) {
     deliveryFeeBase = source.deliveryFee;
   } else {
     const d = db.pricing.delivery;
@@ -3387,7 +3503,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   }
   // «السعر يشمل التوصيل»: الزبون لا يدفع رسماً إضافياً أبداً (لا ازدواج)،
   // ويتحمّله التاجر من أسعار أصنافه فيصل الدلفري أجره كاملاً بعد العمولة
-  const priceIncludesDelivery = Boolean(source.priceIncludesDelivery);
+  const priceIncludesDelivery = fulfillment === 'delivery' && Boolean(source.priceIncludesDelivery);
   const deliveryFee = priceIncludesDelivery ? 0 : deliveryFeeBase;
   let total = subtotal + deliveryFee;
   // كوبون أول طلب: يُطبق تلقائياً عند تفعيله فقط، وتتحمّله المنصة
@@ -3399,8 +3515,14 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   const loyalty = loyaltyDiscount(passenger.id, total, b.loyaltyPoints);
   if (loyalty.error) return res.status(400).json({ error: loyalty.error });
   if (loyalty.discount > 0) total -= loyalty.discount;
+  let payerId = null;
   if (payment === 'wallet' && walletAvailable(passenger) < total) {
     return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي لقيمة هذا الطلب بعد حجز طلباتك/مشاويرك الجارية، اختر الدفع النقدي أو تواصل مع الإدارة' });
+  }
+  if (payment === 'family') {
+    const fam = validateFamilyPayment(passenger, total);
+    if (fam.error) return res.status(400).json({ error: fam.error });
+    payerId = fam.owner.id;
   }
   // خصم المخزون عند تأكيد الطلب
   if (b.type === 'market') {
@@ -3416,7 +3538,8 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     sourceLng: source.lng != null ? source.lng : null,
     passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
     passengerFor: passengerFor || null,
-    items, subtotal, deliveryFee, deliveryFeeBase, priceIncludesDelivery, total, payment,
+    items, subtotal, deliveryFee, deliveryFeeBase, priceIncludesDelivery, total, payment, payerId, fulfillment,
+    pickupCode: fulfillment === 'pickup' ? String(crypto.randomInt(1000, 10000)) : null,
     discount: firstDiscount + loyalty.discount, firstOrderDiscount: firstDiscount > 0,
     loyaltyPoints: loyalty.points, loyaltyDiscount: loyalty.discount,
     deliveryAddress, deliveryLat, deliveryLng,
@@ -3539,7 +3662,7 @@ app.post('/api/merchant/orders/:id/status', requireAuth(['merchant']), (req, res
   } else return res.status(400).json({ error: 'حالة غير صالحة من حساب التاجر' });
   setOrderStatus(o, status);
   saveDb(); pushOrder(o);
-  if (status === 'ready') offerNextOrder(o); // يُعرض على سائقي الدراجات فقط
+  if (status === 'ready' && o.fulfillment !== 'pickup') offerNextOrder(o); // يُعرض على سائقي الدراجات فقط
   res.json({ ok: true, order: publicOrder(o, { role: 'merchant', id: req.account.id }) });
 });
 app.put('/api/merchant/sources/:type/:id/open', requireAuth(['merchant']), (req, res) => {
@@ -3660,6 +3783,594 @@ app.delete('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['mercha
   res.json({ ok: true, source: t.src });
 });
 
+
+/* ---------- توسعات v29: طرود، ساعة، نقل أثاث، جماعية، عائلة، طاولات، عروض ذكية ---------- */
+function cleanPoint(v) {
+  if (!v || typeof v.lat !== 'number' || typeof v.lng !== 'number'
+    || Math.abs(v.lat) > 90 || Math.abs(v.lng) > 180) return null;
+  return { name: String(v.name || '').slice(0, 120), lat: v.lat, lng: v.lng };
+}
+function expansionQuote(b) {
+  const serviceType = String(b.serviceType || '');
+  const cfg = db.expansionSettings;
+  const from = cleanPoint(b.from);
+  let to = cleanPoint(b.to);
+  if (!from) return { error: 'حدّد نقطة الانطلاق على الخريطة' };
+  if (serviceType === 'hourly' && !to) to = { ...from };
+  if (!to) return { error: 'حدّد الوجهة على الخريطة' };
+  const metrics = validatedRouteMetrics(from, to, b.distanceKm, b.durationMin);
+  const category = CATEGORIES.includes(b.category) ? b.category : 'economy';
+  if (serviceType === 'parcel') {
+    const size = ['small', 'medium', 'large'].includes(b.size) ? b.size : 'small';
+    const weightKg = Math.min(500, Math.max(0.1, Number(b.weightKg) || 1));
+    const total = round250(cfg.parcel.base + cfg.parcel.perKm * metrics.distanceKm + cfg.parcel.perKg * weightKg);
+    const vehicleTypes = size === 'small' && weightKg <= cfg.parcel.maxBikeKg ? ['motorbike', 'car']
+      : size === 'large' ? ['car', 'truck'] : ['car'];
+    return { serviceType, from, to, category, total, distanceKm: Math.round(metrics.distanceKm * 10) / 10,
+      durationMin: Math.round(metrics.durationMin), vehicleTypes, size, weightKg,
+      breakdown: { base: cfg.parcel.base, distance: Math.round(cfg.parcel.perKm * metrics.distanceKm), weight: Math.round(cfg.parcel.perKg * weightKg) } };
+  }
+  if (serviceType === 'hourly') {
+    const hours = Math.min(cfg.hourly.maxHours, Math.max(cfg.hourly.minHours, Number(b.hours) || cfg.hourly.minHours));
+    if (!Number.isInteger(hours * 2)) return { error: 'مدة الحجز بالساعة أو نصف ساعة' };
+    const rate = cfg.hourly[category] || cfg.hourly.economy;
+    return { serviceType, from, to, category, total: round250(rate * hours), hours, hourlyRate: rate,
+      distanceKm: Math.round(metrics.distanceKm * 10) / 10, durationMin: Math.round(hours * 60),
+      vehicleTypes: ['car'], breakdown: { hourlyRate: rate, hours } };
+  }
+  if (serviceType === 'moving') {
+    const helpers = Math.min(10, Math.max(0, Math.round(Number(b.helpers) || 0)));
+    const floors = Math.min(30, Math.max(0, Math.round(Number(b.floors) || 0)));
+    const elevator = Boolean(b.elevator);
+    const floorCharge = elevator ? 0 : floors * cfg.moving.floorFee;
+    const total = round250(cfg.moving.base + cfg.moving.perKm * metrics.distanceKm
+      + helpers * cfg.moving.perHelper + floorCharge);
+    return { serviceType, from, to, category: 'moving', total, helpers, floors, elevator,
+      distanceKm: Math.round(metrics.distanceKm * 10) / 10, durationMin: Math.round(metrics.durationMin),
+      vehicleTypes: ['truck'],
+      breakdown: { base: cfg.moving.base, distance: Math.round(cfg.moving.perKm * metrics.distanceKm),
+        helpers: helpers * cfg.moving.perHelper, floors: floorCharge } };
+  }
+  if (serviceType === 'shared' || serviceType === 'taxi') {
+    const fare = calculateFare(db.pricing, { distanceKm: metrics.distanceKm, durationMin: metrics.durationMin, category });
+    const discountPercent = cfg.shared.discountPercent;
+    return { serviceType: 'shared', from, to, category, total: fare.total,
+      sharedTotal: round250(fare.total * (1 - discountPercent / 100)), sharedDiscountPercent: discountPercent,
+      distanceKm: fare.distanceKm, durationMin: fare.durationMin, vehicleTypes: ['car'], fare,
+      breakdown: fare.breakdown };
+  }
+  return { error: 'حدّد نوع الخدمة: طرد أو ساعة أو نقل أثاث أو رحلة جماعية' };
+}
+app.post('/api/expansions/quote', (req, res) => {
+  const q = expansionQuote(req.body || {});
+  if (q.error) return res.status(400).json({ error: q.error });
+  res.json({ ok: true, ...q });
+});
+function passengerHasActiveRide(passengerId) {
+  return db.rides.some((r) => (r.passengerId === passengerId || (r.coPassenger && r.coPassenger.id === passengerId))
+    && [...ACTIVE_STATUSES, 'awaiting_payment', 'scheduled', 'pending_confirmation'].includes(r.status));
+}
+function sharedCompatible(r, from, to) {
+  const cfg = db.expansionSettings.shared;
+  if (Date.now() - r.createdAt > cfg.maxWaitMin * 60000) return false;
+  return haversineKm(r.from, from) <= cfg.maxDetourKm
+    && haversineKm(r.to, to) <= cfg.maxDetourKm;
+}
+function tryJoinShared(passenger, q, payment, payerId) {
+  const candidate = db.rides.find((r) => r.status === 'searching' && r.sharedRequested && !r.coPassenger
+    && r.passengerId !== passenger.id && r.category === q.category && sharedCompatible(r, q.from, q.to));
+  if (!candidate) return null;
+  const pct = db.expansionSettings.shared.discountPercent;
+  const coTotal = round250(q.total * (1 - pct / 100));
+  if (payment === 'wallet' && walletAvailable(passenger) < coTotal) return { error: 'رصيد المحفظة المتاح لا يكفي لأجرة الرحلة الجماعية' };
+  if (payment === 'family') {
+    const fam = validateFamilyPayment(passenger, coTotal);
+    if (fam.error) return { error: fam.error };
+    payerId = fam.owner.id;
+  }
+  if (!candidate.originalTotal) candidate.originalTotal = candidate.total;
+  candidate.total = round250(candidate.originalTotal * (1 - pct / 100));
+  candidate.discount = (candidate.discount || 0) + (candidate.originalTotal - candidate.total);
+  candidate.sharedStatus = 'matched';
+  candidate.coPassenger = {
+    id: passenger.id, name: passenger.name, phone: passenger.phone,
+    from: q.from, to: q.to, total: coTotal, originalTotal: q.total,
+    payment, payerId: payerId || null, joinedAt: Date.now(),
+  };
+  candidate.updatedAt = Date.now();
+  saveDb(); pushRide(candidate);
+  notifyPush('passenger', candidate.passengerId, {
+    title: 'وُجد شريك لرحلتك الجماعية',
+    body: `طُبق خصم المشاركة ${pct}٪ على أجرتك`, url: '/', tag: 'shared-' + candidate.id,
+  });
+  return { ride: candidate, joinedShared: true };
+}
+function createServiceRide(passenger, b, q, payment, payerId) {
+  const scheduledAt = b.scheduledAt ? new Date(b.scheduledAt).getTime() : null;
+  const details = {};
+  if (q.serviceType === 'parcel') {
+    Object.assign(details, {
+      description: String(b.description || '').trim().slice(0, 300), size: q.size, weightKg: q.weightKg,
+      photoUrl: /^\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)$/.test(String(b.photoUrl || '')) ? b.photoUrl : null,
+      recipientName: String(b.recipientName || '').trim().slice(0, 60),
+      recipientPhone: cleanPhone(b.recipientPhone),
+      pickupCode: String(crypto.randomInt(1000, 10000)),
+      deliveryCode: String(crypto.randomInt(1000, 10000)),
+    });
+  } else if (q.serviceType === 'hourly') {
+    Object.assign(details, { hours: q.hours, hourlyRate: q.hourlyRate, startedAt: null, billableHours: q.hours });
+  } else if (q.serviceType === 'moving') {
+    Object.assign(details, {
+      description: String(b.description || '').trim().slice(0, 500),
+      photoUrls: (Array.isArray(b.photoUrls) ? b.photoUrls : [])
+        .filter((x) => /^\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)$/.test(String(x))).slice(0, 6),
+      helpers: q.helpers, floors: q.floors, elevator: q.elevator,
+      estimate: true, confirmedAt: null, confirmedBy: null,
+    });
+  } else if (q.serviceType === 'shared') {
+    Object.assign(details, { discountPercent: q.sharedDiscountPercent });
+  }
+  const r = {
+    id: id('r'), serviceType: q.serviceType, vehicleTypes: q.vehicleTypes,
+    passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
+    passengerFor: null, payerId: payerId || null, coPassenger: null,
+    sharedRequested: q.serviceType === 'shared', sharedStatus: q.serviceType === 'shared' ? 'unmatched' : null,
+    serviceDetails: details,
+    driverId: null, driverName: null, driver: null, from: q.from, to: q.to,
+    category: q.category, payment, intercity: false, coupon: null,
+    discount: 0, firstOrderDiscount: false, loyaltyPoints: 0, loyaltyDiscount: 0,
+    distanceKm: q.distanceKm, durationMin: q.durationMin, total: q.total,
+    fare: q.fare || { total: q.total, breakdown: q.breakdown }, commission: 0,
+    status: q.serviceType === 'moving' ? 'pending_confirmation'
+      : scheduledAt && scheduledAt > Date.now() + 60000 ? 'scheduled' : 'searching',
+    paymentId: null, paymentStatus: null, scheduledAt: scheduledAt || null,
+    searchStartedAt: null, etaMin: null, rating: null, comment: '',
+    messages: [], triedDrivers: [], offeredTo: null, createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  db.rides.push(r); saveDb();
+  if (r.status === 'scheduled') { pushRide(r); armScheduled(r); }
+  else if (r.status === 'searching') startSearch(r, false);
+  else {
+    pushRide(r);
+    notifyAdmin('طلب نقل أثاث بانتظار التأكيد', `${passenger.name} — تقدير ${r.total} د.ع`, 'moving-' + r.id);
+  }
+  return r;
+}
+app.post('/api/expansions/request', requireAuth(['passenger']), (req, res) => {
+  const b = req.body || {}; const passenger = req.account;
+  if (fraudSuspended(passenger)) return res.status(403).json({ error: fraudSuspendMsg(passenger) });
+  const q = expansionQuote(b);
+  if (q.error) return res.status(400).json({ error: q.error });
+  if (q.serviceType === 'parcel') {
+    if (!String(b.description || '').trim()) return res.status(400).json({ error: 'اكتب وصف الطرد' });
+    if (!String(b.recipientName || '').trim() || !PHONE_RE.test(cleanPhone(b.recipientPhone))) {
+      return res.status(400).json({ error: 'أدخل اسم المستلم ورقم هاتف عراقي صحيحاً يبدأ بـ 07' });
+    }
+  }
+  if (q.serviceType === 'moving' && !String(b.description || '').trim()) {
+    return res.status(400).json({ error: 'اكتب وصف الأثاث المراد نقله' });
+  }
+  if (passengerHasActiveRide(passenger.id)) {
+    return res.status(400).json({ error: 'لديك مشوار أو خدمة جارية، أنهِها أو ألغِها أولاً' });
+  }
+  const payment = ['wallet', 'family'].includes(b.payment) ? b.payment : 'cash';
+  let payerId = null;
+  if (q.serviceType === 'shared') {
+    const joined = tryJoinShared(passenger, q, payment, payerId);
+    if (joined && joined.error) return res.status(400).json({ error: joined.error });
+    if (joined) return res.json({ ok: true, joinedShared: true, sharedMatched: true,
+      ride: publicRide(joined.ride, { role: 'passenger', id: passenger.id }) });
+  }
+  if (payment === 'wallet' && walletAvailable(passenger) < q.total) {
+    return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي، اختر النقد أو المحفظة العائلية' });
+  }
+  if (payment === 'family') {
+    const fam = validateFamilyPayment(passenger, q.total);
+    if (fam.error) return res.status(400).json({ error: fam.error });
+    payerId = fam.owner.id;
+  }
+  const r = createServiceRide(passenger, b, q, payment, payerId);
+  res.json({ ok: true, joinedShared: false,
+    sharedMatched: q.serviceType === 'shared' ? false : undefined,
+    sharedNote: q.serviceType === 'shared'
+      ? 'لم يوجد شريك متوافق الآن — مشوارك فردي بالسعر العادي، وإن انضم شريك أثناء البحث سيُطبق الخصم ويصلك إشعار' : undefined,
+    ride: publicRide(r, { role: 'passenger', id: passenger.id }) });
+});
+app.get('/api/expansions/config', (req, res) => {
+  res.json({ ok: true, settings: db.expansionSettings });
+});
+/* عائلة */
+function familySummary(userId) {
+  const asOwner = (db.familyLinks || []).filter((x) => x.ownerId === userId && x.status !== 'left')
+    .map((x) => familyLinkView(x, userId));
+  const asMember = (db.familyLinks || []).filter((x) => x.memberId === userId && x.status !== 'left')
+    .map((x) => familyLinkView(x, userId));
+  const paidRides = db.rides.filter((r) => r.payment === 'family' && r.payerId === userId)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
+    .map((r) => ({ kind: 'ride', id: r.id, memberName: r.passengerName, total: r.total, status: r.status, createdAt: r.createdAt }));
+  const paidOrders = db.orders.filter((o) => o.payment === 'family' && o.payerId === userId)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
+    .map((o) => ({ kind: 'order', id: o.id, memberName: o.passengerName, total: o.total, status: o.status, createdAt: o.createdAt }));
+  return { asOwner, asMember, paidHistory: [...paidRides, ...paidOrders].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
+}
+app.post('/api/me/family/invite', requireAuth(['passenger']), (req, res) => {
+  const b = req.body || {}; const phone = cleanPhone(b.phone);
+  if (!PHONE_RE.test(phone)) return res.status(400).json({ error: 'أدخل رقم هاتف عراقي صحيحاً يبدأ بـ 07' });
+  const member = db.users.find((u) => u.phone === phone && !u.banned);
+  if (!member) return res.status(404).json({ error: 'لا يوجد حساب زبون بهذا الرقم — اطلب منه إنشاء حسابه أولاً' });
+  if (member.id === req.account.id) return res.status(400).json({ error: 'لا يمكنك إضافة نفسك إلى محفظتك العائلية' });
+  if ((db.familyLinks || []).some((x) => x.memberId === member.id && ['pending', 'accepted'].includes(x.status))) {
+    return res.status(400).json({ error: 'هذا العضو مرتبط أو مدعو لمحفظة عائلية أصلاً' });
+  }
+  const limitPerRide = Math.max(0, Math.round(Number(b.limitPerRide) || 0));
+  const monthlyLimit = Math.max(0, Math.round(Number(b.monthlyLimit) || 0));
+  const link = { id: id('fam'), ownerId: req.account.id, memberId: member.id, status: 'pending',
+    limitPerRide, monthlyLimit, createdAt: Date.now(), respondedAt: null };
+  db.familyLinks.push(link); saveDb();
+  notifyPush('passenger', member.id, { title: 'دعوة محفظة عائلية',
+    body: `${req.account.name} دعاك ليدفع عن مشاويرك وطلباتك — وافق أو ارفض من حسابك`, url: '/', tag: 'family-' + link.id });
+  res.json({ ok: true, link: familyLinkView(link, req.account.id), family: familySummary(req.account.id) });
+});
+app.post('/api/me/family/:id/respond', requireAuth(['passenger']), (req, res) => {
+  const link = (db.familyLinks || []).find((x) => x.id === req.params.id && x.memberId === req.account.id);
+  if (!link || link.status !== 'pending') return res.status(404).json({ error: 'الدعوة غير موجودة أو منتهية' });
+  link.status = (req.body || {}).accept ? 'accepted' : 'declined';
+  link.respondedAt = Date.now(); saveDb();
+  res.json({ ok: true, link: familyLinkView(link, req.account.id), family: familySummary(req.account.id) });
+});
+app.post('/api/me/family/:id/leave', requireAuth(['passenger']), (req, res) => {
+  const link = (db.familyLinks || []).find((x) => x.id === req.params.id && x.memberId === req.account.id);
+  if (!link || !['pending', 'accepted'].includes(link.status)) return res.status(404).json({ error: 'الارتباط غير موجود' });
+  link.status = 'left'; link.respondedAt = Date.now(); saveDb();
+  res.json({ ok: true, family: familySummary(req.account.id) });
+});
+app.put('/api/me/family/:id', requireAuth(['passenger']), (req, res) => {
+  const link = (db.familyLinks || []).find((x) => x.id === req.params.id && x.ownerId === req.account.id);
+  if (!link) return res.status(404).json({ error: 'العضو غير موجود في محفظتك العائلية' });
+  const b = req.body || {};
+  if (b.limitPerRide !== undefined) link.limitPerRide = Math.max(0, Math.round(Number(b.limitPerRide) || 0));
+  if (b.monthlyLimit !== undefined) link.monthlyLimit = Math.max(0, Math.round(Number(b.monthlyLimit) || 0));
+  saveDb();
+  res.json({ ok: true, link: familyLinkView(link, req.account.id), family: familySummary(req.account.id) });
+});
+app.delete('/api/me/family/:id', requireAuth(['passenger']), (req, res) => {
+  const link = (db.familyLinks || []).find((x) => x.id === req.params.id && x.ownerId === req.account.id);
+  if (!link) return res.status(404).json({ error: 'العضو غير موجود في محفظتك العائلية' });
+  link.status = 'left'; link.respondedAt = Date.now(); saveDb();
+  res.json({ ok: true, family: familySummary(req.account.id) });
+});
+/* حجز طاولات */
+function reservationView(x) {
+  const src = db.restaurants.find((r) => r.id === x.sourceId);
+  return { ...x, sourceName: src ? src.name : x.sourceName || '' };
+}
+app.post('/api/me/table-reservations', requireAuth(['passenger']), (req, res) => {
+  const b = req.body || {};
+  const src = db.restaurants.find((x) => x.id === b.sourceId && sourceVisibleToCustomers(x));
+  if (!src) return res.status(404).json({ error: 'المطعم غير موجود' });
+  const tb = src.tableBooking || {};
+  if (!tb.enabled) return res.status(400).json({ error: 'هذا المطعم لم يفعّل حجز الطاولات' });
+  const date = parseDateField(b.date);
+  const time = String(b.time || '');
+  const partySize = Math.round(Number(b.partySize) || 0);
+  if (!date || date < baghdadDateStr()) return res.status(400).json({ error: 'اختر تاريخاً صحيحاً اليوم أو بعده' });
+  if (!(tb.slots || []).includes(time)) return res.status(400).json({ error: 'اختر وقتاً من أوقات الحجز التي حددها المطعم' });
+  if (partySize < 1 || partySize > (tb.capacity || 0)) return res.status(400).json({ error: 'عدد الأشخاص يتجاوز سعة حجز المطعم' });
+  const booked = (db.tableReservations || []).filter((x) => x.sourceId === src.id && x.date === date && x.time === time
+    && ['pending', 'accepted'].includes(x.status)).reduce((sum, x) => sum + x.partySize, 0);
+  if (booked + partySize > tb.capacity) return res.status(400).json({ error: 'لا توجد سعة كافية في هذا الوقت، اختر وقتاً آخر' });
+  const reservation = { id: id('tbl'), passengerId: req.account.id, passengerName: req.account.name,
+    phone: req.account.phone, sourceId: src.id, sourceName: src.name, date, time, partySize,
+    note: String(b.note || '').slice(0, 200), status: 'pending', rejectReason: null,
+    createdAt: Date.now(), updatedAt: Date.now() };
+  db.tableReservations.push(reservation); saveDb(); broadcastAdmin();
+  for (const m of merchantsOfSource('restaurant', src.id)) {
+    emitTo('merchant', m.id, 'table:new', { reservation: reservationView(reservation) });
+    notifyPush('merchant', m.id, { title: 'حجز طاولة جديد', body: `${partySize} أشخاص — ${date} ${time}`, url: '/merchant.html', tag: 'table-' + reservation.id });
+  }
+  res.json({ ok: true, reservation: reservationView(reservation) });
+});
+app.delete('/api/me/table-reservations/:id', requireAuth(['passenger']), (req, res) => {
+  const x = (db.tableReservations || []).find((r) => r.id === req.params.id && r.passengerId === req.account.id);
+  if (!x || !['pending', 'accepted'].includes(x.status)) return res.status(404).json({ error: 'الحجز غير موجود أو منتهٍ' });
+  x.status = 'cancelled'; x.updatedAt = Date.now(); saveDb(); broadcastAdmin();
+  res.json({ ok: true, reservation: reservationView(x) });
+});
+/* عروض ذكية بموافقة وسقف تكرار */
+const SMART_INTERESTS = ['taxi', 'restaurant', 'market', 'parcel'];
+function smartPrefs(user) {
+  if (!user.smartOfferPrefs) user.smartOfferPrefs = { optIn: false, interests: [], maxPerWeek: 2, lat: null, lng: null };
+  return user.smartOfferPrefs;
+}
+function smartOfferActive(offer, now = Date.now()) {
+  return offer.active !== false && (!offer.startsAt || offer.startsAt <= now) && (!offer.endsAt || offer.endsAt >= now);
+}
+function smartOfferMatches(user, offer, now = Date.now()) {
+  const prefs = smartPrefs(user);
+  if (!prefs.optIn || !smartOfferActive(offer, now)) return false;
+  if (prefs.interests.length && !prefs.interests.includes(offer.interest)) return false;
+  if (offer.lat != null && offer.lng != null && prefs.lat != null && prefs.lng != null
+    && haversineKm(prefs, offer) > (offer.radiusKm || 10)) return false;
+  const delivered = (db.smartOfferDeliveries || []).filter((x) => x.userId === user.id
+    && x.at > now - 7 * 86400000 && !x.dismissedAt);
+  const already = delivered.some((x) => x.offerId === offer.id);
+  if (!already && delivered.length >= Math.max(0, prefs.maxPerWeek || 0)) return false;
+  return true;
+}
+function matchedSmartOffers(user, record = true) {
+  const now = Date.now(); const out = [];
+  for (const offer of db.smartOffers || []) {
+    const dismissed = (db.smartOfferDeliveries || []).some((x) => x.userId === user.id && x.offerId === offer.id && x.dismissedAt);
+    if (dismissed || !smartOfferMatches(user, offer, now)) continue;
+    if (record && !(db.smartOfferDeliveries || []).some((x) => x.userId === user.id && x.offerId === offer.id)) {
+      db.smartOfferDeliveries.push({ id: id('sod'), userId: user.id, offerId: offer.id, at: now, dismissedAt: null });
+    }
+    out.push(offer);
+  }
+  if (record) saveDb();
+  return out;
+}
+function createSmartOffer(b, createdBy, merchant) {
+  const title = String(b.title || '').trim().slice(0, 100);
+  const body = String(b.body || '').trim().slice(0, 300);
+  const interest = SMART_INTERESTS.includes(b.interest) ? b.interest : null;
+  if (!title || !body || !interest) return { error: 'أدخل عنوان العرض ونصه ونوع اهتمامه' };
+  const couponCode = String(b.couponCode || '').trim().toUpperCase();
+  if (couponCode && !findCoupon(couponCode)) return { error: 'رمز الكوبون في العرض غير موجود أو غير مفعّل' };
+  let sourceId = null; let sourceType = null;
+  if (merchant) {
+    const ref = (merchant.sourceRefs || [])[0];
+    if (b.sourceId) {
+      const type = b.sourceType === 'restaurant' ? 'restaurant' : 'market';
+      if (!merchantOwnsSource(merchant, type, b.sourceId)) return { error: 'هذا المصدر ليس في حسابك' };
+      sourceId = b.sourceId; sourceType = type;
+    } else if (ref) { sourceId = ref.id; sourceType = ref.type; }
+  }
+  const offer = { id: id('offer'), title, body, interest, couponCode: couponCode || null,
+    startsAt: b.startsAt ? new Date(b.startsAt).getTime() : Date.now(),
+    endsAt: b.endsAt ? new Date(b.endsAt).getTime() : null,
+    lat: typeof b.lat === 'number' ? b.lat : null, lng: typeof b.lng === 'number' ? b.lng : null,
+    radiusKm: Math.min(100, Math.max(1, Number(b.radiusKm) || 10)),
+    active: true, createdBy, sourceId, sourceType, createdAt: Date.now() };
+  if (offer.endsAt && offer.endsAt <= offer.startsAt) return { error: 'نهاية العرض يجب أن تكون بعد بدايته' };
+  db.smartOffers.push(offer); saveDb(); broadcastAdmin();
+  for (const user of db.users) {
+    if (user.banned || !smartOfferMatches(user, offer)) continue;
+    if ((db.smartOfferDeliveries || []).some((x) => x.userId === user.id && x.offerId === offer.id)) continue;
+    db.smartOfferDeliveries.push({ id: id('sod'), userId: user.id, offerId: offer.id, at: Date.now(), dismissedAt: null });
+    notifyPush('passenger', user.id, { title, body, url: '/', tag: 'smart-offer-' + offer.id });
+    emitTo('passenger', user.id, 'smart-offer:new', { offer });
+  }
+  saveDb();
+  return { offer };
+}
+app.put('/api/me/smart-offers', requireAuth(['passenger']), (req, res) => {
+  const b = req.body || {}; const prefs = smartPrefs(req.account);
+  prefs.optIn = Boolean(b.optIn);
+  prefs.interests = (Array.isArray(b.interests) ? b.interests : []).filter((x) => SMART_INTERESTS.includes(x));
+  prefs.maxPerWeek = Math.min(7, Math.max(0, Math.round(Number(b.maxPerWeek ?? prefs.maxPerWeek) || 0)));
+  if (typeof b.lat === 'number' && typeof b.lng === 'number') {
+    prefs.lat = Math.round(b.lat * 100) / 100; prefs.lng = Math.round(b.lng * 100) / 100;
+  }
+  saveDb();
+  res.json({ ok: true, smartOffers: prefs, offers: prefs.optIn ? matchedSmartOffers(req.account) : [] });
+});
+app.post('/api/me/smart-offers/:id/dismiss', requireAuth(['passenger']), (req, res) => {
+  let delivery = (db.smartOfferDeliveries || []).find((x) => x.userId === req.account.id && x.offerId === req.params.id);
+  if (!delivery) {
+    delivery = { id: id('sod'), userId: req.account.id, offerId: req.params.id, at: Date.now(), dismissedAt: null };
+    db.smartOfferDeliveries.push(delivery);
+  }
+  delivery.dismissedAt = Date.now(); saveDb();
+  res.json({ ok: true });
+});
+app.get('/api/me/expansions', requireAuth(['passenger']), (req, res) => {
+  const rides = db.rides.filter((r) => (r.passengerId === req.account.id
+    || (r.coPassenger && r.coPassenger.id === req.account.id)) && r.serviceType && r.serviceType !== 'taxi')
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
+    .map((r) => publicRide(r, { role: 'passenger', id: req.account.id }));
+  res.json({ ok: true, settings: db.expansionSettings, rides,
+    family: familySummary(req.account.id),
+    reservations: (db.tableReservations || []).filter((x) => x.passengerId === req.account.id)
+      .sort((a, b) => b.createdAt - a.createdAt).map(reservationView),
+    smartOffers: smartPrefs(req.account),
+    offers: matchedSmartOffers(req.account) });
+});
+/* ساعة: تمديد وإنهاء */
+app.post('/api/rides/:id/hourly/extend', requireAuth(['passenger']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.id && x.passengerId === req.account.id && x.serviceType === 'hourly');
+  if (!r || !['scheduled', 'searching', 'accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status)) {
+    return res.status(404).json({ error: 'حجز الساعة غير موجود أو منتهٍ' });
+  }
+  const add = Number((req.body || {}).hours);
+  if (!(add > 0) || !Number.isInteger(add * 2) || add > 12) return res.status(400).json({ error: 'اختر مدة تمديد صحيحة بالساعة أو نصف ساعة' });
+  const extra = round250((r.serviceDetails.hourlyRate || 0) * add);
+  if (r.payment === 'wallet' && walletAvailable(req.account) < extra) {
+    return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي للتمديد' });
+  }
+  if (r.payment === 'family') {
+    const fam = validateFamilyPayment(req.account, r.total + extra, { rideId: r.id });
+    if (fam.error) return res.status(400).json({ error: fam.error });
+    if (walletAvailable(fam.owner) < extra) return res.status(400).json({ error: 'رصيد محفظة رب العائلة لا يكفي للتمديد' });
+  }
+  r.serviceDetails.hours += add; r.total += extra; r.updatedAt = Date.now();
+  saveDb(); pushRide(r);
+  res.json({ ok: true, ride: publicRide(r, { role: 'passenger', id: req.account.id }) });
+});
+app.post('/api/rides/:id/hourly/finish', requireAuth(['passenger']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.id && x.passengerId === req.account.id && x.serviceType === 'hourly');
+  if (!r || r.status !== 'in_progress') return res.status(400).json({ error: 'حجز الساعة لم يبدأ بعد' });
+  const finalTotal = hourlyFinalTotal(r);
+  const extra = Math.max(0, finalTotal - r.total);
+  if (extra > 0 && r.payment === 'wallet' && walletAvailable(req.account) < extra) {
+    return res.status(400).json({ error: 'رصيد المحفظة لا يكفي للوقت الإضافي — تواصل مع الدعم أو ادفع نقداً للسائق بعد اتفاق الإدارة' });
+  }
+  if (extra > 0 && r.payment === 'family') {
+    const fam = validateFamilyPayment(req.account, finalTotal, { rideId: r.id });
+    if (fam.error) return res.status(400).json({ error: fam.error });
+  }
+  setStatus(r, 'completed');
+  res.json({ ok: true, ride: publicRide(r, { role: 'passenger', id: req.account.id }) });
+});
+/* سائق التوسعات */
+app.get('/api/driver/expansions', requireAuth(['driver']), (req, res) => {
+  const rides = db.rides.filter((r) => r.driverId === req.account.id && r.serviceType && r.serviceType !== 'taxi')
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
+    .map((r) => publicRide(r, { role: 'driver', id: req.account.id }));
+  res.json({ ok: true, rides, reservations: [] });
+});
+app.post('/api/driver/rides/:id/status', requireAuth(['driver']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.id && x.driverId === req.account.id);
+  if (!r) return res.status(404).json({ error: 'هذه ليست خدمتك' });
+  const status = (req.body || {}).status;
+  const order = ['accepted', 'arriving', 'arrived', 'in_progress', 'completed'];
+  if (!order.includes(status) || order.indexOf(status) <= order.indexOf(r.status)) {
+    return res.status(400).json({ error: 'انتقال حالة غير صالح' });
+  }
+  const codeError = serviceStatusCodeError(r, status, (req.body || {}).confirmationCode);
+  if (codeError) return res.status(400).json({ error: codeError });
+  if (status === 'in_progress' && r.serviceType === 'hourly' && !r.serviceDetails.startedAt) {
+    r.serviceDetails.startedAt = Date.now();
+  }
+  if (status === 'completed') checkFarCompletion('ride', r, req.account);
+  setStatus(r, status);
+  res.json({ ok: true, ride: publicRide(r, { role: 'driver', id: req.account.id }) });
+});
+function serviceStatusCodeError(r, status, code) {
+  if (r.serviceType !== 'parcel') return null;
+  if (status === 'in_progress' && String(code || '') !== String(r.serviceDetails.pickupCode)) {
+    return 'أدخل رمز استلام الطرد الصحيح من المرسل';
+  }
+  if (status === 'completed' && String(code || '') !== String(r.serviceDetails.deliveryCode)) {
+    return 'أدخل رمز تسليم الطرد الصحيح من المستلم';
+  }
+  return null;
+}
+/* تاجر التوسعات */
+app.get('/api/merchant/expansions', requireAuth(['merchant']), (req, res) => {
+  const refs = new Set((req.account.sourceRefs || []).map((r) => r.type + ':' + r.id));
+  res.json({ ok: true,
+    reservations: (db.tableReservations || []).filter((x) => refs.has('restaurant:' + x.sourceId))
+      .sort((a, b) => b.createdAt - a.createdAt).map(reservationView),
+    sources: (req.account.sourceRefs || []).map((ref) => {
+      const src = merchantSourceEntity(ref.type, ref.id);
+      return src ? { type: ref.type, id: src.id, name: src.name, tableBooking: src.tableBooking || { enabled: false, capacity: 0, slots: [] } } : null;
+    }).filter(Boolean),
+    pickupOrders: db.orders.filter((o) => refs.has(o.type + ':' + o.sourceId) && o.fulfillment === 'pickup'
+      && ACTIVE_ORDER_STATUSES.includes(o.status)).map((o) => publicOrder(o, { role: 'merchant', id: req.account.id })) });
+});
+app.post('/api/merchant/table-reservations/:id/decide', requireAuth(['merchant']), (req, res) => {
+  const x = (db.tableReservations || []).find((r) => r.id === req.params.id);
+  if (!x || !merchantOwnsSource(req.account, 'restaurant', x.sourceId)) return res.status(404).json({ error: 'الحجز غير موجود في حسابك' });
+  if (x.status !== 'pending') return res.status(400).json({ error: 'تم البت في هذا الحجز أصلاً' });
+  const accept = Boolean((req.body || {}).accept);
+  x.status = accept ? 'accepted' : 'rejected';
+  x.rejectReason = accept ? null : String((req.body || {}).reason || 'رفضه المطعم').slice(0, 200);
+  x.updatedAt = Date.now(); saveDb(); broadcastAdmin();
+  notifyPush('passenger', x.passengerId, { title: accept ? 'تم تأكيد حجز طاولتك' : 'رُفض حجز الطاولة',
+    body: `${x.sourceName} — ${x.date} ${x.time}`, url: '/', tag: 'table-' + x.id });
+  res.json({ ok: true, reservation: reservationView(x) });
+});
+app.put('/api/merchant/sources/:type/:id/table-booking', requireAuth(['merchant']), (req, res) => {
+  const type = req.params.type === 'restaurant' ? 'restaurant' : 'market';
+  if (type !== 'restaurant' || !merchantOwnsSource(req.account, type, req.params.id)) {
+    return res.status(404).json({ error: 'حجز الطاولات للمطاعم في حسابك فقط' });
+  }
+  const src = merchantSourceEntity(type, req.params.id);
+  const parsed = parseSourceBody({ tableBooking: req.body || {} }, src, type, { merchant: true });
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  src.tableBooking = parsed.fields.tableBooking; src.updatedAt = Date.now();
+  saveDb(); broadcastAdmin(); broadcastSource(type, src.id);
+  res.json({ ok: true, source: { ...src, type } });
+});
+app.post('/api/merchant/orders/:id/pickup-complete', requireAuth(['merchant']), (req, res) => {
+  const o = merchantOrder(req, res); if (!o) return;
+  if (o.fulfillment !== 'pickup') return res.status(400).json({ error: 'هذا طلب توصيل لا استلام ذاتي' });
+  if (o.status !== 'ready') return res.status(400).json({ error: 'الطلب غير جاهز للاستلام بعد' });
+  if (String((req.body || {}).code || '') !== String(o.pickupCode || '')) {
+    return res.status(400).json({ error: 'رمز الاستلام غير صحيح' });
+  }
+  setOrderStatus(o, 'delivered');
+  settleDeliveredOrder(o);
+  saveDb(); pushOrder(o); broadcastAdmin();
+  res.json({ ok: true, order: publicOrder(o, { role: 'merchant', id: req.account.id }) });
+});
+app.post('/api/merchant/smart-offers', requireAuth(['merchant']), (req, res) => {
+  const result = createSmartOffer(req.body || {}, 'merchant:' + req.account.id, req.account);
+  if (result.error) return res.status(400).json({ error: result.error });
+  res.json({ ok: true, offer: result.offer });
+});
+/* إدارة التوسعات */
+app.get('/api/admin/expansions', requireAuth(['admin']), (req, res) => {
+  res.json({ ok: true, settings: db.expansionSettings,
+    rides: db.rides.filter((r) => r.serviceType && r.serviceType !== 'taxi')
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100)
+      .map((r) => publicRide(r, { role: 'admin' })),
+    reservations: [...(db.tableReservations || [])].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(reservationView),
+    familyLinks: (db.familyLinks || []).map((x) => familyLinkView(x, 'admin')),
+    smartOffers: [...(db.smartOffers || [])].sort((a, b) => b.createdAt - a.createdAt) });
+});
+app.put('/api/admin/expansions/settings', requireAuth(['admin']), (req, res) => {
+  const incoming = (req.body || {}).settings || req.body || {};
+  const next = mergeExpansionSettings({ ...db.expansionSettings, ...incoming });
+  const ranges = [
+    ['parcel', 'base', 0, 100000], ['parcel', 'perKm', 0, 20000], ['parcel', 'perKg', 0, 10000], ['parcel', 'maxBikeKg', 0, 100],
+    ['hourly', 'economy', 0, 500000], ['hourly', 'super', 0, 500000], ['hourly', 'plus', 0, 500000],
+    ['hourly', 'minHours', 0.5, 12], ['hourly', 'maxHours', 1, 24],
+    ['moving', 'base', 0, 1000000], ['moving', 'perKm', 0, 100000], ['moving', 'perHelper', 0, 500000], ['moving', 'floorFee', 0, 100000],
+    ['shared', 'discountPercent', 0, 70], ['shared', 'maxDetourKm', 0, 20], ['shared', 'maxWaitMin', 1, 120],
+  ];
+  for (const [section, field, min, max] of ranges) {
+    const value = Number(next[section][field]);
+    if (!Number.isFinite(value) || value < min || value > max) {
+      return res.status(400).json({ error: `قيمة ${section}.${field} يجب أن تكون بين ${min} و${max}` });
+    }
+    next[section][field] = value;
+  }
+  db.expansionSettings = next; saveDb(); broadcastAdmin();
+  res.json({ ok: true, settings: next });
+});
+app.post('/api/admin/rides/:id/confirm-moving', requireAuth(['admin']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.id && x.serviceType === 'moving');
+  if (!r || r.status !== 'pending_confirmation') return res.status(404).json({ error: 'طلب النقل غير موجود أو تم تأكيده' });
+  const total = Number((req.body || {}).total);
+  if (total > 0) {
+    if (r.payment === 'wallet') {
+      const passenger = db.users.find((u) => u.id === r.passengerId);
+      if (!passenger || walletAvailable(passenger, { rideId: r.id }) < total) {
+        return res.status(400).json({ error: 'رصيد محفظة الزبون لا يكفي للسعر المؤكد' });
+      }
+    }
+    if (r.payment === 'family') {
+      const passenger = db.users.find((u) => u.id === r.passengerId);
+      const fam = passenger && validateFamilyPayment(passenger, total, { rideId: r.id });
+      if (!fam || fam.error) return res.status(400).json({ error: (fam && fam.error) || 'تعذّر التحقق من المحفظة العائلية' });
+    }
+    r.total = round250(total);
+  }
+  r.serviceDetails.confirmedAt = Date.now(); r.serviceDetails.confirmedBy = 'admin';
+  r.serviceDetails.estimate = false;
+  saveDb();
+  if (r.scheduledAt && r.scheduledAt > Date.now() + 60000) {
+    r.status = 'scheduled'; pushRide(r); armScheduled(r);
+  } else startSearch(r, false);
+  notifyPush('passenger', r.passengerId, { title: 'تم تأكيد طلب نقل الأثاث',
+    body: `السعر المؤكد ${r.total} د.ع — نبحث عن سيارة حمل`, url: '/', tag: 'moving-' + r.id });
+  res.json({ ok: true, ride: publicRide(r, { role: 'admin' }) });
+});
+app.post('/api/admin/smart-offers', requireAuth(['admin']), (req, res) => {
+  const result = createSmartOffer(req.body || {}, 'admin', null);
+  if (result.error) return res.status(400).json({ error: result.error });
+  res.json({ ok: true, offer: result.offer });
+});
+app.delete('/api/admin/smart-offers/:id', requireAuth(['admin']), (req, res) => {
+  const offer = (db.smartOffers || []).find((x) => x.id === req.params.id);
+  if (!offer) return res.status(404).json({ error: 'العرض غير موجود' });
+  offer.active = false; saveDb(); broadcastAdmin();
+  res.json({ ok: true });
+});
+
+
 /* ---------- لوحة التحكم (كلها بمصادقة أدمن) ---------- */
 app.post('/api/admin/login', async (req, res) => {
   const { username, password } = req.body || {};
@@ -3745,6 +4456,12 @@ function overview() {
     settlements: [...db.settlements].sort((a, b) => b.paidAt - a.paidAt).slice(0, 100),
     marketingRewards: [...db.marketingRewards].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100),
     docAlerts: [...db.docAlerts].sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
+    expansions: {
+      settings: db.expansionSettings,
+      pendingMoving: db.rides.filter((r) => r.serviceType === 'moving' && r.status === 'pending_confirmation').length,
+      pendingReservations: (db.tableReservations || []).filter((x) => x.status === 'pending').length,
+      smartOffers: (db.smartOffers || []).filter((x) => smartOfferActive(x)).length,
+    },
     reports: {
       day: buildReport(reportRange('day')).totals,
       week: buildReport(reportRange('week')).totals,
@@ -3926,11 +4643,11 @@ function parseDriverBody(b, existing) {
     out.password = password;
   }
   if (b.vehicleType !== undefined) {
-    if (!VEHICLE_TYPES.includes(b.vehicleType)) return { error: 'نوع المركبة يجب أن يكون سيارة أو دراجة' };
+    if (!VEHICLE_TYPES.includes(b.vehicleType)) return { error: 'نوع المركبة يجب أن يكون سيارة أو دراجة أو سيارة حمل' };
     out.vehicleType = b.vehicleType;
   }
   if (b.category !== undefined) {
-    if (!CATEGORIES.includes(b.category) && b.category !== 'delivery') return { error: 'فئة المركبة غير صالحة' };
+    if (!CATEGORIES.includes(b.category) && !['delivery', 'moving'].includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
     out.category = b.category;
   }
   if (isNew || b.plate !== undefined || b.plateGovernorate !== undefined) {
@@ -3966,7 +4683,7 @@ app.post('/api/admin/drivers', (req, res) => {
     id: id('d'), name: f.name, phone: f.phone, salt, passHash,
     car: f.car || '', color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '',
     vehicleType, createdByAdmin: true,
-    category: vehicleType === 'motorbike' ? 'delivery' : (f.category || 'economy'),
+    category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : (f.category || 'economy'),
     rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
     banned: false, banReason: null, bannedAt: null, bannedBy: null,
     lat: null, lng: null,
@@ -3992,6 +4709,7 @@ app.put('/api/admin/drivers/:id', (req, res) => {
     if (f[field] !== undefined) d[field] = f[field];
   }
   if (d.vehicleType === 'motorbike') d.category = 'delivery';
+  else if (d.vehicleType === 'truck') d.category = 'moving';
   else if (!CATEGORIES.includes(d.category)) d.category = 'economy';
   if (f.licenseNumber !== undefined) d.documents.licenseNumber = f.licenseNumber;
   if (f.registrationNumber !== undefined) d.documents.registrationNumber = f.registrationNumber;
@@ -4185,6 +4903,16 @@ function parseSourceBody(b, existing, kind, opts = {}) {
     out.instagram = parsed.handle;
   } else if (isNew && out.instagram === undefined) out.instagram = '';
   out.instagramUrl = out.instagram ? `https://www.instagram.com/${out.instagram}/` : '';
+  if (b.tableBooking !== undefined) {
+    const tb = b.tableBooking && typeof b.tableBooking === 'object' ? b.tableBooking : {};
+    const capacity = Math.round(Number(tb.capacity) || 0);
+    const slots = Array.isArray(tb.slots) ? [...new Set(tb.slots.map((x) => String(x).trim())
+      .filter((x) => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)))].sort().slice(0, 24) : [];
+    if (tb.enabled && (capacity < 1 || capacity > 500 || !slots.length)) {
+      return { error: 'لحجز الطاولات أدخل سعة صحيحة ووقتاً واحداً على الأقل بصيغة HH:MM' };
+    }
+    out.tableBooking = { enabled: Boolean(tb.enabled) && kind === 'restaurant', capacity, slots };
+  } else if (isNew && !out.tableBooking) out.tableBooking = { enabled: false, capacity: 0, slots: [] };
   if (opts.merchant) {
     // التاجر لا يفعّل مصدره بنفسه ولا يوافق عليه — قرار الإدارة
     if (isNew) { out.active = true; out.approvalStatus = 'pending'; }
@@ -4229,6 +4957,23 @@ function parseMenuItemBody(b, existing) {
       out.stock = v;
     }
   } else if (isNew && out.stock === undefined) out.stock = null;
+  for (const field of ['halal', 'vegetarian']) {
+    if (b[field] !== undefined) out[field] = b[field] === null || b[field] === '' ? null : Boolean(b[field]);
+    else if (isNew && out[field] === undefined) out[field] = null;
+  }
+  if (b.allergens !== undefined) {
+    const allowed = ['gluten', 'milk', 'egg', 'peanut', 'nuts', 'soy', 'fish', 'shellfish', 'sesame'];
+    out.allergens = (Array.isArray(b.allergens) ? b.allergens : String(b.allergens).split(','))
+      .map((x) => String(x).trim().toLowerCase()).filter((x) => allowed.includes(x));
+  } else if (isNew && !Array.isArray(out.allergens)) out.allergens = [];
+  if (b.calories !== undefined) {
+    if (b.calories === null || b.calories === '') out.calories = null;
+    else {
+      const v = Number(b.calories);
+      if (!Number.isFinite(v) || v < 0 || v > 10000) return { error: 'السعرات يجب أن تكون رقماً صحيحاً أو فارغة إن لم تعرفها' };
+      out.calories = Math.round(v);
+    }
+  } else if (isNew && out.calories === undefined) out.calories = null;
   return { fields: out };
 }
 function sourceCrud(kind) {
@@ -4868,9 +5613,29 @@ function publicRide(r, viewer = { role: 'admin' }) {
   if (rest.etaMin == null) rest.etaMin = rideEta(r);
   const assignedDriver = viewer.role === 'driver' && r.driverId === viewer.id
     && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status);
-  const ownPassenger = viewer.role === 'passenger' && r.passengerId === viewer.id;
-  if (viewer.role !== 'admin' && !assignedDriver && !ownPassenger) {
-    // هاتف الراكب لا يصل أي سائق قبل القبول، ولا يبقى بعد انتهاء المشوار
+  const ownPassenger = viewer.role === 'passenger'
+    && (r.passengerId === viewer.id || (r.coPassenger && r.coPassenger.id === viewer.id));
+  if (!(viewer.role === 'passenger' && r.passengerId === viewer.id) && viewer.role !== 'admin') {
+    if (rest.serviceDetails) {
+      rest.serviceDetails = { ...rest.serviceDetails, pickupCode: null, deliveryCode: null };
+    }
+  }
+  if (rest.coPassenger) {
+    const co = rest.coPassenger;
+    rest.coPassenger = {
+      id: viewer.role === 'admin' || (viewer.role === 'passenger' && co.id === viewer.id) ? co.id : null,
+      name: String(co.name || '').split(' ')[0], phone: null,
+      from: co.from, to: co.to, total: co.total, originalTotal: co.originalTotal || co.total, payment: co.payment,
+      payerId: viewer.role === 'passenger' && co.id === viewer.id ? (co.payerId || null) : null,
+      joinedAt: co.joinedAt,
+    };
+    if (viewer.role === 'passenger' && r.passengerId !== viewer.id) {
+      rest.passengerName = String(r.passengerName || '').split(' ')[0];
+    }
+  }
+  if (viewer.role !== 'admin' && !assignedDriver
+    && !(viewer.role === 'passenger' && r.passengerId === viewer.id)) {
+    // هاتف الراكب لا يصل أي سائق قبل القبول، ولا شريك الرحلة الجماعية، ولا يبقى بعد انتهاء المشوار
     rest.phone = null;
     rest.passengerPhone = null;
     if (rest.passengerFor) rest.passengerFor = { name: rest.passengerFor.name, phone: null };
@@ -4898,6 +5663,16 @@ function pushRide(r) {
   }
   emitTo('passenger', r.passengerId, 'ride:update',
     { ride: publicRide(r, { role: 'passenger', id: r.passengerId }) });
+  if (r.coPassenger) {
+    emitTo('passenger', r.coPassenger.id, 'ride:update',
+      { ride: publicRide(r, { role: 'passenger', id: r.coPassenger.id }) });
+    if (ridePush && r.coPushStage !== r.status) {
+      r.coPushStage = r.status;
+      notifyPush('passenger', r.coPassenger.id, {
+        title: ridePush[0], body: ridePush[1], url: '/', tag: 'ride-' + r.id,
+      });
+    }
+  }
   if (r.driverId) {
     emitTo('driver', r.driverId, 'ride:update',
       { ride: publicRide(r, { role: 'driver', id: r.driverId }) });
@@ -5033,12 +5808,13 @@ function publicOrder(o, viewer = { role: 'admin' }) {
   if (viewer.role === 'merchant') {
     rest.deliveryLat = null; rest.deliveryLng = null; // التاجر لا يحتاج إحداثيات البيت
   }
+  if (viewer.role === 'driver') rest.pickupCode = null;
   return rest;
 }
 function pushOrder(o) {
   const orderPush = {
     preparing: ['جاري تحضير طلبك', 'المطعم/المتجر بدأ تجهيز طلبك'],
-    ready: ['طلبك جاهز', 'بانتظار الدلفري لاستلامه'],
+    ready: o.fulfillment === 'pickup' ? ['طلبك جاهز للاستلام', 'اعرض رمز الاستلام عند المطعم/المتجر'] : ['طلبك جاهز', 'بانتظار الدلفري لاستلامه'],
     assigned: ['الدلفري في طريقه', 'استلم طلبك قريباً ويوصله إليك'],
     on_the_way: ['طلبك في الطريق إليك', 'تابع الدلفري على الخريطة'],
     at_customer: ['الدلفري وصل', 'هو عندك الآن لاستلام الطلب'],
@@ -5148,34 +5924,49 @@ function clearRideTimers(rideId) {
   clearTimer(scheduledTimers, rideId);
 }
 
-function completeRide(r) {
-  r.commission = Math.round(r.total * db.pricing.commission);
-  if (r.payment === 'wallet') {
-    const passenger = db.users.find((u) => u.id === r.passengerId);
-    if (passenger) {
-      passenger.wallet = (passenger.wallet || 0) - r.total;
-      const tx = recordTx(passenger.id, -r.total, passenger.wallet, 'ride_payment', 'أجرة رحلة', r.id);
-      emitTo('passenger', passenger.id, 'wallet:update', { wallet: passenger.wallet, transaction: tx });
-    }
-    const driver = db.drivers.find((d) => d.id === r.driverId);
-    if (driver) {
-      const net = r.total - r.commission;
-      driver.wallet = (driver.wallet || 0) + net;
-      const tx = recordTx(driver.id, net, driver.wallet, 'ride_earning', 'أرباح رحلة محفظة بعد العمولة', r.id);
-      emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
-    }
-  }
-  if (r.payment === 'superqi') {
-    const driver = db.drivers.find((d) => d.id === r.driverId);
-    if (driver) {
-      const net = r.total - r.commission;
-      driver.wallet = (driver.wallet || 0) + net;
-      const tx = recordTx(driver.id, net, driver.wallet, 'ride_earning', 'أرباح رحلة مدفوعة بسوبر كي بعد العمولة', r.id);
-      emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
-    }
-  }
-  // الدفع النقدي: السائق قبض الأجرة بيده، فلا حركة في المحفظة
+function hourlyFinalTotal(r) {
+  if (r.serviceType !== 'hourly' || !r.serviceDetails) return r.total;
+  const rate = r.serviceDetails.hourlyRate || 0;
+  const booked = r.serviceDetails.hours || 1;
+  const started = r.serviceDetails.startedAt || r.createdAt;
+  const elapsedHours = Math.max(0, (Date.now() - started) / 3600000);
+  const billable = Math.max(booked, Math.ceil(elapsedHours * 2) / 2);
+  r.serviceDetails.billableHours = billable;
+  r.serviceDetails.elapsedMin = Math.round(elapsedHours * 60);
+  return round250(rate * billable);
 }
+function completeRide(r) {
+  if (r.serviceType === 'hourly') r.total = hourlyFinalTotal(r);
+  const gross = r.total + ((r.coPassenger && r.coPassenger.total) || 0);
+  r.commission = Math.round(gross * db.pricing.commission);
+  const charge = (passengerId, payerId, payment, amount, label) => {
+    if (payment === 'wallet' || payment === 'family') {
+      chargeWalletPayer(payerId || passengerId, amount, 'ride_payment', label, r.id);
+    }
+  };
+  charge(r.passengerId, r.payerId, r.payment, r.total,
+    r.payment === 'family' ? `أجرة مشوار ${r.passengerName} من المحفظة العائلية` : 'أجرة رحلة');
+  if (r.coPassenger) {
+    charge(r.coPassenger.id, r.coPassenger.payerId, r.coPassenger.payment, r.coPassenger.total,
+      r.coPassenger.payment === 'family' ? `أجرة مشوار ${r.coPassenger.name} من المحفظة العائلية` : 'أجرة رحلة جماعية');
+  }
+  if (['wallet', 'family', 'superqi'].includes(r.payment)
+    || (r.coPassenger && ['wallet', 'family'].includes(r.coPassenger.payment))) {
+    const driver = db.drivers.find((d) => d.id === r.driverId);
+    if (driver) {
+      // النقدي يقبضه السائق بيده؛ غير النقدي يودع صافياً بعد العمولة على كامل المبلغ
+      const cashPart = (r.payment === 'cash' ? r.total : 0)
+        + (r.coPassenger && r.coPassenger.payment === 'cash' ? r.coPassenger.total : 0);
+      const net = gross - r.commission - cashPart;
+      if (net !== 0) {
+        driver.wallet = (driver.wallet || 0) + net;
+        const tx = recordTx(driver.id, net, driver.wallet, 'ride_earning', 'أرباح رحلة بعد العمولة', r.id);
+        emitTo('driver', driver.id, 'wallet:update', { wallet: driver.wallet, transaction: tx });
+      }
+    }
+  }
+}
+
 function setStatus(r, status) {
   r.status = status;
   r.updatedAt = Date.now();
@@ -5184,7 +5975,7 @@ function setStatus(r, status) {
   if (status === 'completed') {
     completeRide(r);
     maybeDriverBonus(db.drivers.find((d) => d.id === r.driverId));
-    maybeReferralReward(r.passengerId);
+    maybeReferralReward(r.passengerId); if (r.coPassenger) maybeReferralReward(r.coPassenger.id);
   }
   saveDb(); pushRide(r); broadcastNearby();
   if (status === 'completed' || status === 'cancelled') { matchSearching(); matchReadyOrders(); }
@@ -5245,9 +6036,13 @@ function dispatchReport(entity, kind) {
     if (expiredDocs(d).length) { bump('مستندات منتهية'); continue; }
     if (driverProfileBlockers(d).length) { bump('صورة/لوحة عراقية ناقصة'); continue; }
     if (d.status !== 'online') { bump('غير متصل'); continue; }
-    if (kind === 'ride' && (d.vehicleType || 'car') !== 'car') { bump('دراجة (دلفري فقط)'); continue; }
+    if (kind === 'ride') {
+      const wanted = entity.vehicleTypes && entity.vehicleTypes.length ? entity.vehicleTypes : ['car'];
+      if (!wanted.includes(d.vehicleType || 'car')) { bump('نوع مركبة غير مناسب لهذه الخدمة'); continue; }
+    }
     if (kind === 'order' && (d.vehicleType || 'car') !== 'motorbike') { bump('سيارة (المشاوير فقط)'); continue; }
-    if (kind === 'ride' && (CATEGORY_RANK[d.category] || 1) < (CATEGORY_RANK[entity.category] || 1)) { bump('فئة أقل من الطلب'); continue; }
+    if (kind === 'ride' && ['taxi', 'hourly', 'shared'].includes(entity.serviceType || 'taxi')
+      && (CATEGORY_RANK[d.category] || 1) < (CATEGORY_RANK[entity.category] || 1)) { bump('فئة أقل من الطلب'); continue; }
     if (!driverReachable(d)) { bump('مغلق التطبيق بلا إشعارات/انتهت 12 ساعة'); continue; }
     const target = kind === 'ride' ? entity.from
       : (entity.sourceLat != null ? { lat: entity.sourceLat, lng: entity.sourceLng } : null);
@@ -5262,13 +6057,13 @@ function dispatchReport(entity, kind) {
 function eligibleDrivers(r) {
   // مشاوير الأفراد لسيارات التكسي فقط؛ الدراجات للدلفري فقط
   // فئة السائق يجب أن تغطي فئة الطلب (بلس يخدم الكل، اقتصادية لا يخدم بلس)
-  const wantedVehicle = 'car';
+  const wantedVehicles = r.vehicleTypes && r.vehicleTypes.length ? r.vehicleTypes : ['car'];
   const pickupLimitKm = r.intercity || r.distanceKm > 60 ? 75 : 30;
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
       && !fraudSuspended(d) && !expiredDocs(d).length && !driverProfileBlockers(d).length
-      && (d.vehicleType || 'car') === wantedVehicle
-      && (CATEGORY_RANK[d.category] || 1) >= (CATEGORY_RANK[r.category] || 1)
+      && wantedVehicles.includes(d.vehicleType || 'car')
+      && (!['taxi', 'hourly', 'shared'].includes(r.serviceType || 'taxi') || (CATEGORY_RANK[d.category] || 1) >= (CATEGORY_RANK[r.category] || 1))
       && d.documents && d.documents.status === 'approved'
       && driverReachable(d)
       && (d.lat == null || d.lng == null || haversineKm(d, r.from) <= pickupLimitKm)
@@ -5276,6 +6071,9 @@ function eligibleDrivers(r) {
       && !db.orders.some((x) => x.status === 'ready' && x.offeredTo === d.id)
       && !driverBusy(d))
     .sort((a, b) => {
+      const vehA = wantedVehicles.indexOf(a.vehicleType || 'car');
+      const vehB = wantedVehicles.indexOf(b.vehicleType || 'car');
+      if (vehA !== vehB) return vehA - vehB;
       const catA = a.category === r.category ? 0 : 1;
       const catB = b.category === r.category ? 0 : 1;
       if (catA !== catB) return catA - catB;
@@ -5305,7 +6103,7 @@ function offerNext(r) {
   const timeoutMs = stampOffer(r, d);
   saveDb();
   notifyPush('driver', d.id, {
-    title: 'طلب مشوار تكسي جديد',
+    title: ({ parcel: 'طلب توصيل طرد جديد', hourly: 'طلب حجز سيارة بالساعة', moving: 'طلب نقل أثاث جديد', shared: 'طلب رحلة جماعية' })[r.serviceType] || 'طلب مشوار تكسي جديد',
     body: 'افتح تطبيق السائق لقبول المشوار قبل انتهاء المهلة',
     url: '/driver.html', tag: 'ride-offer-' + r.id,
   });
@@ -5379,7 +6177,7 @@ function eligibleOrderDrivers(o) {
     });
 }
 function offerNextOrder(o) {
-  if (o.status !== 'ready' || o.driverId) return;
+  if (o.status !== 'ready' || o.driverId || o.fulfillment === 'pickup') return;
   const candidates = eligibleOrderDrivers(o);
   if (!candidates.length) { o.offeredTo = null; saveDb(); scheduleReoffer(o, 'order'); return; }
   const d = candidates[0];
@@ -5443,7 +6241,7 @@ function adminSetOrderStatus(o, status) {
   }
   setOrderStatus(o, status);
   saveDb(); pushOrder(o);
-  if (status === 'ready') offerNextOrder(o);
+  if (status === 'ready' && o.fulfillment !== 'pickup') offerNextOrder(o);
   return null;
 }
 function assignOrderToDriver(o, d) {
@@ -5468,17 +6266,13 @@ function assignOrderToDriver(o, d) {
 }
 function settleDeliveredOrder(o) {
   setTimeout(() => maybeReferralReward(o.passengerId), 0).unref();
-  const feeBase = o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee;
+  const feeBase = o.fulfillment === 'pickup' ? 0 : (o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee);
   o.commission = Math.round(feeBase * db.pricing.delivery.commission);
   o.driverEarning = feeBase - o.commission;
   o.deliveredAt = Date.now();
-  if (o.payment === 'wallet') {
-    const passenger = db.users.find((u) => u.id === o.passengerId);
-    if (passenger) {
-      passenger.wallet = (passenger.wallet || 0) - o.total;
-      const tx = recordTx(passenger.id, -o.total, passenger.wallet, 'order_payment', 'قيمة طلب توصيل', null, o.id);
-      emitTo('passenger', passenger.id, 'wallet:update', { wallet: passenger.wallet, transaction: tx });
-    }
+  if (o.payment === 'wallet' || o.payment === 'family') {
+    chargeWalletPayer(o.payerId || o.passengerId, o.total, 'order_payment',
+      o.payment === 'family' ? `قيمة طلب ${o.passengerName} من المحفظة العائلية` : 'قيمة طلب توصيل', null, o.id);
     const driver = db.drivers.find((d) => d.id === o.driverId);
     if (driver) {
       driver.wallet = (driver.wallet || 0) + o.driverEarning;
@@ -5591,8 +6385,8 @@ function applyBan(targetType, account, banned, reason) {
 
 function dispatchScheduled(r) {
   if (r.status !== 'scheduled') return;
-  if (r.payment === 'wallet') {
-    const passenger = db.users.find((u) => u.id === r.passengerId);
+  if (r.payment === 'wallet' || r.payment === 'family') {
+    const passenger = db.users.find((u) => u.id === (r.payerId || r.passengerId));
     if (!passenger || walletAvailable(passenger, { rideId: r.id }) < r.total) {
       r.status = 'cancelled';
       r.cancelReason = 'رصيد المحفظة لا يكفي لأجرة الرحلة المجدولة';
@@ -5654,7 +6448,7 @@ io.on('connection', (socket) => {
     }
     // استعادة الحالة بعد إعادة الاتصال: رحلة جارية أو عرض قائم
     if (session.kind === 'passenger') {
-      const active = db.rides.find((r) => r.passengerId === session.id && [...ACTIVE_STATUSES, 'scheduled', 'awaiting_payment'].includes(r.status));
+      const active = db.rides.find((r) => (r.passengerId === session.id || (r.coPassenger && r.coPassenger.id === session.id)) && [...ACTIVE_STATUSES, 'scheduled', 'awaiting_payment', 'pending_confirmation'].includes(r.status));
       if (active) socket.emit('ride:update', { ride: publicRide(active, { role: 'passenger', id: session.id }) });
       const activeOrder = db.orders.find((o) => o.passengerId === session.id && ACTIVE_ORDER_STATUSES.includes(o.status));
       if (activeOrder) socket.emit('order:update', { order: publicOrder(activeOrder, { role: 'passenger', id: session.id }) });
@@ -5750,11 +6544,13 @@ io.on('connection', (socket) => {
       active.etaMin = active.status === 'arrived' ? 0 : etaMinutes(d, target, p.routeEtaMin);
       active.routeDistanceKm = active.status === 'arrived' ? 0
         : Math.round(haversineKm(d, target) * 1.35 * 10) / 10;
-      emitTo('passenger', active.passengerId, 'driver:location', {
+      const locPayload = {
         rideId: active.id, lat: p.lat, lng: p.lng, etaMin: active.etaMin,
         routeDistanceKm: active.routeDistanceKm,
         heading: typeof d.heading === 'number' ? d.heading : null,
-      });
+      };
+      emitTo('passenger', active.passengerId, 'driver:location', locPayload);
+      if (active.coPassenger) emitTo('passenger', active.coPassenger.id, 'driver:location', locPayload);
     }
     const activeOrder = db.orders.find((o) => o.driverId === d.id && DRIVER_BUSY_ORDER_STATUSES.includes(o.status));
     if (activeOrder) {
@@ -5792,8 +6588,7 @@ io.on('connection', (socket) => {
     if (!p.from || !p.to || typeof p.from.lat !== 'number' || typeof p.to.lat !== 'number') {
       return reply({ ok: false, error: 'حدّد نقطة الانطلاق والوجهة' });
     }
-    if (db.rides.some((r) => r.passengerId === passenger.id
-      && [...ACTIVE_STATUSES, 'awaiting_payment', 'scheduled'].includes(r.status))) {
+    if (passengerHasActiveRide(passenger.id)) {
       return reply({ ok: false, error: 'لديك رحلة جارية أو مجدولة، أنهِها أو ألغِها أولاً' });
     }
     let coupon = null;
@@ -5831,20 +6626,38 @@ io.on('connection', (socket) => {
       fare.discount = (fare.discount || 0) + loyalty.discount;
       fare.loyaltyDiscount = loyalty.discount;
     }
-    if (p.payment && !['cash', 'wallet', 'superqi'].includes(p.payment)) {
+    if (p.payment && !['cash', 'wallet', 'superqi', 'family'].includes(p.payment)) {
       return reply({ ok: false, error: 'طريقة الدفع هذه غير متاحة حالياً' });
     }
     if (p.payment === 'superqi' && !superQiEnabled()) {
       return reply({ ok: false, error: 'الدفع بسوبر كي غير مفعّل حالياً' });
     }
-    const payment = ['wallet', 'superqi'].includes(p.payment) ? p.payment : 'cash';
+    const payment = ['wallet', 'superqi', 'family'].includes(p.payment) ? p.payment : 'cash';
+    let payerId = null;
+    if (p.shared && payment !== 'superqi') {
+      const q = { serviceType: 'shared', from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
+        to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
+        category, total: fare.total };
+      const joined = tryJoinShared(passenger, q, payment, null);
+      if (joined && joined.error) return reply({ ok: false, error: joined.error });
+      if (joined) return reply({ ok: true, joinedShared: true, sharedMatched: true,
+        ride: publicRide(joined.ride, { role: 'passenger', id: passenger.id }) });
+    }
     if (payment === 'wallet' && walletAvailable(passenger) < fare.total) {
       return reply({ ok: false, error: 'رصيد المحفظة المتاح لا يكفي لأجرة هذه الرحلة بعد حجز طلباتك/مشاويرك الجارية، اختر الدفع النقدي أو تواصل مع الإدارة' });
+    }
+    if (payment === 'family') {
+      const fam = validateFamilyPayment(passenger, fare.total);
+      if (fam.error) return reply({ ok: false, error: fam.error });
+      payerId = fam.owner.id;
     }
     const scheduledAt = p.scheduledAt ? new Date(p.scheduledAt).getTime() : null;
     const r = {
       id: id('r'), passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
-      passengerFor: passengerFor || null,
+      passengerFor: passengerFor || null, payerId, coPassenger: null,
+      serviceType: p.shared ? 'shared' : 'taxi', vehicleTypes: ['car'],
+      sharedRequested: Boolean(p.shared), sharedStatus: p.shared ? 'unmatched' : null,
+      serviceDetails: p.shared ? { discountPercent: db.expansionSettings.shared.discountPercent } : {},
       driverId: null, driverName: null, driver: null,
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
@@ -5927,6 +6740,20 @@ io.on('connection', (socket) => {
     if (!order.includes(p.status) || order.indexOf(p.status) <= order.indexOf(r.status)) {
       return reply({ ok: false, error: 'انتقال حالة غير صالح' });
     }
+    const codeError = serviceStatusCodeError(r, p.status, p.confirmationCode);
+    if (codeError) return reply({ ok: false, error: codeError });
+    if (p.status === 'in_progress' && r.serviceType === 'hourly' && !r.serviceDetails.startedAt) {
+      r.serviceDetails.startedAt = Date.now();
+    }
+    if (p.status === 'completed' && r.serviceType === 'hourly') {
+      const extra = Math.max(0, hourlyFinalTotal(r) - r.total);
+      if (extra > 0 && (r.payment === 'wallet' || r.payment === 'family')) {
+        const payer = db.users.find((u) => u.id === (r.payerId || r.passengerId));
+        if (!payer || walletAvailable(payer) < extra) {
+          return reply({ ok: false, error: 'رصيد المحفظة لا يكفي للوقت الإضافي — تواصل مع الإدارة قبل الإنهاء' });
+        }
+      }
+    }
     if (p.status === 'completed') checkFarCompletion('ride', r, drv);
     setStatus(r, p.status);
     reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
@@ -5937,8 +6764,18 @@ io.on('connection', (socket) => {
     const r = db.rides.find((x) => x.id === p.rideId);
     if (!r || !s) return reply({ ok: false, error: 'الرحلة غير موجودة' });
     const isPassenger = s.role === 'passenger' && r.passengerId === s.id;
+    const isCoPassenger = s.role === 'passenger' && r.coPassenger && r.coPassenger.id === s.id;
     const isDriver = s.role === 'driver' && r.driverId === s.id;
-    if (!isPassenger && !isDriver) return reply({ ok: false, error: 'هذه ليست رحلتك' });
+    if (!isPassenger && !isCoPassenger && !isDriver) return reply({ ok: false, error: 'هذه ليست رحلتك' });
+    if (isCoPassenger) {
+      if (!['searching', 'scheduled'].includes(r.status)) {
+        return reply({ ok: false, error: 'لا يمكن الانسحاب من الرحلة الجماعية بعد قبول السائق' });
+      }
+      r.coPassenger = null; r.sharedStatus = 'unmatched';
+      if (r.originalTotal) { r.total = r.originalTotal; }
+      r.updatedAt = Date.now(); saveDb(); pushRide(r);
+      return reply({ ok: true, ride: publicRide(r, { role: 'passenger', id: s.id }), leftShared: true });
+    }
     if (['completed', 'cancelled', 'no_driver', 'in_progress'].includes(r.status)) {
       return reply({ ok: false, error: 'لا يمكن إلغاء الرحلة في هذه المرحلة' });
     }
@@ -5951,6 +6788,17 @@ io.on('connection', (socket) => {
       const drvCancel = db.drivers.find((x) => x.id === s.id);
       if (drvCancel) recordCancellation('driver', drvCancel, 'ride', r.id);
       return;
+    }
+    if (isPassenger && r.coPassenger && ['searching', 'scheduled'].includes(r.status)) {
+      const co = r.coPassenger;
+      const coUser = db.users.find((u) => u.id === co.id);
+      if (coUser) {
+        const q = expansionQuote({ serviceType: 'shared', from: co.from, to: co.to, category: r.category });
+        const replacement = createServiceRide(coUser, {}, { ...q, total: co.originalTotal || q.total }, co.payment, co.payerId);
+        notifyPush('passenger', co.id, { title: 'أُلغي شريك رحلتك الجماعية',
+          body: 'حوّلنا مشوارك إلى طلب مستقل بالسعر العادي ونبحث عن سائق أو شريك جديد', url: '/', tag: 'shared-' + replacement.id });
+      }
+      r.coPassenger = null;
     }
     clearRideTimers(r.id);
     r.offeredTo = null;
@@ -5968,7 +6816,7 @@ io.on('connection', (socket) => {
     const reply = replyOf(ack);
     const s = me();
     const r = db.rides.find((x) => x.id === p.rideId);
-    if (!r || !s || s.role !== 'passenger' || r.passengerId !== s.id) {
+    if (!r || !s || s.role !== 'passenger' || (r.passengerId !== s.id && !(r.coPassenger && r.coPassenger.id === s.id))) {
       return reply({ ok: false, error: 'هذه ليست رحلتك' });
     }
     if (r.status !== 'completed') return reply({ ok: false, error: 'التقييم بعد إتمام الرحلة' });
@@ -5988,15 +6836,17 @@ io.on('connection', (socket) => {
     const s = me();
     const r = db.rides.find((x) => x.id === p.rideId);
     if (!r || !s || !p.text) return;
-    const isPassenger = s.role === 'passenger' && r.passengerId === s.id;
+    const isPassenger = s.role === 'passenger'
+      && (r.passengerId === s.id || (r.coPassenger && r.coPassenger.id === s.id));
     const isDriver = s.role === 'driver' && r.driverId === s.id;
     if (!isPassenger && !isDriver) return;
     const msg = {
-      rideId: r.id, from: s.name || (s.role === 'driver' ? 'السائق' : 'الراكب'),
+      rideId: r.id, from: s.role === 'passenger' && r.coPassenger ? String(s.name || 'الراكب').split(' ')[0] : (s.name || (s.role === 'driver' ? 'السائق' : 'الراكب')),
       fromRole: s.role, text: String(p.text).slice(0, 500), at: Date.now(),
     };
     r.messages.push(msg); saveDb();
     emitTo('passenger', r.passengerId, 'chat', msg);
+    if (r.coPassenger) emitTo('passenger', r.coPassenger.id, 'chat', msg);
     if (r.driverId) emitTo('driver', r.driverId, 'chat', msg);
   });
 
@@ -6096,7 +6946,7 @@ io.on('connection', (socket) => {
       if (!r || !['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status) || !r.driverId) {
         return reply({ ok: false, error: 'المكالمة متاحة أثناء المشوار النشط فقط' });
       }
-      if (s.role === 'passenger' && r.passengerId === s.id) peer = { role: 'driver', id: r.driverId };
+      if (s.role === 'passenger' && (r.passengerId === s.id || (r.coPassenger && r.coPassenger.id === s.id))) peer = { role: 'driver', id: r.driverId };
       else if (s.role === 'driver' && r.driverId === s.id) peer = { role: 'passenger', id: r.passengerId };
     } else if (p.kind === 'order') {
       const o = db.orders.find((x) => x.id === p.id);

@@ -554,6 +554,12 @@
     "المستلم:":"Recipient:",
     "لا مشوار مكتمل لتقييمه الآن":"No completed ride to rate now",
     "زيادة وقت الذروة":"Surge increase",
+    "رحلة جماعية أرخص":"Cheaper shared ride","المحفظة العائلية":"Family wallet","يدفع رب العائلة ضمن حدّك":"Family head pays within your limit",
+    "توصيل لباب البيت":"Delivery to your door","استلام ذاتي بلا أجرة توصيل":"Self pickup — no delivery fee","طريقة الاستلام":"Fulfilment method",
+    "حلال مؤكد من التاجر":"Halal confirmed by merchant","نباتي":"Vegetarian","حتى ٥٠٠ سعرة":"Up to 500 calories",
+    "بلا فول سوداني":"Peanut-free","بلا غلوتين":"Gluten-free","بلا حليب":"Milk-free","بلا بيض":"Egg-free","حلال":"Halal","سعرة":"calories","يحتوي:":"Contains:",
+    "رمز الاستلام":"Pickup code","اعرضه عند المطعم/المتجر":"Show it at the restaurant/store","بلا أجرة توصيل — رمز استلام عند الجاهزية":"No delivery fee — pickup code when ready",
+    "الاستلام الذاتي":"Self pickup","سيارة حمل":"Pickup truck","بانتظار تأكيد الإدارة":"Awaiting admin confirmation",
   };
   const phrases = Object.entries(D).sort((a,b)=>b[0].length-a[0].length);
   let lang = null;

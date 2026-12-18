@@ -340,6 +340,14 @@
       <div class="field"><label>المخزون</label>
         <input class="input num" data-mf="stock" type="number" min="0" step="1" value="${v.stock ?? ''}" placeholder="فارغ = غير محدود"></div>`}
       ${T.imageFieldHtml('imageUrl', isRest ? 'صورة الطبق' : 'صورة المنتج', v.imageUrl || '')}
+      <div class="field"><label>حلال (حسب تأكيدك أنت)</label>
+        <select class="input" data-mf="halal"><option value="" ${v.halal == null ? 'selected' : ''}>غير محدد</option><option value="true" ${v.halal === true ? 'selected' : ''}>حلال</option><option value="false" ${v.halal === false ? 'selected' : ''}>غير حلال</option></select></div>
+      <div class="field"><label>نباتي</label>
+        <select class="input" data-mf="vegetarian"><option value="" ${v.vegetarian == null ? 'selected' : ''}>غير محدد</option><option value="true" ${v.vegetarian === true ? 'selected' : ''}>نباتي</option><option value="false" ${v.vegetarian === false ? 'selected' : ''}>غير نباتي</option></select></div>
+      <div class="field"><label>السعرات (اختيارية)</label>
+        <input class="input num" data-mf="calories" type="number" min="0" value="${v.calories ?? ''}" placeholder="اتركها فارغة إن لم تعرفها"></div>
+      <div class="field"><label>مسببات حساسية</label>
+        <input class="input" data-mf="allergens" value="${esc((v.allergens || []).join(','))}" placeholder="gluten,milk,egg,peanut,nuts,soy,fish,shellfish,sesame"></div>
       <label class="check-row"><input type="checkbox" data-mf="available" ${v.available !== false ? 'checked' : ''}>متوفر للطلب الآن</label>`;
     T.bindImageFields($('merchantItemFields'), () => S.token);
     $('merchantItemModal').classList.add('on');
@@ -357,6 +365,10 @@
       price: Number(get('price')),
       imageUrl: $('merchantItemFields').querySelector('[data-ef="imageUrl"]').value,
       available: $('merchantItemFields').querySelector('[data-mf="available"]').checked,
+      halal: get('halal') === '' ? null : get('halal') === 'true',
+      vegetarian: get('vegetarian') === '' ? null : get('vegetarian') === 'true',
+      calories: get('calories') === '' ? null : Number(get('calories')),
+      allergens: get('allergens') ? get('allergens').split(',').map((x) => x.trim()).filter(Boolean) : [],
     };
     if (type !== 'restaurant') {
       body.unit = get('unit');

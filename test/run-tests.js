@@ -742,7 +742,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v28') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v29') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -1230,7 +1230,7 @@ async function main() {
     console.log('— صور من الاستوديو وحسابات التجار وموافقة الطلب —');
     const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
     const uploadUnauth = await req('POST', '/api/uploads/image', { dataUrl: PNG_1PX }, pTok2);
-    check('رفع صورة بتوكن زبون يُرفض', uploadUnauth.status === 403);
+    check('v29: رفع صورة طرد/أثاث بتوكن زبون مسجل مسموح', uploadUnauth.status === 200 && /^\/uploads\//.test(uploadUnauth.json.url));
     const uploadBad = await req('POST', '/api/uploads/image',
       { dataUrl: 'data:image/png;base64,' + Buffer.from('not an image at all').toString('base64') }, aTok2);
     check('رفع ملف ليس صورة يُرفض بفحص المحتوى', uploadBad.status === 400);
@@ -2237,7 +2237,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v28'));
+      && swJs21.includes('taxi-iraq-v29'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2640,7 +2640,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v28'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v29'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3046,7 +3046,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v28')
+      swF.includes('taxi-iraq-v29')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3235,8 +3235,8 @@ async function main() {
         /dark|night|ليلي/i.test(appJs27 + index27) && /font|خط أكبر/i.test(appJs27 + index27)
         && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
         && /cart/i.test(appJs27));
-      check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v28',
-        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v28'));
+      check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v29',
+        i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v29'));
     } finally {
       socks27.forEach((s) => { try { s.close(); } catch {} });
       if (srv27) await stopServer(srv27);
@@ -3259,6 +3259,239 @@ async function main() {
     check('v28: اختصار تكرار نصوص حالة الاتصال في شاشة السائق',
       !driverJs28.includes('متصل الآن وبانتظار طلب قريب منك')
       && !driverJs28.includes('متصل — بانتظار طلبات المشاوير القريبة'));
+  }
+
+
+  {
+    console.log('— توسعات v29 —');
+    const tmp29 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v29-'));
+    const port29 = 3900 + Math.floor(Math.random() * 80);
+    const db29 = path.join(tmp29, 'db.json');
+    let srv29 = startServer(port29, db29, { SEARCH_TIMEOUT_MS: '60000', OFFER_TIMEOUT_MS: '30000' });
+    const req29 = api(port29);
+    const socks29 = [];
+    try {
+      await waitHealth(port29);
+      const admin29 = await req29('POST', '/api/admin/login', { username: 'boss', password: 'boss-pass-1' });
+      const aTok29 = admin29.json.token;
+      const mkPassenger = async (name, phone) => {
+        const r = await req29('POST', '/api/auth/register', { role: 'passenger', name, phone, password: 'secret1' });
+        return { token: r.json.token, user: r.json.user };
+      };
+      const owner29 = await mkPassenger('رب عائلة', '07720000001');
+      const member29 = await mkPassenger('عضو عائلة', '07720000002');
+      const sharedA29 = await mkPassenger('راكب جماعي أول', '07720000003');
+      const sharedB29 = await mkPassenger('راكب جماعي ثان', '07720000004');
+      const parcelUser29 = await mkPassenger('مرسل طرد', '07720000005');
+      const mkDriver = async (name, phone, vehicleType, plateNumber) => {
+        const r = await req29('POST', '/api/admin/drivers', {
+          name, phone, password: 'secret1', vehicleType, category: vehicleType === 'truck' ? 'moving' : 'economy',
+          car: vehicleType === 'truck' ? 'كيا حمل' : vehicleType === 'motorbike' ? 'هوندا' : 'إلنترا',
+          color: 'أبيض', plateGovernorate: '11', plateLetter: 'A', plateNumber,
+          licenseNumber: 'L' + plateNumber, registrationNumber: 'R' + plateNumber,
+        }, aTok29);
+        const login = await req29('POST', '/api/auth/login', { role: 'driver', phone, password: 'secret1' });
+        const sock = await connect(port29, login.json.token);
+        socks29.push(sock);
+        const online = await emitAck(sock, 'driver:online', { lat: FROM.lat, lng: FROM.lng });
+        return { ...r.json.driver, token: login.json.token, sock, online };
+      };
+      const bike29 = await mkDriver('سائق دراجة', '07721000001', 'motorbike', '29001');
+      const car29 = await mkDriver('سائق سيارة', '07721000002', 'car', '29002');
+      const truck29 = await mkDriver('سائق حمل', '07721000003', 'truck', '29003');
+      check('v29: سيارة حمل نوع مركبة حقيقي والسائقون متصلون', truck29.vehicleType === 'truck'
+        && bike29.online.ok && car29.online.ok && truck29.online.ok);
+
+      const parcelQuote = await req29('POST', '/api/expansions/quote', {
+        serviceType: 'parcel', from: FROM, to: TO, size: 'small', weightKg: 2,
+      });
+      check('v29: سعر طرد محسوب ومركباته حسب الحجم والوزن', parcelQuote.status === 200
+        && parcelQuote.json.total > 0 && parcelQuote.json.vehicleTypes.includes('motorbike'));
+      const parcelOfferP = waitEvent(bike29.sock, 'ride:offer', (x) => x.ride.serviceType === 'parcel');
+      const parcelReq = await req29('POST', '/api/expansions/request', {
+        serviceType: 'parcel', from: FROM, to: TO, size: 'small', weightKg: 2,
+        description: 'مستندات', recipientName: 'مستلم', recipientPhone: '07720000009', payment: 'cash',
+      }, parcelUser29.token);
+      const parcelRide = parcelReq.json.ride;
+      const parcelOffer = await parcelOfferP;
+      check('v29: طرد يصل للدراجة ورمزاه لا يظهران للسائق', parcelReq.status === 200
+        && parcelOffer.ride.id === parcelRide.id
+        && !parcelOffer.ride.serviceDetails.pickupCode && parcelRide.serviceDetails.pickupCode);
+      await emitAck(bike29.sock, 'ride:accept', { rideId: parcelRide.id });
+      await req29('POST', `/api/driver/rides/${parcelRide.id}/status`, { status: 'arriving' }, bike29.token);
+      await req29('POST', `/api/driver/rides/${parcelRide.id}/status`, { status: 'arrived' }, bike29.token);
+      const wrongPickup = await req29('POST', `/api/driver/rides/${parcelRide.id}/status`,
+        { status: 'in_progress', confirmationCode: '0000' }, bike29.token);
+      const goodPickup = await req29('POST', `/api/driver/rides/${parcelRide.id}/status`,
+        { status: 'in_progress', confirmationCode: parcelRide.serviceDetails.pickupCode }, bike29.token);
+      const wrongDelivery = await req29('POST', `/api/driver/rides/${parcelRide.id}/status`,
+        { status: 'completed', confirmationCode: '0000' }, bike29.token);
+      const goodDelivery = await req29('POST', `/api/driver/rides/${parcelRide.id}/status`,
+        { status: 'completed', confirmationCode: parcelRide.serviceDetails.deliveryCode }, bike29.token);
+      check('v29: إثبات استلام وتسليم الطرد برمزين', wrongPickup.status === 400 && goodPickup.status === 200
+        && wrongDelivery.status === 400 && goodDelivery.json.ride.status === 'completed');
+
+      const hourlyOfferP = waitEvent(car29.sock, 'ride:offer', (x) => x.ride.serviceType === 'hourly');
+      const hourlyReq = await req29('POST', '/api/expansions/request', {
+        serviceType: 'hourly', from: FROM, category: 'economy', hours: 1, payment: 'cash',
+      }, parcelUser29.token);
+      const hourlyRide = hourlyReq.json.ride;
+      await hourlyOfferP;
+      await emitAck(car29.sock, 'ride:accept', { rideId: hourlyRide.id });
+      await req29('POST', `/api/driver/rides/${hourlyRide.id}/status`, { status: 'arriving' }, car29.token);
+      await req29('POST', `/api/driver/rides/${hourlyRide.id}/status`, { status: 'arrived' }, car29.token);
+      await req29('POST', `/api/driver/rides/${hourlyRide.id}/status`, { status: 'in_progress' }, car29.token);
+      const hourlyExtend = await req29('POST', `/api/rides/${hourlyRide.id}/hourly/extend`, { hours: 0.5 }, parcelUser29.token);
+      const hourlyFinish = await req29('POST', `/api/rides/${hourlyRide.id}/hourly/finish`, {}, parcelUser29.token);
+      check('v29: حجز بالساعة وتمديد وإنهاء وحساب نهائي', hourlyReq.json.ride.total === 10000
+        && hourlyExtend.json.ride.total === 15000 && hourlyFinish.json.ride.status === 'completed'
+        && hourlyFinish.json.ride.total === 15000);
+
+      const movingReq = await req29('POST', '/api/expansions/request', {
+        serviceType: 'moving', from: FROM, to: TO, description: 'كنبة وطاولة', helpers: 2, floors: 3, elevator: false, payment: 'cash',
+      }, parcelUser29.token);
+      const movingRide = movingReq.json.ride;
+      const movingOfferP = waitEvent(truck29.sock, 'ride:offer', (x) => x.ride.serviceType === 'moving');
+      const movingConfirm = await req29('POST', `/api/admin/rides/${movingRide.id}/confirm-moving`, { total: 60000 }, aTok29);
+      const movingOffer = await movingOfferP;
+      await emitAck(truck29.sock, 'ride:accept', { rideId: movingRide.id });
+      for (const st of ['arriving', 'arrived', 'in_progress', 'completed']) {
+        await req29('POST', `/api/driver/rides/${movingRide.id}/status`, { status: st }, truck29.token);
+      }
+      check('v29: نقل أثاث تقديري لا يبحث قبل تأكيد الإدارة ثم يصل لسيارة الحمل فقط',
+        movingRide.status === 'pending_confirmation' && movingConfirm.json.ride.total === 60000
+        && movingOffer.ride.id === movingRide.id);
+
+      const sharedFirst = await req29('POST', '/api/expansions/request', {
+        serviceType: 'shared', from: FROM, to: TO, category: 'economy', payment: 'cash',
+      }, sharedA29.token);
+      const sharedSecond = await req29('POST', '/api/expansions/request', {
+        serviceType: 'shared', from: { ...FROM, lat: FROM.lat + 0.002 }, to: { ...TO, lat: TO.lat + 0.002 },
+        category: 'economy', payment: 'cash',
+      }, sharedB29.token);
+      const sharedRide = sharedSecond.json.ride;
+      check('v29: رحلة جماعية بمطابقة حقيقية وخصم وخصوصية هاتف', sharedFirst.json.sharedMatched === false
+        && sharedSecond.json.joinedShared === true && sharedRide.coPassenger.total < sharedRide.coPassenger.originalTotal
+        && sharedRide.phone === null && sharedRide.coPassenger.phone === null);
+      await emitAck(car29.sock, 'ride:accept', { rideId: sharedRide.id });
+      for (const st of ['arriving', 'arrived', 'in_progress', 'completed']) {
+        await req29('POST', `/api/driver/rides/${sharedRide.id}/status`, { status: st }, car29.token);
+      }
+      const sharedHistory = await req29('GET', '/api/me/history', undefined, sharedB29.token);
+      check('v29: الشريك يرى الرحلة الجماعية في سجله', sharedHistory.json.rides.some((r) => r.id === sharedRide.id));
+
+      await req29('POST', '/api/admin/wallet-adjust',
+        { userId: owner29.user.id, amount: 100000, reason: 'شحن اختبار عائلة' }, aTok29);
+      const famInvite = await req29('POST', '/api/me/family/invite',
+        { phone: '07720000002', limitPerRide: 1000, monthlyLimit: 5000 }, owner29.token);
+      const famLinkId = famInvite.json.link.id;
+      const famAccept = await req29('POST', `/api/me/family/${famLinkId}/respond`, { accept: true }, member29.token);
+      const famTooMuch = await req29('POST', '/api/expansions/request', {
+        serviceType: 'parcel', from: FROM, to: TO, size: 'small', weightKg: 1,
+        description: 'هدية', recipientName: 'مستلم', recipientPhone: '07720000009', payment: 'family',
+      }, member29.token);
+      await req29('PUT', `/api/me/family/${famLinkId}`, { limitPerRide: 50000, monthlyLimit: 100000 }, owner29.token);
+      const famOfferP = waitEvent(bike29.sock, 'ride:offer', (x) => x.ride.serviceType === 'parcel' && x.ride.payment === 'family');
+      const famReq = await req29('POST', '/api/expansions/request', {
+        serviceType: 'parcel', from: FROM, to: TO, size: 'small', weightKg: 1,
+        description: 'هدية', recipientName: 'مستلم', recipientPhone: '07720000009', payment: 'family',
+      }, member29.token);
+      await famOfferP;
+      await emitAck(bike29.sock, 'ride:accept', { rideId: famReq.json.ride.id });
+      for (const st of ['arriving', 'arrived']) await req29('POST', `/api/driver/rides/${famReq.json.ride.id}/status`, { status: st }, bike29.token);
+      await req29('POST', `/api/driver/rides/${famReq.json.ride.id}/status`,
+        { status: 'in_progress', confirmationCode: famReq.json.ride.serviceDetails.pickupCode }, bike29.token);
+      await req29('POST', `/api/driver/rides/${famReq.json.ride.id}/status`,
+        { status: 'completed', confirmationCode: famReq.json.ride.serviceDetails.deliveryCode }, bike29.token);
+      const ownerMe29 = await req29('GET', '/api/me', undefined, owner29.token);
+      const famSummary29 = await req29('GET', '/api/me/expansions', undefined, owner29.token);
+      check('v29: محفظة عائلية بموافقة وحدود وخصم من رب العائلة وسجل مدفوع',
+        famAccept.json.link.status === 'accepted' && famTooMuch.status === 400
+        && ownerMe29.json.user.wallet === 100000 - famReq.json.ride.total
+        && famSummary29.json.family.paidHistory.length >= 1);
+      const famLeave = await req29('POST', `/api/me/family/${famLinkId}/leave`, {}, member29.token);
+      check('v29: عضو العائلة يقدر يغادر', famLeave.status === 200 && famLeave.json.family.asMember.length === 0);
+
+      const rest29 = await req29('POST', '/api/admin/restaurants', {
+        name: 'مطعم توسعات', category: 'مشويات', address: 'الكرادة', lat: FROM.lat, lng: FROM.lng,
+        isOpen: true, deliveryFee: 2000, tableBooking: { enabled: true, capacity: 10, slots: ['19:00', '20:00'] },
+      }, aTok29);
+      const restId29 = rest29.json.restaurant.id;
+      const dish29 = await req29('POST', `/api/admin/restaurants/${restId29}/menu`, {
+        name: 'طبق صحي', price: 10000, category: 'صحي', halal: true, vegetarian: true,
+        calories: 350, allergens: ['sesame'],
+      }, aTok29);
+      const merchant29 = await req29('POST', '/api/admin/merchants', {
+        name: 'تاجر توسعات', phone: '07722000001', password: 'secret1',
+        sourceRefs: [{ type: 'restaurant', id: restId29 }],
+      }, aTok29);
+      const merchantLogin29 = await req29('POST', '/api/auth/login',
+        { role: 'merchant', phone: '07722000001', password: 'secret1' });
+      const mTok29 = merchantLogin29.json.token;
+      const healthSearch = await req29('GET', '/api/search?q=' + encodeURIComponent('طبق') + '&halal=1&vegetarian=1&maxCalories=500&allergenFree=peanut');
+      const healthExcluded = await req29('GET', '/api/search?q=' + encodeURIComponent('طبق') + '&allergenFree=sesame');
+      check('v29: فلترة حلال ونباتي وسعرات وحساسية من بيانات التاجر فقط',
+        healthSearch.json.results.some((x) => x.name === 'طبق صحي')
+        && !healthExcluded.json.results.some((x) => x.name === 'طبق صحي'));
+      const today29 = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Baghdad' }).format(new Date());
+      const reservation29 = await req29('POST', '/api/me/table-reservations',
+        { sourceId: restId29, date: today29, time: '19:00', partySize: 4 }, parcelUser29.token);
+      const reservationOver = await req29('POST', '/api/me/table-reservations',
+        { sourceId: restId29, date: today29, time: '19:00', partySize: 8 }, parcelUser29.token);
+      const reservationAccept = await req29('POST',
+        `/api/merchant/table-reservations/${reservation29.json.reservation.id}/decide`, { accept: true }, mTok29);
+      check('v29: حجز طاولة بسعة وأوقات وموافقة تاجر', reservation29.status === 200
+        && reservationOver.status === 400 && reservationAccept.json.reservation.status === 'accepted');
+      const pickupOrder = await req29('POST', '/api/orders', {
+        type: 'restaurant', sourceId: restId29,
+        items: [{ itemId: dish29.json.item.id, qty: 1 }],
+        fulfillment: 'pickup', payment: 'cash',
+      }, parcelUser29.token);
+      const pickupId29 = pickupOrder.json.order.id;
+      await req29('POST', `/api/merchant/orders/${pickupId29}/accept`, {}, mTok29);
+      await req29('POST', `/api/merchant/orders/${pickupId29}/status`, { status: 'preparing' }, mTok29);
+      await req29('POST', `/api/merchant/orders/${pickupId29}/status`, { status: 'ready' }, mTok29);
+      const pickupWrong = await req29('POST', `/api/merchant/orders/${pickupId29}/pickup-complete`, { code: '0000' }, mTok29);
+      const pickupDone = await req29('POST', `/api/merchant/orders/${pickupId29}/pickup-complete`,
+        { code: pickupOrder.json.order.pickupCode }, mTok29);
+      check('v29: استلام ذاتي بلا أجرة توصيل وبرمز استلام', pickupOrder.json.order.deliveryFee === 0
+        && pickupOrder.json.order.total === 10000 && pickupWrong.status === 400
+        && pickupDone.json.order.status === 'delivered');
+
+      await req29('PUT', '/api/me/smart-offers',
+        { optIn: true, interests: ['restaurant'], maxPerWeek: 1, lat: FROM.lat, lng: FROM.lng }, parcelUser29.token);
+      const smart29 = await req29('POST', '/api/admin/smart-offers', {
+        title: 'عرض مطعم حقيقي', body: 'خصم اليوم', interest: 'restaurant',
+        lat: FROM.lat, lng: FROM.lng, radiusKm: 5,
+      }, aTok29);
+      const smartMine = await req29('GET', '/api/me/expansions', undefined, parcelUser29.token);
+      await req29('POST', `/api/me/smart-offers/${smart29.json.offer.id}/dismiss`, {}, parcelUser29.token);
+      const smartAfterDismiss = await req29('GET', '/api/me/expansions', undefined, parcelUser29.token);
+      await req29('PUT', '/api/me/smart-offers', { optIn: false, interests: [], maxPerWeek: 0 }, parcelUser29.token);
+      check('v29: عروض ذكية بموافقة واهتمام ومكان وسقف وإخفاء وإيقاف',
+        smartMine.json.offers.some((x) => x.id === smart29.json.offer.id)
+        && !smartAfterDismiss.json.offers.some((x) => x.id === smart29.json.offer.id));
+
+      const settings29 = await req29('PUT', '/api/admin/expansions/settings',
+        { settings: { hourly: { economy: 12000 } } }, aTok29);
+      const hourlyQuote29 = await req29('POST', '/api/expansions/quote',
+        { serviceType: 'hourly', from: FROM, category: 'economy', hours: 1 });
+      check('v29: أسعار التوسعات تضبطها الإدارة', settings29.status === 200 && hourlyQuote29.json.total === 12000);
+
+      const expJs29 = fs.readFileSync(path.join(__dirname, '..', 'public', 'expansions.js'), 'utf8');
+      const appJs29 = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+      const index29 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+      const sw29 = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
+      check('v29: واجهات طرود وساعة ونقل وجماعية وعائلة وطاولات وعروض وصوت وضيف وكاش v29',
+        expJs29.includes('SpeechRecognition') && expJs29.includes('wassalni:guest')
+        && expJs29.includes('wassalni:voice') && expJs29.includes('wx-center-pin') && expJs29.includes('tile.openstreetmap.org') && appJs29.includes('enterGuest')
+        && appJs29.includes('flagShared') && index29.includes('/expansions.js')
+        && sw29.includes('taxi-iraq-v29') && sw29.includes('/expansions.js'));
+    } finally {
+      socks29.forEach((s) => { try { s.close(); } catch {} });
+      if (srv29) await stopServer(srv29);
+      fs.rmSync(tmp29, { recursive: true, force: true });
+    }
   }
 
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);

@@ -375,7 +375,7 @@
           vehicleType: $('dRegVehicleType').value,
           car: $('dRegCar').value.trim(), color: $('dRegColor').value.trim(),
           city: $('dRegCity').value.trim(), ...regPlate, ...regPhoto,
-          category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegCategory').value,
+          category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegVehicleType').value === 'truck' ? 'moving' : $('dRegCategory').value,
           ...(regOtp.hasCodeFor(phone) ? regOtp.payload() : {}),
         };
       const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });

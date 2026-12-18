@@ -8,7 +8,7 @@
   const S = {
     token: null, user: null, socket: null, map: null,
     from: null, to: null, routeInfo: null, category: 'economy', payment: 'cash',
-    coupon: null, flags: { scheduled: false, intercity: false },
+    coupon: null, flags: { scheduled: false, intercity: false, shared: false }, guest: false, fulfillment: 'delivery', health: { halal: false, vegetarian: false, maxCalories: null, allergenFree: [] },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
     picking: null, pickReturn: 'stageSearch', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
     markers: {}, smooth: {}, nearbySmooth: new Map(), nearbyLayer: null, searchTimer: null, installPrompt: null, doneRideId: null,
@@ -168,6 +168,47 @@
     refreshMe();
   }
 
+  function requireAccount(actionLabel) {
+    if (S.user && S.token) return true;
+    try {
+      if (S.to) localStorage.setItem('wassalni-guest-destination', JSON.stringify(S.to));
+      persistCart();
+    } catch {}
+    toast(`سجّل دخولك أو أنشئ حسابك لإتمام ${actionLabel} — حفظنا وجهتك وسلتك`);
+    showStage('stageAuth');
+    return false;
+  }
+  function enterGuest() {
+    S.guest = true; S.user = null; S.token = null;
+    $('homeGreeting').textContent = 'أهلاً بك في وصلني';
+    $('homeWallet').textContent = 'ضيف';
+    restoreCart();
+    loadConfig();
+    showHome();
+    toast('وضع الضيف: تصفح المطاعم والمتاجر والأسعار والبحث، والتسجيل عند الطلب فقط');
+  }
+  window.addEventListener('wassalni:guest', enterGuest);
+  window.addEventListener('wassalni:voice', async (ev) => {
+    const detail = (ev && ev.detail) || {};
+    const query = String(detail.query || '').trim();
+    if (detail.action === 'restaurant' || detail.action === 'restaurants') { selectService('restaurant'); return; }
+    if (detail.action === 'market') { selectService('market'); return; }
+    if (detail.action === 'search') {
+      showHome();
+      $('homeSearchInput').value = query;
+      if (query) runHomeSearch();
+      return;
+    }
+    if (detail.action === 'taxi') {
+      selectService('taxi');
+      if (!query) return;
+      try {
+        const places = await T.searchPlaces(query);
+        if (places && places[0]) { setTo(places[0]); goOptions(); }
+        else { $('inputTo').value = query; onSearchInput('to'); }
+      } catch { $('inputTo').value = query; onSearchInput('to'); }
+    }
+  });
   /* ---------- خريطة وعلامات ---------- */
   function initMap() {
     try {
@@ -382,6 +423,13 @@
     }
   }
   function enterApp() {
+    S.guest = false;
+    try {
+      const savedDest = JSON.parse(localStorage.getItem('wassalni-guest-destination') || 'null');
+      if (savedDest && !S.to) S.to = savedDest;
+      if (S.to) $('inputTo').value = S.to.name || '';
+    } catch {}
+    restoreCart();
     showHome();
     connectSocket();
     renderNearby();
@@ -555,7 +603,7 @@
     S.rideLoyaltyPoints = 0; S.orderLoyaltyPoints = 0;
     try { localStorage.removeItem('wassalni-cart-v1'); } catch {}
     clearInterval(S.supportPoll);
-    S.flags = { scheduled: false, intercity: false };
+    S.flags = { scheduled: false, intercity: false, shared: false }; S.guest = false; S.fulfillment = 'delivery';
     ['activeRideSlot', 'activeOrderSlot', 'homeCartSlot', 'offersList',
       'recentList', 'searchRecentList', 'favChips', 'searchFavList',
       'homeSearchResults', 'searchResults', 'chatMessages'].forEach((id) => {
@@ -1004,6 +1052,7 @@
     $('payWallet').classList.toggle('on', S.payment === 'wallet');
     $('paySuperQi').classList.toggle('hidden', !S.superQiEnabled);
     $('paySuperQi').classList.toggle('on', S.payment === 'superqi');
+    if ($('payFamily')) $('payFamily').classList.toggle('on', S.payment === 'family');
     const balance = S.user
       ? (typeof S.user.walletAvailable === 'number' ? S.user.walletAvailable : (S.user.wallet || 0)) : 0;
     $('walletBalanceNote').textContent = 'المتاح: ' + fmt(balance)
@@ -1049,6 +1098,7 @@
     </span>`;
   }
   function confirmRide() {
+    if (!requireAccount('طلب المشوار')) return;
     if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
     let scheduledAt = null;
     if (S.flags.scheduled) {
@@ -1077,7 +1127,7 @@
       distanceKm: S.routeInfo.distanceKm, durationMin: S.routeInfo.durationMin,
       intercity: S.flags.intercity || S.routeInfo.distanceKm > 60,
       scheduledAt,
-      passengerFor,
+      passengerFor, shared: Boolean(S.flags.shared),
       loyaltyPoints: quoteNow ? validLoyaltyPoints('ride', quoteNow.total) : 0,
     };
     let settled = false;
@@ -1153,11 +1203,17 @@
         $('btnPayNow').classList.remove('hidden');
         showStage('stageSearching');
         break;
+      case 'pending_confirmation':
       case 'searching':
         clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
         S.driverLoc = null;
         $('searchingSummary').innerHTML = rideSummaryHtml(ride);
-        $('searchingText').textContent = 'نرسل طلبك إلى أقرب سائق متاح قربك الآن';
+        $('searchingText').textContent = ride.status === 'pending_confirmation'
+          ? 'طلب نقل الأثاث بانتظار تأكيد الإدارة والسعر النهائي قبل البحث عن سيارة حمل'
+          : ride.sharedRequested && !ride.coPassenger
+            ? 'نبحث عن سائق وشريك متوافق — إن لم يوجد شريك يبقى مشوارك فردياً بالسعر العادي'
+            : ride.coPassenger ? 'وُجد شريك لرحلتك الجماعية وطُبق خصم المشاركة — نبحث عن سائق'
+            : 'نرسل طلبك إلى أقرب سائق متاح قربك الآن';
         $('btnPayNow').classList.add('hidden');
         showStage('stageSearching');
         break;
@@ -1971,9 +2027,32 @@
   function itemAvailable(it) {
     return it.available !== false && !(typeof it.stock === 'number' && it.stock <= 0);
   }
+  function renderHealthFilters() {
+    const box = $('healthFilters'); if (!box) return;
+    const allergens = [['peanut', 'بلا فول سوداني'], ['gluten', 'بلا غلوتين'], ['milk', 'بلا حليب'], ['egg', 'بلا بيض']];
+    box.innerHTML = [
+      `<button class="chip ${S.health.halal ? 'on' : ''}" type="button" data-health="halal"><span>حلال مؤكد من التاجر</span></button>`,
+      `<button class="chip ${S.health.vegetarian ? 'on' : ''}" type="button" data-health="vegetarian"><span>نباتي</span></button>`,
+      `<button class="chip ${S.health.maxCalories ? 'on' : ''}" type="button" data-health="calories"><span>حتى ٥٠٠ سعرة</span></button>`,
+      ...allergens.map(([key, label]) => `<button class="chip ${S.health.allergenFree.includes(key) ? 'on' : ''}" type="button" data-allergen="${key}"><span>${label}</span></button>`),
+    ].join('');
+    box.querySelectorAll('[data-health]').forEach((el) => el.addEventListener('click', () => {
+      const key = el.dataset.health;
+      if (key === 'calories') S.health.maxCalories = S.health.maxCalories ? null : 500;
+      else S.health[key] = !S.health[key];
+      renderSourceItems();
+    }));
+    box.querySelectorAll('[data-allergen]').forEach((el) => el.addEventListener('click', () => {
+      const key = el.dataset.allergen;
+      S.health.allergenFree = S.health.allergenFree.includes(key)
+        ? S.health.allergenFree.filter((x) => x !== key) : [...S.health.allergenFree, key];
+      renderSourceItems();
+    }));
+  }
   function renderSourceItems() {
     const e = S.source;
     if (!e) return;
+    renderHealthFilters();
     const nouns = sourceNouns[e.type];
     const q = $('sourceSearch').value.trim();
     const cats = [...new Set(e.items.map((i) => i.category).filter(Boolean))];
@@ -1984,6 +2063,10 @@
     $('sourceCats').querySelectorAll('[data-item-cat]').forEach((el) =>
       el.addEventListener('click', () => { S.sourceCat = el.dataset.itemCat; renderSourceItems(); }));
     const items = e.items.filter((i) => {
+      if (S.health.halal && i.halal !== true) return false;
+      if (S.health.vegetarian && i.vegetarian !== true) return false;
+      if (S.health.maxCalories && !(typeof i.calories === 'number' && i.calories <= S.health.maxCalories)) return false;
+      if (S.health.allergenFree.some((a) => (i.allergens || []).includes(a))) return false;
       if (S.sourceCat && i.category !== S.sourceCat) return false;
       if (!q) return true;
       return [i.name, i.description, i.category].some((v) => v && String(v).includes(q));
@@ -2018,6 +2101,10 @@
       <div class="mi-main">
         <div class="mi-name">${esc(i.name || 'صنف')}</div>
         ${i.description ? `<div class="mi-desc">${esc(i.description)}</div>` : ''}
+        ${(i.halal === true || i.vegetarian === true || typeof i.calories === 'number' || (i.allergens || []).length)
+          ? `<div class="mi-desc">${[i.halal === true ? 'حلال' : '', i.vegetarian === true ? 'نباتي' : '',
+            typeof i.calories === 'number' ? `${fmtNum(i.calories)} سعرة` : '',
+            (i.allergens || []).length ? `يحتوي: ${i.allergens.join('، ')}` : ''].filter(Boolean).join(' • ')}</div>` : ''}
         <div class="mi-price">${fmt(i.price)}${i.unit ? ` <span class="muted small">/ ${esc(i.unit)}</span>` : ''}${stockNote}${S.source.priceIncludesDelivery ? ' <span class="muted small">شامل التوصيل</span>' : ''}</div>
         ${avail ? '' : `<div class="mi-desc" style="color:var(--danger);font-weight:700">${typeof i.stock === 'number' && i.stock <= 0 ? 'نفدت الكمية' : 'غير متوفر حالياً'}</div>`}
       </div>
@@ -2097,6 +2184,7 @@
   function deliveryFeeEstimate() {
     const src = S.cart && S.cart.source;
     if (!src) return { fee: null, estimated: true };
+    if (S.fulfillment === 'pickup') return { fee: 0, estimated: false, pickup: true };
     if (src.priceIncludesDelivery) return { fee: 0, estimated: false, included: true };
     if (src.deliveryFee != null) return { fee: Number(src.deliveryFee) || 0, estimated: false };
     const d = S.config && S.config.pricing && S.config.pricing.delivery;
@@ -2183,13 +2271,16 @@
     $('orderPayWallet').classList.toggle('on', S.orderPayment === 'wallet');
     $('orderPaySuperQi').classList.toggle('hidden', !S.superQiEnabled);
     $('orderPaySuperQi').classList.toggle('on', S.orderPayment === 'superqi');
+    if ($('orderPayFamily')) $('orderPayFamily').classList.toggle('on', S.orderPayment === 'family');
+    if ($('fulfillmentDelivery')) $('fulfillmentDelivery').classList.toggle('on', S.fulfillment === 'delivery');
+    if ($('fulfillmentPickup')) $('fulfillmentPickup').classList.toggle('on', S.fulfillment === 'pickup');
     const balance = S.user
       ? (typeof S.user.walletAvailable === 'number' ? S.user.walletAvailable : (S.user.wallet || 0)) : 0;
     $('orderWalletNote').textContent = 'المتاح: ' + fmt(balance)
       + (S.user && S.user.walletReserved
         ? ` (محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير جارية)` : '');
     const subtotal = cartSubtotal();
-    const { fee, estimated, included } = deliveryFeeEstimate();
+    const { fee, estimated, included, pickup } = deliveryFeeEstimate();
     const hasUnavailable = [...cart.items.values()].some((l) => l.unavailable);
     const grossTotal = fee != null ? subtotal + fee : null;
     const orderLoyaltyPts = grossTotal != null ? validLoyaltyPoints('order', grossTotal) : 0;
@@ -2205,8 +2296,8 @@
     const open = T.isOpenNow(src);
     $('orderTotals').innerHTML = [
       ['مجموع الأصناف', fmt(subtotal)],
-      [included ? 'رسم التوصيل (مشمول في أسعار المتجر)' : 'رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''),
-        included ? 'مشمول — 0 د.ع إضافية' : fee != null ? fmt(fee) : 'جارٍ حسابه…'],
+      [pickup ? 'الاستلام الذاتي' : included ? 'رسم التوصيل (مشمول في أسعار المتجر)' : 'رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''),
+        pickup ? 'بلا أجرة توصيل — رمز استلام عند الجاهزية' : included ? 'مشمول — 0 د.ع إضافية' : fee != null ? fmt(fee) : 'جارٍ حسابه…'],
       orderLoyaltyPts ? [`خصم نقاط الولاء (${fmtNum(orderLoyaltyPts)} نقطة)`, `<span class="disc">−${fmt(orderLoyaltyOff)}</span>`] : null,
       belowMin ? [`الحد الأدنى للطلب`, `<span class="disc">${fmt(min)} — ينقصك ${fmt(min - subtotal)}</span>`] : null,
       !open ? ['حالة المصدر', '<span class="disc">مغلق الآن</span>'] : null,
@@ -2226,6 +2317,7 @@
   }
   async function placeOrder() {
     if (!S.cart || !cartCount()) return;
+    if (!requireAccount('تأكيد الطلب')) return;
     if (deliveryFeeEstimate().fee == null) {
       toast('لا يمكن تأكيد الطلب قبل حساب رسوم التوصيل — انتظر لحظة وحاول مجدداً', 5500);
       loadConfig(true);
@@ -2234,7 +2326,8 @@
     const passengerFor = getPassengerFor('order');
     if (passengerFor === undefined) return;
     const address = $('deliveryAddress').value.trim()
-      || (S.deliveryPlace && S.deliveryPlace.name) || '';
+      || (S.deliveryPlace && S.deliveryPlace.name)
+      || (S.fulfillment === 'pickup' ? 'استلام من المطعم/المتجر' : '');
     if (!address) { toast('اكتب عنوان التوصيل أو حدّد موقعك'); $('deliveryAddress').focus(); return; }
     const btn = $('btnPlaceOrder');
     btn.disabled = true;
@@ -2247,7 +2340,7 @@
         items: [...S.cart.items.values()].map((l) => ({
           itemId: l.item.id, qty: l.qty, note: (l.note || '').trim() || undefined,
         })),
-        deliveryAddress: address,
+        deliveryAddress: address, fulfillment: S.fulfillment,
         payment: S.orderPayment,
         note: $('orderNote').value.trim() || undefined,
         passengerFor,
@@ -2498,8 +2591,9 @@
         ${i.note ? `<span class="note">${esc(i.note)}</span>` : ''}</span>
         <b>${fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('')}
       <div class="oi"><span>مجموع الأصناف</span><b>${fmt(o.subtotal)}</b></div>
-      <div class="oi"><span>رسم التوصيل</span><b>${o.priceIncludesDelivery ? 'مشمول في الأسعار' : fmt(o.deliveryFee)}</b></div>
-      <div class="oi"><span><b>المجموع</b> • ${o.payment === 'superqi' ? 'سوبر كي' : o.payment === 'wallet' ? 'المحفظة' : 'نقداً عند الاستلام'}</span><b>${fmt(o.total)}</b></div>
+      <div class="oi"><span>${o.fulfillment === 'pickup' ? 'الاستلام الذاتي' : 'رسم التوصيل'}</span><b>${o.fulfillment === 'pickup' ? 'بلا أجرة توصيل' : o.priceIncludesDelivery ? 'مشمول في الأسعار' : fmt(o.deliveryFee)}</b></div>
+      ${o.fulfillment === 'pickup' && o.pickupCode ? `<div class="oi"><span><b>رمز الاستلام</b> — اعرضه عند المطعم/المتجر</span><b class="num" style="font-size:22px">${esc(o.pickupCode)}</b></div>` : ''}
+      <div class="oi"><span><b>المجموع</b> • ${o.payment === 'superqi' ? 'سوبر كي' : o.payment === 'wallet' ? 'المحفظة' : o.payment === 'family' ? 'المحفظة العائلية' : 'نقداً عند الاستلام'}</span><b>${fmt(o.total)}</b></div>
       ${o.passengerFor && o.passengerFor.name ? `<div class="oi"><span>المستلم: ${esc(o.passengerFor.name)}${o.passengerFor.phone ? ' • ' + esc(o.passengerFor.phone) : ''}</span></div>` : ''}
       ${o.loyaltyDiscount ? `<div class="oi"><span>خصم نقاط الولاء</span><b>−${fmt(o.loyaltyDiscount)}</b></div>` : ''}
       ${o.loyaltyPointsEarned ? `<div class="oi"><span>نقاط ولاء كسبتها</span><b>${fmtNum(o.loyaltyPointsEarned)} نقطة</b></div>` : ''}
@@ -2656,7 +2750,8 @@
     S.flags[name] = value;
     $('flagScheduled').classList.toggle('on', S.flags.scheduled);
     $('flagIntercity').classList.toggle('on', S.flags.intercity);
-    ['Scheduled', 'Intercity'].forEach((n) => {
+    if ($('flagShared')) $('flagShared').classList.toggle('on', S.flags.shared);
+    ['Scheduled', 'Intercity', 'Shared'].forEach((n) => {
       const el = $('quick' + n);
       if (el) el.classList.toggle('on', S.flags[n.toLowerCase()]);
     });
@@ -4358,11 +4453,12 @@
     document.querySelectorAll('[data-service]').forEach((el) =>
       el.addEventListener('click', () => selectService(el.dataset.service)));
     $('btnMenuHome').addEventListener('click', () => { if (S.user) openDrawer(); else toast('سجّل دخولك أولاً'); });
-    $('homeWalletChip').addEventListener('click', () => openPanel('محفظتي ومعاملاتي', PANELS.wallet));
+    $('homeWalletChip').addEventListener('click', () => { if (!S.user) { requireAccount('فتح المحفظة'); return; } openPanel('محفظتي ومعاملاتي', PANELS.wallet); });
     document.querySelectorAll('[data-nav]').forEach((el) =>
       el.addEventListener('click', () => {
         const nav = el.dataset.nav;
         if (nav === 'home') { showHome(); return; }
+        if (!S.user) { requireAccount('فتح حسابك'); return; }
         const titles = { orders: 'طلباتي (توصيل)', wallet: 'محفظتي ومعاملاتي', account: 'حسابي' };
         openPanel(titles[nav], PANELS[nav]);
       }));
@@ -4412,6 +4508,9 @@
     $('orderPayCash').addEventListener('click', () => { S.orderPayment = 'cash'; renderCheckout(); });
     $('orderPayWallet').addEventListener('click', () => { S.orderPayment = 'wallet'; renderCheckout(); });
     $('orderPaySuperQi').addEventListener('click', () => { S.orderPayment = 'superqi'; renderCheckout(); });
+    if ($('orderPayFamily')) $('orderPayFamily').addEventListener('click', () => { S.orderPayment = 'family'; renderCheckout(); });
+    if ($('fulfillmentDelivery')) $('fulfillmentDelivery').addEventListener('click', () => { S.fulfillment = 'delivery'; renderCheckout(); });
+    if ($('fulfillmentPickup')) $('fulfillmentPickup').addEventListener('click', () => { S.fulfillment = 'pickup'; renderCheckout(); });
     $('btnPlaceOrder').addEventListener('click', placeOrder);
     $('btnOrderChat').addEventListener('click', openOrderChat);
     $('btnShareOrder').addEventListener('click', shareOrderStatus);
@@ -4482,6 +4581,7 @@
     $('payCash').addEventListener('click', () => { S.payment = 'cash'; updatePayState(); });
     $('payWallet').addEventListener('click', () => { S.payment = 'wallet'; updatePayState(); });
     $('paySuperQi').addEventListener('click', () => { S.payment = 'superqi'; updatePayState(); });
+    if ($('payFamily')) $('payFamily').addEventListener('click', () => { S.payment = 'family'; updatePayState(); });
     $('btnPayNow').addEventListener('click', async () => {
       if (!S.ride || !S.ride.paymentId) return;
       try {

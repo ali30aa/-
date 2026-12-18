@@ -352,9 +352,9 @@ window.Taxi = (() => {
     plus: { name: 'بلس VIP', desc: 'واسعة وفاخرة للمشاوير المهمة' },
   };
   const TAXI_CATEGORIES = ['economy', 'super', 'plus'];
-  const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : 'سيارة';
+  const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : (d && d.vehicleType === 'truck') ? 'سيارة حمل' : 'سيارة';
   const STATUS = {
-    searching: 'جارٍ البحث عن سائق', no_driver: 'تعذّر العثور على سائق', scheduled: 'رحلة مجدولة',
+    searching: 'جارٍ البحث عن سائق', pending_confirmation: 'بانتظار تأكيد الإدارة', no_driver: 'تعذّر العثور على سائق', scheduled: 'رحلة مجدولة',
     awaiting_payment: 'بانتظار إتمام الدفع',
     accepted: 'قبل السائق رحلتك', arriving: 'السائق في الطريق إليك', arrived: 'السائق وصل',
     in_progress: 'الرحلة جارية', completed: 'اكتملت الرحلة', cancelled: 'أُلغيت الرحلة',
@@ -377,7 +377,7 @@ window.Taxi = (() => {
   };
   const orderStatusLabel = (s) => ORDER_STATUS[s] || STATUS[s] || s || '—';
   const ORDER_ACTIVE = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing', 'ready', 'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'];
-  const paymentLabel = (p) => ({ cash: 'نقداً', wallet: 'المحفظة', superqi: 'سوبر كي' }[p] || p || 'نقداً');
+  const paymentLabel = (p) => ({ cash: 'نقداً', wallet: 'المحفظة', superqi: 'سوبر كي', family: 'المحفظة العائلية' }[p] || p || 'نقداً');
   const orderTypeLabel = (t) => (t === 'market' ? 'سوبر ماركت' : 'مطعم');
   const ratingText = (r) => (r === null || r === undefined || Number(r) === 0)
     ? '<span class="badge badge-new">جديد</span>'
