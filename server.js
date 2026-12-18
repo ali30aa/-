@@ -396,7 +396,7 @@ function emptyDb() {
     restaurants: [], stores: [], orders: [], adminActions: [], revokedTokens: {},
     merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
-    smsSettings: defaultSmsSettings(), pushSubscriptions: [], pushSettings: {},
+    smsSettings: defaultSmsSettings(), pushSubscriptions: [], fcmTokens: [], pushSettings: {},
     settings: defaultGeneralSettings(), opsSettings: defaultOpsSettings(),
     backups: [], fraudEvents: [], incidents: [], settlements: [], payoutRequests: [],
     marketingRewards: [], docAlerts: [], cancelLog: [],
@@ -479,7 +479,7 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions',
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens',
     'backups', 'fraudEvents', 'incidents', 'settlements', 'payoutRequests', 'marketingRewards', 'docAlerts', 'cancelLog',
     'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
     'tableReservations', 'smartOffers', 'smartOfferDeliveries']) {
@@ -765,7 +765,8 @@ function vapidKeys() {
   return vapidKeysCache;
 }
 function hasPushSub(role, userId) {
-  return (db.pushSubscriptions || []).some((x) => x.role === role && x.userId === userId);
+  return (db.pushSubscriptions || []).some((x) => x.role === role && x.userId === userId)
+    || (db.fcmTokens || []).some((x) => x.role === role && x.userId === userId);
 }
 /* إرسال إشعار دفع لكل أجهزة مستخدم — فشل جهاز لا يكسر التدفق أبداً */
 async function sendPush(role, userId, payload) {
@@ -791,6 +792,87 @@ async function sendPush(role, userId, payload) {
 }
 function notifyPush(role, userId, payload) {
   sendPush(role, userId, payload).catch(() => { /* الإشعار لا يكسر العمل */ });
+  sendFcm(role, userId, payload).catch(() => { /* الإشعار لا يكسر العمل */ });
+}
+
+/* ---------- Firebase Cloud Messaging (إشعارات APK أندرويد والتطبيق مغلق) ----------
+ * الإرسال عبر FCM HTTP v1 يحتاج سر حساب خدمة Firebase على الخادم فقط:
+ * إما FIREBASE_SERVICE_ACCOUNT_JSON (محتوى ملف حساب الخدمة كاملاً) أو
+ * FIREBASE_SERVICE_ACCOUNT_BASE64، أو الثلاثة: FIREBASE_PROJECT_ID و
+ * FIREBASE_CLIENT_EMAIL وFIREBASE_PRIVATE_KEY. لا يُرسل السر بالمحادثة أبداً؛
+ * يُضبط في متغيرات بيئة Render. ملف google-services.json وحده يكفي التطبيق
+ * للحصول على رمز الجهاز، ولا يكفي الخادم للإرسال. */
+let fcmAccessCache = null;
+function fcmServiceAccount() {
+  try {
+    if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) return JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    if (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64) {
+      return JSON.parse(Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('utf8'));
+    }
+    if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
+      return {
+        project_id: process.env.FIREBASE_PROJECT_ID,
+        client_email: process.env.FIREBASE_CLIENT_EMAIL,
+        private_key: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+      };
+    }
+  } catch { return null; }
+  return null;
+}
+function fcmConfigured() {
+  const sa = fcmServiceAccount();
+  return Boolean(sa && sa.project_id && sa.client_email && sa.private_key);
+}
+async function fcmAccessToken(sa) {
+  if (fcmAccessCache && fcmAccessCache.expiresAt > Date.now() + 60000) return fcmAccessCache.token;
+  const crypto = require('crypto');
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const unsigned = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({
+    iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
+  });
+  const signature = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key, 'base64url');
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: unsigned + '.' + signature,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) throw new Error('fcm_oauth_failed');
+  fcmAccessCache = { token: data.access_token, expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000 };
+  return fcmAccessCache.token;
+}
+async function sendFcm(role, userId, payload) {
+  const tokens = (db.fcmTokens || []).filter((x) => x.role === role && x.userId === userId);
+  if (!tokens.length || !fcmConfigured()) return { sent: 0, configured: fcmConfigured() };
+  const sa = fcmServiceAccount();
+  const access = await fcmAccessToken(sa);
+  let sent = 0;
+  await Promise.all(tokens.map(async (t) => {
+    try {
+      const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: {
+          token: t.token,
+          notification: { title: String(payload.title || 'وصلني'), body: String(payload.body || '') },
+          data: { url: String(payload.url || '/'), tag: String(payload.tag || '') },
+          android: { priority: 'high', ttl: '120s', notification: {
+            channel_id: 'wassalni_requests', sound: 'default',
+            notification_priority: 'PRIORITY_MAX', visibility: 'PUBLIC',
+          } },
+        } }),
+      });
+      if (res.ok) sent += 1;
+      else if (res.status === 404 || res.status === 400) {
+        db.fcmTokens = (db.fcmTokens || []).filter((x) => x.id !== t.id); saveDb();
+      }
+    } catch { /* جهاز واحد لا يكسر العمل */ }
+  }));
+  return { sent, configured: true };
 }
 
 const haversineKm = (a, b) => {
@@ -2982,6 +3064,32 @@ app.post('/api/push/unsubscribe', requireAuth(['passenger', 'driver', 'merchant'
     .filter((x) => !(x.endpoint === endpoint && x.userId === req.session.id));
   await persistNow();
   res.json({ ok: true });
+});
+
+app.post('/api/push/fcm-token', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
+  const token = req.body && typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (!token || token.length < 20 || token.length > 4096) {
+    return res.status(400).json({ ok: false, error: 'رمز جهاز غير صالح' });
+  }
+  const role = req.session.kind; const userId = req.session.id;
+  db.fcmTokens = (db.fcmTokens || []).filter((x) => x.token !== token);
+  db.fcmTokens.push({
+    id: id('fcm'), role, userId, token,
+    platform: String((req.body && req.body.platform) || 'android').slice(0, 30),
+    createdAt: Date.now(), updatedAt: Date.now(),
+  });
+  await persistNow();
+  res.json({ ok: true, fcmConfigured: fcmConfigured() });
+});
+app.post('/api/push/fcm-token/remove', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
+  const token = req.body && req.body.token;
+  db.fcmTokens = (db.fcmTokens || []).filter((x) => !(x.token === token && x.userId === req.session.id));
+  await persistNow();
+  res.json({ ok: true });
+});
+app.get('/api/push/fcm-status', requireAuth(['passenger', 'driver', 'merchant', 'admin']), (req, res) => {
+  res.json({ ok: true, fcmConfigured: fcmConfigured(),
+    registered: (db.fcmTokens || []).some((x) => x.role === req.session.kind && x.userId === req.session.id) });
 });
 
 app.post('/api/auth/change-password', requireAuth(['passenger', 'driver', 'merchant']), (req, res) => {

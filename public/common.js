@@ -1957,11 +1957,26 @@ window.Taxi = (() => {
   function isStandalone() {
     return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   }
+  /* تطبيق أندرويد الأصلي (APK): رمز Firebase يأتي من الجسر الأصلي */
+  const nativePush = () => Boolean(window.WassalniNative && window.WassalniNative.getFcmToken);
+  async function enableNativePush(getToken) {
+    if (window.WassalniNative.requestPushPermission) window.WassalniNative.requestPushPermission();
+    let token = window.WassalniNative.getFcmToken();
+    for (let i = 0; !token && i < 20; i += 1) {
+      await new Promise((r) => setTimeout(r, 500));
+      token = window.WassalniNative.getFcmToken();
+    }
+    if (!token) throw new Error('تعذّر الحصول على رمز إشعارات الجهاز — تأكد من السماح بالإشعارات ثم حاول مجدداً');
+    await api('/api/push/fcm-token', { method: 'POST', token: getToken(), body: { token, platform: 'android' } });
+    try { localStorage.setItem('wassalni-fcm-registered', '1'); } catch { /* تجاهل */ }
+    return token;
+  }
   async function enablePush(getToken) {
+    if (nativePush()) return enableNativePush(getToken);
     if (!pushSupported()) {
       throw new Error(isIosDevice() && !isStandalone()
         ? 'على آيفون: أضف التطبيق إلى الشاشة الرئيسية أولاً من زر المشاركة في Safari، ثم افتحه من أيقونته وفعّل الإشعارات'
-        : 'هذا المتصفح لا يدعم إشعارات الدفع. ملفات APK الحالية لا تستقبلها أيضاً وتحتاج Firebase لاحقاً');
+        : 'هذا المتصفح لا يدعم إشعارات الدفع');
     }
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') throw new Error('لم يُسمح بالإشعارات — فعّلها من إعدادات المتصفح/الهاتف ثم حاول مجدداً');
@@ -1986,6 +2001,15 @@ window.Taxi = (() => {
     const hint = btn.parentElement && btn.parentElement.querySelector('[data-push-hint]');
     const setHint = (enabled) => { if (hint) hint.classList.toggle('hidden', enabled); };
     async function refresh() {
+      if (nativePush()) {
+        let done = false;
+        try { done = localStorage.getItem('wassalni-fcm-registered') === '1'; } catch { /* تجاهل */ }
+        label.textContent = done
+          ? 'الإشعارات مفعّلة — تصلك نغمة حتى والتطبيق مغلق'
+          : 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
+        setHint(done);
+        return;
+      }
       if (!pushSupported()) {
         setHint(false);
         label.textContent = isIosDevice() && !isStandalone()

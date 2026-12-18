@@ -58,3 +58,9 @@ services:
         sync: false
       - key: TURN_CREDENTIAL
         sync: false
+      # Firebase FCM لإشعارات APK أندرويد والتطبيق مغلق — سر حساب الخدمة هنا فقط،
+      # لا يُرسل بالمحادثة. الصق محتوى ملف حساب الخدمة في الأول أو Base64 في الثاني.
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_BASE64
+        sync: false
