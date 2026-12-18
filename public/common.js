@@ -459,6 +459,7 @@ window.Taxi = (() => {
       '.wx-modal.on, .modal-wrap.on, .chat-panel.on, .panel.on, .drawer.on');
     const top = layers[layers.length - 1];
     if (!top) return false;
+    if (typeof top._closeWazeTraffic === 'function') { top._closeWazeTraffic(); return true; }
     top.classList.remove('on');
     document.querySelectorAll('.overlay.on').forEach((el) => el.classList.remove('on'));
     return true;
@@ -663,6 +664,141 @@ window.Taxi = (() => {
       google: `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=driving`,
       apple: `https://maps.apple.com/?daddr=${ll}&dirflg=d`,
     };
+  }
+
+  /* طبقة ازدحام Waze الحية الرسمية المضمّنة (iframe بلا مفتاح).
+   * هذه طبقة عرض فقط فوق خريطة وصلني؛ الدبوس والتتبع والمسار يبقون على
+   * خريطة وصلني الأساسية. لا نستخدم شعار Waze أو أيقوناته مع خريطتنا —
+   * الاسم نصي على زر يفتح خريطة Waze نفسها، التزاماً بإرشادات Waze. */
+  function validTrafficPoint(point) {
+    if (!point) return null;
+    const lat = Number(Array.isArray(point) ? point[0] : point.lat);
+    const lng = Number(Array.isArray(point) ? point[1] : (point.lng ?? point.lon));
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)
+      || lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    const zoomRaw = Number(point.zoom);
+    return {
+      lat, lng,
+      zoom: Number.isFinite(zoomRaw) ? Math.min(17, Math.max(3, Math.round(zoomRaw))) : 13,
+    };
+  }
+  function wazeTrafficUrl(point, lang = 'ar') {
+    const p = validTrafficPoint(point);
+    if (!p) return null;
+    const locale = lang === 'en' ? 'en' : 'ar';
+    return `https://embed.waze.com/${locale}/iframe?zoom=${p.zoom}`
+      + `&lat=${encodeURIComponent(p.lat.toFixed(6))}`
+      + `&lon=${encodeURIComponent(p.lng.toFixed(6))}&pin=1`;
+  }
+  function initWazeTraffic({ button, getPoint, lang } = {}) {
+    const btn = typeof button === 'string' ? $(button) : button;
+    if (!btn || btn.dataset.wazeTrafficReady) return null;
+    btn.dataset.wazeTrafficReady = '1';
+    const isEn = () => (lang || (() => {
+      try { return localStorage.getItem('wassalni-lang'); } catch { return 'ar'; }
+    })()) === 'en';
+    const labels = () => isEn() ? {
+      title: 'Live Waze traffic',
+      note: 'Live traffic and alerts from Waze around the selected point. Pin selection and tracking stay on the Wassalni map.',
+      loading: 'Loading live traffic…',
+      external: 'Open in Waze',
+      close: 'Close live traffic',
+      failed: 'Could not determine your location — showing central Baghdad traffic.',
+    } : {
+      title: 'ازدحام Waze الحي',
+      note: 'ازدحام وتنبيهات حية من Waze حول النقطة المحددة. تحديد النقطة والتتبع يبقيان على خريطة وصلني.',
+      loading: 'جارٍ تحميل الازدحام الحي…',
+      external: 'فتح في Waze',
+      close: 'إغلاق الازدحام الحي',
+      failed: 'تعذّر تحديد موقعك — نعرض ازدحام وسط بغداد.',
+    };
+
+    const layer = document.createElement('div');
+    layer.className = 'modal-wrap waze-traffic-layer';
+    layer.dataset.wazeTraffic = '1';
+    layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-modal', 'true');
+    layer.innerHTML = `<div class="modal waze-traffic-card">
+      <div class="waze-traffic-head">
+        <div class="waze-traffic-copy">
+          <h2 data-waze-title></h2>
+          <p data-waze-note></p>
+        </div>
+        <button class="icon-btn" type="button" data-waze-close>${icon('x')}</button>
+      </div>
+      <div class="waze-traffic-frame-wrap">
+        <div class="waze-traffic-loading" data-waze-loading role="status"></div>
+        <iframe data-waze-frame loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      </div>
+      <div class="waze-traffic-foot">
+        <span data-waze-point></span>
+        <a data-waze-external target="_blank" rel="noopener"></a>
+      </div>
+    </div>`;
+    document.body.appendChild(layer);
+    const frame = layer.querySelector('[data-waze-frame]');
+    const closeBtn = layer.querySelector('[data-waze-close]');
+    const loading = layer.querySelector('[data-waze-loading]');
+    let opening = false;
+
+    function close() {
+      if (!layer.classList.contains('on')) return;
+      layer.classList.remove('on');
+      frame.removeAttribute('src'); // إيقاف التحديث الحي فور الإغلاق
+      loading.classList.remove('hidden');
+      if (document.activeElement && layer.contains(document.activeElement)) btn.focus();
+    }
+    layer._closeWazeTraffic = close;
+    closeBtn.addEventListener('click', close);
+    layer.addEventListener('click', (e) => { if (e.target === layer) close(); });
+    layer.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    frame.addEventListener('load', () => {
+      if (frame.getAttribute('src')) loading.classList.add('hidden');
+    });
+
+    async function open() {
+      if (opening || layer.classList.contains('on')) return;
+      opening = true;
+      btn.disabled = true;
+      btn.classList.add('busy');
+      btn.setAttribute('aria-busy', 'true');
+      const text = labels();
+      try {
+        let point = validTrafficPoint(getPoint ? await getPoint() : null);
+        if (!point) {
+          try { point = validTrafficPoint(await geolocate()); } catch { point = null; }
+        }
+        if (!point) {
+          point = { lat: 33.3152, lng: 44.3661, zoom: 12 };
+          toast(text.failed);
+        }
+        layer.setAttribute('aria-label', text.title);
+        layer.querySelector('[data-waze-title]').textContent = text.title;
+        layer.querySelector('[data-waze-note]').textContent = text.note;
+        loading.textContent = text.loading;
+        loading.classList.remove('hidden');
+        closeBtn.setAttribute('aria-label', text.close);
+        frame.title = text.title;
+        layer.querySelector('[data-waze-point]').textContent =
+          `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
+        const external = layer.querySelector('[data-waze-external]');
+        external.textContent = text.external;
+        external.href = `https://www.waze.com/live-map?lat=${encodeURIComponent(point.lat.toFixed(6))}`
+          + `&lng=${encodeURIComponent(point.lng.toFixed(6))}&zoom=${point.zoom}`;
+        frame.src = wazeTrafficUrl(point, isEn() ? 'en' : 'ar');
+        requestAnimationFrame(() => {
+          layer.classList.add('on');
+          closeBtn.focus();
+        });
+      } finally {
+        opening = false;
+        btn.disabled = false;
+        btn.classList.remove('busy');
+        btn.removeAttribute('aria-busy');
+      }
+    }
+    btn.addEventListener('click', open);
+    return { open, close, layer };
   }
 
   function haversineKm(a, b) {
@@ -2147,7 +2283,7 @@ window.Taxi = (() => {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
-    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
+    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks, wazeTrafficUrl, initWazeTraffic,
     haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,

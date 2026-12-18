@@ -5,6 +5,12 @@
   const KEY = 'wassalni-lang';
   const D = {
     'وصلني':'Wassalni','وصلني — مشاوير وتوصيل':'Wassalni — Rides & Delivery',
+    'ازدحام Waze':'Waze traffic','عرض ازدحام Waze الحي':'Show live Waze traffic',
+    'ازدحام Waze الحي':'Live Waze traffic',
+    'ازدحام وتنبيهات حية من Waze حول النقطة المحددة. تحديد النقطة والتتبع يبقيان على خريطة وصلني.':'Live traffic and alerts from Waze around the selected point. Pin selection and tracking stay on the Wassalni map.',
+    'جارٍ تحميل الازدحام الحي…':'Loading live traffic…','فتح في Waze':'Open in Waze',
+    'إغلاق الازدحام الحي':'Close live traffic',
+    'تعذّر تحديد موقعك — نعرض ازدحام وسط بغداد.':'Could not determine your location — showing central Baghdad traffic.',
     'لحظة… نستعيد جلستك':'One moment… restoring your session','خريطة':'Map','القائمة':'Menu',
     'مشاوير وتوصيل — اختر خدمتك':'Rides & delivery — choose a service','أهلاً بك':'Welcome',
     'ابحث عن منتج، مطعم، أو وجهة':'Search for a product, restaurant, or destination',

@@ -49,6 +49,7 @@
     $('homeScreen').classList.add('hidden');
     $('sheet').classList.remove('hidden');
     document.body.classList.toggle('map-hidden', !MAP_STAGES.includes(id));
+    $('btnWazeTraffic').classList.toggle('hidden', !MAP_STAGES.includes(id));
     document.body.dataset.stage = id;
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
     requestAnimationFrame(() => {
@@ -65,6 +66,7 @@
     STAGES.forEach((s) => $(s).classList.remove('on'));
     $('sheet').classList.add('hidden');
     document.body.classList.add('map-hidden');
+    $('btnWazeTraffic').classList.add('hidden');
     $('homeScreen').classList.remove('hidden');
     document.querySelectorAll('[data-nav]').forEach((el) =>
       el.classList.toggle('on', el.dataset.nav === 'home'));
@@ -4320,6 +4322,23 @@
         const p = await locateMe(true);
         if (!S.from) setFrom({ name: await T.reverseName(p.lat, p.lng), lat: p.lat, lng: p.lng }, false);
       } catch (e) { toast(e.message); }
+    });
+    /* ازدحام Waze الحي: طبقة عرض فقط، مركزها الدبوس أو الانطلاق أو موقعي */
+    T.initWazeTraffic({
+      button: $('btnWazeTraffic'),
+      getPoint: () => {
+        if (S.picking && S.map) {
+          const c = S.map.getCenter();
+          return { lat: c.lat, lng: c.lng, zoom: Math.min(15, Math.max(12, S.map.getZoom())) };
+        }
+        if (S.ride && S.ride.from) return { ...S.ride.from, zoom: 13 };
+        if (S.order && typeof S.order.deliveryLat === 'number') {
+          return { lat: S.order.deliveryLat, lng: S.order.deliveryLng, zoom: 13 };
+        }
+        if (S.from) return { ...S.from, zoom: 13 };
+        const me = S.markers.me && S.markers.me.getLatLng && S.markers.me.getLatLng();
+        return me ? { lat: me.lat, lng: me.lng, zoom: 13 } : null;
+      },
     });
     /* صور خدمات واقعية مضمّنة (service-art.js)؛ رسم SVG احتياط إن غابت */
     document.querySelectorAll('[data-art]').forEach((el) => {

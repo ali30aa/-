@@ -28,6 +28,7 @@
   }
   function showStage(id) {
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
+    $('btnWazeTrafficD').classList.toggle('hidden', id === 'stageAuthD');
     $('sheetD').classList.toggle('driver-home-sheet', id === 'stageHomeD');
     document.body.classList.toggle('driver-home-open', id === 'stageHomeD');
     requestAnimationFrame(() => {
@@ -1394,6 +1395,23 @@
       const p = await locateOnce(15);
       if (!p) toast('تعذّر تحديد موقعك — فعّل إذن الموقع');
       else emitLocation(true);
+    });
+    /* ازدحام Waze الحي حول موقع السائق الحالي، دون استبدال خريطة وصلني */
+    T.initWazeTraffic({
+      button: $('btnWazeTrafficD'),
+      lang: 'ar',
+      getPoint: async () => {
+        if (S.loc) return { ...S.loc, zoom: 14 };
+        const p = await locateOnce(15);
+        if (p) return { lat: p.lat, lng: p.lng, zoom: 14 };
+        const target = navTarget();
+        if (target && typeof target.lat === 'number') return { ...target, zoom: 13 };
+        if (S.map) {
+          const c = S.map.getCenter();
+          return { lat: c.lat, lng: c.lng, zoom: 12 };
+        }
+        return null;
+      },
     });
     $('todayStripD').addEventListener('click', () => openPanel('أرباحي ورحلاتي', PANELS.earnings));
     $('onlineSwitch').addEventListener('click', () => setOnline(!S.online));
