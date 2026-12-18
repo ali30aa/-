@@ -1081,7 +1081,7 @@
 
   /* ---------- التسعير والفئات ---------- */
   function quoteCategories() {
-    return T.TAXI_CATEGORIES; // مشاوير الأفراد بسيارات التكسي فقط — الدراجات للدلفري
+    return S.service === 'tuktuk' ? ['tuktuk'] : T.TAXI_CATEGORIES;
   }
   let quoteSeq = 0;
   async function loadQuotes() {
@@ -1090,9 +1090,11 @@
     const r = S.routeInfo;
     const from = { ...S.from }; const to = { ...S.to };
     const couponCode = S.coupon ? S.coupon.code : null;
-    if (!T.TAXI_CATEGORIES.includes(S.category)) S.category = 'economy';
-    $('optTitle').textContent = 'اختر فئة الرحلة';
-    const autoIntercity = r.distanceKm > 60;
+    const isTuktuk = S.service === 'tuktuk';
+    if (isTuktuk) S.category = 'tuktuk';
+    else if (!T.TAXI_CATEGORIES.includes(S.category)) S.category = 'economy';
+    $('optTitle').textContent = isTuktuk ? 'تك تك' : 'اختر فئة الرحلة';
+    const autoIntercity = !isTuktuk && r.distanceKm > 60;
     if (autoIntercity && !S.flags.intercity) {
       S.flags.intercity = true;
       $('flagIntercity').classList.add('on');
@@ -1102,7 +1104,7 @@
     $('optSub').textContent = autoIntercity
       ? 'مسافة طويلة — تُحسب بتسعيرة بين المحافظات، والسعر ثابت'
       : 'السعر ثابت — تدفع ما تراه هنا';
-    $('flagRow').classList.remove('hidden');
+    $('flagRow').classList.toggle('hidden', isTuktuk);
     $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
     $('optRouteSummary').querySelectorAll('[data-edit-pin]').forEach((el) => el.addEventListener('click', () => startPicking(el.dataset.editPin, 'stageOptions', true)));
     $('catList').innerHTML = quoteCategories().map((c) => `
@@ -1115,7 +1117,7 @@
     $('catList').querySelectorAll('[data-cat]').forEach((el) => {
       el.addEventListener('click', () => { S.category = el.dataset.cat; renderQuotes(); });
     });
-    const intercity = S.flags.intercity || r.distanceKm > 60;
+    const intercity = !isTuktuk && (S.flags.intercity || r.distanceKm > 60);
     S.quotes = {};
     renderQuotes();
     try {
@@ -1269,9 +1271,9 @@
       from: S.from, to: S.to, category: S.category, payment: S.payment,
       coupon: S.coupon ? S.coupon.code : undefined,
       distanceKm: S.routeInfo.distanceKm, durationMin: S.routeInfo.durationMin,
-      intercity: S.flags.intercity || S.routeInfo.distanceKm > 60,
+      intercity: S.service !== 'tuktuk' && (S.flags.intercity || S.routeInfo.distanceKm > 60),
       scheduledAt,
-      passengerFor, shared: Boolean(S.flags.shared),
+      passengerFor, shared: S.service !== 'tuktuk' && Boolean(S.flags.shared),
     };
     let settled = false;
     const timer = setTimeout(() => {
@@ -1956,6 +1958,7 @@
       addItemId: addToCart ? r.itemId : null,
     });
   }
+  window.addEventListener('wassalni:tuktuk', () => selectService('tuktuk'));
   function selectService(svc) {
     document.querySelectorAll('[data-service]').forEach((el) =>
       el.classList.toggle('on', el.dataset.service === svc));
@@ -1964,10 +1967,12 @@
       openSources(svc);
       return;
     }
-    /* تكسي / بين المحافظات: تدفق مشوار بسيارة، والخريطة تظهر الآن فقط */
-    S.service = 'taxi';
-    if (!T.TAXI_CATEGORIES.includes(S.category)) S.category = 'economy';
+    /* تكسي / بين المحافظات / تك تك: الخريطة والدبوس مباشرة مثل التكسي تماماً */
+    S.service = svc === 'tuktuk' ? 'tuktuk' : 'taxi';
+    S.category = svc === 'tuktuk' ? 'tuktuk'
+      : T.TAXI_CATEGORIES.includes(S.category) ? S.category : 'economy';
     setFlag('intercity', svc === 'intercity');
+    if (svc === 'tuktuk') setFlag('shared', false);
     showStage('stageSearch');
     // الدبوس المركزي يظهر فوراً: حرّك الخريطة تحته لتحديد الانطلاق ثم المقصد
     startPicking('from', 'stageSearch', true); // فوراً بلا تأخير: الدبوس أول ما يراه الزبون
@@ -4500,12 +4505,33 @@
       } catch (e) { toast(e.message); }
     });
     /* صور خدمات واقعية مضمّنة (service-art.js)؛ رسم SVG احتياط إن غابت */
-    document.querySelectorAll('[data-art]').forEach((el) => {
-      const photo = window.WASSALNI_SERVICE_ART && window.WASSALNI_SERVICE_ART[el.dataset.art];
+    document.querySelectorAll('[data-art],[data-ad-art]').forEach((el) => {
+      const photo = window.WASSALNI_SERVICE_ART && window.WASSALNI_SERVICE_ART[el.dataset.art || el.dataset.adArt];
       el.innerHTML = photo
         ? `<img class="svc-photo" src="${photo}" alt="" loading="eager" decoding="async">`
-        : T.serviceArt(el.dataset.art);
+        : T.serviceArt(el.dataset.art || el.dataset.adArt);
     });
+    /* إعلانا الرئيسية: تنقل بالسحب ونقاط وحركة تلقائية هادئة تقف عند اللمس */
+    (() => {
+      const track = $('homeAdsTrack'); const dots = $('homeAdsDots');
+      if (!track || !dots) return;
+      const slides = track.children.length; let idx = 0; let timer = null; let paused = false;
+      const go = (i) => { idx = (i + slides) % slides;
+        track.scrollTo({ left: idx * (track.clientWidth + 12) * (document.dir === 'rtl' ? -1 : 1), behavior: 'smooth' }); };
+      const sync = () => { const w = track.clientWidth + 12;
+        idx = Math.max(0, Math.min(slides - 1, Math.round(Math.abs(track.scrollLeft) / w)));
+        dots.querySelectorAll('[data-ad-dot]').forEach((d, i) => d.classList.toggle('on', i === idx)); };
+      const play = () => { clearInterval(timer);
+        timer = setInterval(() => { if (!paused && !document.hidden) go(idx + 1); }, 4500); };
+      track.addEventListener('scroll', () => requestAnimationFrame(sync), { passive: true });
+      ['touchstart', 'pointerdown', 'mouseenter'].forEach((ev) =>
+        track.addEventListener(ev, () => { paused = true; }, { passive: true }));
+      ['touchend', 'pointerup', 'mouseleave'].forEach((ev) =>
+        track.addEventListener(ev, () => { paused = false; play(); }, { passive: true }));
+      dots.querySelectorAll('[data-ad-dot]').forEach((d) =>
+        d.addEventListener('click', () => { go(Number(d.dataset.adDot)); play(); }));
+      sync(); play();
+    })();
     $('homeSearchInput').addEventListener('input', () => {
       clearTimeout(homeSearchTimer);
       homeSearchTimer = setTimeout(runHomeSearch, 230);

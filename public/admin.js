@@ -310,7 +310,7 @@
       if (f === 'banned' && !d.banned) return false;
       if (['pending', 'approved', 'rejected'].includes(f) && docs !== f) return false;
       if (!q) return true;
-      return [d.name, d.phone, d.plate, d.car, d.city].some((v) => v && String(v).includes(q));
+      return [d.name, d.phone, d.plate, d.car, d.city, d.workArea && d.workArea.governorate, d.workArea && d.workArea.district].some((v) => v && String(v).includes(q));
     });
     $('driversTableBody').innerHTML = drivers.map((d) => {
       const docs = d.documents || {};
@@ -320,7 +320,7 @@
       return `<tr class="${d.banned ? 'banned-row' : ''}">
         <td><span style="display:inline-flex;vertical-align:middle;margin-inline-end:8px">${T.driverAvatarHtml(d)}</span><span class="cell-main">${esc(d.name || '—')}</span> ${bannedBadge(d)}
           <br><span class="cell-sub num">${esc(d.phone || '')}</span>
-          ${d.city ? `<br><span class="cell-sub">${esc(d.city)}</span>` : ''}</td>
+          ${(d.workArea && (d.workArea.governorate || d.workArea.district)) ? `<br><span class="cell-sub">${icon('pin')}${esc([d.workArea.governorate, d.workArea.district].filter(Boolean).join(' — '))}</span>` : d.city ? `<br><span class="cell-sub">${esc(d.city)}</span>` : ''}</td>
         <td><span class="vehicle-badge">${icon(bike ? 'bike' : 'car')}${T.vehicleLabel(d)}</span>
           <br>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}
           <br>${T.plateHtml(d.plate, d.vehicleType) || '<span class="cell-sub" style="color:var(--danger,#c0392b)">لوحة ناقصة</span>'}</td>
@@ -825,6 +825,7 @@
 
   /* ---------- نموذج عام مع منتقي موقع على الخريطة ---------- */
   function openEntityForm({ title, sub, fields, values = {}, mapPicker = false, saveLabel = 'حفظ', onSave }) {
+    const areaPicker = mapPicker === 'area'; // منطقة عمل السائق: دبوس مركزي ومحافظة وقضاء تلقائياً
     S.entityCtx = { fields, onSave };
     $('entityModalTitle').textContent = title;
     $('entityModalSub').textContent = sub || '';
@@ -862,6 +863,11 @@
     T.bindImageFields($('entityFields'), () => S.token);
     T.bindPlateFields($('entityFields'));
     $('entityMapWrap').classList.toggle('hidden', !mapPicker);
+    $('entityMapWrap').classList.toggle('area-picker', areaPicker);
+    const mapHint = $('entityMapWrap').querySelector('p');
+    if (mapHint) mapHint.textContent = areaPicker
+      ? 'حرّك الخريطة تحت الدبوس لتحديد منطقة عمل السائق — تُستخرج المحافظة والقضاء تلقائياً وتُحفظ معه، وتصله طلبات منطقته أولاً.'
+      : 'انقر على الخريطة لتحديد الموقع، أو أدخل الإحداثيات يدوياً في الحقول أعلاه.';
     $('entityModal').classList.add('on');
     if (mapPicker && typeof L === 'undefined') {
       $('entityMapWrap').querySelector('p').textContent = 'تعذّر تحميل الخريطة — أدخل خط العرض وخط الطول يدوياً في الحقول أعلاه.';
@@ -872,13 +878,27 @@
           S.entityMap.on('click', (ev) => setEntityCoords(ev.latlng.lat, ev.latlng.lng));
         }
         S.entityMap.invalidateSize();
-        const lat = Number(values.lat); const lng = Number(values.lng);
+        if (areaPicker && !S.entityAreaBound) {
+          S.entityAreaBound = true;
+          let areaTimer = null;
+          S.entityMap.on('moveend', () => {
+            if (!$('entityMapWrap').classList.contains('area-picker')) return;
+            clearTimeout(areaTimer);
+            areaTimer = setTimeout(() => {
+              const c = S.entityMap.getCenter();
+              setEntityCoords(c.lat, c.lng, true);
+            }, 350);
+          });
+        }
+        const lat = Number(areaPicker ? values.workLat : values.lat);
+        const lng = Number(areaPicker ? values.workLng : values.lng);
         if (lat && lng) {
           S.entityMap.setView([lat, lng], 14);
           setEntityMarker(lat, lng);
         } else {
           S.entityMap.setView([33.3152, 44.3661], 11);
           if (S.entityMarker) { S.entityMap.removeLayer(S.entityMarker); S.entityMarker = null; }
+          if (areaPicker) setTimeout(() => setEntityCoords(33.3152, 44.3661, true), 400);
         }
       }, 120);
     }
@@ -889,12 +909,23 @@
     if (S.entityMarker) S.entityMarker.setLatLng([lat, lng]);
     else S.entityMarker = L.marker([lat, lng], { icon: T.destIcon() }).addTo(S.entityMap);
   }
-  function setEntityCoords(lat, lng) {
-    const latEl = $('entityFields').querySelector('[data-ef="lat"]');
-    const lngEl = $('entityFields').querySelector('[data-ef="lng"]');
+  let areaSeq = 0;
+  async function setEntityCoords(lat, lng, area = false) {
+    const latEl = $('entityFields').querySelector(`[data-ef="${area ? 'workLat' : 'lat'}"]`);
+    const lngEl = $('entityFields').querySelector(`[data-ef="${area ? 'workLng' : 'lng'}"]`);
     if (latEl) latEl.value = lat.toFixed(6);
     if (lngEl) lngEl.value = lng.toFixed(6);
-    setEntityMarker(lat, lng);
+    if (!area) { setEntityMarker(lat, lng); return; }
+    const seq = ++areaSeq;
+    const govEl = $('entityFields').querySelector('[data-ef="governorate"]');
+    const distEl = $('entityFields').querySelector('[data-ef="district"]');
+    if (govEl) govEl.value = 'جارٍ تحديد المحافظة…';
+    const a = T.reverseArea ? await T.reverseArea(lat, lng) : { governorate: '', district: '' };
+    if (seq !== areaSeq) return;
+    if (govEl) govEl.value = a.governorate || '';
+    if (distEl) distEl.value = a.district || '';
+    const cityEl = $('entityFields').querySelector('[data-ef="city"]');
+    if (cityEl && a.governorate) cityEl.value = a.governorate;
   }
   function closeEntityForm() {
     $('entityModal').classList.remove('on');
@@ -1022,10 +1053,18 @@
         { key: 'licenseExpiry', label: 'تاريخ انتهاء إجازة السوق', type: 'date' },
         { key: 'registrationNumber', label: 'رقم سنوية المركبة', ltr: true },
         { key: 'registrationExpiry', label: 'تاريخ انتهاء سنوية المركبة', type: 'date' },
-        { key: 'city', label: 'المدينة', placeholder: 'مثال: بغداد' },
+        { key: 'governorate', label: 'المحافظة (من الدبوس)', placeholder: 'تُستخرج تلقائياً من الخريطة' },
+        { key: 'district', label: 'القضاء (من الدبوس)', placeholder: 'يُستخرج تلقائياً من الخريطة' },
+        { key: 'workLat', label: 'خط عرض منطقة العمل', type: 'number', step: 'any', ltr: true },
+        { key: 'workLng', label: 'خط طول منطقة العمل', type: 'number', step: 'any', ltr: true },
       ],
+      mapPicker: 'area',
       values: edit ? {
         ...driver,
+        governorate: (driver.workArea && driver.workArea.governorate) || driver.city || '',
+        district: (driver.workArea && driver.workArea.district) || '',
+        workLat: driver.workArea ? driver.workArea.lat : '',
+        workLng: driver.workArea ? driver.workArea.lng : '',
         licenseNumber: docs.licenseNumber || driver.licenseNumber || '',
         licenseExpiry: docs.licenseExpiry || '',
         registrationNumber: docs.registrationNumber || driver.registrationNumber || '',

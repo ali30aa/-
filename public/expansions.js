@@ -960,7 +960,9 @@
         }
         if (!btn.dataset.wxBound) {
           btn.dataset.wxBound = '1';
-          btn.addEventListener('click', () => openService(svc));
+          btn.addEventListener('click', () => svc === 'tuktuk'
+          ? window.dispatchEvent(new CustomEvent('wassalni:tuktuk')) // تك تك كالتكسي: خريطة ودبوس مباشرة، بلا نموذج
+          : openService(svc));
         }
       });
     }

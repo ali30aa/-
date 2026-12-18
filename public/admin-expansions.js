@@ -86,7 +86,8 @@
         ['perHelper', 'لكل عامل تحميل (د.ع)'], ['floorFee', 'رسوم الطابق بلا مصعد (د.ع)']]],
       ['tuktuk', 'car', 'تك تك', [
         ['base', 'السعر الأساسي (د.ع)'], ['perKm', 'لكل كم (د.ع)'],
-        ['perMin', 'لكل دقيقة (د.ع)'], ['minFare', 'الحد الأدنى للأجرة (د.ع)']]],
+        ['perMin', 'لكل دقيقة (د.ع)'], ['minFare', 'الحد الأدنى للأجرة (د.ع)'],
+        ['commissionPercent', 'نسبة عمولة التك تك ٪']]],
       ['shared', 'users', 'الرحلة الجماعية', [
         ['discountPercent', 'نسبة خصم المشاركة ٪'], ['maxDetourKm', 'أقصى انحراف عن المسار (كم)'], ['maxWaitMin', 'أقصى انتظار للمطابقة (دقيقة)']]],
     ];
@@ -94,7 +95,7 @@
     function settingsHtml(settings) {
       const s = settings || {};
       return `<div class="ax-card"><h3>${icon('settings')}أسعار التوسعات</h3>
-        <p class="ax-sub">تُستخدم هذه القيم فوراً في حساب أسعار الطرود وبالساعة والنقل والجماعية عند الزبون.</p>
+        <p class="ax-sub">تُستخدم هذه القيم فوراً في حساب الأسعار عند الزبون، ونسبة عمولة التك تك مستقلة عن عمولة التكسي وتُخصم من ربح سائق التك تك.</p>
         <div class="ax-grid">${SETTINGS_FIELDS.map(([group, ic, title, fields]) => `
           <div class="ax-group"><h4>${icon(ic)}${title}</h4>
             ${fields.map(([key, label, type]) => `<div class="ax-field"><label>${esc(label)}</label>

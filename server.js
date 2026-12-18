@@ -117,6 +117,36 @@ function calculateFare(pricing, { distanceKm = 0, durationMin = 0, category = 'e
   };
 }
 
+/* أجرة التك تك: سعر وعمولة مستقلان تضبطهما الإدارة (v45) */
+function tuktukFare(settings, { distanceKm = 0, durationMin = 0, couponPercent = 0 } = {}) {
+  const t = (settings && settings.tuktuk) || { base: 750, perKm: 300, perMin: 35, minFare: 1500 };
+  const base = t.base, distanceFare = t.perKm * distanceKm, timeFare = t.perMin * durationMin;
+  const subtotal = base + distanceFare + timeFare;
+  const minAdjustment = Math.max(0, t.minFare - subtotal);
+  const beforeDiscount = Math.max(subtotal, t.minFare);
+  const discountRate = Math.min(90, Math.max(0, couponPercent));
+  const discount = beforeDiscount * (discountRate / 100);
+  const total = Math.max(round250(beforeDiscount - discount), round250(t.minFare * (1 - discountRate / 100)));
+  const breakdown = { base: Math.round(base), distanceFare: Math.round(distanceFare),
+    timeFare: Math.round(timeFare), surgeAmount: 0, minAdjustment: Math.round(minAdjustment),
+    discount: Math.round(discount) };
+  breakdown.roundingAdjustment = total - (breakdown.base + breakdown.distanceFare
+    + breakdown.timeFare + breakdown.minAdjustment - breakdown.discount);
+  return { category: 'tuktuk', intercity: false, airport: false, base: round250(base),
+    distanceFare: round250(distanceFare), timeFare: round250(timeFare), surge: 1, surgeAmount: 0,
+    minFare: t.minFare, minApplied: minAdjustment > 0, minAdjustment: breakdown.minAdjustment,
+    discount: round250(discount), total, breakdown,
+    distanceKm: Math.round(distanceKm * 10) / 10, durationMin: Math.round(durationMin) };
+}
+function rideCommissionRate(r) {
+  if (r && (r.serviceType === 'tuktuk' || r.category === 'tuktuk')) {
+    const pct = Number(db.expansionSettings && db.expansionSettings.tuktuk
+      && db.expansionSettings.tuktuk.commissionPercent);
+    return Number.isFinite(pct) ? Math.min(90, Math.max(0, pct)) / 100 : db.pricing.commission;
+  }
+  return db.pricing.commission;
+}
+
 /* ---------- قاعدة البيانات: فارغة تماماً عند البدء ---------- */
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function defaultSuperQiSettings() {
@@ -139,7 +169,7 @@ function defaultExpansionSettings() {
     hourly: { economy: 10000, super: 13000, plus: 18000, minHours: 1, maxHours: 12 },
     moving: { base: 25000, perKm: 1500, perHelper: 10000, floorFee: 3000 },
     /* تك تك: أرخص من التكسي الاقتصادي، تضبطه الإدارة (v44) */
-    tuktuk: { base: 750, perKm: 300, perMin: 35, minFare: 1500 },
+    tuktuk: { base: 750, perKm: 300, perMin: 35, minFare: 1500, commissionPercent: 15 },
     shared: { discountPercent: 25, maxDetourKm: 2, maxWaitMin: 20 },
   };
 }
@@ -761,7 +791,7 @@ function driverEarnings(driverId) {
   const done = db.rides.filter((r) => r.driverId === driverId && r.status === 'completed');
   const delivered = (db.orders || []).filter((o) => o.driverId === driverId && o.status === 'delivered');
   const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
-  const net = (r) => (r.total + ((r.coPassenger && r.coPassenger.total) || 0)) - (r.commission || Math.round((r.total + ((r.coPassenger && r.coPassenger.total) || 0)) * db.pricing.commission));
+  const net = (r) => (r.total + ((r.coPassenger && r.coPassenger.total) || 0)) - (r.commission || Math.round((r.total + ((r.coPassenger && r.coPassenger.total) || 0)) * rideCommissionRate(r)));
   const orderNet = (o) => (o.driverEarning != null
     ? o.driverEarning
     : o.deliveryFee - Math.round(o.deliveryFee * db.pricing.delivery.commission));
@@ -867,7 +897,7 @@ function driverView(d) {
   const readiness = driverReadiness(d);
   return {
     id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, plateParts: parseIraqiPlate(d.plate), photoUrl: d.photoUrl || null, category: d.category,
-    vehicleType: d.vehicleType || 'car', color: d.color || '', city: d.city || '',
+    vehicleType: d.vehicleType || 'car', color: d.color || '', city: d.city || '', workArea: d.workArea || null,
     phoneVerified: Boolean(d.phoneVerifiedAt),
     createdByAdmin: Boolean(d.createdByAdmin),
     banned: Boolean(d.banned), banReason: d.banReason != null ? d.banReason : null,
@@ -1360,7 +1390,7 @@ function reportRange(period, fromRaw, toRaw) {
 }
 const inRange = (at, range) => at >= range.from && at < range.to;
 function rideCommissionOf(r) {
-  return r.commission || Math.round(r.total * db.pricing.commission);
+  return r.commission || Math.round(r.total * rideCommissionRate(r));
 }
 function orderCommissionOf(o) {
   const feeBase = o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee;
@@ -2130,6 +2160,11 @@ const CITIES = [
   { name: 'النجف', lat: 32.0259, lng: 44.3463 }, { name: 'كربلاء', lat: 32.616, lng: 44.0249 },
   { name: 'كركوك', lat: 35.4681, lng: 44.3922 }, { name: 'الحلة', lat: 32.4637, lng: 44.42 },
 ];
+function publicExpansionSettings() {
+  const out = clone(db.expansionSettings);
+  if (out.tuktuk) delete out.tuktuk.commissionPercent; // عمولة داخلية لا تظهر للزبون
+  return out;
+}
 app.get('/api/config', (_req, res) => res.json({
   pricing: {
     categories: db.pricing.categories,
@@ -2150,7 +2185,7 @@ app.get('/api/config', (_req, res) => res.json({
   otp: otpPublicStatus(),
   settings: publicSettingsView(),
   marketing: { firstOrder: firstOrderPublicView() },
-  expansions: db.expansionSettings,
+  expansions: publicExpansionSettings(),
 }));
 
 function findCoupon(code) {
@@ -2172,7 +2207,9 @@ app.post('/api/quote', (req, res) => {
   }
   if (!durationMin) durationMin = Math.max(2, distanceKm / 32 * 60);
   const coupon = findCoupon(b.coupon);
-  const fare = calculateFare(db.pricing, {
+  const fare = b.category === 'tuktuk'
+    ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 })
+    : calculateFare(db.pricing, {
     distanceKm, durationMin, category: b.category,
     intercity: Boolean(b.intercity), airport: Boolean(b.airport),
     couponPercent: coupon ? coupon.percent : 0,
@@ -3998,14 +4035,10 @@ function expansionQuote(b) {
         helpers: helpers * cfg.moving.perHelper, floors: floorCharge } };
   }
   if (serviceType === 'tuktuk') {
-    const t = cfg.tuktuk;
-    const total = Math.max(t.minFare,
-      round250(t.base + t.perKm * metrics.distanceKm + t.perMin * metrics.durationMin));
-    return { serviceType, from, to, category: 'tuktuk', total,
-      distanceKm: Math.round(metrics.distanceKm * 10) / 10,
-      durationMin: Math.round(metrics.durationMin), vehicleTypes: ['tuktuk'],
-      breakdown: { base: t.base, distance: Math.round(t.perKm * metrics.distanceKm),
-        time: Math.round(t.perMin * metrics.durationMin), minFare: t.minFare } };
+    const fare = tuktukFare(cfg, metrics);
+    return { serviceType, from, to, category: 'tuktuk', total: fare.total, fare,
+      distanceKm: fare.distanceKm, durationMin: fare.durationMin, vehicleTypes: ['tuktuk'],
+      breakdown: fare.breakdown };
   }
   if (serviceType === 'shared' || serviceType === 'taxi') {
     const fare = calculateFare(db.pricing, { distanceKm: metrics.distanceKm, durationMin: metrics.durationMin, category });
@@ -4170,7 +4203,7 @@ app.post('/api/expansions/request', requireAuth(['passenger']), async (req, res)
     ride: publicRide(r, { role: 'passenger', id: passenger.id }) });
 });
 app.get('/api/expansions/config', (req, res) => {
-  res.json({ ok: true, settings: db.expansionSettings,
+  res.json({ ok: true, settings: publicExpansionSettings(),
     payments: { superqi: { enabled: superQiEnabled() } } });
 });
 /* عائلة */
@@ -4513,7 +4546,7 @@ app.put('/api/admin/expansions/settings', requireAuth(['admin']), (req, res) => 
     ['hourly', 'minHours', 0.5, 12], ['hourly', 'maxHours', 1, 24],
     ['moving', 'base', 0, 1000000], ['moving', 'perKm', 0, 100000], ['moving', 'perHelper', 0, 500000], ['moving', 'floorFee', 0, 100000],
     ['shared', 'discountPercent', 0, 70], ['shared', 'maxDetourKm', 0, 20], ['shared', 'maxWaitMin', 1, 120],
-    ['tuktuk', 'base', 0, 100000], ['tuktuk', 'perKm', 0, 20000], ['tuktuk', 'perMin', 0, 5000], ['tuktuk', 'minFare', 0, 100000],
+    ['tuktuk', 'base', 0, 100000], ['tuktuk', 'perKm', 0, 20000], ['tuktuk', 'perMin', 0, 5000], ['tuktuk', 'minFare', 0, 100000], ['tuktuk', 'commissionPercent', 0, 90],
   ];
   for (const [section, field, min, max] of ranges) {
     const value = Number(next[section][field]);
@@ -4876,9 +4909,17 @@ function parseDriverBody(b, existing) {
     if (!/^\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)$/.test(String(b.photoUrl || ''))) return { error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' };
     out.photoUrl = b.photoUrl;
   } else if (isNew) return { error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' };
-  for (const [field, max] of [['car', 60], ['color', 30], ['city', 40],
+  for (const [field, max] of [['car', 60], ['color', 30], ['city', 40], ['governorate', 60], ['district', 60],
     ['licenseNumber', 30], ['registrationNumber', 30]]) {
     if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
+  }
+  if (b.workLat !== undefined || b.workLng !== undefined || b.governorate !== undefined || b.district !== undefined) {
+    const lat = Number(b.workLat); const lng = Number(b.workLng);
+    out.workArea = (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng))
+      ? { lat, lng, governorate: String(b.governorate || b.city || '').slice(0, 60),
+          district: String(b.district || '').slice(0, 60) }
+      : null;
+    if (out.workArea && out.workArea.governorate) out.city = out.workArea.governorate;
   }
   for (const [field, label] of [['licenseExpiry', 'تاريخ انتهاء إجازة السوق'],
     ['registrationExpiry', 'تاريخ انتهاء سنوية المركبة']]) {
@@ -4898,7 +4939,7 @@ app.post('/api/admin/drivers', (req, res) => {
   const vehicleType = f.vehicleType || 'car';
   const d = {
     id: id('d'), name: f.name, phone: f.phone, salt, passHash,
-    car: f.car || '', color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '',
+    car: f.car || '', color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '', workArea: f.workArea || null,
     vehicleType, createdByAdmin: true,
     category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : vehicleType === 'tuktuk' ? 'tuktuk' : (f.category || 'economy'),
     rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
@@ -4922,7 +4963,7 @@ app.put('/api/admin/drivers/:id', (req, res) => {
   const parsed = parseDriverBody(req.body || {}, d);
   if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
   const f = parsed.fields;
-  for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'color', 'plate', 'photoUrl', 'city']) {
+  for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'color', 'plate', 'photoUrl', 'city', 'workArea']) {
     if (f[field] !== undefined) d[field] = f[field];
   }
   if (d.vehicleType === 'motorbike') d.category = 'delivery';
@@ -6200,7 +6241,7 @@ function hourlyFinalTotal(r) {
 function completeRide(r) {
   if (r.serviceType === 'hourly') r.total = hourlyFinalTotal(r);
   const gross = r.total + ((r.coPassenger && r.coPassenger.total) || 0);
-  r.commission = Math.round(gross * db.pricing.commission);
+  r.commission = Math.round(gross * rideCommissionRate(r));
   const charge = (passengerId, payerId, payment, amount, label) => {
     if (payment === 'wallet' || payment === 'family') {
       chargeWalletPayer(payerId || passengerId, amount, 'ride_payment', label, r.id);
@@ -6339,6 +6380,10 @@ function eligibleDrivers(r) {
       const catA = a.category === r.category ? 0 : 1;
       const catB = b.category === r.category ? 0 : 1;
       if (catA !== catB) return catA - catB;
+      /* منطقة عمل السائق المحددة بالدبوس: طلبات منطقته تصل إليه أولاً (v45) */
+      const areaA = a.workArea && haversineKm(a.workArea, r.from) <= 15 ? 0 : 1;
+      const areaB = b.workArea && haversineKm(b.workArea, r.from) <= 15 ? 0 : 1;
+      if (areaA !== areaB) return areaA - areaB;
       const distA = a.lat != null ? haversineKm(a, r.from) : Infinity;
       const distB = b.lat != null ? haversineKm(b, r.from) : Infinity;
       return distA - distB;
@@ -6863,12 +6908,15 @@ io.on('connection', (socket) => {
     if (p.category === 'motorbike') {
       return reply({ ok: false, error: 'الدراجات للدلفري فقط ولا توصل أفراداً، اختر فئة تكسي' });
     }
-    const category = CATEGORIES.includes(p.category) ? p.category : 'economy';
-    const fare = calculateFare(db.pricing, {
-      distanceKm, durationMin, category,
-      intercity: Boolean(p.intercity), airport: Boolean(p.airport),
-      couponPercent: coupon ? coupon.percent : 0,
-    });
+    const isTuktuk = p.category === 'tuktuk' || p.serviceType === 'tuktuk';
+    const category = isTuktuk ? 'tuktuk' : CATEGORIES.includes(p.category) ? p.category : 'economy';
+    const fare = isTuktuk
+      ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 })
+      : calculateFare(db.pricing, {
+        distanceKm, durationMin, category,
+        intercity: Boolean(p.intercity), airport: Boolean(p.airport),
+        couponPercent: coupon ? coupon.percent : 0,
+      });
     // كوبون أول مشوار: تلقائي عند التفعيل فقط، ولا يجتمع مع رمز كوبون مدخل
     let firstDiscount = 0;
     if (!coupon && passengerFirstOrderEligible(passenger.id)) {
@@ -6889,7 +6937,7 @@ io.on('connection', (socket) => {
     }
     const payment = ['wallet', 'superqi', 'family'].includes(p.payment) ? p.payment : 'cash';
     let payerId = null;
-    if (p.shared && payment !== 'superqi') {
+    if (p.shared && !isTuktuk && payment !== 'superqi') {
       const q = { serviceType: 'shared', from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
         to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
         category, total: fare.total };
@@ -6910,9 +6958,11 @@ io.on('connection', (socket) => {
     const r = {
       id: id('r'), passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
       passengerFor: passengerFor || null, payerId, coPassenger: null,
-      serviceType: p.shared ? 'shared' : 'taxi', vehicleTypes: ['car'],
-      sharedRequested: Boolean(p.shared), sharedStatus: p.shared ? 'unmatched' : null,
-      serviceDetails: p.shared ? { discountPercent: db.expansionSettings.shared.discountPercent } : {},
+      serviceType: isTuktuk ? 'tuktuk' : p.shared ? 'shared' : 'taxi',
+      vehicleTypes: isTuktuk ? ['tuktuk'] : ['car'],
+      sharedRequested: Boolean(p.shared) && !isTuktuk,
+      sharedStatus: p.shared && !isTuktuk ? 'unmatched' : null,
+      serviceDetails: p.shared && !isTuktuk ? { discountPercent: db.expansionSettings.shared.discountPercent } : {},
       driverId: null, driverName: null, driver: null,
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },

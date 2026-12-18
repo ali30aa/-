@@ -350,6 +350,7 @@ window.Taxi = (() => {
     economy: { name: 'اقتصادية', desc: 'الأوفر لتنقلاتك اليومية' },
     super: { name: 'سوبر', desc: 'سيارات أحدث وراحة أكثر' },
     plus: { name: 'بلس VIP', desc: 'واسعة وفاخرة للمشاوير المهمة' },
+    tuktuk: { name: 'تك تك', desc: 'مشوار اقتصادي قريب' },
   };
   const TAXI_CATEGORIES = ['economy', 'super', 'plus'];
   const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : (d && d.vehicleType === 'truck') ? 'سيارة حمل' : (d && d.vehicleType === 'tuktuk') ? 'تك تك' : 'سيارة';
@@ -744,6 +745,16 @@ window.Taxi = (() => {
     return `نقطة على الخريطة (${lat.toFixed(4)}، ${lng.toFixed(4)})`;
   }
 
+  /* المحافظة والقضاء من إحداثيات (لمنطقة عمل السائق في الإدارة) */
+  async function reverseArea(lat, lng) {
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&accept-language=ar&lat=${lat}&lon=${lng}`,
+        { signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(6000) : undefined });
+      const d = await res.json(); const a = d.address || {};
+      return { governorate: a.state || a.province || a.region || '',
+        district: a.county || a.city_district || a.district || a.city || a.town || a.village || '' };
+    } catch { return { governorate: '', district: '' }; }
+  }
   function geolocate() {
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject(new Error('جهازك لا يدعم تحديد الموقع'));
@@ -2148,7 +2159,7 @@ window.Taxi = (() => {
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
-    haversineKm, route, routeThrough, searchPlaces, reverseName, geolocate, beep, shareText,
+    haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, beep, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
