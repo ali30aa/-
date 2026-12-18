@@ -93,22 +93,22 @@ window.Taxi = (() => {
     return `<svg class="brand-art ${cls}" viewBox="0 0 96 96" aria-hidden="true">
       <defs>
         <linearGradient id="${u}bg" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#0a7a5c"/><stop offset="1" stop-color="#032e26"/>
+          <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fff1e2"/>
         </linearGradient>
         <linearGradient id="${u}pin" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#ffde5c"/><stop offset="1" stop-color="#f39c12"/>
+          <stop offset="0" stop-color="#ffa03d"/><stop offset="1" stop-color="#e65300"/>
         </linearGradient>
       </defs>
       <rect width="96" height="96" rx="24" fill="url(#${u}bg)"/>
-      <circle cx="14" cy="80" r="1.8" fill="#fff" opacity=".45"/>
-      <circle cx="23" cy="73" r="2.1" fill="#fff" opacity=".5"/>
-      <circle cx="33" cy="67" r="2.4" fill="#fff" opacity=".55"/>
+      <circle cx="14" cy="80" r="1.8" fill="#00a6a6" opacity=".7"/>
+      <circle cx="23" cy="73" r="2.1" fill="#00a6a6" opacity=".75"/>
+      <circle cx="33" cy="67" r="2.4" fill="#00a6a6" opacity=".8"/>
       <path d="M50 12a26 26 0 0 1 26 26c0 17-26 42-26 42S24 55 24 38a26 26 0 0 1 26-26z" fill="url(#${u}pin)"/>
       <ellipse cx="39" cy="24" rx="9" ry="5.5" fill="#fff" opacity=".35"/>
-      <circle cx="50" cy="38" r="17" fill="#043f34"/>
+      <circle cx="50" cy="38" r="17" fill="#fff8f0"/>
       <text x="50" y="48" text-anchor="middle" font-size="27" font-weight="900"
-        font-family="inherit" fill="#fff">و</text>
-      <ellipse cx="50" cy="83" rx="7" ry="2" fill="none" stroke="#ffd94d" stroke-width="1.6"/>
+        font-family="inherit" fill="#f96d00">و</text>
+      <ellipse cx="50" cy="83" rx="7" ry="2" fill="none" stroke="#00a6a6" stroke-width="1.6"/>
     </svg>`;
   }
   function hydrateIcons(root = document) {

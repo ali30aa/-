@@ -35,40 +35,40 @@
     const style = document.createElement('style');
     style.textContent = `
       .ax-card{background:#fff;border:1px solid #dce8e1;border-radius:20px;padding:18px;margin-bottom:16px;box-shadow:0 6px 24px rgba(4,63,52,.08)}
-      .ax-card>h3{font-size:17px;font-weight:900;color:#043f34;margin:0 0 4px;display:flex;align-items:center;gap:9px}
+      .ax-card>h3{font-size:17px;font-weight:900;color:#17202a;margin:0 0 4px;display:flex;align-items:center;gap:9px}
       .ax-card>h3 .ic{color:#f5a800}
       .ax-sub{font-size:13px;color:#63766e;line-height:1.75;margin:0 0 14px}
       .ax-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
       .ax-group{border:1.5px solid #dce8e1;border-radius:17px;padding:14px;background:#fbfdfc}
-      .ax-group h4{margin:0 0 12px;font-size:15px;font-weight:900;color:#043f34;display:flex;align-items:center;gap:8px}
-      .ax-group h4 .ic{color:#00795f}
+      .ax-group h4{margin:0 0 12px;font-size:15px;font-weight:900;color:#17202a;display:flex;align-items:center;gap:8px}
+      .ax-group h4 .ic{color:#f96d00}
       .ax-field{margin-bottom:11px}.ax-field label{display:block;font-size:13px;font-weight:700;color:#33473f;margin-bottom:5px}
       .ax-input{width:100%;min-height:50px;border:1.5px solid #dce8e1;border-radius:14px;background:#fff;padding:9px 13px;
         font-size:16px;color:#0d211b;font-family:inherit;box-sizing:border-box}
-      .ax-input:focus{outline:none;border-color:#00795f;box-shadow:0 0 0 3px rgba(0,168,126,.16)}
+      .ax-input:focus{outline:none;border-color:#f96d00;box-shadow:0 0 0 3px rgba(249,109,0,.16)}
       textarea.ax-input{min-height:76px;resize:vertical;line-height:1.6}
       .ax-item{border:1.5px solid #dce8e1;border-radius:17px;padding:14px;margin-bottom:11px;background:#fff}
       .ax-head{display:flex;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap}
-      .ax-ic{width:42px;height:42px;flex:none;border-radius:13px;background:#e2f4ee;color:#043f34;display:flex;align-items:center;justify-content:center}
+      .ax-ic{width:42px;height:42px;flex:none;border-radius:13px;background:#ffe9d6;color:#17202a;display:flex;align-items:center;justify-content:center}
       .ax-badge{margin-inline-start:auto;font-size:12px;font-weight:800;padding:4px 11px;border-radius:999px;background:#fff6db;color:#6b4e00;border:1px solid #f3d67b}
-      .ax-badge.ok{background:#e2f4ee;color:#043f34;border-color:#bfe3d4}.ax-badge.bad{background:#fdecea;color:#8c1d15;border-color:#f3b8b3}
+      .ax-badge.ok{background:#ffe9d6;color:#17202a;border-color:#ffd9b8}.ax-badge.bad{background:#fdecea;color:#8c1d15;border-color:#f3b8b3}
       .ax-kv{display:flex;justify-content:space-between;gap:14px;font-size:13.5px;padding:4px 0;line-height:1.65}
       .ax-kv span{color:#63766e}.ax-kv b{text-align:end}
       .ax-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center}
       .ax-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;border-radius:15px;
         font-weight:900;font-size:14.5px;font-family:inherit;cursor:pointer;border:none;padding:9px 20px}
       .ax-btn:active{transform:scale(.98)}.ax-btn[disabled]{opacity:.55;pointer-events:none}
-      .ax-primary{background:linear-gradient(135deg,#006b54,#00a87e);color:#fff}
+      .ax-primary{background:linear-gradient(135deg,#ff8a1e,#f96d00);color:#fff}
       .ax-gold{background:linear-gradient(135deg,#ffd23e,#ffc61a 55%,#f5a800);color:#433200}
       .ax-outline{background:#fff;border:1.5px solid #c9dcd2;color:#33473f}
       .ax-danger{background:#fdecea;color:#d92d20}
       .ax-empty{text-align:center;padding:24px 16px;color:#63766e;font-size:14px;line-height:1.8}
       .ax-err{background:#fdecea;border:1.5px solid #f3b8b3;border-radius:15px;padding:12px 14px;font-size:14px;color:#8c1d15;margin-bottom:12px;line-height:1.7}
-      .ax-ok{background:#f0f9f5;border:1.5px solid #e2f4ee;border-radius:15px;padding:12px 14px;font-size:14px;color:#043f34;margin-bottom:12px;line-height:1.75}
+      .ax-ok{background:#fff4ea;border:1.5px solid #ffe3cb;border-radius:15px;padding:12px 14px;font-size:14px;color:#17202a;margin-bottom:12px;line-height:1.75}
       .ax-chips{display:flex;flex-wrap:wrap;gap:8px}
       .ax-chip{min-height:44px;padding:8px 16px;border-radius:999px;border:1.5px solid #c9dcd2;background:#fff;font-weight:800;
         font-size:14px;color:#33473f;font-family:inherit;cursor:pointer}
-      .ax-chip.on{background:linear-gradient(150deg,#043f34,#00795f);border-color:#043f34;color:#fff}
+      .ax-chip.on{background:linear-gradient(150deg,#ff8a1e,#f96d00);border-color:#17202a;color:#fff}
       .ax-photos{display:flex;gap:9px;flex-wrap:wrap;margin-top:10px}
       .ax-photos img{width:80px;height:80px;object-fit:cover;border-radius:13px;border:1.5px solid #dce8e1}`;
     document.head.appendChild(style);
@@ -456,7 +456,7 @@
         <p class="ax-sub">سعر خاص لقضاء أو محافظة يغلّب السعر العام عند انطلاق الرحلة منها، للتك تك والتكسي
           (ثابت أو محسوب) مع عمولة اختيارية. يُحدَّد قضاء الانطلاق تلقائياً من موقع الزبون،
           وإن لم توجد منطقة مطابقة يُستخدم السعر العام. الزبون يرى السعر النهائي فقط قبل التأكيد.</p>
-        <h4 data-pz-title style="margin:0 0 12px;font-size:15px;font-weight:900;color:#043f34">إضافة منطقة جديدة</h4>
+        <h4 data-pz-title style="margin:0 0 12px;font-size:15px;font-weight:900;color:#17202a">إضافة منطقة جديدة</h4>
         <div class="ax-grid">
           <div class="ax-field"><label>ابحث عن القضاء/المحافظة بالاسم</label>
             <div style="display:flex;gap:8px">
@@ -495,7 +495,7 @@
           <button type="button" class="ax-btn ax-primary" data-pz-save>${icon('check')}حفظ المنطقة</button>
           <button type="button" class="ax-btn ax-outline hidden" data-pz-cancel>إلغاء التعديل</button>
         </div>
-        <h4 style="margin:20px 0 12px;font-size:15px;font-weight:900;color:#043f34">المناطق المسعّرة</h4>
+        <h4 style="margin:20px 0 12px;font-size:15px;font-weight:900;color:#17202a">المناطق المسعّرة</h4>
         <div data-pz-list><div class="ax-empty">جارٍ التحميل…</div></div>`;
       sec.appendChild(card);
       if (typeof L !== 'undefined' && T.initMap) {

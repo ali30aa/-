@@ -440,7 +440,7 @@
     const coords = S.routeInfo.coords;
     S.markers.routeCase = L.polyline(coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
     S.markers.route = L.polyline(coords, {
-      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
+      color: '#00a6a6', weight: 5, opacity: .95, lineJoin: 'round',
       dashArray: S.routeInfo.estimated ? '2 9' : null,
     }).addTo(S.map);
     fitVisible(coords);
@@ -2712,7 +2712,7 @@
       color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round',
     }).addTo(S.map);
     S.markers.orderRoute = L.polyline(live.coords, {
-      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
+      color: '#00a6a6', weight: 5, opacity: .95, lineJoin: 'round',
       dashArray: live.estimated ? '2 9' : null,
     }).addTo(S.map);
   }
@@ -3787,7 +3787,7 @@
     if (a.contrast) document.documentElement.dataset.contrast = 'high';
     else delete document.documentElement.dataset.contrast;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', dark ? '#0a1512' : '#043f34');
+    if (meta) meta.setAttribute('content', dark ? '#171310' : '#f96d00');
   }
   function saveA11y(patch) {
     S.a11y = { ...(S.a11y || loadA11y()), ...patch };

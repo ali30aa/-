@@ -155,3 +155,19 @@ textarea.wx-input{min-height:84px;resize:vertical;line-height:1.6}
 .wx-pin-panel .wx-btn{width:100%}
 .wx-pay-online small{display:block;font-size:11px;font-weight:800;color:#b07d10}
 .wx-pay-online.wx-soon{border-style:dashed;opacity:.8}
+
+
+/* v47: توسعات بروح تصميم 3 البرتقالية/التركوازية */
+.wx-overlay{background:rgba(64,30,0,.52)}
+.wx-sheet{background:var(--bg,#fffaf5)}
+.wx-head{background:linear-gradient(140deg,#ff8a1e,#f96d00 58%,#00a6a6 135%);box-shadow:0 10px 26px rgba(249,109,0,.32)}
+.wx-head-ic{background:rgba(255,255,255,.20);border-color:rgba(255,255,255,.55);color:#fff}
+.wx-sec{border-color:var(--line,#f3e2d3);border-radius:22px;box-shadow:0 8px 24px rgba(122,46,0,.08)}
+.wx-sec>h3{color:var(--ink,#17202a)}
+.wx-sec>h3 .ic{color:var(--brand,#f96d00)}
+.wx-input{background:#fffdfa;border-color:var(--line,#f3e2d3)}
+.wx-input:focus{border-color:var(--brand,#f96d00);box-shadow:0 0 0 3px rgba(249,109,0,.16)}
+.wx-loc-btn{background:#e6f7f7;color:#007070}
+.wx-picked{background:#fff4ea;border-color:#ffe3cb;color:#8a3c00}
+.wx-picked .ic{color:var(--brand,#f96d00)}
+.wx-guest-btn{border-color:#ffb020;color:#b34d00;background:#fffaf5}
