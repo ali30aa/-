@@ -48,7 +48,7 @@
   /* ---------- مراحل البطاقة ---------- */
   const STAGES = ['stageAuth', 'stageSearch', 'stageOptions', 'stageSearching',
     'stageNoDriver', 'stageScheduled', 'stageTracking', 'stageDone',
-    'stageSources', 'stageSource', 'stageCheckout', 'stageOrder'];
+    'stageSources', 'stageSource', 'stageCheckout', 'stageOrder', 'stageIntercity'];
   let currentStage = null;
   /* الخريطة تظهر فقط في تدفق المشوار وتتبع الطلب — الرئيسية والمطاعم/المتاجر صفحات كاملة بلا خريطة */
   const MAP_STAGES = ['stageSearch', 'stageOptions', 'stageSearching', 'stageNoDriver',
@@ -810,6 +810,7 @@
       $('orderLiveChip').classList.add('hidden');
     });
     S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
+    S.socket.on('intercity:trip', () => window.dispatchEvent(new Event('wassalni:intercity-trip')));
     S.socket.on('notification:new', () => window.dispatchEvent(new Event('wassalni:notification')));
     S.socket.on('source:updated', (payload) => {
       // التاجر فعّل/أطفأ صنفاً أو عدّل متجره: ينعكس فوراً دون تحديث يدوي
@@ -1486,7 +1487,9 @@
           : ride.sharedRequested && !ride.coPassenger
             ? 'نبحث عن سائق وشريك متوافق — إن لم يوجد شريك يبقى مشوارك فردياً بالسعر العادي'
             : ride.coPassenger ? 'وُجد شريك لرحلتك الجماعية وطُبق خصم المشاركة — نبحث عن سائق'
-            : 'نرسل طلبك إلى أقرب سائق متاح قربك الآن';
+            : ride.serviceType === 'intercity'
+              ? 'أرسلنا حجز كرسيك إلى سائق السيارة — بانتظار قبوله، وكرسيك محجوز لك الآن'
+              : 'نرسل طلبك إلى أقرب سائق متاح قربك الآن';
         $('btnPayNow').classList.add('hidden');
         showStage('stageSearching');
         break;
@@ -1990,15 +1993,197 @@
       openSources(svc);
       return;
     }
-    /* تكسي / تك تك / بين المحافظات: الخريطة والدبوس مباشرة مثل التكسي تماماً */
-    S.service = svc === 'tuktuk' ? 'tuktuk' : svc === 'intercity' ? 'intercity' : 'taxi';
+    if (svc === 'intercity') { S.service = 'intercity'; openIntercity(); return; }
+    /* تكسي / تك تك: الخريطة والدبوس مباشرة مثل التكسي تماماً */
+    S.service = svc === 'tuktuk' ? 'tuktuk' : 'taxi';
     S.category = svc === 'tuktuk' ? 'tuktuk'
       : T.TAXI_CATEGORIES.includes(S.category) ? S.category : 'economy';
-    setFlag('intercity', svc === 'intercity');
+    setFlag('intercity', false);
     setFlag('shared', false);
     // الدبوس المركزي يظهر فوراً: حرّك الخريطة تحته لتحديد الانطلاق ثم المقصد
     startPicking('from', 'stageOptions', true); // فوراً بلا تأخير: الدبوس أول ما يراه الزبون
   }
+
+
+  /* ---------- بين المحافظات v93: مبدأ/مقصد وسيارات حقيقية بكراسي 1-4 ----------
+     مستطيل أعلى الشاشة بحقلَي مبدأ ومقصد ودبوس GPS بجانب المبدأ، وبحث مقصد
+     حقيقي (بغداد وغيرها). السيارات رحلات سائقين حقيقيين أعلنوها بأنفسهم:
+     مجسم سيارة صالون مرسوم متحرك وكراسي مرقمة 1-4، الأحمر محجوز (يعلّمه
+     السائق أو زبون قبلك) والأخضر فارغ. لا سيارات وهمية أبداً. */
+  const IC = { from: null, to: null, trips: [], selected: {}, timers: {}, payment: 'cash' };
+  function icCarSvg(trip) {
+    const seatBtn = (n, x, y) => {
+      const st = trip.seats.find((x2) => x2.seat === n) || { state: 'free' };
+      const sel = (IC.selected[trip.id] || []).includes(n);
+      const cls = st.state === 'booked' ? 'ic-seat-booked' : sel ? 'ic-seat-sel' : 'ic-seat-free';
+      return `<button type="button" class="ic-seat ${cls}" style="inset-inline-start:${x}%;top:${y}%"
+        data-ic-seat="${n}" data-ic-trip="${esc(trip.id)}" ${st.state === 'booked' ? 'disabled' : ''}
+        aria-label="كرسي ${n} ${st.state === 'booked' ? 'محجوز' : 'فارغ'}">${n}</button>`;
+    };
+    return `<div class="ic-car" aria-label="مجسم سيارة ${esc(trip.driver ? trip.driver.car : '')}">
+      <div class="ic-road"><span></span><span></span><span></span><span></span></div>
+      <svg class="ic-car-svg" viewBox="0 0 320 170" role="img" aria-hidden="true">
+        <defs>
+          <linearGradient id="icBody${esc(trip.id)}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#2b3a55"/><stop offset=".45" stop-color="#16233a"/>
+            <stop offset="1" stop-color="#0b1526"/></linearGradient>
+          <linearGradient id="icGlass${esc(trip.id)}" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#bfe6f2"/><stop offset="1" stop-color="#5d93ad"/></linearGradient>
+        </defs>
+        <ellipse cx="160" cy="152" rx="132" ry="10" fill="rgba(6,24,40,.28)"/>
+        <rect x="34" y="26" width="30" height="118" rx="14" fill="#0a0f18"/>
+        <rect x="256" y="26" width="30" height="118" rx="14" fill="#0a0f18"/>
+        <path d="M52 138 Q46 84 62 52 Q74 28 112 20 L208 20 Q246 28 258 52 Q274 84 268 138
+                 Q266 152 248 152 L72 152 Q54 152 52 138 Z" fill="url(#icBody${esc(trip.id)})"
+              stroke="#d9a441" stroke-width="2.5"/>
+        <path d="M84 58 Q96 34 126 30 L194 30 Q224 34 236 58 L228 74 L92 74 Z"
+              fill="url(#icGlass${esc(trip.id)})" opacity=".92"/>
+        <rect x="86" y="80" width="148" height="46" rx="12" fill="#1d2c46"/>
+        <path d="M92 132 L228 132 L220 146 Q160 152 100 146 Z" fill="url(#icGlass${esc(trip.id)})" opacity=".75"/>
+        <circle cx="118" cy="96" r="11" fill="none" stroke="#d9a441" stroke-width="3.5"/>
+        <path d="M107 96 L129 96 M118 96 L118 107" stroke="#d9a441" stroke-width="3"/>
+        <rect x="70" y="140" width="34" height="7" rx="3.5" fill="#ff6b5e"/>
+        <rect x="216" y="140" width="34" height="7" rx="3.5" fill="#ff6b5e"/>
+        <rect x="70" y="23" width="34" height="7" rx="3.5" fill="#ffd94d"/>
+        <rect x="216" y="23" width="34" height="7" rx="3.5" fill="#ffd94d"/>
+      </svg>
+      ${seatBtn(1, 60, 53)}${seatBtn(2, 27, 71)}${seatBtn(3, 47, 71)}${seatBtn(4, 67, 71)}
+      <span class="ic-driver-seat" title="كرسي السائق"></span>
+    </div>`;
+  }
+  function icTripHtml(trip) {
+    const d = trip.driver || {};
+    const sel = IC.selected[trip.id] || [];
+    const total = trip.seatPrice * sel.length;
+    return `<article class="ic-trip" data-ic-card="${esc(trip.id)}">
+      <div class="ic-trip-head">
+        ${d.photoUrl ? `<img class="ic-driver-photo" src="${esc(d.photoUrl)}" alt="">`
+          : `<span class="ic-driver-photo ic-driver-initial">${esc(String(d.name || 'س').trim().charAt(0))}</span>`}
+        <div class="grow"><b>${esc(d.name || 'سائق وصلني')}</b>
+          <div class="small muted">${esc(d.car || 'سيارة صالون')}${d.color ? ' • ' + esc(d.color) : ''}
+          ${d.rating != null ? ' • ★ ' + esc(d.rating) : ' • جديد'}${d.online ? ' • متصل الآن' : ''}</div></div>
+        ${T.plateHtml ? T.plateHtml(d.plate, 'car') : esc(d.plate || '')}
+      </div>
+      <div class="ic-route"><b>${esc(trip.from.name)}</b><span class="ic-route-arrow">←</span><b>${esc(trip.to.name)}</b>
+        <span class="muted small">الانطلاق ${esc(fmtDateTime(trip.departAt))} • ${esc(fmtKm(trip.distanceKm))}</span></div>
+      ${icCarSvg(trip)}
+      <div class="ic-trip-foot">
+        <div><b>${esc(fmt(trip.seatPrice))}</b> <span class="muted small">للكرسي الواحد</span>
+          <div class="small muted">${trip.freeSeats ? trip.freeSeats + ' كراسي فارغة خضراء' : 'كل الكراسي محجوزة'}</div></div>
+        <button type="button" class="btn btn-primary ic-book" data-ic-book="${esc(trip.id)}" ${sel.length ? '' : 'disabled'}>
+          ${sel.length ? 'احجز الكرسي ' + sel.join('، ') + ' — ' + fmt(total) : 'اختر كرسياً أخضر'}</button>
+      </div>
+    </article>`;
+  }
+  function renderIcTrips() {
+    const box = $('icTrips'); if (!box) return;
+    if (!IC.from || !IC.to) {
+      box.innerHTML = `<div class="empty"><div class="empty-ic">${icon('road')}</div>
+        <p class="empty-t">حدّد المبدأ والمقصد</p>
+        <p class="empty-s">اكتب المقصد مثلاً «بغداد» واختره من البحث، فتظهر السيارات الحقيقية المتاحة على هذا الخط بكراسيها.</p></div>`;
+      return;
+    }
+    if (!IC.trips.length) {
+      box.innerHTML = `<div class="empty"><div class="empty-ic">${icon('car')}</div>
+        <p class="empty-t">لا سيارات على هذا الخط الآن</p>
+        <p class="empty-s">ما من سائق أعلن رحلة من ${esc(IC.from.name)} إلى ${esc(IC.to.name)} بعد.
+        جرّب وقتاً آخر أو غيّر المقصد — لا نعرض سيارات وهمية.</p></div>`;
+      return;
+    }
+    box.innerHTML = IC.trips.map(icTripHtml).join('');
+    box.querySelectorAll('[data-ic-seat]').forEach((btn) => btn.addEventListener('click', () => {
+      const tripId = btn.dataset.icTrip; const seat = Number(btn.dataset.icSeat);
+      const cur = IC.selected[tripId] || [];
+      IC.selected[tripId] = cur.includes(seat) ? cur.filter((x) => x !== seat) : [...cur, seat].sort();
+      renderIcTrips();
+    }));
+    box.querySelectorAll('[data-ic-book]').forEach((btn) => btn.addEventListener('click', () => icBook(btn.dataset.icBook, btn)));
+  }
+  async function loadIcTrips() {
+    if (!IC.from || !IC.to) { renderIcTrips(); return; }
+    const q = new URLSearchParams({ fromLat: IC.from.lat, fromLng: IC.from.lng, toLat: IC.to.lat, toLng: IC.to.lng });
+    try {
+      const data = await api('/api/intercity/trips?' + q, { token: S.token });
+      IC.trips = data.trips || [];
+      for (const trip of IC.trips) {
+        IC.selected[trip.id] = (IC.selected[trip.id] || [])
+          .filter((n) => { const st = trip.seats.find((x) => x.seat === n); return st && st.state === 'free'; });
+      }
+    } catch (e) { toast(e.message || 'تعذّر تحميل السيارات'); IC.trips = []; }
+    renderIcTrips();
+  }
+  async function icBook(tripId, btn) {
+    const seats = IC.selected[tripId] || [];
+    if (!seats.length) return;
+    btn.disabled = true;
+    try {
+      const data = await api('/api/intercity/trips/' + encodeURIComponent(tripId) + '/book',
+        { method: 'POST', token: S.token, body: { seats, payment: IC.payment } });
+      IC.selected[tripId] = [];
+      toast('أُرسل حجز كرسيك إلى السائق');
+      if (data.ride) onRideUpdate(data.ride);
+    } catch (e) {
+      toast(e.message || 'تعذّر الحجز');
+      btn.disabled = false;
+      loadIcTrips();
+    }
+  }
+  function icBindSearch(inputId, resultsId, key) {
+    const input = $(inputId); const box = $(resultsId);
+    if (!input || input.dataset.icBound) return;
+    input.dataset.icBound = '1';
+    input.addEventListener('input', () => {
+      IC[key] = null;
+      clearTimeout(IC.timers[key]);
+      const q = input.value.trim();
+      if (q.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; renderIcTrips(); return; }
+      IC.timers[key] = setTimeout(async () => {
+        try {
+          const places = await T.searchPlaces(q, key === 'to' ? IC.from : null);
+          box.innerHTML = places.length ? places.map((p, i) =>
+            `<button type="button" class="ic-result" data-ic-i="${i}">${icon('pin')}
+              <span><b>${esc(p.name)}</b>${p.detail ? `<br><span class="muted small">${esc(p.detail)}</span>` : ''}</span></button>`).join('')
+            : '<p class="ic-no-result">لا نتائج — جرّب اسم المحافظة أو المدينة</p>';
+          box.classList.remove('hidden');
+          box.querySelectorAll('[data-ic-i]').forEach((btn) => btn.addEventListener('click', () => {
+            const p = places[Number(btn.dataset.icI)];
+            IC[key] = { name: p.name, lat: p.lat, lng: p.lng };
+            input.value = p.name;
+            box.classList.add('hidden'); box.innerHTML = '';
+            loadIcTrips();
+          }));
+        } catch { box.innerHTML = '<p class="ic-no-result">تعذّر البحث الآن، حاول مجدداً</p>'; box.classList.remove('hidden'); }
+      }, 350);
+    });
+  }
+  function openIntercity() {
+    showStage('stageIntercity');
+    icBindSearch('icFrom', 'icFromResults', 'from');
+    icBindSearch('icTo', 'icToResults', 'to');
+    const back = $('btnIntercityBack');
+    if (back && !back.dataset.icBound) { back.dataset.icBound = '1'; back.addEventListener('click', showHome); }
+    const gps = $('btnIcGps');
+    if (gps && !gps.dataset.icBound) {
+      gps.dataset.icBound = '1';
+      gps.addEventListener('click', async () => {
+        gps.disabled = true;
+        try {
+          const loc = await T.geolocate();
+          const name = await T.reverseName(loc.lat, loc.lng);
+          IC.from = { name, lat: loc.lat, lng: loc.lng };
+          $('icFrom').value = name;
+          toast('حُدّد موقعك الحالي مبدأً للرحلة');
+          loadIcTrips();
+        } catch { toast('تعذّر تحديد موقعك — فعّل إذن الموقع أو اكتب المبدأ'); }
+        gps.disabled = false;
+      });
+    }
+    renderIcTrips();
+    if (IC.from && IC.to) loadIcTrips();
+  }
+  window.addEventListener('wassalni:intercity-trip', () => {
+    if (currentStage === 'stageIntercity' && IC.from && IC.to) loadIcTrips();
+  });
 
   const sourceNouns = {
     restaurant: { title: 'المطاعم', one: 'مطعم', empty: 'لا مطاعم مسجلة بعد', icon: 'food', items: 'القائمة',

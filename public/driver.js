@@ -867,7 +867,9 @@
     document.querySelector('.offer-card').classList.remove('order-offer');
     $('offerKind').classList.add('hidden');
     $('offerItems').classList.add('hidden');
-    $('offerTitle').textContent = 'طلب مشوار تكسي جديد';
+    $('offerTitle').textContent = ride.serviceType === 'intercity'
+      ? 'حجز كرسي بين المحافظات — كرسي ' + ((ride.serviceDetails && ride.serviceDetails.seats) || []).join('، ')
+      : 'طلب مشوار تكسي جديد';
     $('offerFromLabel').textContent = 'نقطة انطلاق الراكب';
     $('offerToLabel').textContent = 'الوجهة';
     $('btnAcceptOffer').textContent = 'قبول الرحلة';

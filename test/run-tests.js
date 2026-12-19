@@ -3688,7 +3688,7 @@ async function main() {
     const css30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
     const index30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const sw30 = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
-    const selectSvc = app30.slice(app30.indexOf('function selectService'), app30.indexOf('const sourceNouns'));
+    const selectSvc = app30.slice(app30.indexOf('function selectService'), app30.indexOf('بين المحافظات v93: مبدأ/مقصد'));
     check('v30: فتح التكسي يبدأ الدبوس فوراً بلا تأخير أو خطوة إضافية',
       selectSvc.includes("startPicking('from', 'stageOptions', true)")
       && !selectSvc.includes('setTimeout'));
@@ -4461,7 +4461,7 @@ async function main() {
     check('v45: ضغط تك تك يفتح الخريطة والدبوس مباشرة كالتكسي بلا نموذج',
       exp45.includes("new CustomEvent('wassalni:tuktuk')")
       && app45.includes("window.addEventListener('wassalni:tuktuk', () => selectService('tuktuk'))")
-      && app45.includes("S.service = svc === 'tuktuk' ? 'tuktuk' : svc === 'intercity' ? 'intercity' : 'taxi'")
+      && app45.includes("S.service = svc === 'tuktuk' ? 'tuktuk' : 'taxi'")
       && !exp45.includes("openService('tuktuk')"));
     check('v45: سعر التك تك في تدفق التكسي من إعدادات الإدارة',
       app45.includes("S.service === 'tuktuk' ? ['tuktuk']")
@@ -5907,41 +5907,88 @@ async function main() {
         && qInter93.json.total >= 18000
         && !JSON.stringify(qInter93.json).includes('commission'),
         JSON.stringify(qInter93.json));
+      /* بين المحافظات بالكراسي: لا سيارات وهمية قبل إعلان سائق حقيقي */
+      const emptyTrips93 = await req93('GET',
+        `/api/intercity/trips?fromLat=${RIFAI93.lat}&fromLng=${RIFAI93.lng}&toLat=${BASRA93.lat}&toLng=${BASRA93.lng}`,
+        undefined, pTok93);
+      check('v93: لا سيارات وهمية بين المحافظات قبل إعلان سائق رحلته',
+        emptyTrips93.status === 200 && emptyTrips93.json.trips.length === 0);
+      const bikeTrip93 = await req93('POST', '/api/intercity/trips', {
+        from: RIFAI93, to: BASRA93, departAt: Date.now() + 3600000, bookedSeats: [],
+      }, bikeLogin93.json.token);
+      check('v93: سائق الدراجة لا يعلن رحلة بين محافظات (صالون فقط)', bikeTrip93.status === 400);
+      const trip93 = await req93('POST', '/api/intercity/trips', {
+        from: RIFAI93, to: BASRA93, departAt: Date.now() + 3600000, bookedSeats: [2],
+      }, carLogin93.json.token);
+      const tripId93 = trip93.json.trip && trip93.json.trip.id;
+      check('v93: السائق يعلن رحلته ويعلّم الكرسي 2 محجوزاً أحمر والبقية خضراء',
+        trip93.status === 200 && Boolean(tripId93)
+        && trip93.json.trip.seats.find((x) => x.seat === 2).state === 'booked'
+        && [1, 3, 4].every((n) => trip93.json.trip.seats.find((x) => x.seat === n).state === 'free')
+        && trip93.json.trip.freeSeats === 3,
+        JSON.stringify(trip93.json).slice(0, 300));
+      const foundTrips93 = await req93('GET',
+        `/api/intercity/trips?fromLat=${RIFAI93.lat}&fromLng=${RIFAI93.lng}&toLat=${BASRA93.lat}&toLng=${BASRA93.lng}`,
+        undefined, pTok93);
+      const found93 = foundTrips93.json.trips[0];
+      check('v93: الزبون يرى السيارة الحقيقية باسمها ورقمها وصورة سائقها وسعر الكرسي',
+        foundTrips93.json.trips.length === 1 && found93.id === tripId93
+        && Boolean(found93.driver.name) && Boolean(found93.driver.car)
+        && Boolean(found93.driver.plate) && 'photoUrl' in found93.driver
+        && found93.seatPrice === Math.max(250, Math.round((found93.carTotal / 4) / 250) * 250)
+        && found93.carTotal >= 18000
+        && !JSON.stringify(found93).includes('commission'),
+        JSON.stringify(found93).slice(0, 300));
+      /* السائق يعلّم كرسياً آخر أحمر فيظهر أحمر عند الزبون، ثم يحرّره */
+      await req93('POST', `/api/intercity/trips/${tripId93}/seats`,
+        { seat: 3, booked: true }, carLogin93.json.token);
+      const afterMark93 = await req93('GET',
+        `/api/intercity/trips?fromLat=${RIFAI93.lat}&fromLng=${RIFAI93.lng}&toLat=${BASRA93.lat}&toLng=${BASRA93.lng}`,
+        undefined, pTok93);
+      check('v93: تعليم السائق الكرسي 3 أحمر يظهر محجوزاً عند الزبون فوراً',
+        afterMark93.json.trips[0].seats.find((x) => x.seat === 3).state === 'booked'
+        && afterMark93.json.trips[0].freeSeats === 2);
+      await req93('POST', `/api/intercity/trips/${tripId93}/seats`,
+        { seat: 3, booked: false }, carLogin93.json.token);
+      /* حجز كرسي أخضر: يصير أحمر ويصل السائق كطلب، لا الدراجة */
       let bikeGotRide93 = false;
       bikeSock93.on('ride:offer', () => { bikeGotRide93 = true; });
       const carOfferWait93 = waitEvent(carSock93, 'ride:offer',
-        (d) => d.ride.intercity === true);
-      const ride93 = await emitAck(pSock93, 'ride:request', {
-        from: RIFAI93, to: BASRA93, category: 'economy', payment: 'cash',
-        distanceKm: 150, durationMin: 140, intercity: true,
-      });
+        (d) => d.ride.serviceType === 'intercity');
+      const book93 = await req93('POST', `/api/intercity/trips/${tripId93}/book`,
+        { seats: [1], payment: 'cash' }, pTok93);
       const carOffer93 = await carOfferWait93;
-      await sleep(400);
-      check('v93: طلب بين المحافظات بسعره يصل سائق السيارة لا الدراجة',
-        ride93.ok === true && ride93.ride.intercity === true
-        && ride93.ride.total === qInter93.json.total
-        && carOffer93.ride.id === ride93.ride.id && bikeGotRide93 === false);
-      const rideAccept93 = await emitAck(carSock93, 'ride:accept', { rideId: ride93.ride.id });
-      check('v93: سائق السيارة يقبل رحلة بين المحافظات بصورته ولوحته للزبون',
+      await sleep(300);
+      check('v93: حجز الكرسي الأخضر 1 يصل سائق السيارة كطلب بسعر الكرسي لا الدراجة',
+        book93.status === 200 && book93.json.ride.serviceType === 'intercity'
+        && book93.json.ride.total === found93.seatPrice
+        && carOffer93.ride.id === book93.json.ride.id && bikeGotRide93 === false
+        && book93.json.trip.seats.find((x) => x.seat === 1).state === 'booked',
+        JSON.stringify(book93.json).slice(0, 300));
+      const doubleBook93 = await req93('POST', `/api/intercity/trips/${tripId93}/book`,
+        { seats: [1], payment: 'cash' }, pTok93);
+      check('v93: الكرسي المحجوز الأحمر لا يُحجز مرتين', doubleBook93.status === 409);
+      const rideAccept93 = await emitAck(carSock93, 'ride:accept', { rideId: book93.json.ride.id });
+      check('v93: السائق يقبل حجز الكرسي بصورته ولوحته للزبون',
         rideAccept93.ok === true && rideAccept93.ride.status === 'accepted'
-        && Boolean(rideAccept93.ride.driver)
-        && Boolean(rideAccept93.ride.driver.plate));
-      const rideCancel93 = await emitAck(pSock93, 'ride:cancel', { rideId: ride93.ride.id });
-      check('v93: إلغاء بين المحافظات بعد قبول السائق يعمل بقاعدة الحظر القائمة',
+        && Boolean(rideAccept93.ride.driver) && Boolean(rideAccept93.ride.driver.plate));
+      const rideCancel93 = await emitAck(pSock93, 'ride:cancel', { rideId: book93.json.ride.id });
+      const afterCancel93 = await req93('GET',
+        `/api/intercity/trips?fromLat=${RIFAI93.lat}&fromLng=${RIFAI93.lng}&toLat=${BASRA93.lat}&toLng=${BASRA93.lng}`,
+        undefined, pTok93);
+      check('v93: إلغاء الحجز بعد القبول يعيد الكرسي أخضر فارغاً',
         rideCancel93.ok === true
-        && (rideCancel93.ride.status === 'cancelled' || rideCancel93.status === 'cancelled'
-          || rideCancel93.cancelled === true),
-        JSON.stringify(rideCancel93).slice(0, 200));
-      /* مجدولة بين المحافظات */
-      const sched93 = await emitAck(pSock93, 'ride:request', {
-        from: RIFAI93, to: BASRA93, category: 'economy', payment: 'cash',
-        distanceKm: 150, durationMin: 140, intercity: true,
-        scheduledAt: Date.now() + 24 * 3600 * 1000,
-      });
-      check('v93: رحلة بين محافظات مجدولة تُحفظ بسعرها',
-        sched93.ok === true && sched93.ride.status === 'scheduled'
-        && sched93.ride.intercity === true && sched93.ride.total === qInter93.json.total);
-      await emitAck(pSock93, 'ride:cancel', { rideId: sched93.ride.id });
+        && afterCancel93.json.trips[0].seats.find((x) => x.seat === 1).state === 'free');
+      /* رفض السائق يعيد الكرسي أخضر أيضاً */
+      const book2_93 = await req93('POST', `/api/intercity/trips/${tripId93}/book`,
+        { seats: [4], payment: 'cash' }, pTok93);
+      const reject93 = await emitAck(carSock93, 'ride:reject', { rideId: book2_93.json.ride.id });
+      const afterReject93 = await req93('GET',
+        `/api/intercity/trips?fromLat=${RIFAI93.lat}&fromLng=${RIFAI93.lng}&toLat=${BASRA93.lat}&toLng=${BASRA93.lng}`,
+        undefined, pTok93);
+      check('v93: رفض السائق حجز الكرسي 4 يعيده أخضر ولا يُعرض لغيره',
+        book2_93.status === 200 && reject93.ok === true
+        && afterReject93.json.trips[0].seats.find((x) => x.seat === 4).state === 'free');
 
       /* الواجهة: الترتيب والبطاقات والشرائح والتصنيفات وكاش v93 */
       const read93 = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
@@ -5964,6 +6011,16 @@ async function main() {
         && read93('styles.css').includes('.svc-pharmacy')
         && read93('styles.css').includes('.svc-intercity')
         && read93('sw.js').includes('taxi-iraq-v93'));
+      check('v93: شاشة بين المحافظات مبدأ/مقصد ودبوس GPS ومجسم كراسي أحمر/أخضر',
+        idx93.includes('id="stageIntercity"') && idx93.includes('id="icFrom"')
+        && idx93.includes('id="icTo"') && idx93.includes('id="btnIcGps"')
+        && idx93.includes('بغداد')
+        && read93('app.js').includes('icCarSvg') && read93('app.js').includes('searchPlaces')
+        && read93('styles.css').includes('.ic-seat-booked')
+        && read93('styles.css').includes('.ic-seat-free')
+        && read93('styles.css').includes('@keyframes icBob')
+        && read93('driver-expansions.js').includes('/api/intercity/trips')
+        && read93('driver-expansions.js').includes('dx-ic-seat'));
       pSock93.close(); bikeSock93.close(); carSock93.close();
     } finally {
       await stopServer(srv93);

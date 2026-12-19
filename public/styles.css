@@ -3355,3 +3355,50 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-pharmac
 html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-intercity{background:#33240a;border-color:#7a5a12}
 html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-intercity .svc-label{color:#fcd34d}
 html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-intercity .svc-cta{color:#fcd34d;border-color:#7a5a12}
+
+/* بين المحافظات v93: مستطيل مبدأ/مقصد ومجسم سيارة متحرك بكراسي مرقمة */
+.ic-search-box{background:linear-gradient(160deg,#fff8ea,#fff);border:1.5px solid #f0d9a8;border-radius:20px;padding:14px;margin:10px 0 14px;box-shadow:0 8px 26px rgba(146,96,0,.10)}
+.ic-field{display:flex;align-items:center;gap:9px;margin-bottom:10px}
+.ic-field .input{flex:1;min-width:0}
+.ic-dot{width:13px;height:13px;border-radius:50%;flex:none;border:2.5px solid #fff;box-shadow:0 0 0 2px rgba(0,0,0,.08)}
+.ic-dot-from{background:#00a87e}.ic-dot-to{background:#e8590c}
+.ic-pin-btn{flex:none;width:44px;height:44px;border-radius:14px;border:1.5px solid #f0d9a8;background:#fff;color:#b97a00;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.ic-pin-btn:active{transform:scale(.95)}.ic-pin-btn .ic{width:21px;height:21px}
+.ic-results{border:1.5px solid var(--line,#e3e8e4);border-radius:14px;overflow:hidden;margin:-4px 0 10px;background:#fff}
+.ic-results.hidden{display:none}
+.ic-result{display:flex;gap:9px;align-items:flex-start;width:100%;text-align:start;background:#fff;border:none;border-bottom:1px solid #eef2ef;padding:11px 13px;font:inherit;cursor:pointer}
+.ic-result:last-child{border-bottom:none}.ic-result .ic{color:#b97a00;flex:none;margin-top:2px}
+.ic-no-result{margin:0;padding:12px 13px;color:#63766e;font-size:13.5px}
+.ic-legend{display:flex;align-items:center;gap:6px;margin:2px 0 0;font-size:12.5px;color:#63766e;flex-wrap:wrap}
+.ic-key{width:14px;height:14px;border-radius:5px;display:inline-block;margin-inline-start:10px}
+.ic-key:first-child{margin-inline-start:0}
+.ic-key-free{background:#12b76a}.ic-key-booked{background:#e03131}.ic-key-sel{background:#f5a800;box-shadow:0 0 0 2px #ffd94d}
+.ic-trips{display:flex;flex-direction:column;gap:14px;padding-bottom:18px}
+.ic-trip{background:#fff;border:1.5px solid #e7ddc8;border-radius:22px;padding:14px;box-shadow:0 10px 30px rgba(20,40,70,.09)}
+.ic-trip-head{display:flex;align-items:center;gap:11px}
+.ic-driver-photo{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none;border:2.5px solid #f0d9a8}
+.ic-driver-initial{display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,#16233a,#2b3a55);color:#ffd94d;font-weight:900;font-size:21px}
+.ic-route{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:11px 0 4px;font-size:14.5px}
+.ic-route-arrow{color:#b97a00;font-weight:900}
+.ic-car{position:relative;max-width:340px;margin:2px auto 0}
+.ic-car-svg{width:100%;height:auto;display:block;animation:icBob 2.6s ease-in-out infinite}
+@keyframes icBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+.ic-road{position:absolute;inset-inline:6%;bottom:2%;height:10px;overflow:hidden;opacity:.5}
+.ic-road span{position:absolute;top:3px;width:34px;height:4px;border-radius:3px;background:#b97a00;animation:icRoad 1.1s linear infinite}
+.ic-road span:nth-child(1){inset-inline-start:-40px}.ic-road span:nth-child(2){inset-inline-start:60px;animation-delay:.28s}
+.ic-road span:nth-child(3){inset-inline-start:160px;animation-delay:.55s}.ic-road span:nth-child(4){inset-inline-start:260px;animation-delay:.83s}
+@keyframes icRoad{from{transform:translateX(0)}to{transform:translateX(-100px)}}
+[dir="ltr"] .ic-road span{animation-name:icRoadLtr}
+@keyframes icRoadLtr{from{transform:translateX(0)}to{transform:translateX(100px)}}
+.ic-seat{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:13px 13px 16px 16px;border:2.5px solid rgba(255,255,255,.85);
+  color:#fff;font:inherit;font-weight:900;font-size:17px;cursor:pointer;box-shadow:0 5px 14px rgba(0,0,0,.35);transition:transform .15s}
+.ic-seat:active{transform:scale(.93)}
+.ic-seat-free{background:linear-gradient(150deg,#2bd47e,#0c9a52)}
+.ic-seat-booked{background:linear-gradient(150deg,#f0524a,#c81e1e);cursor:not-allowed;opacity:.92}
+.ic-seat-sel{background:linear-gradient(150deg,#ffc61a,#f08c00);color:#433200;box-shadow:0 0 0 3px #ffd94d,0 6px 16px rgba(240,140,0,.5)}
+.ic-driver-seat{position:absolute;inset-inline-start:33%;top:53%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:13px 13px 16px 16px;
+  background:linear-gradient(150deg,#3d4f6e,#22334f);border:2.5px solid rgba(217,164,65,.8)}
+.ic-driver-seat::after{content:"";position:absolute;inset:11px;border-radius:50%;border:3px solid #d9a441}
+.ic-trip-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;flex-wrap:wrap}
+.ic-book{min-width:170px}
+@media(prefers-reduced-motion:reduce){.ic-car-svg,.ic-road span{animation:none}}

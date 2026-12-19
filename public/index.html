@@ -571,6 +571,31 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   </section>
 
   <!-- قائمة المطاعم / المتاجر -->
+  <!-- بين المحافظات v93: مبدأ ومقصد أعلى الشاشة وسيارات حقيقية بكراسي -->
+  <section id="stageIntercity" class="stage">
+    <div class="stage-head">
+      <button id="btnIntercityBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <div class="grow"><h2>بين المحافظات</h2><p class="sub">اختر كرسيك في سيارة حقيقية مسجلة</p></div>
+    </div>
+    <div class="ic-search-box">
+      <div class="ic-field">
+        <span class="ic-dot ic-dot-from"></span>
+        <input id="icFrom" class="input" type="search" placeholder="المبدأ — من أين تنطلق؟" autocomplete="off">
+        <button id="btnIcGps" class="ic-pin-btn" type="button" aria-label="تحديد موقعي الحالي" title="موقعي الحالي"><span data-icon="pin"></span></button>
+      </div>
+      <div id="icFromResults" class="ic-results hidden"></div>
+      <div class="ic-field">
+        <span class="ic-dot ic-dot-to"></span>
+        <input id="icTo" class="input" type="search" placeholder="المقصد — ابحث مثلاً: بغداد" autocomplete="off">
+      </div>
+      <div id="icToResults" class="ic-results hidden"></div>
+      <p class="ic-legend"><span class="ic-key ic-key-free"></span>كرسي فارغ
+        <span class="ic-key ic-key-booked"></span>كرسي محجوز
+        <span class="ic-key ic-key-sel"></span>اختيارك</p>
+    </div>
+    <div id="icTrips" class="ic-trips"></div>
+  </section>
+
   <section id="stageSources" class="stage">
     <div class="stage-head">
       <button id="btnSourcesBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>

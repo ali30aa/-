@@ -640,7 +640,7 @@ function emptyDb() {
     backups: [], fraudEvents: [], incidents: [], settlements: [], payoutRequests: [],
     marketingRewards: [], docAlerts: [], cancelLog: [],
     ratings: [], recurringRides: [], loyaltyLedger: [], referrals: [],
-    familyLinks: [], tableReservations: [], smartOffers: [], smartOfferDeliveries: [],
+    familyLinks: [], tableReservations: [], smartOffers: [], smartOfferDeliveries: [], intercityTrips: [],
     expansionSettings: defaultExpansionSettings(), pricingZones: [],
     commissionRules: defaultCommissionRules(), commissionRulesSeededV91: true,
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
@@ -722,7 +722,7 @@ function normalizeDb(db) {
     'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications',
     'backups', 'fraudEvents', 'incidents', 'settlements', 'payoutRequests', 'marketingRewards', 'docAlerts', 'cancelLog',
     'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
-    'tableReservations', 'smartOffers', 'smartOfferDeliveries']) {
+    'tableReservations', 'smartOffers', 'smartOfferDeliveries', 'intercityTrips']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
   db.settings = { ...defaultGeneralSettings(),
@@ -4558,6 +4558,244 @@ app.post('/api/payments/:id/cancel', requireAuth(['passenger']), async (req, res
 
 /* ---------- طلبات التوصيل ---------- */
 /* سعر التوصيل الدقيق قبل التأكيد: قضاء المحل وقضاء الزبون (v83) */
+
+/* ---------- بين المحافظات v93: رحلات سائقين حقيقيين بكراسي 1-4 ----------
+   السائق يعلن رحلته (مبدأ/مقصد/وقت انطلاق) ويعلّم كراسيه المحجوزة بالأحمر،
+   والزبون يبحث بمبدأ ومقصد فيرى السيارات الحقيقية بمجسم وكراسي: أحمر محجوز
+   وأخضر فارغ، ويحجز كرسياً أو أكثر فيصله السائق كطلب قبول/رفض. لا سيارات وهمية. */
+function intercitySeatPrice(trip) {
+  const { distanceKm, durationMin } = validatedRouteMetrics(trip.from, trip.to, null, null);
+  const fare = calculateFare(db.pricing, { distanceKm, durationMin, category: 'economy', intercity: true });
+  const seat = Math.max(250, Math.round((fare.total / 4) / 250) * 250);
+  return { seatPrice: seat, carTotal: fare.total, distanceKm: fare.distanceKm, durationMin: fare.durationMin };
+}
+function intercityTripView(t, viewer) {
+  const d = db.drivers.find((x) => x.id === t.driverId);
+  const price = intercitySeatPrice(t);
+  return {
+    id: t.id, from: t.from, to: t.to, departAt: t.departAt, status: t.status,
+    seats: [1, 2, 3, 4].map((n) => {
+      const b = (t.bookings || []).find((x) => x.seat === n && x.status !== 'cancelled');
+      return { seat: n, state: b ? 'booked' : 'free',
+        by: b ? b.by : null,
+        mine: Boolean(b && viewer && viewer.role === 'passenger' && b.passengerId === viewer.id) };
+    }),
+    freeSeats: [1, 2, 3, 4].filter((n) => !(t.bookings || []).some((x) => x.seat === n && x.status !== 'cancelled')).length,
+    seatPrice: price.seatPrice, carTotal: price.carTotal, distanceKm: price.distanceKm,
+    driver: d ? { id: d.id, name: d.name, photoUrl: d.photoUrl || null, car: d.car || '',
+      color: d.color || '', plate: d.plate || '', rating: d.rating != null ? d.rating : null,
+      online: d.status === 'online' } : null,
+    createdAt: t.createdAt,
+  };
+}
+function broadcastIntercityTrip(t) {
+  const view = intercityTripView(t, null);
+  io.emit('intercity:trip', { trip: view });
+  emitTo('driver', t.driverId, 'intercity:trip', { trip: view });
+}
+function releaseIntercitySeats(ride) {
+  const tripId = ride && ride.serviceDetails && ride.serviceDetails.intercityTripId;
+  if (!tripId) return;
+  const t = (db.intercityTrips || []).find((x) => x.id === tripId);
+  if (!t) return;
+  let changed = false;
+  for (const b of t.bookings || []) {
+    if (b.rideId === ride.id && b.status !== 'cancelled') { b.status = 'cancelled'; changed = true; }
+  }
+  if (changed) { t.updatedAt = Date.now(); broadcastIntercityTrip(t); }
+}
+function cleanIntercityPoint(p) {
+  if (!p || typeof p.lat !== 'number' || typeof p.lng !== 'number'
+    || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) return null;
+  return { name: String(p.name || '').slice(0, 80), lat: p.lat, lng: p.lng };
+}
+app.post('/api/intercity/trips', requireAuth(['driver']), (req, res) => {
+  const d = req.account;
+  if ((d.vehicleType || 'car') !== 'car') {
+    return res.status(400).json({ error: 'رحلات بين المحافظات لسيارات الصالون فقط' });
+  }
+  if (!d.documents || d.documents.status !== 'approved' || driverProfileBlockers(d).length) {
+    return res.status(400).json({ error: 'أكمل مستنداتك وصورتك ولوحتك العراقية أولاً حتى تعلن رحلة' });
+  }
+  const from = cleanIntercityPoint(req.body && req.body.from);
+  const to = cleanIntercityPoint(req.body && req.body.to);
+  if (!from || !to || !from.name || !to.name) {
+    return res.status(400).json({ error: 'حدّد المبدأ والمقصد من البحث' });
+  }
+  if (haversineKm(from, to) < 25) {
+    return res.status(400).json({ error: 'المبدأ والمقصد متقاربان جداً لرحلة بين محافظات' });
+  }
+  const departAt = req.body.departAt ? new Date(req.body.departAt).getTime() : Date.now() + 3600000;
+  if (!departAt || departAt < Date.now() - 3600000) {
+    return res.status(400).json({ error: 'وقت الانطلاق غير صالح' });
+  }
+  const driverBooked = Array.isArray(req.body.bookedSeats)
+    ? [...new Set(req.body.bookedSeats.map(Number).filter((n) => [1, 2, 3, 4].includes(n)))] : [];
+  const t = {
+    id: id('ict'), driverId: d.id, from, to, departAt, status: 'open',
+    bookings: driverBooked.map((seat) => ({ seat, by: 'driver', passengerId: null, rideId: null,
+      status: 'booked', at: Date.now() })),
+    createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  db.intercityTrips.push(t); saveDb(); broadcastIntercityTrip(t);
+  res.json({ ok: true, trip: intercityTripView(t, { role: 'driver', id: d.id }) });
+});
+app.get('/api/intercity/my-trips', requireAuth(['driver']), (req, res) => {
+  const trips = (db.intercityTrips || [])
+    .filter((t) => t.driverId === req.account.id && t.status === 'open'
+      && t.departAt > Date.now() - 6 * 3600000)
+    .sort((a, b) => a.departAt - b.departAt)
+    .map((t) => intercityTripView(t, { role: 'driver', id: req.account.id }));
+  res.json({ ok: true, trips });
+});
+app.post('/api/intercity/trips/:id/seats', requireAuth(['driver']), (req, res) => {
+  const t = (db.intercityTrips || []).find((x) => x.id === req.params.id && x.driverId === req.account.id);
+  if (!t || t.status !== 'open') return res.status(404).json({ error: 'الرحلة غير موجودة' });
+  const seat = Number(req.body && req.body.seat);
+  if (![1, 2, 3, 4].includes(seat)) return res.status(400).json({ error: 'الكرسي من 1 إلى 4' });
+  const existing = (t.bookings || []).find((x) => x.seat === seat && x.status !== 'cancelled');
+  if (req.body.booked) {
+    if (existing && existing.by === 'passenger') {
+      return res.status(409).json({ error: 'هذا الكرسي محجوز من زبون ولا يمكن تغييره' });
+    }
+    if (!existing) t.bookings.push({ seat, by: 'driver', passengerId: null, rideId: null,
+      status: 'booked', at: Date.now() });
+  } else {
+    if (existing && existing.by === 'passenger') {
+      return res.status(409).json({ error: 'هذا الكرسي محجوز من زبون؛ إلغاؤه يكون من حجزه' });
+    }
+    if (existing) existing.status = 'cancelled';
+  }
+  t.updatedAt = Date.now(); saveDb(); broadcastIntercityTrip(t);
+  res.json({ ok: true, trip: intercityTripView(t, { role: 'driver', id: req.account.id }) });
+});
+app.post('/api/intercity/trips/:id/cancel', requireAuth(['driver']), (req, res) => {
+  const t = (db.intercityTrips || []).find((x) => x.id === req.params.id && x.driverId === req.account.id);
+  if (!t) return res.status(404).json({ error: 'الرحلة غير موجودة' });
+  t.status = 'cancelled'; t.updatedAt = Date.now();
+  for (const b of t.bookings || []) {
+    if (b.by === 'passenger' && b.rideId && b.status !== 'cancelled') {
+      const r = db.rides.find((x) => x.id === b.rideId);
+      if (r && ['searching', 'scheduled', 'accepted', 'arriving', 'arrived'].includes(r.status)) {
+        clearRideTimers(r.id); r.offeredTo = null; r.cancelledBy = 'driver';
+        r.cancelReason = 'ألغى السائق رحلة بين المحافظات';
+        setStatus(r, 'cancelled'); refundEntityPayment('ride', r, 'ألغى السائق الرحلة');
+      }
+      b.status = 'cancelled';
+    }
+  }
+  saveDb(); broadcastIntercityTrip(t);
+  res.json({ ok: true, trip: intercityTripView(t, { role: 'driver', id: req.account.id }) });
+});
+app.get('/api/intercity/trips', requireAuth(['passenger']), (req, res) => {
+  const fromLat = Number(req.query.fromLat); const fromLng = Number(req.query.fromLng);
+  const toLat = Number(req.query.toLat); const toLng = Number(req.query.toLng);
+  const hasFrom = Number.isFinite(fromLat) && Number.isFinite(fromLng);
+  const hasTo = Number.isFinite(toLat) && Number.isFinite(toLng);
+  const trips = (db.intercityTrips || [])
+    .filter((t) => t.status === 'open' && t.departAt > Date.now() - 2 * 3600000)
+    .filter((t) => {
+      const d = db.drivers.find((x) => x.id === t.driverId);
+      return d && !d.banned && !d.suspended && (d.vehicleType || 'car') === 'car'
+        && d.documents && d.documents.status === 'approved' && !driverProfileBlockers(d).length;
+    })
+    .filter((t) => !hasFrom || haversineKm(t.from, { lat: fromLat, lng: fromLng }) <= 60)
+    .filter((t) => !hasTo || haversineKm(t.to, { lat: toLat, lng: toLng }) <= 60)
+    .sort((a, b) => a.departAt - b.departAt)
+    .map((t) => intercityTripView(t, { role: 'passenger', id: req.account.id }));
+  res.json({ ok: true, trips });
+});
+app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req, res) => {
+  const passenger = req.account;
+  if (fraudSuspended(passenger)) {
+    return res.status(403).json({ error: fraudSuspendMsg(passenger), fraudSuspendedUntil: passenger.fraudSuspendedUntil });
+  }
+  const t = (db.intercityTrips || []).find((x) => x.id === req.params.id && x.status === 'open');
+  if (!t) return res.status(404).json({ error: 'هذه الرحلة لم تعد متاحة' });
+  const d = db.drivers.find((x) => x.id === t.driverId);
+  if (!d || d.banned || (d.vehicleType || 'car') !== 'car') {
+    return res.status(400).json({ error: 'سائق هذه الرحلة غير متاح حالياً' });
+  }
+  const seats = Array.isArray(req.body && req.body.seats)
+    ? [...new Set(req.body.seats.map(Number).filter((n) => [1, 2, 3, 4].includes(n)))] : [];
+  if (!seats.length) return res.status(400).json({ error: 'اختر كرسياً فارغاً أخضر واحداً على الأقل' });
+  const taken = seats.filter((n) => (t.bookings || []).some((x) => x.seat === n && x.status !== 'cancelled'));
+  if (taken.length) {
+    return res.status(409).json({ error: 'الكرسي ' + taken.join('، ') + ' صار محجوزاً للتو، اختر كرسياً أخضر آخر' });
+  }
+  if (passengerHasActiveRide(passenger.id)) {
+    return res.status(400).json({ error: 'لديك رحلة جارية أو مجدولة، أنهِها أو ألغِها أولاً' });
+  }
+  const payment = ['wallet', 'family'].includes(req.body.payment) ? req.body.payment : 'cash';
+  if (req.body.payment === 'superqi' && !superQiEnabled()) {
+    return res.status(400).json({ error: 'الدفع بسوبر كي غير مفعّل حالياً' });
+  }
+  const price = intercitySeatPrice(t);
+  const total = price.seatPrice * seats.length;
+  let payerId = null;
+  if (payment === 'wallet' && walletAvailable(passenger) < total) {
+    return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي، اختر الدفع النقدي' });
+  }
+  if (payment === 'family') {
+    const fam = validateFamilyPayment(passenger, total);
+    if (fam.error) return res.status(400).json({ error: fam.error });
+    payerId = fam.owner.id;
+  }
+  const commissionRule = await resolveCommissionRule(t.from);
+  const fare = { total, base: price.carTotal, distanceKm: price.distanceKm,
+    durationMin: price.durationMin, intercity: true, seatPrice: price.seatPrice, seats: seats.slice() };
+  const r = {
+    id: id('r'), passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
+    passengerFor: null, payerId, coPassenger: null,
+    serviceType: 'intercity', vehicleTypes: ['car'], sharedRequested: false, sharedStatus: null,
+    serviceDetails: { intercityTripId: t.id, seats: seats.slice(), seatPrice: price.seatPrice,
+      departAt: t.departAt },
+    driverId: null, driverName: null, driver: null,
+    from: { ...t.from }, to: { ...t.to }, category: 'economy', payment,
+    intercity: true, coupon: null,
+    pricingZone: pricingZoneSnapshot(null, commissionRule),
+    discount: 0, firstOrderDiscount: false,
+    distanceKm: price.distanceKm, durationMin: price.durationMin,
+    total, fare, commission: 0, status: 'searching',
+    paymentId: null, paymentStatus: null,
+    scheduledAt: t.departAt > Date.now() + 60000 ? t.departAt : null,
+    searchStartedAt: Date.now(), etaMin: null, rating: null, comment: '', messages: [],
+    triedDrivers: [], triedAt: {}, offeredTo: null,
+    createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  for (const seat of seats) {
+    t.bookings.push({ seat, by: 'passenger', passengerId: passenger.id, rideId: r.id,
+      status: 'pending', at: Date.now() });
+  }
+  t.updatedAt = Date.now();
+  db.rides.push(r); saveDb();
+  broadcastIntercityTrip(t);
+  const timeoutMs = stampOffer(r, d);
+  saveDb(); pushRide(r);
+  notifyPush('driver', d.id, {
+    title: 'حجز كرسي بين المحافظات',
+    body: 'حجز زبون الكرسي ' + seats.join('، ') + ' من ' + t.from.name + ' إلى ' + t.to.name,
+    url: '/driver.html', tag: 'ride-offer-' + r.id,
+  });
+  emitTo('driver', d.id, 'ride:offer', {
+    ride: { ...publicRide(r, { role: 'driver', id: d.id }),
+      pickupDistanceKm: d.lat != null ? Math.round(haversineKm(d, r.from) * 10) / 10 : null,
+      etaMin: etaMinutes(d, r.from) },
+  });
+  clearTimer(offerTimers, r.id);
+  offerTimers.set(r.id, setTimeout(() => {
+    offerTimers.delete(r.id);
+    if (r.status === 'searching' && r.offeredTo === d.id) {
+      clearOffer(r); r.cancelReason = 'لم يرد السائق على حجز الكرسي';
+      setStatus(r, 'no_driver'); releaseIntercitySeats(r); saveDb();
+      emitTo('passenger', r.passengerId, 'ride:no_driver',
+        { ride: publicRide(r, { role: 'passenger', id: r.passengerId }) });
+    }
+  }, Math.max(timeoutMs, 120000)));
+  res.json({ ok: true, ride: publicRide(r, { role: 'passenger', id: passenger.id }),
+    trip: intercityTripView(t, { role: 'passenger', id: passenger.id }) });
+});
+
 app.post('/api/delivery-fee/quote', async (req, res) => {
   const b = req.body || {};
   let type = b.type;
@@ -7380,6 +7618,14 @@ function completeRide(r) {
 
 function setStatus(r, status) {
   r.status = status;
+  if (status === 'cancelled' || status === 'no_driver') releaseIntercitySeats(r);
+  if (status === 'accepted' && r.serviceDetails && r.serviceDetails.intercityTripId) {
+    const t = (db.intercityTrips || []).find((x) => x.id === r.serviceDetails.intercityTripId);
+    if (t) {
+      for (const b of t.bookings || []) if (b.rideId === r.id && b.status === 'pending') b.status = 'booked';
+      t.updatedAt = Date.now(); broadcastIntercityTrip(t);
+    }
+  }
   r.updatedAt = Date.now();
   if (status === 'completed') r.completedAt = r.updatedAt;
   r.etaMin = rideEta(r); // arrived = 0، in_progress = نحو الوجهة، منتهية = null
@@ -7512,6 +7758,7 @@ function scheduleReoffer(entity, kind) {
 }
 function offerNext(r) {
   if (r.status !== 'searching') return;
+  if (r.serviceDetails && r.serviceDetails.intercityTripId) return; // حجز كرسي لسائق رحلته فقط
   const candidates = eligibleDrivers(r);
   if (!candidates.length) { r.offeredTo = null; saveDb(); scheduleReoffer(r, 'ride'); return; }
   const d = candidates[0];
@@ -7547,6 +7794,7 @@ function expireSearch(r) {
   r.status = 'no_driver';
   r.updatedAt = Date.now();
   saveDb(); pushRide(r);
+  releaseIntercitySeats(r);
   refundEntityPayment('ride', r, 'تعذّر العثور على سائق');
   emitTo('passenger', r.passengerId, 'ride:no_driver',
     { ride: publicRide(r, { role: 'passenger', id: r.passengerId }) });
@@ -8140,6 +8388,11 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'الرحلة لم تعد متاحة' });
     }
     clearTimer(offerTimers, r.id);
+    if (r.serviceDetails && r.serviceDetails.intercityTripId) {
+      clearOffer(r); r.cancelledBy = 'driver'; r.cancelReason = 'رفض السائق حجز الكرسي';
+      setStatus(r, 'cancelled'); refundEntityPayment('ride', r, 'رفض السائق الحجز');
+      return reply({ ok: true });
+    }
     markTried(r, s.id, REJECT_COOLDOWN_MS);
     clearOffer(r);
     saveDb();
@@ -8197,6 +8450,13 @@ io.on('connection', (socket) => {
     }
     if (['completed', 'cancelled', 'no_driver', 'in_progress'].includes(r.status)) {
       return reply({ ok: false, error: 'لا يمكن إلغاء الرحلة في هذه المرحلة' });
+    }
+    if (isDriver && r.serviceDetails && r.serviceDetails.intercityTripId
+      && ['accepted', 'arriving', 'arrived'].includes(r.status)) {
+      clearRideTimers(r.id); r.offeredTo = null; r.cancelledBy = 'driver';
+      r.cancelReason = 'ألغى السائق حجز الكرسي';
+      setStatus(r, 'cancelled'); refundEntityPayment('ride', r, 'ألغى السائق الحجز');
+      return reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
     }
     if (isDriver && ['accepted', 'arriving', 'arrived'].includes(r.status)) {
       // إلغاء السائق يعيد الرحلة للبحث عن سائق آخر بدل إلغائها على الراكب
