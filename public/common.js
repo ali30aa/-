@@ -98,6 +98,7 @@ window.Taxi = (() => {
     dot: '<circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/>',
     install: '<path d="M12 3v10M7.5 9L12 13.5 16.5 9"/><path d="M4 17.5V20a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 20v-2.5"/>',
     wheel: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M3.2 10.5h6.2M14.6 10.5h6.2M12 14.6V21"/>',
+    tuktuk: '<path d="M5 15.5V9.8A3.8 3.8 0 0 1 8.8 6h4.4A3.8 3.8 0 0 1 17 9.8v5.7"/><path d="M3.5 15.5h17v3h-2M3.5 18.5h2M8 18.5h8"/><circle cx="6.5" cy="18.5" r="1.7"/><circle cx="12" cy="18.5" r="1.7"/><circle cx="17.5" cy="18.5" r="1.7"/><path d="M5 12h12"/>',
     bike: '<circle cx="5.5" cy="16.5" r="3.6"/><circle cx="18.5" cy="16.5" r="3.6"/><path d="M5.5 16.5L9 9.5h4l2.2 4.2M13 9.5l2.6-4h2.9M9 9.5H6.2M12.5 16.5h6M15.2 13.7l3.3 2.8"/>',
     food: '<path d="M4 17.5h16"/><path d="M5.5 17.5a6.5 6.5 0 0 1 13 0"/><path d="M12 8.2V6.4"/><circle cx="12" cy="5" r="1.3"/><path d="M3 20.5h18"/>',
     store: '<path d="M4 10.5L5.2 4.5h13.6L20 10.5"/><path d="M4 10.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 13.2V20h13v-6.8"/><path d="M9.5 20v-4.5h5V20"/>',
@@ -663,7 +664,7 @@ window.Taxi = (() => {
     html: `<div class="pin-veh${active ? ' active' : ' nearby'}">`
       + `${active ? '<span class="veh-pulse"></span>' : ''}`
       + `<span class="veh-rot"><span class="veh-dir"></span></span>`
-      + `<span class="veh-badge">${icon(vehicleType === 'motorbike' ? 'bike' : 'car')}</span></div>`,
+      + `<span class="veh-badge">${icon(vehicleType === 'motorbike' ? 'bike' : vehicleType === 'tuktuk' ? 'tuktuk' : 'car')}</span></div>`,
     iconSize: active ? [48, 48] : [36, 36],
     iconAnchor: active ? [24, 24] : [18, 18],
   });

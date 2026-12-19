@@ -2465,3 +2465,45 @@ html[data-theme="dark"] .avail-badge.off{background:#3a1717;color:#fca5a5}
 .notif-unread-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#e11d48}
 .notif-body{color:var(--muted);font-size:13px;line-height:1.6}
 .notif-time{color:var(--faint,var(--muted));font-size:11.5px;font-weight:700}
+
+/* ---------- v76: تتبع طلب بربع الشاشة والخريطة هي البطل ---------- */
+body[data-stage="stageOrder"] .sheet{max-height:25dvh;padding:4px 14px calc(8px + var(--safe-b))}
+body[data-stage="stageOrder"] .sheet-drag-handle{padding:6px 0 2px;margin:-2px 0 0}
+body[data-stage="stageOrder"] .sheet-handle{width:44px;height:5px;margin:1px auto 5px}
+.order-back-btn{width:34px;height:34px;border-radius:11px;flex:none}
+.order-back-btn .ic{width:18px;height:18px}
+body[data-stage="stageOrder"] .order-track-head{gap:9px;align-items:center}
+body[data-stage="stageOrder"] #orderStatusTitle{font-size:16px;line-height:1.3}
+body[data-stage="stageOrder"] #orderStatusSub{font-size:12px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-stage="stageOrder"] .live-chip{margin-top:0;padding:3px 9px;font-size:11px}
+body[data-stage="stageOrder"] .order-eta-card{padding:8px 11px;margin:7px 0 6px;border-radius:14px;gap:9px}
+body[data-stage="stageOrder"] .order-eta-card .eta-ic{width:32px;height:32px;border-radius:10px}
+body[data-stage="stageOrder"] .order-eta-card .eta-ic .ic{width:18px;height:18px}
+body[data-stage="stageOrder"] .order-eta-card .eta-main b{font-size:13.5px}
+body[data-stage="stageOrder"] .order-eta-card .eta-main span{font-size:11.5px}
+body[data-stage="stageOrder"] .map-legend{display:none}
+/* المراحل صف أفقي صغير بدل قائمة طويلة تغطي الشاشة */
+body[data-stage="stageOrder"] .order-timeline{display:flex;gap:0;margin:6px 0 2px;overflow-x:auto;scrollbar-width:none}
+body[data-stage="stageOrder"] .order-timeline::-webkit-scrollbar{display:none}
+body[data-stage="stageOrder"] .otl-step{flex:1 0 64px;flex-direction:column;align-items:center;text-align:center;gap:3px;padding:2px 1px}
+body[data-stage="stageOrder"] .otl-step::before{top:13px;bottom:auto;inset-inline-start:calc(50% + 14px);width:calc(100% - 28px);height:3px}
+body[data-stage="stageOrder"] .otl-dot{width:26px;height:26px;border-width:2px}
+body[data-stage="stageOrder"] .otl-dot .ic{width:13px;height:13px}
+body[data-stage="stageOrder"] .otl-text{flex-direction:column;align-items:center;gap:0;padding-top:0}
+body[data-stage="stageOrder"] .otl-text b{font-size:10px;line-height:1.35}
+body[data-stage="stageOrder"] .otl-time{font-size:10px}
+body[data-stage="stageOrder"] .order-cancelled{padding:9px 11px;margin-bottom:8px}
+body[data-stage="stageOrder"] .driver-card{gap:9px;padding:8px 11px;margin:6px 0;border-radius:15px}
+body[data-stage="stageOrder"] .dc-photo-plate .avatar{width:42px;height:42px;border-radius:13px;font-size:16px}
+body[data-stage="stageOrder"] .driver-name{font-size:14.5px}
+body[data-stage="stageOrder"] .driver-car{font-size:11.5px}
+body[data-stage="stageOrder"] .dc-fare .val{font-size:16px}
+body[data-stage="stageOrder"] .banner{padding:9px 11px;margin:6px 0;font-size:12.5px}
+body[data-stage="stageOrder"] .order-details{margin-bottom:8px}
+body[data-stage="stageOrder"] .order-details summary{padding:8px 12px;font-size:13px;border-radius:13px}
+body[data-stage="stageOrder"] .action-row{gap:7px;margin:6px 0}
+body[data-stage="stageOrder"] .action-btn{padding:7px 1px;font-size:11px;border-radius:12px;gap:3px}
+body[data-stage="stageOrder"] .action-btn .ic{width:18px;height:18px}
+body[data-stage="stageOrder"] #btnCancelOrder,body[data-stage="stageOrder"] #btnPayOrderNow{min-height:40px;font-size:13.5px;border-radius:12px;margin-top:6px!important}
+/* تعميم: بطاقة تتبع المشوار (تكسي/تك تك) أصغر أيضاً حتى تبقى المركبة المتحركة ظاهرة */
+body[data-stage="stageTracking"] .sheet{max-height:38dvh}

@@ -2678,7 +2678,13 @@
       delivered: o.deliveredAt || find('delivered'),
     }[step] || null;
   }
-  function orderSourceWord(o) { return o.type === 'market' ? 'السوبر ماركت' : 'المطعم'; }
+  function orderSourceWord(o) {
+    // التسمية حسب قسم الطلب نفسه: حلويات/خضروات = المتجر، لا السوبر ماركت
+    const section = o.section || o.type;
+    if (section === 'sweets' || section === 'vegetables') return 'المتجر';
+    if (section === 'market' || o.type === 'market') return 'السوبر ماركت';
+    return 'المطعم';
+  }
   function orderTitle(o) {
     const src = orderSourceWord(o);
     return {
@@ -2805,12 +2811,9 @@
     drawOrderRoute();
   }
   function followOrderDriver() {
-    // كاميرا هادئة: لا تتحرك إلا إذا خرج الدلفري من إطار الخريطة الحالي
+    // نفس كاميرا التكسي: تتبع الدراجة المتحركة داخل الجزء المرئي فوق البطاقة
     if (!S.orderDriverLoc || currentStage !== 'stageOrder' || !S.map) return;
-    const pt = L.latLng(S.orderDriverLoc.lat, S.orderDriverLoc.lng);
-    if (!S.map.getBounds().pad(-0.18).contains(pt)) {
-      S.map.panTo(pt, { animate: true, duration: .8 });
-    }
+    followVehicle(S.orderDriverLoc);
   }
   function renderOrderStage(fitMap = false) {
     const o = S.order;
@@ -2901,7 +2904,6 @@
     }
     updateOrderEta();
     renderOrderRateSlot();
-    renderOrderPlusActions();
     orderRouteThrottle = 0;
     drawOrderRoute();
   }
@@ -2941,16 +2943,6 @@
       delivered: `${o.sourceName || ''} • تم توصيل طلبك، بالعافية`,
       cancelled: `${o.sourceName || ''} • ${o.cancelReason || 'أُلغي هذا الطلب'}`,
     }[o.status] || `${o.sourceName || ''} • ${T.orderStatusLabel(o.status)}`;
-  }
-  async function shareOrderStatus() {
-    const o = S.order;
-    if (!o) return;
-    const eta = typeof o.etaMin === 'number' && T.ORDER_ACTIVE.includes(o.status)
-      ? ` — الوصول المتوقع نحو ${fmtTime(o.etaAt || Date.now() + o.etaMin * 60000)}` : '';
-    const result = await T.shareText('حالة طلبي في وصلني',
-      `طلبي من ${o.sourceName || orderSourceWord(o)} في وصلني: ${orderTitle(o)}${eta}.`);
-    if (result === 'copied') toast('نُسخت حالة الطلب، الصقها أين تشاء');
-    else if (result === 'failed') toast('تعذّرت مشاركة حالة الطلب');
   }
   async function cancelOrder() {
     if (!S.order) return;
@@ -3576,21 +3568,6 @@
       } catch (e) { toast(e.message, 5200); ev.currentTarget.disabled = false; }
     });
   }
-  function renderOrderPlusActions() {
-    const slot = $('orderPlusActions');
-    const o = S.order;
-    if (!slot || !o) return;
-    const finished = ['delivered', 'cancelled'].includes(o.status);
-    slot.innerHTML = `<div class="share-live-row" style="margin-top:12px">
-      ${finished ? `<button class="btn btn-ghost btn-sm" type="button" data-reorder="${esc(o.id)}">${icon('refresh')} إعادة هذا الطلب</button>` : ''}
-      <button class="btn btn-outline btn-sm" type="button" data-invoice="order:${esc(o.id)}">${icon('doc')} فاتورة الطلب</button>
-    </div>`;
-    const re = slot.querySelector('[data-reorder]');
-    if (re) re.addEventListener('click', () => reorderCheck(o.id));
-    const inv = slot.querySelector('[data-invoice]');
-    if (inv) inv.addEventListener('click', () => viewInvoice('order', o.id));
-  }
-
   /* ---------- إعادة طلب بضغطة ---------- */
   async function reorderCheck(orderId) {
     openPlusModal('إعادة الطلب', '<div class="searching-note"><span class="spinner"></span>جارٍ فحص توفر الأصناف وأسعارها الحالية…</div>');
@@ -3985,8 +3962,8 @@
               <span class="status-pill st-${esc(o.status)}"><i></i>${T.orderStatusLabel(o.status)}</span></span>
             </button>
             <div class="share-live-row">
-              ${['delivered', 'cancelled'].includes(o.status)
-                ? `<button class="btn btn-ghost btn-sm" type="button" data-reorder-row="${esc(o.id)}">${icon('refresh')} إعادة الطلب بضغطة</button>` : ''}
+              ${o.status === 'delivered'
+                ? `<button class="btn btn-ghost btn-sm" type="button" data-reorder-row="${esc(o.id)}">${icon('refresh')} إعادة هذا الطلب</button>` : ''}
               <button class="btn btn-outline btn-sm" type="button" data-invoice-row="order:${esc(o.id)}">${icon('doc')} الفاتورة</button>
             </div>
           </div>`).join('')}</div>
@@ -4831,7 +4808,6 @@
     if ($('fulfillmentPickup')) $('fulfillmentPickup').addEventListener('click', () => { S.fulfillment = 'pickup'; renderCheckout(); });
     $('btnPlaceOrder').addEventListener('click', placeOrder);
     $('btnOrderChat').addEventListener('click', openOrderChat);
-    $('btnShareOrder').addEventListener('click', shareOrderStatus);
     $('btnCancelOrder').addEventListener('click', cancelOrder);
     $('btnPayOrderNow').addEventListener('click', async () => {
       if (!S.order || !S.order.paymentId) return;
@@ -4843,7 +4819,7 @@
         else toast('تعذّر فتح صفحة الدفع الآن — حاول مجدداً');
       } catch (e) { toast(e.message); }
     });
-    $('btnOrderHome').addEventListener('click', () => {
+    $('btnOrderBack').addEventListener('click', () => {
       if (S.order) S.orderDismissedId = S.order.id;
       showHome();
     });
