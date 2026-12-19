@@ -531,6 +531,9 @@
     if (!S.map || typeof L === 'undefined') return;
     if (S.markers.route) { S.map.removeLayer(S.markers.route); delete S.markers.route; }
     if (S.markers.routeCase) { S.map.removeLayer(S.markers.routeCase); delete S.markers.routeCase; }
+    /* أثناء تعديل المبدأ/المقصد بالدبوس لا يُرسم أي مسار سابق أو واصل
+       متأخراً — الخريطة للدبوس الجديد فقط حتى التأكيد (v80) */
+    if (S.picking === 'from' || S.picking === 'to') return;
     if (!S.routeInfo || !S.from || !S.to) return;
     const coords = S.routeInfo.coords;
     S.markers.routeCase = L.polyline(coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
@@ -898,6 +901,14 @@
   }
 
   /* ---------- نقاط الرحلة ---------- */
+  /* v80: عند الرجوع لتعديل المبدأ أو المقصد (تكسي/تك تك) تُزال علامتا
+     النقطتين السابقتين وخط المسار من الخريطة، ويبقى دبوس الاختيار
+     الجديد وحده. قيمتا S.from/S.to تبقيان محفوظتين للتعديل، والعلامتان
+     تعودان عند التأكيد في setFrom/setTo ويرسم المسار الجديد وحده. */
+  function clearTripPickLayers() {
+    clearMarker('from'); clearMarker('to');
+    clearMarker('route'); clearMarker('routeCase');
+  }
   function invalidateRoute() {
     routeSeq++;
     S.routeInfo = null;
@@ -924,6 +935,9 @@
     renderHomeLocation();
     $('inputFrom').value = place ? place.name : '';
     if (place) setMarker('from', [place.lat, place.lng], T.originIcon()); else clearMarker('from');
+    /* تأكيد المبدأ يعيد علامة المقصد المحفوظة إن وُجدت (أُزيلت أثناء
+       الاختيار) — ثم startPicking للمقصد يزيلهما معاً من جديد (v80) */
+    if (S.to && !S.picking) setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
     if (place && move && S.map) S.map.flyTo([place.lat, place.lng], Math.max(S.map.getZoom(), 14));
     if (changed) invalidateRoute();
     maybeRoute();
@@ -933,6 +947,9 @@
     S.to = place;
     $('inputTo').value = place ? place.name : '';
     if (place) setMarker('to', [place.lat, place.lng], T.destIcon()); else clearMarker('to');
+    /* تأكيد المقصد يعيد علامة المبدأ التي أُزيلت أثناء الاختيار،
+       فيظهر المسار الجديد وحده بعلامتيه الجديدتين (v80) */
+    if (S.from && !S.picking) setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
     if (changed) invalidateRoute();
     maybeRoute();
   }
@@ -952,6 +969,10 @@
   async function goOptions() {
     if (!S.from) { toast('حدّد نقطة الانطلاق أولاً'); startPicking('from', 'stageOptions', true); return; }
     if (!S.to) { toast('اختر وجهتك أولاً'); startPicking('to', 'stageOptions', true); return; }
+    /* بعد التأكيد تعود علامتا النقطتين الحاليتين فقط ويرسم drawRoute
+       المسار الجديد وحده (يزيل أي خط قبله أولاً) (v80) */
+    setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
+    setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
     showStage('stageOptions');
     if (!S.routeInfo) await maybeRoute();
     drawRoute();
@@ -1049,6 +1070,9 @@
     S.picking = field;
     S.pickReturn = returnStage;
     S.pickFlow = flow;
+    /* تعديل المبدأ/المقصد: لا دبوس سابق ولا خط مسار سابق على الخريطة،
+       دبوس الاختيار الجديد فقط (تكسي وتك تك معاً) (v80) */
+    if (field === 'from' || field === 'to') clearTripPickLayers();
     document.body.classList.remove('map-hidden');
     document.body.classList.add('picking');
     document.documentElement.classList.remove('boot-home');
