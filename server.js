@@ -4719,6 +4719,19 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
   const seats = Array.isArray(req.body && req.body.seats)
     ? [...new Set(req.body.seats.map(Number).filter((n) => [1, 2, 3, 4].includes(n)))] : [];
   if (!seats.length) return res.status(400).json({ error: 'اختر كرسياً فارغاً أخضر واحداً على الأقل' });
+  /* v96 تثبيت الحجز بالاسم والرقم: يُملآن من الحساب إن لم يُرسلا، ويصلان سائق الرحلة وحده */
+  const contactName = String((req.body && req.body.name) || passenger.name || '').trim().slice(0, 80);
+  let contactPhone = normDigits((req.body && req.body.phone) || passenger.phone || '')
+    .replace(/[^0-9+]/g, '');
+  if (contactPhone.startsWith('+964')) contactPhone = '0' + contactPhone.slice(4);
+  else if (contactPhone.startsWith('00964')) contactPhone = '0' + contactPhone.slice(5);
+  else if (contactPhone.startsWith('964') && contactPhone.length === 13) contactPhone = '0' + contactPhone.slice(3);
+  if (contactName.length < 2) {
+    return res.status(400).json({ error: 'أدخل اسمك لتثبيت الحجز' });
+  }
+  if (!PHONE_RE.test(contactPhone)) {
+    return res.status(400).json({ error: 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً' });
+  }
   const taken = seats.filter((n) => (t.bookings || []).some((x) => x.seat === n && x.status !== 'cancelled'));
   if (taken.length) {
     return res.status(409).json({ error: 'الكرسي ' + taken.join('، ') + ' صار محجوزاً للتو، اختر كرسياً أخضر آخر' });
@@ -4745,11 +4758,11 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
   const fare = { total, base: price.carTotal, distanceKm: price.distanceKm,
     durationMin: price.durationMin, intercity: true, seatPrice: price.seatPrice, seats: seats.slice() };
   const r = {
-    id: id('r'), passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
+    id: id('r'), passengerId: passenger.id, passengerName: contactName, phone: contactPhone,
     passengerFor: null, payerId, coPassenger: null,
     serviceType: 'intercity', vehicleTypes: ['car'], sharedRequested: false, sharedStatus: null,
     serviceDetails: { intercityTripId: t.id, seats: seats.slice(), seatPrice: price.seatPrice,
-      departAt: t.departAt },
+      departAt: t.departAt, contactName, contactPhone },
     driverId: null, driverName: null, driver: null,
     from: { ...t.from }, to: { ...t.to }, category: 'economy', payment,
     intercity: true, coupon: null,
@@ -4765,7 +4778,7 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
   };
   for (const seat of seats) {
     t.bookings.push({ seat, by: 'passenger', passengerId: passenger.id, rideId: r.id,
-      status: 'pending', at: Date.now() });
+      name: contactName, phone: contactPhone, status: 'pending', at: Date.now() });
   }
   t.updatedAt = Date.now();
   db.rides.push(r); saveDb();
@@ -4774,7 +4787,7 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
   saveDb(); pushRide(r);
   notifyPush('driver', d.id, {
     title: 'حجز كرسي بين المحافظات',
-    body: 'حجز زبون الكرسي ' + seats.join('، ') + ' من ' + t.from.name + ' إلى ' + t.to.name,
+    body: contactName + ' حجز الكرسي ' + seats.join('، ') + ' من ' + t.from.name + ' إلى ' + t.to.name + ' — ' + contactPhone,
     url: '/driver.html', tag: 'ride-offer-' + r.id,
   });
   emitTo('driver', d.id, 'ride:offer', {
@@ -7286,6 +7299,14 @@ function publicRide(r, viewer = { role: 'admin' }) {
     if (rest.passengerFor) rest.passengerFor = { name: rest.passengerFor.name, phone: null };
   } else {
     rest.passengerPhone = r.phone || null;
+  }
+  if (rest.serviceDetails && rest.serviceDetails.contactPhone) {
+    const intercityDriver = viewer.role === 'driver' && rest.serviceDetails.intercityTripId
+      && (r.driverId === viewer.id || offeredTo === viewer.id);
+    if (!(viewer.role === 'admin' || intercityDriver
+      || (viewer.role === 'passenger' && r.passengerId === viewer.id))) {
+      rest.serviceDetails = { ...rest.serviceDetails, contactPhone: null };
+    }
   }
   if (rest.driver && viewer.role === 'driver' && r.driverId !== viewer.id) {
     rest.driver = null;

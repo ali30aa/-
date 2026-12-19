@@ -3372,7 +3372,7 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-interci
 .ic-legend{display:flex;align-items:center;gap:6px;margin:2px 0 0;font-size:12.5px;color:#63766e;flex-wrap:wrap}
 .ic-key{width:14px;height:14px;border-radius:5px;display:inline-block;margin-inline-start:10px}
 .ic-key:first-child{margin-inline-start:0}
-.ic-key-free{background:#12b76a}.ic-key-booked{background:#e03131}.ic-key-sel{background:#f5a800;box-shadow:0 0 0 2px #ffd94d}
+.ic-key-free{background:#12b76a}.ic-key-booked{background:#e03131}.ic-key-sel{background:#e03131;box-shadow:0 0 0 2px #fff,0 0 0 4px #e03131}
 .ic-trips{display:flex;flex-direction:column;gap:14px;padding-bottom:18px}
 .ic-trip{background:#fff;border:1.5px solid #e7ddc8;border-radius:22px;padding:14px;box-shadow:0 10px 30px rgba(20,40,70,.09)}
 .ic-trip-head{display:flex;align-items:center;gap:11px}
@@ -3380,8 +3380,8 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-interci
 .ic-driver-initial{display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,#16233a,#2b3a55);color:#ffd94d;font-weight:900;font-size:21px}
 .ic-route{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:11px 0 4px;font-size:14.5px}
 .ic-route-arrow{color:#b97a00;font-weight:900}
-.ic-car{position:relative;width:100%;max-width:430px;margin:4px auto 0}
-.ic-car-hero{max-width:470px}
+.ic-car{position:relative;width:min(84%,340px);margin:6px auto 0}
+.ic-car-hero{width:min(88%,360px)}
 .ic-car-inner{position:relative;animation:icBob 3.4s ease-in-out infinite}
 .ic-car-img{width:100%;height:auto;display:block;border-radius:26px;
   filter:drop-shadow(0 16px 24px rgba(10,25,60,.20))}
@@ -3393,20 +3393,42 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-interci
   transition:transform .15s,background .2s}
 .ic-seat:active{transform:translate(-50%,-50%) scale(.94)}
 .ic-seat-num{display:flex;align-items:center;justify-content:center;
-  width:34%;aspect-ratio:1;border-radius:50%;background:rgba(10,25,45,.78);color:#fff;
-  font-weight:900;font-size:clamp(15px,4.6vw,21px);border:2px solid rgba(255,255,255,.9);
+  width:22px;height:22px;border-radius:50%;background:rgba(10,25,45,.78);color:#fff;
+  font-weight:800;font-size:11px;line-height:1;border:1.5px solid rgba(255,255,255,.9);
   box-shadow:0 3px 9px rgba(0,0,0,.35)}
 .ic-seat-free{background:linear-gradient(160deg,rgba(47,224,140,.42),rgba(12,154,82,.52))}
 .ic-seat-booked{background:linear-gradient(160deg,rgba(255,106,94,.55),rgba(200,30,30,.62));cursor:not-allowed}
-.ic-seat-sel{background:linear-gradient(160deg,rgba(255,217,77,.62),rgba(240,140,0,.68));
-  box-shadow:inset 0 -14px 20px rgba(0,0,0,.18),inset 0 10px 14px rgba(255,255,255,.4),0 0 0 3.5px #ffd94d,0 8px 20px rgba(240,140,0,.5)}
-.ic-seat-sel .ic-seat-num{background:#433200;color:#ffd94d}
+.ic-seat-sel{background:linear-gradient(160deg,rgba(255,82,82,.78),rgba(190,18,18,.82));
+  box-shadow:inset 0 -14px 20px rgba(0,0,0,.22),inset 0 10px 14px rgba(255,255,255,.35),0 0 0 3px #fff,0 0 0 5.5px #e03131,0 8px 20px rgba(224,49,49,.45);
+  animation:icSeatPulse 1.6s ease-in-out infinite}
+.ic-seat-sel .ic-seat-num{background:#fff;color:#c81e1e}
+@keyframes icSeatPulse{0%,100%{box-shadow:inset 0 -14px 20px rgba(0,0,0,.22),inset 0 10px 14px rgba(255,255,255,.35),0 0 0 3px #fff,0 0 0 5.5px #e03131,0 8px 20px rgba(224,49,49,.45)}50%{box-shadow:inset 0 -14px 20px rgba(0,0,0,.22),inset 0 10px 14px rgba(255,255,255,.35),0 0 0 3px #fff,0 0 0 8px rgba(224,49,49,.35),0 8px 22px rgba(224,49,49,.55)}}
 .ic-seat-idle{cursor:default}
 .ic-driver-seat{background:linear-gradient(160deg,rgba(38,58,92,.20),rgba(16,28,48,.30));
   border-color:rgba(217,164,65,.85);cursor:default}
-.ic-empty-strip{margin:12px auto 4px;max-width:470px;text-align:center;background:#fff8ea;
+.ic-empty-strip{margin:12px auto 4px;max-width:400px;text-align:center;background:#fff8ea;
   border:1.5px solid #f0d9a8;border-radius:16px;padding:11px 14px;font-size:14px;line-height:1.75;color:#5b4a22;
   box-shadow:0 6px 18px rgba(146,96,0,.10)}
 .ic-trip-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;flex-wrap:wrap}
 .ic-book{min-width:170px}
-@media(prefers-reduced-motion:reduce){.ic-car-inner{animation:none}}
+/* بين المحافظات v96: سيارة أصغر متوازنة، أرقام صغيرة منطقية، اختيار أحمر، وخطوة تثبيت بالاسم والرقم */
+.ic-confirm{margin-top:14px;border:1.5px solid #f0d9a8;border-radius:20px;padding:16px;
+  background:linear-gradient(165deg,#fff8ea,#fff 55%);box-shadow:0 12px 30px rgba(146,96,0,.13);
+  animation:stage-in .3s cubic-bezier(.25,1,.35,1)}
+.ic-confirm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.ic-confirm-head b{font-size:17px;color:#16233a}
+.ic-confirm-seats{background:#e03131;color:#fff;font-weight:800;font-size:12.5px;
+  padding:5px 12px;border-radius:999px;box-shadow:0 4px 12px rgba(224,49,49,.35);white-space:nowrap}
+.ic-confirm-route{margin:0 0 13px;color:#63766e;font-size:13.5px;line-height:1.7}
+.ic-confirm-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.ic-confirm-field{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#40534a}
+.ic-confirm-field .input{width:100%;box-sizing:border-box;background:#fff}
+.ic-confirm-error{margin:11px 0 0;color:#c81e1e;font-size:13.5px;font-weight:700}
+.ic-confirm-error.hidden{display:none}
+.ic-confirm-btn{width:100%;margin-top:14px;min-height:52px;font-size:16px;font-weight:900;border-radius:16px}
+.ic-confirm-note{margin:10px 0 0;text-align:center;color:#8a9a92;font-size:12.5px;line-height:1.7}
+@media(max-width:430px){.ic-confirm-grid{grid-template-columns:1fr}}
+html[data-theme="dark"] .ic-confirm{background:linear-gradient(165deg,#2b2110,#1c1a14 55%);border-color:#7a5a12}
+html[data-theme="dark"] .ic-confirm-head b{color:#f5ead2}
+html[data-theme="dark"] .ic-confirm-field{color:#d8c9a3}
+@media(prefers-reduced-motion:reduce){.ic-car-inner,.ic-seat-sel{animation:none}}

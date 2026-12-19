@@ -2010,13 +2010,28 @@
      حقيقي (بغداد وغيرها). السيارات رحلات سائقين حقيقيين أعلنوها بأنفسهم:
      مجسم سيارة صالون مرسوم متحرك وكراسي مرقمة 1-4، الأحمر محجوز (يعلّمه
      السائق أو زبون قبلك) والأخضر فارغ. لا سيارات وهمية أبداً. */
-  const IC = { from: null, to: null, trips: [], selected: {}, timers: {}, payment: 'cash', carSeq: 0 };
+  const IC = { from: null, to: null, trips: [], selected: {}, timers: {}, payment: 'cash', carSeq: 0, contact: null };
   /* مجسم سيارة بين المحافظات v95: صورة السيارة الكحلية مكشوفة السقف
      بكراسي بيضاء التي اختارها صاحب المنصة بنفسه، مضمّنة base64 في
      ic-car-art.js، وفوق كراسيها البيضاء طبقة تفاعلية شفافة بمحاذاة
-     دقيقة: أخضر فارغ، أحمر محجوز، ذهبي اختيارك، وكرسي السائق بمقوده
+     دقيقة: أخضر فارغ، أحمر محجوز واختيارك أحمر نابض، وكرسي السائق بمقوده
      ظاهر في الصورة. عند غياب سيارات معلنة تظهر الصورة بكراسٍ خضراء
      معطّلة بلا حجز وبلا أي سائق أو سيارة وهمية. */
+  /* v96: اسم ورقم التثبيت — يُملآن من حساب الزبون ويبقيان قابلين للتعديل */
+  function icContact() {
+    if (!IC.contact) {
+      IC.contact = { name: (S.user && S.user.name) || '', phone: (S.user && S.user.phone) || '' };
+    }
+    return IC.contact;
+  }
+  function icNormPhone(v) {
+    let d = String(v || '').replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c))
+      .replace(/[۰-۹]/g, (c) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[^0-9+]/g, '');
+    if (d.startsWith('+964')) d = '0' + d.slice(4);
+    else if (d.startsWith('00964')) d = '0' + d.slice(5);
+    else if (d.startsWith('964') && d.length === 13) d = '0' + d.slice(3);
+    return d;
+  }
   function icCarSvg(trip) {
     const seatBtn = (n, x, y) => {
       if (!trip) {
@@ -2028,7 +2043,8 @@
       const cls = st.state === 'booked' ? 'ic-seat-booked' : sel ? 'ic-seat-sel' : 'ic-seat-free';
       return `<button type="button" class="ic-seat ${cls}" style="left:${x}%;top:${y}%"
         data-ic-seat="${n}" data-ic-trip="${esc(trip.id)}" ${st.state === 'booked' ? 'disabled' : ''}
-        aria-label="كرسي ${n} ${st.state === 'booked' ? 'محجوز' : 'فارغ'}"><span class="ic-seat-num">${n}</span></button>`;
+        aria-pressed="${sel ? 'true' : 'false'}"
+        aria-label="كرسي ${n} ${st.state === 'booked' ? 'محجوز' : sel ? 'اخترته — أحمر، اضغط للإلغاء' : 'فارغ'}"><span class="ic-seat-num">${n}</span></button>`;
     };
     return `<div class="ic-car${trip ? '' : ' ic-car-hero'}" aria-label="سيارة صالون مكشوفة السقف بكراسي بيضاء${trip && trip.driver ? ' ' + esc(trip.driver.car || '') : ''}">
       <div class="ic-car-inner">
@@ -2042,6 +2058,28 @@
     const d = trip.driver || {};
     const sel = IC.selected[trip.id] || [];
     const total = trip.seatPrice * sel.length;
+    const contact = icContact();
+    const confirmHtml = sel.length ? `
+      <div class="ic-confirm" data-ic-confirm="${esc(trip.id)}">
+        <div class="ic-confirm-head"><b>تثبيت الحجز</b>
+          <span class="ic-confirm-seats">كرسي ${sel.join('، ')}</span></div>
+        <p class="ic-confirm-route">${esc(trip.from.name)} ← ${esc(trip.to.name)}
+          • الانطلاق ${esc(fmtDateTime(trip.departAt))} • ${esc(d.name || 'سائق وصلني')}
+          ${d.car ? '• ' + esc(d.car) : ''}</p>
+        <div class="ic-confirm-grid">
+          <label class="ic-confirm-field">اسمك
+            <input class="input" type="text" data-ic-name autocomplete="name"
+              placeholder="الاسم الكامل" value="${esc(contact.name)}"></label>
+          <label class="ic-confirm-field">رقم هاتفك
+            <input class="input ltr" type="tel" inputmode="tel" data-ic-phone autocomplete="tel"
+              placeholder="07xxxxxxxxx" value="${esc(contact.phone)}"></label>
+        </div>
+        <p class="ic-confirm-error hidden" data-ic-error role="alert"></p>
+        <button type="button" class="btn btn-primary ic-confirm-btn" data-ic-book="${esc(trip.id)}">
+          تثبيت الحجز — ${fmt(total)}</button>
+        <p class="ic-confirm-note">يصل اسمك ورقمك والكرسي المختار إلى سائق هذه الرحلة وحده،
+          ويبقى كرسيك أحمر عند الجميع حتى يرد السائق.</p>
+      </div>` : '';
     return `<article class="ic-trip" data-ic-card="${esc(trip.id)}">
       <div class="ic-trip-head">
         ${d.photoUrl ? `<img class="ic-driver-photo" src="${esc(d.photoUrl)}" alt="">`
@@ -2057,9 +2095,11 @@
       <div class="ic-trip-foot">
         <div><b>${esc(fmt(trip.seatPrice))}</b> <span class="muted small">للكرسي الواحد</span>
           <div class="small muted">${trip.freeSeats ? trip.freeSeats + ' كراسي فارغة خضراء' : 'كل الكراسي محجوزة'}</div></div>
-        <button type="button" class="btn btn-primary ic-book" data-ic-book="${esc(trip.id)}" ${sel.length ? '' : 'disabled'}>
-          ${sel.length ? 'احجز الكرسي ' + sel.join('، ') + ' — ' + fmt(total) : 'اختر كرسياً أخضر'}</button>
+        ${sel.length
+          ? `<span class="small muted">كرسيك صار <b>أحمر</b> — أكمل اسمك ورقمك بالأسفل ثم اضغط «تثبيت الحجز»</span>`
+          : `<button type="button" class="btn btn-primary ic-book" disabled>اختر كرسياً أخضر</button>`}
       </div>
+      ${confirmHtml}
     </article>`;
   }
   function renderIcTrips() {
@@ -2081,6 +2121,12 @@
       IC.selected[tripId] = cur.includes(seat) ? cur.filter((x) => x !== seat) : [...cur, seat].sort();
       renderIcTrips();
     }));
+    box.querySelectorAll('[data-ic-name]').forEach((input) => input.addEventListener('input', () => {
+      icContact().name = input.value;
+    }));
+    box.querySelectorAll('[data-ic-phone]').forEach((input) => input.addEventListener('input', () => {
+      icContact().phone = input.value;
+    }));
     box.querySelectorAll('[data-ic-book]').forEach((btn) => btn.addEventListener('click', () => icBook(btn.dataset.icBook, btn)));
   }
   async function loadIcTrips() {
@@ -2099,12 +2145,29 @@
   async function icBook(tripId, btn) {
     const seats = IC.selected[tripId] || [];
     if (!seats.length) return;
+    const card = btn.closest('[data-ic-card]');
+    const nameInput = card && card.querySelector('[data-ic-name]');
+    const phoneInput = card && card.querySelector('[data-ic-phone]');
+    const errBox = card && card.querySelector('[data-ic-error]');
+    const name = String((nameInput && nameInput.value) || icContact().name || '').trim();
+    const phone = icNormPhone((phoneInput && phoneInput.value) || icContact().phone || '');
+    const fail = (msg, input) => {
+      if (errBox) { errBox.textContent = msg; errBox.classList.remove('hidden'); }
+      toast(msg);
+      if (input) input.focus();
+    };
+    if (name.length < 2) { fail('أدخل اسمك لتثبيت الحجز', nameInput); return; }
+    if (!/^07\d{9}$/.test(phone)) {
+      fail('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً', phoneInput); return;
+    }
+    IC.contact = { name, phone };
+    if (errBox) errBox.classList.add('hidden');
     btn.disabled = true;
     try {
       const data = await api('/api/intercity/trips/' + encodeURIComponent(tripId) + '/book',
-        { method: 'POST', token: S.token, body: { seats, payment: IC.payment } });
+        { method: 'POST', token: S.token, body: { seats, payment: IC.payment, name, phone } });
       IC.selected[tripId] = [];
-      toast('أُرسل حجز كرسيك إلى السائق');
+      toast('ثُبّت حجزك وأُرسل اسمك ورقمك وكرسيك إلى السائق');
       if (data.ride) onRideUpdate(data.ride);
     } catch (e) {
       toast(e.message || 'تعذّر الحجز');

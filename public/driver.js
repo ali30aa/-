@@ -885,6 +885,10 @@
       typeof ride.etaMin === 'number' ? `الوصول إليه نحو ${fmtNum(Math.max(1, Math.round(ride.etaMin)))} دقيقة` : null,
       `المشوار ${fmtKm(ride.distanceKm)} • ${fmtNum(ride.durationMin)} دقيقة`,
       ride.airport ? 'رحلة مطار' : ride.intercity ? 'بين المحافظات' : null,
+      ride.serviceType === 'intercity' && ride.serviceDetails && ride.serviceDetails.contactName
+        ? 'الحجز باسم ' + ride.serviceDetails.contactName
+          + (ride.serviceDetails.contactPhone ? ' • ' + ride.serviceDetails.contactPhone : '')
+        : null,
     ].filter(Boolean);
     $('offerMeta').textContent = bits.join(' • ');
     setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon(), 'الراكب بانتظارك');
