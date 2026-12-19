@@ -2430,10 +2430,10 @@ app.get('/healthz', (_req, res) => res.json({
    والتطبيق ينزّله ويثبّته فوق القديم دون حذف ودون فقدان الجلسة.
    رابط التنزيل قابل للضبط بمتغير بيئة لكل تطبيق، وإلا يُخدم من /updates. */
 const APP_RELEASES = {
-  customer: { pkg: 'com.wassalni.app', versionCode: 11, versionName: '2.1' },
-  driver: { pkg: 'com.wassalni.driver', versionCode: 11, versionName: '2.1' },
-  merchant: { pkg: 'com.wassalni.merchant', versionCode: 11, versionName: '2.1' },
-  admin: { pkg: 'com.wassalni.admin', versionCode: 11, versionName: '2.1' },
+  customer: { pkg: 'com.wassalni.app', versionCode: 12, versionName: '2.2' },
+  driver: { pkg: 'com.wassalni.driver', versionCode: 12, versionName: '2.2' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 12, versionName: '2.2' },
+  admin: { pkg: 'com.wassalni.admin', versionCode: 12, versionName: '2.2' },
 };
 app.get('/api/app-version', (req, res) => {
   const q = String(req.query.app || 'customer');
@@ -3097,6 +3097,20 @@ app.get('/api/call/ice-servers', requireAuth(['passenger', 'driver']), (_req, re
 });
 app.get('/api/push/key', (_req, res) => {
   res.json({ ok: true, publicKey: vapidKeys().publicKey });
+});
+/* حالة تسجيل هذا الجهاز تحديداً: إذن النظام وحده لا يكفي لإخفاء شريط
+   الإشعارات؛ يجب أن يكون اشتراك Web Push أو رمز FCM الحالي مسجلاً لهذا
+   الحساب والدور عند الخادم. لا نعيد أي رمز أو endpoint في الرد. */
+app.post('/api/push/status', requireAuth(['passenger', 'driver', 'merchant', 'admin']), (req, res) => {
+  const role = req.session.kind; const userId = req.session.id;
+  const endpoint = req.body && typeof req.body.endpoint === 'string' ? req.body.endpoint : '';
+  const fcmToken = req.body && typeof req.body.fcmToken === 'string' ? req.body.fcmToken.trim() : '';
+  const webRegistered = Boolean(endpoint) && (db.pushSubscriptions || [])
+    .some((x) => x.role === role && x.userId === userId && x.endpoint === endpoint);
+  const fcmRegistered = Boolean(fcmToken) && (db.fcmTokens || [])
+    .some((x) => x.role === role && x.userId === userId && x.token === fcmToken);
+  res.json({ ok: true, registered: webRegistered || fcmRegistered,
+    webRegistered, fcmRegistered, fcmConfigured: fcmConfigured() });
 });
 app.post('/api/push/subscribe', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
   const sub = req.body && req.body.subscription;
@@ -3771,7 +3785,17 @@ app.post('/api/driver/documents', requireAuth(['driver']), (req, res) => {
   res.json({ ok: true, driver: driverView(d) });
 });
 
-/* ---------- تصفح المطاعم والسوبر ماركت (عام) ---------- */
+/* ---------- تصفح المطاعم والسوبر ماركت والحلويات والخضروات (عام) ---------- */
+/* أقسام المحلات عند الزبون: المتجر الواحد في db.stores ويُصنَّف بـshopKind.
+   حلويات وخضروات قسمان حقيقيان يديرهما التاجر/الإدارة، وطلباتهما طلبات
+   متجر عادية (type=market داخلياً) حتى لا تنكسر السجلات والتاجر والدلفري. */
+const SHOP_KIND_BY_SECTION = { sweets: 'حلويات', vegetables: 'خضروات' };
+function storeSection(src) {
+  const kind = String((src && src.shopKind) || '').trim();
+  if (kind === 'حلويات' || kind === 'حلوى' || kind.toLowerCase() === 'sweets') return 'sweets';
+  if (kind === 'خضروات' || kind === 'خضار' || kind === 'خضروات وفواكه' || kind.toLowerCase() === 'vegetables') return 'vegetables';
+  return 'market';
+}
 // مصدر أنشأه تاجر لا يظهر للزبائن إلا بعد موافقة الإدارة
 function sourceVisibleToCustomers(src) {
   return Boolean(src) && src.active !== false
@@ -3830,14 +3854,16 @@ app.get('/api/restaurants/:id', (req, res) => {
   if (!r) return res.status(404).json({ error: 'المطعم غير موجود' });
   res.json({ ok: true, restaurant: publicSourceView(r, 'restaurant') });
 });
-app.get('/api/stores', (_req, res) => {
+app.get('/api/stores', (req, res) => {
+  const kind = String(req.query.kind || '');
   res.json({ ok: true, stores: db.stores.filter(sourceVisibleToCustomers)
-    .map((s) => publicSourceView(s, 'market')) });
+    .filter((s) => !kind || storeSection(s) === kind)
+    .map((s) => publicSourceView(s, storeSection(s))) });
 });
 app.get('/api/stores/:id', (req, res) => {
   const s = db.stores.find((x) => x.id === req.params.id && sourceVisibleToCustomers(x));
   if (!s) return res.status(404).json({ error: 'المتجر غير موجود' });
-  res.json({ ok: true, store: publicSourceView(s, 'market') });
+  res.json({ ok: true, store: publicSourceView(s, storeSection(s)) });
 });
 
 /* ---------- بحث شامل للزبون: منتجات وأطباق ومطاعم ومتاجر وأقسام ----------
@@ -3891,7 +3917,7 @@ app.get('/api/search', (req, res) => {
     ...db.restaurants.filter(sourceVisibleToCustomers)
       .map((r) => ({ entity: r, sourceType: 'restaurant', items: r.menu || [] })),
     ...db.stores.filter(sourceVisibleToCustomers)
-      .map((s) => ({ entity: s, sourceType: 'market', items: s.products || [] })),
+      .map((s) => ({ entity: s, sourceType: storeSection(s), items: s.products || [] })),
   ];
   const sourceCategories = new Map(); // type|category -> عدد المصادر
   for (const { entity: e, sourceType, items } of sources) {
@@ -4010,9 +4036,11 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   if (fraudSuspended(passenger)) {
     return res.status(403).json({ error: fraudSuspendMsg(passenger), fraudSuspendedUntil: passenger.fraudSuspendedUntil });
   }
-  if (!['restaurant', 'market'].includes(b.type)) {
-    return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت' });
+  if (!['restaurant', 'market', 'sweets', 'vegetables'].includes(b.type)) {
+    return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت أو حلويات أو خضروات' });
   }
+  const orderSection = b.type; // قسم الزبون كما طلبه
+  if (b.type === 'sweets' || b.type === 'vegetables') b.type = 'market';
   const source = b.type === 'restaurant'
     ? db.restaurants.find((x) => x.id === b.sourceId)
     : db.stores.find((x) => x.id === b.sourceId);
@@ -4112,7 +4140,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   }
   const commission = Math.round(deliveryFeeBase * db.pricing.delivery.commission);
   const o = {
-    id: id('o'), type: b.type, sourceId: source.id, sourceName: source.name,
+    id: id('o'), type: b.type, section: orderSection, sourceId: source.id, sourceName: source.name,
     sourceAddress: source.address || '', sourceLat: source.lat != null ? source.lat : null,
     sourceLng: source.lng != null ? source.lng : null,
     passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
@@ -4265,8 +4293,8 @@ app.put('/api/merchant/sources/:type/:id/open', requireAuth(['merchant']), (req,
 app.post('/api/merchant/sources', requireAuth(['merchant']), (req, res) => {
   const b = req.body || {};
   const rawType = String(b.type || '');
-  if (!['restaurant', 'market', 'other'].includes(rawType)) {
-    return res.status(400).json({ error: 'حدّد نوع المتجر: مطعم أو سوبر ماركت أو غيره' });
+  if (!['restaurant', 'market', 'sweets', 'vegetables', 'other'].includes(rawType)) {
+    return res.status(400).json({ error: 'حدّد نوع المتجر: مطعم أو سوبر ماركت أو حلويات أو خضروات أو غيره' });
   }
   const type = rawType === 'restaurant' ? 'restaurant' : 'market';
   if ((req.account.sourceRefs || []).length >= 5) {
@@ -4279,6 +4307,8 @@ app.post('/api/merchant/sources', requireAuth(['merchant']), (req, res) => {
     createdByMerchantId: req.account.id, approvalRejectReason: null,
     createdAt: Date.now(), updatedAt: Date.now(),
   };
+  if (SHOP_KIND_BY_SECTION[rawType]) src.shopKind = SHOP_KIND_BY_SECTION[rawType];
+  if (rawType === 'market') src.shopKind = '';
   if (rawType === 'other' && !src.shopKind) src.shopKind = 'متجر';
   if (!src.category && src.shopKind) src.category = src.shopKind;
   if (type === 'restaurant') src.menu = []; else src.products = [];
@@ -4693,7 +4723,7 @@ app.delete('/api/me/table-reservations/:id', requireAuth(['passenger']), (req, r
   res.json({ ok: true, reservation: reservationView(x) });
 });
 /* عروض ذكية بموافقة وسقف تكرار */
-const SMART_INTERESTS = ['taxi', 'restaurant', 'market', 'parcel'];
+const SMART_INTERESTS = ['taxi', 'restaurant', 'market', 'sweets', 'vegetables'];
 function smartPrefs(user) {
   if (!user.smartOfferPrefs) user.smartOfferPrefs = { optIn: false, interests: [], maxPerWeek: 2, lat: null, lng: null };
   return user.smartOfferPrefs;

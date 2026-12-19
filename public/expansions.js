@@ -124,7 +124,7 @@
       smartOn: ['العروض الذكية مفعّلة', 'Smart offers on'], smartOff: ['العروض الذكية متوقفة', 'Smart offers off'],
       stopNow: ['إيقاف فوري', 'Stop now'], interests: ['اهتماماتي', 'My interests'],
       maxPerWeek: ['الحد الأقصى أسبوعياً', 'Max per week'],
-      iTaxi: ['تكسي', 'Taxi'], iRestaurant: ['مطاعم', 'Restaurants'], iMarket: ['سوبر ماركت', 'Supermarket'], iParcel: ['طرود', 'Parcels'],
+      iTaxi: ['تكسي', 'Taxi'], iRestaurant: ['مطاعم', 'Restaurants'], iMarket: ['سوبر ماركت', 'Supermarket'], iSweets: ['حلويات', 'Sweets'], iVegetables: ['خضروات', 'Vegetables'],
       dismiss: ['إخفاء', 'Dismiss'], coupon: ['رمز الخصم', 'Coupon code'],
       smartSaved: ['حُفظت إعدادات العروض الذكية', 'Smart offer settings saved'],
       smartStopped: ['أُوقفت العروض الذكية فوراً', 'Smart offers stopped instantly'],
@@ -820,7 +820,7 @@
           ${optIn ? `<button type="button" class="wx-btn wx-btn-danger" data-wx-smart-stop style="margin-top:10px">${icon('ban')}${esc(t('stopNow'))}</button>` : ''}
           <div class="wx-field" style="margin-top:14px"><label>${esc(t('interests'))}</label>
             <div class="wx-chips" data-wx-interests>
-              ${[['taxi', 'iTaxi'], ['restaurant', 'iRestaurant'], ['market', 'iMarket'], ['parcel', 'iParcel']].map(([v, k]) =>
+              ${[['taxi', 'iTaxi'], ['restaurant', 'iRestaurant'], ['market', 'iMarket'], ['sweets', 'iSweets'], ['vegetables', 'iVegetables']].map(([v, k]) =>
                 `<button type="button" class="wx-chip${interests.includes(v) ? ' on' : ''}" data-v="${v}">${esc(t(k))}</button>`).join('')}
             </div></div>
           <div class="wx-field"><label>${esc(t('maxPerWeek'))}</label>
@@ -944,7 +944,7 @@
       if (!grid) return;
       /* البطاقات ثابتة في index.html حتى تظهر دائماً؛ هنا نربط الضغط فقط
          ونضيف أي بطاقة ناقصة (صفحة قديمة من الكاش) دون تكرار */
-      ['parcel', 'tuktuk', 'shared'].forEach((svc) => {
+      ['tuktuk'].forEach((svc) => {
         let btn = grid.querySelector(`[data-wx-service="${svc}"]`);
         if (!btn) {
           btn = document.createElement('button');

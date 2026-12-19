@@ -751,7 +751,9 @@
       if (S.source && S.source.id === payload.sourceId
         && ['stageSource', 'stageCheckout'].includes(currentStage)) {
         refreshOpenSource();
-      } else if (currentStage === 'stageSources' && S.sourcesType === payload.type) {
+      } else if (currentStage === 'stageSources'
+        && (S.sourcesType === payload.type
+          || (payload.type === 'market' && ['market', 'sweets', 'vegetables'].includes(S.sourcesType)))) {
         refreshSourcesList();
       }
       if (!$('homeSearchResults').classList.contains('hidden')
@@ -1130,12 +1132,12 @@
     const autoIntercity = !isTuktuk && r.distanceKm > 60;
     if (autoIntercity && !S.flags.intercity) {
       S.flags.intercity = true;
-      $('flagIntercity').classList.add('on');
+      if ($('flagIntercity')) $('flagIntercity').classList.add('on');
       const qEl = $('quickIntercity');
       if (qEl) qEl.classList.add('on');
     }
     $('optSub').textContent = autoIntercity
-      ? 'مسافة طويلة — تُحسب بتسعيرة بين المحافظات، والسعر ثابت'
+      ? 'مسافة طويلة — سعر ثابت تعرفه قبل التأكيد'
       : 'السعر ثابت — تدفع ما تراه هنا';
     $('flagRow').classList.toggle('hidden', isTuktuk);
     $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
@@ -1894,6 +1896,7 @@
     product: 'box', dish: 'food', restaurant: 'food',
     store: 'store', category: 'list', place: 'pin',
   };
+  const SECTION_NOUN = { restaurant: 'مطاعم', market: 'متاجر', sweets: 'محلات حلويات', vegetables: 'محلات خضروات' };
   let homeSearchSeq = 0;
   let homeSearchTimer = null;
   function closeHomeSearch(clearInput = false) {
@@ -1910,7 +1913,7 @@
       : r.type === 'category'
         ? (r.scope === 'items'
           ? `قسم في ${r.sourceName || ''} • ${fmtNum(r.count || 0)} أصناف`
-          : `${fmtNum(r.count || 0)} ${r.sourceType === 'market' ? 'متاجر' : 'مطاعم'} في هذا القسم`)
+          : `${fmtNum(r.count || 0)} ${SECTION_NOUN[r.sourceType] || 'محلات'} في هذا القسم`)
         : [r.sourceName, r.category, r.address].filter(Boolean).join(' • ')
           || (r.isOpen === false ? 'مغلق الآن' : '');
     const price = (r.type === 'product' || r.type === 'dish')
@@ -1921,11 +1924,11 @@
         : `<button class="hsr-add" type="button" data-hsr-add="${idx}">${icon('plus')}أضف</button>`) : '';
     return `<div class="hsr-row" role="option">
       <button class="hsr-main" type="button" data-hsr-open="${idx}">
-        ${T.thumbHtml(r.imageUrl, SEARCH_ICONS[r.type] || 'search', 'thumb-sm')}
+        ${T.thumbHtml(r.imageUrl, ({ sweets: 'cake', vegetables: 'leaf' }[r.sourceType]) || SEARCH_ICONS[r.type] || 'search', 'thumb-sm')}
         <span class="hsr-text"><span class="hsr-name">${esc(r.name)}</span>
         ${sub ? `<span class="hsr-sub">${esc(sub)}</span>` : ''}</span>
         ${price}
-        <span class="hsr-badge hsr-badge-${r.type}">${SEARCH_BADGES[r.type] || ''}</span>
+        <span class="hsr-badge hsr-badge-${r.type}">${r.type === 'store' ? ({ sweets: 'حلويات', vegetables: 'خضروات', market: 'سوبر ماركت' }[r.sourceType] || 'متجر') : (SEARCH_BADGES[r.type] || '')}</span>
       </button>${addBtn}
     </div>`;
   }
@@ -2001,25 +2004,34 @@
     lastSelectService = { svc, at: now };
     document.querySelectorAll('[data-service]').forEach((el) =>
       el.classList.toggle('on', el.dataset.service === svc));
-    if (svc === 'restaurant' || svc === 'market') {
+    if (['restaurant', 'market', 'sweets', 'vegetables'].includes(svc)) {
       S.service = svc;
       openSources(svc);
       return;
     }
-    /* تكسي / بين المحافظات / تك تك: الخريطة والدبوس مباشرة مثل التكسي تماماً */
+    /* تكسي / تك تك: الخريطة والدبوس مباشرة مثل التكسي تماماً */
     S.service = svc === 'tuktuk' ? 'tuktuk' : 'taxi';
     S.category = svc === 'tuktuk' ? 'tuktuk'
       : T.TAXI_CATEGORIES.includes(S.category) ? S.category : 'economy';
-    setFlag('intercity', svc === 'intercity');
-    if (svc === 'tuktuk') setFlag('shared', false);
+    setFlag('intercity', false);
+    setFlag('shared', false);
     // الدبوس المركزي يظهر فوراً: حرّك الخريطة تحته لتحديد الانطلاق ثم المقصد
     startPicking('from', 'stageOptions', true); // فوراً بلا تأخير: الدبوس أول ما يراه الزبون
   }
 
   const sourceNouns = {
-    restaurant: { title: 'المطاعم', one: 'مطعم', empty: 'لا مطاعم مسجلة بعد', icon: 'food', items: 'القائمة' },
-    market: { title: 'السوبر ماركت', one: 'متجر', empty: 'لا متاجر مسجلة بعد', icon: 'store', items: 'المنتجات' },
+    restaurant: { title: 'المطاعم', one: 'مطعم', empty: 'لا مطاعم مسجلة بعد', icon: 'food', items: 'القائمة',
+      sub: 'أقرب المطاعم المتعاقد معها إليك — على الخريطة وبأسمائها', listPath: '/api/restaurants' },
+    market: { title: 'السوبر ماركت', one: 'متجر', empty: 'لا متاجر مسجلة بعد', icon: 'store', items: 'المنتجات',
+      sub: 'أقرب السوبر ماركت المتعاقد معها إليك — على الخريطة وبأسمائها', listPath: '/api/stores?kind=market' },
+    sweets: { title: 'الحلويات', one: 'محل حلويات', empty: 'لا محلات حلويات مسجلة بعد', icon: 'cake', items: 'المنتجات',
+      sub: 'أقرب محلات الحلويات المتعاقد معها إليك — على الخريطة وبأسمائها', listPath: '/api/stores?kind=sweets' },
+    vegetables: { title: 'الخضروات', one: 'محل خضروات', empty: 'لا محلات خضروات مسجلة بعد', icon: 'leaf', items: 'المنتجات',
+      sub: 'أقرب محلات الخضروات المتعاقد معها إليك — على الخريطة وبأسمائها', listPath: '/api/stores?kind=vegetables' },
   };
+  const sourceApiPath = (type, id) => (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/')
+    + encodeURIComponent(id);
+  const customerPoint = () => S.myLocation || S.from || null;
   function openBadge(e) {
     return T.isOpenNow(e)
       ? '<span class="open-badge"><i></i>مفتوح الآن</span>'
@@ -2033,8 +2045,8 @@
     if (e.priceIncludesDelivery) bits.push(`<span>${icon('bike')}التوصيل مشمول في الأسعار</span>`);
     else if (e.deliveryFee != null) bits.push(`<span>${icon('bike')}التوصيل ${fmt(e.deliveryFee)}</span>`);
     if (e.instagram) bits.push(`<span>${icon('instagram')}@${esc(e.instagram)}</span>`);
-    if (typeof e.lat === 'number' && S.from) {
-      bits.push(`<span>${icon('nav')}يبعد ${fmtKm(T.haversineKm(S.from, e))}</span>`);
+    if (typeof e.lat === 'number' && typeof e.lng === 'number' && customerPoint()) {
+      bits.push(`<span>${icon('nav')}يبعد ${fmtKm(T.haversineKm(customerPoint(), e))}</span>`);
     }
     return bits.length ? `<div class="src-meta">${bits.join('')}</div>` : '';
   }
@@ -2047,20 +2059,25 @@
     S.sourcesLoaded = false;
     S.sourcesCat = opts.category || '';
     $('sourcesTitle').textContent = sourceNouns[type].title;
-    $('sourcesSub').textContent = type === 'restaurant'
-      ? 'اختر مطعماً واطلب — يصلك الطلب مع سائقنا'
-      : 'اختر متجراً واطلب مقاضيك — توصيل لباب البيت';
+    $('sourcesSub').textContent = sourceNouns[type].sub;
     $('sourcesSearch').value = '';
     showStage('stageSources');
     renderSourcesCartBtn();
     $('sourcesCats').innerHTML = '';
     $('sourcesList').innerHTML = T.skeleton(4);
     try {
-      const data = await api(type === 'restaurant' ? '/api/restaurants' : '/api/stores', { token: S.token });
+      const data = await api(sourceNouns[type].listPath, { token: S.token });
       if (seq !== sourcesSeq || S.sourcesType !== type) return;
       S.sources = data.restaurants || data.stores || data.items || [];
       S.sourcesLoaded = true;
       renderSources();
+      if (!customerPoint()) {
+        T.geolocateIfGranted().then((pos) => {
+          if (!pos || seq !== sourcesSeq || currentStage !== 'stageSources') return;
+          S.myLocation = { name: 'موقعك الحالي', lat: pos.lat, lng: pos.lng };
+          renderSources();
+        }).catch(() => {});
+      }
     } catch (e) {
       if (seq !== sourcesSeq || S.sourcesType !== type) return;
       S.sources = [];
@@ -2074,12 +2091,72 @@
   async function refreshSourcesList() {
     const type = S.sourcesType;
     try {
-      const data = await api(type === 'restaurant' ? '/api/restaurants' : '/api/stores', { token: S.token });
+      const data = await api(sourceNouns[type].listPath, { token: S.token });
       if (currentStage !== 'stageSources' || S.sourcesType !== type) return;
       S.sources = data.restaurants || data.stores || [];
       S.sourcesLoaded = true;
       renderSources();
     } catch { /* التحديث الحي اختياري */ }
+  }
+  /* خريطة قسم المحلات: فقط المحلات المتعاقد معها والمعتمدة والظاهرة للزبون
+     (ما يعيده الخادم أصلاً)، بأسمائها على الخريطة، والأقرب أولاً عند معرفة
+     موقع الزبون. بلا أي محلات وهمية من الخريطة العامة. */
+  let sourcesMap = null;
+  let sourcesMapLayer = null;
+  function renderSourcesMap(list) {
+    const note = $('sourcesMapNote');
+    const type = S.sourcesType;
+    const nouns = sourceNouns[type];
+    const placed = list.filter((e) => typeof e.lat === 'number' && typeof e.lng === 'number');
+    const me = customerPoint();
+    if (typeof L === 'undefined') {
+      note.textContent = 'تعذّر تحميل الخريطة الآن — القائمة بالأسفل مرتبة وتعمل كالمعتاد.';
+      return;
+    }
+    try {
+      if (!sourcesMap) {
+        sourcesMap = T.initMap('sourcesMap', [33.3152, 44.3661], 12);
+        sourcesMapLayer = L.layerGroup().addTo(sourcesMap);
+      }
+    } catch {
+      note.textContent = 'تعذّر تحميل الخريطة الآن — القائمة بالأسفل مرتبة وتعمل كالمعتاد.';
+      return;
+    }
+    sourcesMapLayer.clearLayers();
+    const pts = [];
+    for (const e of placed) {
+      const marker = L.marker([e.lat, e.lng], { icon: T.sourceMapIcon(type) })
+        .bindTooltip(esc(e.name || nouns.one), {
+          permanent: true, direction: 'top', offset: [0, -20], className: 'map-label source-map-label',
+        })
+        .on('click', () => openSource(e.id));
+      marker.addTo(sourcesMapLayer);
+      pts.push([e.lat, e.lng]);
+    }
+    if (me) {
+      L.marker([me.lat, me.lng], { icon: T.meIcon(), interactive: false })
+        .bindTooltip('أنت هنا', { permanent: true, direction: 'top', offset: [0, -14], className: 'map-label' })
+        .addTo(sourcesMapLayer);
+      pts.push([me.lat, me.lng]);
+    }
+    requestAnimationFrame(() => {
+      if (!sourcesMap || currentStage !== 'stageSources') return;
+      sourcesMap.invalidateSize();
+      if (pts.length > 1) {
+        sourcesMap.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 15 });
+      } else if (pts.length === 1) {
+        sourcesMap.setView(pts[0], 14);
+      }
+    });
+    if (!S.sources.length) {
+      note.textContent = `لا ${SECTION_NOUN[type]} متعاقد معها بعد — عندما تضيفها الإدارة أو يعتمدها من تطبيق التاجر ستظهر هنا على الخريطة بأسمائها.`;
+    } else if (!placed.length) {
+      note.textContent = 'المحلات المتعاقد معها في القائمة بالأسفل، لكن مواقعها على الخريطة غير مسجلة بعد.';
+    } else if (me) {
+      note.textContent = `${fmtNum(placed.length)} على الخريطة بأسمائها — مرتبة من الأقرب إليك، اضغط الاسم أو العلامة لفتح المحل.`;
+    } else {
+      note.textContent = `${fmtNum(placed.length)} على الخريطة بأسمائها — اضغط «موقعي» لترتيبها من الأقرب إليك.`;
+    }
   }
   function renderSources() {
     if (!S.sourcesLoaded) return;
@@ -2093,6 +2170,7 @@
       : '';
     $('sourcesCats').querySelectorAll('[data-src-cat]').forEach((el) =>
       el.addEventListener('click', () => { S.sourcesCat = el.dataset.srcCat; renderSources(); }));
+    const me = customerPoint();
     const list = S.sources.filter((e) => {
       if (S.sourcesCat && e.category !== S.sourcesCat) return false;
       if (!q) return true;
@@ -2100,11 +2178,15 @@
       return [e.name, e.description, e.category, e.address, ...itemNames]
         .some((v) => v && String(v).includes(q));
     });
+    if (me) {
+      const dist = (e) => (typeof e.lat === 'number' && typeof e.lng === 'number'
+        ? T.haversineKm(me, e) : Number.POSITIVE_INFINITY);
+      list.sort((a, b) => dist(a) - dist(b));
+    }
+    renderSourcesMap(list);
     if (!S.sources.length) {
       $('sourcesList').innerHTML = T.emptyState(nouns.icon, nouns.empty,
-        type === 'restaurant'
-          ? 'عندما تسجّل الإدارة مطاعم حقيقية بقوائمها ستظهر هنا لتطلب منها.'
-          : 'عندما تسجّل الإدارة متاجر حقيقية بمنتجاتها ستظهر هنا لتطلب منها.');
+        'عندما تضيف الإدارة محلات حقيقية أو يعتمدها من تطبيق التاجر ستظهر هنا وعلى الخريطة بأسمائها لتطلب منها.');
       return;
     }
     if (!list.length) {
@@ -2137,7 +2219,7 @@
     try {
       const type = S.cart.type;
       const data = await api(
-        (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/') + encodeURIComponent(S.cart.sourceId),
+        sourceApiPath(type, S.cart.sourceId),
         { token: S.token });
       const entity = data.restaurant || data.store || data;
       const items = entity.menu || entity.products || [];
@@ -2156,7 +2238,7 @@
     try {
       const type = S.source.type;
       const data = await api(
-        (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/') + encodeURIComponent(S.source.id),
+        sourceApiPath(type, S.source.id),
         { token: S.token });
       const entity = data.restaurant || data.store || data;
       const items = entity.menu || entity.products || [];
@@ -2192,7 +2274,7 @@
     renderCartBar();
     try {
       const data = await api(
-        (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/') + encodeURIComponent(id),
+        sourceApiPath(type, id),
         { token: S.token });
       const entity = data.restaurant || data.store || data;
       const items = entity.menu || entity.products || data.menu || data.products || [];
@@ -2971,7 +3053,7 @@
   function setFlag(name, value) {
     S.flags[name] = value;
     $('flagScheduled').classList.toggle('on', S.flags.scheduled);
-    $('flagIntercity').classList.toggle('on', S.flags.intercity);
+    if ($('flagIntercity')) $('flagIntercity').classList.toggle('on', S.flags.intercity);
     if ($('flagShared')) $('flagShared').classList.toggle('on', S.flags.shared);
     ['Scheduled', 'Intercity', 'Shared'].forEach((n) => {
       const el = $('quick' + n);
@@ -3058,41 +3140,59 @@
     slot.querySelectorAll('[data-plus-panel]').forEach((el) =>
       el.addEventListener('click', () => openPanel('مشاويري المتكررة', PANELS[el.dataset.plusPanel])));
   }
+  let pushGuideGeneration = 0;
   async function renderPushGuide() {
     const slot = $('pushGuideSlot');
-    if (!slot || !S.user) {
+    const bellDot = $('homeBellDot');
+    if (!slot || !S.user || !S.token) {
       if (slot) slot.innerHTML = '';
-      const bellDot = $('homeBellDot');
-      if (bellDot) bellDot.classList.toggle('hidden',
-        !(window.Notification && Notification.permission !== 'granted'));
+      if (bellDot) bellDot.classList.add('hidden');
       return;
     }
-    /* شريط صغير قابل للإغلاق: من أغلقه لا يعود له كل فتح */
-    try { if (localStorage.getItem('wassalni-push-guide-dismissed') === '1') { slot.innerHTML = ''; return; } } catch {}
-    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
-    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-    let state = 'default';
-    if (!T.pushSupported()) state = isIos && !standalone ? 'ios-install' : 'unsupported';
-    else if (Notification.permission === 'denied') state = 'denied';
-    else if (Notification.permission === 'granted') {
-      try {
-        const reg = await navigator.serviceWorker.ready;
-        state = (await reg.pushManager.getSubscription()) ? 'on' : 'default';
-      } catch { state = 'default'; }
-    }
-    const bellDot = $('homeBellDot');
+    const generation = ++pushGuideGeneration;
+    /* لا نظهر شريطاً كاذباً أثناء الفحص: إذن النظام قد يكون ممنوحاً
+       والاشتراك يُسجَّل تلقائياً الآن عند الخادم. */
+    slot.innerHTML = '';
+    const result = await T.pushState(() => S.token, { autoRegister: true });
+    if (generation !== pushGuideGeneration || !S.user) return;
+    const state = result.state;
     if (bellDot) bellDot.classList.toggle('hidden', state === 'on');
-    if (state === 'on') { slot.innerHTML = ''; return; }
+    if (state === 'on') {
+      slot.innerHTML = '';
+      try { localStorage.removeItem('wassalni-push-guide-dismissed'); } catch {}
+      return;
+    }
+    /* شريط صغير قابل للإغلاق: من أغلقه لا يعود له كل فتح، لكن نقطة
+       الجرس تبقى ما دامت الإشعارات غير مسجلة فعلاً. */
+    try {
+      if (localStorage.getItem('wassalni-push-guide-dismissed') === '1') {
+        slot.innerHTML = '';
+        return;
+      }
+    } catch {}
+    const text = state === 'denied'
+      ? 'إشعارات الطلبات محظورة من إعدادات الهاتف'
+      : state === 'unregistered' && result.permission === 'granted'
+        ? 'إشعارات الطلبات مسموحة لكن تسجيل الجهاز غير مكتمل'
+        : state === 'ios-install'
+          ? 'أضف التطبيق للشاشة الرئيسية لتفعيل إشعارات الطلبات'
+          : 'إشعارات الطلبات غير مفعّلة';
+    const action = state === 'unregistered' && result.permission === 'granted' ? 'إكمال' : 'تفعيل';
     slot.innerHTML = `<div class="push-guide" role="status">
       ${icon('volume')}
-      <span class="push-guide-text">إشعارات الطلبات غير مفعّلة</span>
-      ${state === 'default' ? `<button class="btn btn-yellow btn-sm" type="button" data-push-guide-btn>تفعيل</button>` : ''}
+      <span class="push-guide-text">${text}</span>
+      ${state !== 'unsupported' && state !== 'ios-install'
+        ? `<button class="btn btn-yellow btn-sm" type="button" data-push-guide-btn>${action}</button>` : ''}
       <button class="push-guide-close" type="button" data-push-guide-close aria-label="إغلاق">${icon('x')}</button>
     </div>`;
     const btn = slot.querySelector('[data-push-guide-btn]');
-    if (btn) btn.addEventListener('click', () => {
-      $('btnPush').click();
-      setTimeout(renderPushGuide, 1800);
+    if (btn) btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await T.enablePush(() => S.token);
+        T.toast('فُعّلت الإشعارات — ستصلك نغمة عند الطلبات حتى والتطبيق مغلق');
+      } catch (e) { T.toast(e.message, 6500); }
+      renderPushGuide();
     });
     slot.querySelector('[data-push-guide-close]').addEventListener('click', () => {
       try { localStorage.setItem('wassalni-push-guide-dismissed', '1'); } catch {}
@@ -3553,9 +3653,8 @@
       if (addBtn) addBtn.addEventListener('click', async () => {
         addBtn.disabled = true;
         try {
-          const type = data.type === 'market' ? 'market' : 'restaurant';
-          const srcData = await api((type === 'restaurant' ? '/api/restaurants/' : '/api/stores/')
-            + encodeURIComponent(data.sourceId), { token: S.token });
+          const type = ['market', 'sweets', 'vegetables'].includes(data.section || data.type) ? (data.section || data.type) : (data.type === 'market' ? 'market' : 'restaurant');
+          const srcData = await api(sourceApiPath(type, data.sourceId), { token: S.token });
           const entity = srcData.restaurant || srcData.store || srcData;
           const menu = entity.menu || entity.products || [];
           const src = { ...entity, items: menu, type };
@@ -4401,9 +4500,16 @@
     body.querySelector('[data-a11y-contrast]').addEventListener('click', () => {
       saveA11y({ contrast: !(S.a11y && S.a11y.contrast) }); PANELS.settings(body);
     });
-    body.querySelector('[data-settings-push]').addEventListener('click', () => {
-      $('btnPush').click();
-      setTimeout(renderPushGuide, 1800);
+    body.querySelector('[data-settings-push]').addEventListener('click', async () => {
+      try {
+        const result = await T.pushState(() => S.token, { autoRegister: true });
+        if (result.state === 'on') T.toast('الإشعارات مفعّلة ومسجلة على هذا الجهاز');
+        else {
+          await T.enablePush(() => S.token);
+          T.toast('فُعّلت الإشعارات — ستصلك نغمة عند الطلبات حتى والتطبيق مغلق');
+        }
+      } catch (e) { T.toast(e.message, 6500); }
+      renderPushGuide();
     });
     body.querySelector('[data-em-save]').addEventListener('click', async (ev) => {
       const name = body.querySelector('[data-em-name]').value.trim();
@@ -4619,10 +4725,17 @@
       if (S.user) openDrawer(); else requireAccount('فتح حسابك');
     });
     /* الجرس يفعّل إشعارات الطلبات الحقيقية نفسها (زر القائمة) أو يشرح حالتها */
-    if ($('btnHomeBell')) $('btnHomeBell').addEventListener('click', () => {
+    if ($('btnHomeBell')) $('btnHomeBell').addEventListener('click', async () => {
       if (!S.user) { requireAccount('تفعيل إشعارات الطلبات'); return; }
-      $('btnPush').click();
-      setTimeout(renderPushGuide, 1800);
+      try {
+        const result = await T.pushState(() => S.token, { autoRegister: true });
+        if (result.state === 'on') T.toast('الإشعارات مفعّلة ومسجلة على هذا الجهاز');
+        else {
+          await T.enablePush(() => S.token);
+          T.toast('فُعّلت الإشعارات — ستصلك نغمة عند الطلبات حتى والتطبيق مغلق');
+        }
+      } catch (e) { T.toast(e.message, 6500); }
+      renderPushGuide();
     });
     if ($('btnHomeLocation')) $('btnHomeLocation').addEventListener('click', async () => {
       const btn = $('btnHomeLocation');
@@ -4647,10 +4760,7 @@
           $('homeServicesHead').scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
         }
-        if (chip === 'parcel' || chip === 'shared') {
-          const card = document.querySelector(`[data-wx-service="${chip}"]`);
-          if (card) { card.click(); return; }
-        }
+        if (chip === 'tuktuk') { selectService('tuktuk'); return; }
         selectService(chip);
       }));
     document.querySelectorAll('[data-home-ad]').forEach((el) =>
@@ -4670,12 +4780,20 @@
         const titles = { orders: 'طلباتي (توصيل)', wallet: 'محفظتي ومعاملاتي', account: 'حسابي' };
         openPanel(titles[nav], PANELS[nav]);
       }));
-    ['Scheduled', 'Intercity'].forEach((n) => {
+    ['Scheduled'].forEach((n) => {
       const key = n.toLowerCase();
-      $('flag' + n).addEventListener('click', () => setFlag(key, !S.flags[key]));
+      if ($('flag' + n)) $('flag' + n).addEventListener('click', () => setFlag(key, !S.flags[key]));
     });
     /* مطاعم / سوبر ماركت / سلة / طلب */
     $('btnSourcesBack').addEventListener('click', showHome);
+    if ($('btnSourcesLocate')) $('btnSourcesLocate').addEventListener('click', async () => {
+      try {
+        const pos = await T.geolocate();
+        S.myLocation = { name: 'موقعك الحالي', lat: pos.lat, lng: pos.lng };
+        renderSources();
+        toast('رُتبت المحلات من الأقرب إليك');
+      } catch (e) { toast(e.message || 'تعذّر تحديد موقعك — فعّل إذن الموقع وحاول مجدداً', 5200); }
+    });
     $('sourcesSearch').addEventListener('input', renderSources);
     $('btnSourcesCart').addEventListener('click', openCheckout);
     $('btnSourceBack').addEventListener('click', () => openSources(S.sourcesType));
@@ -4907,6 +5025,10 @@
     /* v51: الخريطة كسولة — لا تُهيَّأ ولا تُحمَّل بلاطاتها قبل أول تدفق مشوار،
        فتظهر الرئيسية فوراً دون انتظار Leaflet أو الشبكة */
     T.bindPushButton($('btnPush'), () => S.token);
+    window.addEventListener('focus', () => { if (S.user) renderPushGuide(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && S.user) renderPushGuide();
+    });
     loadConfig(); // يعرف إلزام OTP قبل التسجيل/الاستعادة
     const saved = session.get('passenger');
     if (saved && saved.token) {

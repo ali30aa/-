@@ -82,6 +82,8 @@ window.Taxi = (() => {
     sliders: '<path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2.1"/><circle cx="10" cy="12" r="2.1"/><circle cx="18" cy="17" r="2.1"/>',
     lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/><circle cx="12" cy="15.2" r="1.5" fill="currentColor" stroke="none"/>',
     instagram: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1.15" fill="currentColor" stroke="none"/>',
+    cake: '<path d="M4 21h16"/><path d="M5 21v-6.5A2.5 2.5 0 0 1 7.5 12h9A2.5 2.5 0 0 1 19 14.5V21"/><path d="M5 16.5c1.8 1.6 3.6 1.6 5.3 0 1.8 1.6 3.6 1.6 5.4 0 1.1 1 2.2 1.3 3.3.8"/><path d="M12 12V9.5"/><path d="M12 6.2c1-1.2 1-2.4 0-3.7-1 1.3-1 2.5 0 3.7z"/>',
+    leaf: '<path d="M5 19C5 11 10 5.5 19.5 4.5c.8 9.5-4 15-12 15"/><path d="M5 19c2.5-5 6-8.5 10.5-11"/><path d="M5 19c-1 1-1.4 2-1.5 3"/>',
   };
   const icon = (name, cls = '') =>
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.dot}</svg>`;
@@ -300,6 +302,45 @@ window.Taxi = (() => {
       ${sparkles([[204, 18, 5], [18, 62, 4]])}
       </svg>`;
     }
+    if (kind === 'sweets') {
+      return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+      ${defs(lin('cake', [[0, '#fff7ed'], [1, '#fde68a']], 0, 1)
+        + lin('icing', [[0, '#f9a8d4'], [1, '#ec4899']], 0, 1)
+        + lin('plate', [[0, '#ffffff'], [1, '#e7e5e4']], 0, 1))}
+      <circle cx="110" cy="58" r="48" fill="#ffffff" opacity=".35"/>
+      <ellipse cx="110" cy="102" rx="78" ry="8" fill="#831843" opacity=".2"/>
+      <ellipse cx="110" cy="96" rx="82" ry="11" fill="url(#${u}plate)"/>
+      <rect x="52" y="58" width="116" height="38" rx="10" fill="url(#${u}cake)"/>
+      <path d="M52 68 a10 10 0 0 1 10-10 h96 a10 10 0 0 1 10 10 v6 c-8 8-14-4-22 3 c-8 7-14-5-22 2 c-8 7-14-5-22 2 c-8 7-14-5-22 2 c-8 7-16-3-28-3 Z" fill="url(#${u}icing)"/>
+      <rect x="68" y="34" width="84" height="28" rx="9" fill="url(#${u}cake)"/>
+      <path d="M68 43 a9 9 0 0 1 9-9 h66 a9 9 0 0 1 9 9 v4 c-7 7-12-3-19 2 c-7 6-12-4-19 2 c-7 6-12-4-19 2 c-7 6-15-2-27-2 Z" fill="url(#${u}icing)"/>
+      <g><circle cx="84" cy="28" r="8" fill="#e11d48"/><circle cx="110" cy="23" r="9" fill="#e11d48"/><circle cx="136" cy="28" r="8" fill="#e11d48"/>
+      <path d="M84 21 q2-6 8-7 M110 15 q2-6 8-7 M136 21 q2-6 8-7" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="81" cy="25" r="2.4" fill="#fff" opacity=".85"/><circle cx="107" cy="20" r="2.6" fill="#fff" opacity=".85"/><circle cx="133" cy="25" r="2.4" fill="#fff" opacity=".85"/></g>
+      <g fill="#f59e0b"><circle cx="72" cy="84" r="3"/><circle cx="96" cy="89" r="3"/><circle cx="122" cy="84" r="3"/><circle cx="146" cy="89" r="3"/></g>
+      ${sparkles([[190, 26, 6], [28, 34, 5], [176, 62, 4]])}
+      </svg>`;
+    }
+    if (kind === 'vegetables') {
+      return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+      ${defs(lin('crate', [[0, '#d97706'], [1, '#92400e']], 0, 1)
+        + lin('leaf', [[0, '#4ade80'], [1, '#15803d']]))}
+      <circle cx="110" cy="56" r="48" fill="#ffffff" opacity=".32"/>
+      <ellipse cx="110" cy="104" rx="80" ry="7" fill="#14532d" opacity=".22"/>
+      <g><path d="M58 58 C44 40 52 22 68 18 C76 34 72 50 62 60 Z" fill="url(#${u}leaf)"/>
+      <path d="M92 54 C86 32 100 16 116 16 C120 34 112 50 98 56 Z" fill="#22c55e"/>
+      <path d="M128 56 C128 34 144 20 158 24 C156 42 146 54 134 58 Z" fill="url(#${u}leaf)"/>
+      <circle cx="76" cy="58" r="15" fill="#e11d48"/><circle cx="112" cy="52" r="17" fill="#f97316"/>
+      <circle cx="146" cy="58" r="15" fill="#eab308"/>
+      <circle cx="70" cy="52" r="4" fill="#fff" opacity=".7"/><circle cx="105" cy="45" r="4.5" fill="#fff" opacity=".7"/><circle cx="140" cy="52" r="4" fill="#fff" opacity=".7"/>
+      <path d="M76 44 q2-7 9-8 M112 36 q2-7 9-8 M146 44 q2-7 9-8" fill="none" stroke="#15803d" stroke-width="3.4" stroke-linecap="round"/></g>
+      <path d="M38 66 H182 L172 102 H48 Z" fill="url(#${u}crate)"/>
+      <path d="M42 78 H178 M46 90 H174" stroke="#78350f" stroke-width="4" opacity=".55"/>
+      <path d="M72 66 L76 102 M110 66 V102 M148 66 L144 102" stroke="#78350f" stroke-width="4" opacity=".45"/>
+      <rect x="32" y="60" width="156" height="10" rx="5" fill="#b45309"/>
+      ${sparkles([[194, 24, 6], [24, 30, 5]])}
+      </svg>`;
+    }
     /* بين المحافظات: طريق سريع بمنظر ولوحة إرشادية */
     return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
     ${defs(lin('sky', [[0, '#bfe9f7'], [1, '#eafaf3']], 0, 1)
@@ -365,7 +406,7 @@ window.Taxi = (() => {
   const orderStatusLabel = (s) => ORDER_STATUS[s] || STATUS[s] || s || '—';
   const ORDER_ACTIVE = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing', 'ready', 'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'];
   const paymentLabel = (p) => ({ cash: 'نقداً', wallet: 'المحفظة', superqi: 'سوبر كي', family: 'المحفظة العائلية' }[p] || p || 'نقداً');
-  const orderTypeLabel = (t) => (t === 'market' ? 'سوبر ماركت' : 'مطعم');
+  const orderTypeLabel = (t) => ({ market: 'سوبر ماركت', sweets: 'حلويات', vegetables: 'خضروات' }[t] || 'مطعم');
   const ratingText = (r) => (r === null || r === undefined || Number(r) === 0)
     ? '<span class="badge badge-new">جديد</span>'
     : `<span class="rating">${starIcon(true, 'ic-star')}${Number(r).toLocaleString('ar-IQ-u-nu-latn', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>`;
@@ -633,7 +674,7 @@ window.Taxi = (() => {
   }
   const sourceMapIcon = (type) => L.divIcon({
     className: 'pin-wrap',
-    html: `<div class="pin-source">${icon(type === 'market' ? 'store' : 'food')}</div>`,
+    html: `<div class="pin-source">${icon({ market: 'store', sweets: 'cake', vegetables: 'leaf' }[type] || 'food')}</div>`,
     iconSize: [40, 40], iconAnchor: [20, 20],
   });
   const homeMapIcon = () => L.divIcon({
@@ -1976,60 +2017,209 @@ window.Taxi = (() => {
   function isStandalone() {
     return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   }
-  /* تطبيق أندرويد الأصلي (APK): رمز Firebase يأتي من الجسر الأصلي */
-  const nativePush = () => Boolean(window.WassalniNative && window.WassalniNative.getFcmToken);
-  async function enableNativePush(getToken) {
-    const bridge = window.WassalniNative;
-    if (bridge.requestPushPermission) bridge.requestPushPermission();
+  /* تطبيق أندرويد الأصلي (APK): إذن النظام وحده لا يعني أن الجهاز مسجل
+     لاستقبال الطلبات. الحالة الصحيحة = إذن ممنوح + اشتراك/رمز مسجل فعلاً
+     عند الخادم لهذا الحساب وهذا الجهاز. إن كان الإذن ممنوحاً نسجل تلقائياً
+     دون انتظار ضغط زر، ولا نعتمد على علم localStorage قديم. */
+  const nativeBridge = () => (window.WassalniNative && window.WassalniNative.getFcmToken)
+    ? window.WassalniNative : null;
+  const nativePush = () => Boolean(nativeBridge());
+  function nativePermissionState() {
+    const bridge = nativeBridge();
+    if (!bridge) return 'unsupported';
+    try {
+      return bridge.getPushPermissionState ? bridge.getPushPermissionState() : 'unknown';
+    } catch { return 'unknown'; }
+  }
+  function nativeTransportState() {
+    const bridge = nativeBridge();
+    if (!bridge) return 'unsupported';
+    try {
+      return bridge.getPushTransportState ? bridge.getPushTransportState() : 'unknown';
+    } catch { return 'unknown'; }
+  }
+  async function waitForFcmToken(timeoutMs = 30000) {
+    const bridge = nativeBridge();
+    if (!bridge) return '';
+    if (nativeTransportState() === 'unavailable') return '';
+    let token = '';
+    try { token = bridge.requestFcmToken ? bridge.requestFcmToken() : bridge.getFcmToken(); } catch { token = ''; }
+    const started = Date.now();
+    let lastRequest = started;
+    while (!token && Date.now() - started < timeoutMs) {
+      await new Promise((r) => setTimeout(r, 500));
+      try { token = bridge.getFcmToken(); } catch { token = ''; }
+      if (!token && bridge.requestFcmToken && Date.now() - lastRequest >= 5000) {
+        lastRequest = Date.now();
+        try { bridge.requestFcmToken(); } catch { /* سنعيد المحاولة */ }
+      }
+    }
+    return token || '';
+  }
+  async function pushServerStatus(getToken, body) {
+    const auth = getToken && getToken();
+    if (!auth) return { registered: false, authenticated: false };
+    const data = await api('/api/push/status', { method: 'POST', token: auth, body });
+    return { ...data, authenticated: true };
+  }
+  async function registerNativePush(getToken, { requestPermission = false, timeoutMs = 30000 } = {}) {
+    const bridge = nativeBridge();
+    if (!bridge) throw new Error('هذا التطبيق لا يدعم إشعارات الدفع الأصلية');
+    if (requestPermission && bridge.requestPushPermission) {
+      try { bridge.requestPushPermission(); } catch { /* حالة الإذن تُقرأ بعدها */ }
+    }
+    if (nativeTransportState() === 'unavailable') {
+      throw new Error('إذن الإشعارات موجود، لكن تسجيل هذا التطبيق لاستقبال الطلبات غير مكتمل بعد — حدّث التطبيق من داخله ثم حاول مجدداً');
+    }
     /* رمز FCM لا يتطلب إذن الإشعارات؛ نطلبه صراحة ونعيد المحاولة أثناء
        الانتظار، فأول إصدار رمز قد يحتاج اتصالاً بخدمات غوغل. */
-    let token = bridge.requestFcmToken ? bridge.requestFcmToken() : bridge.getFcmToken();
-    for (let i = 0; !token && i < 60; i += 1) {
-      await new Promise((r) => setTimeout(r, 500));
-      if (i % 10 === 9 && bridge.requestFcmToken) bridge.requestFcmToken();
-      token = bridge.getFcmToken();
-    }
+    const token = await waitForFcmToken(timeoutMs);
     if (!token) {
       const detail = bridge.getFcmTokenError ? bridge.getFcmTokenError() : '';
       throw new Error('تعذّر الحصول على رمز إشعارات الجهاز — تأكد من الإنترنت وخدمات غوغل ثم حاول مجدداً'
         + (detail ? ` (${detail})` : ''));
     }
-    await api('/api/push/fcm-token', { method: 'POST', token: getToken(), body: { token, platform: 'android' } });
+    const status = await pushServerStatus(getToken, { fcmToken: token });
+    if (!status.registered) {
+      await api('/api/push/fcm-token', {
+        method: 'POST', token: getToken(), body: { token, platform: 'android' },
+      });
+      const verified = await pushServerStatus(getToken, { fcmToken: token });
+      if (!verified.registered) throw new Error('لم يثبت تسجيل إشعارات هذا الجهاز عند الخادم — حاول مجدداً');
+    }
     try { localStorage.setItem('wassalni-fcm-registered', '1'); } catch { /* تجاهل */ }
+    return token;
+  }
+  async function enableNativePush(getToken) {
+    const bridge = nativeBridge();
+    const token = await registerNativePush(getToken, { requestPermission: true });
     /* انتظر قرار المستخدم في نافذة الإذن قليلاً؛ الرمز سُجّل على أي حال،
        لكن الإشعار لن يظهر حتى يُسمح به من إعدادات الهاتف. */
-    if (bridge.getPushPermissionState) {
+    if (bridge && bridge.getPushPermissionState) {
       for (let i = 0; i < 20 && bridge.getPushPermissionState() !== 'granted'; i += 1) {
         await new Promise((r) => setTimeout(r, 500));
       }
       if (bridge.getPushPermissionState() !== 'granted') {
-        throw new Error('سُجّل الجهاز، لكن الإشعارات غير مسموحة — فعّلها من إعدادات الهاتف لتطبيق وصلني سائق');
+        throw new Error('سُجّل الجهاز، لكن الإشعارات غير مسموحة — فعّلها من إعدادات الهاتف لتطبيق وصلني');
       }
     }
     return token;
   }
-  async function enablePush(getToken) {
-    if (nativePush()) return enableNativePush(getToken);
+  async function registerWebPush(getToken, { requestPermission = false } = {}) {
     if (!pushSupported()) {
       throw new Error(isIosDevice() && !isStandalone()
         ? 'على آيفون: أضف التطبيق إلى الشاشة الرئيسية أولاً من زر المشاركة في Safari، ثم افتحه من أيقونته وفعّل الإشعارات'
         : 'هذا المتصفح لا يدعم إشعارات الدفع');
     }
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') throw new Error('لم يُسمح بالإشعارات — فعّلها من إعدادات المتصفح/الهاتف ثم حاول مجدداً');
+    let perm = Notification.permission;
+    if (perm !== 'granted' && requestPermission) perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      throw new Error('لم يُسمح بالإشعارات — فعّلها من إعدادات المتصفح/الهاتف ثم حاول مجدداً');
+    }
     const reg = await navigator.serviceWorker.ready;
-    const keyRes = await api('/api/push/key');
     let sub = await reg.pushManager.getSubscription();
     if (!sub) {
+      const keyRes = await api('/api/push/key');
       sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(keyRes.publicKey),
       });
     }
-    await api('/api/push/subscribe', {
-      method: 'POST', token: getToken(), body: { subscription: sub.toJSON() },
-    });
+    const status = await pushServerStatus(getToken, { endpoint: sub.endpoint });
+    if (!status.registered) {
+      await api('/api/push/subscribe', {
+        method: 'POST', token: getToken(), body: { subscription: sub.toJSON() },
+      });
+      const verified = await pushServerStatus(getToken, { endpoint: sub.endpoint });
+      if (!verified.registered) throw new Error('لم يثبت تسجيل إشعارات هذا الجهاز عند الخادم — حاول مجدداً');
+    }
     return sub;
+  }
+  const pushStateInFlight = new Map();
+  async function resolvePushState(getToken, { autoRegister = true } = {}) {
+    const auth = getToken && getToken();
+    if (nativePush()) {
+      const permission = nativePermissionState();
+      const transport = nativeTransportState();
+      if (permission !== 'granted') {
+        return { state: permission === 'denied' ? 'denied' : 'default', permission,
+          registered: false, transport: 'fcm' };
+      }
+      if (!auth) {
+        return { state: 'unregistered', permission, registered: false, transport: 'fcm',
+          reason: 'login-required' };
+      }
+      if (transport === 'unavailable') {
+        return { state: 'unregistered', permission, registered: false, transport: 'fcm',
+          reason: 'transport-unavailable' };
+      }
+      try {
+        if (autoRegister) {
+          await registerNativePush(getToken, { timeoutMs: 8000 });
+        } else {
+          const token = await waitForFcmToken(8000);
+          if (!token) throw new Error('fcm-token-unavailable');
+          const status = await pushServerStatus(getToken, { fcmToken: token });
+          if (!status.registered) {
+            return { state: 'unregistered', permission, registered: false, transport: 'fcm' };
+          }
+        }
+        return { state: 'on', permission, registered: true, transport: 'fcm' };
+      } catch (e) {
+        return { state: 'unregistered', permission, registered: false, transport: 'fcm',
+          reason: 'registration-failed', error: e.message };
+      }
+    }
+    if (!pushSupported()) {
+      return { state: isIosDevice() && !isStandalone() ? 'ios-install' : 'unsupported',
+        permission: 'unsupported', registered: false, transport: 'web' };
+    }
+    const permission = Notification.permission;
+    if (permission !== 'granted') {
+      return { state: permission === 'denied' ? 'denied' : 'default', permission,
+        registered: false, transport: 'web' };
+    }
+    if (!auth) {
+      return { state: 'unregistered', permission, registered: false, transport: 'web',
+        reason: 'login-required' };
+    }
+    try {
+      if (autoRegister) {
+        await registerWebPush(getToken);
+      } else {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (!sub) return { state: 'unregistered', permission, registered: false, transport: 'web' };
+        const status = await pushServerStatus(getToken, { endpoint: sub.endpoint });
+        if (!status.registered) {
+          return { state: 'unregistered', permission, registered: false, transport: 'web' };
+        }
+      }
+      return { state: 'on', permission, registered: true, transport: 'web' };
+    } catch (e) {
+      return { state: 'unregistered', permission, registered: false, transport: 'web',
+        reason: 'registration-failed', error: e.message };
+    }
+  }
+  function pushState(getToken, options = {}) {
+    const auth = getToken && getToken();
+    const key = `${auth || 'guest'}:${options.autoRegister === false ? 'check' : 'auto'}`;
+    if (!pushStateInFlight.has(key)) {
+      const pending = resolvePushState(getToken, options)
+        .then((result) => {
+          try {
+            window.dispatchEvent(new CustomEvent('wassalni:push-state', { detail: result }));
+          } catch { /* تجاهل */ }
+          return result;
+        })
+        .finally(() => pushStateInFlight.delete(key));
+      pushStateInFlight.set(key, pending);
+    }
+    return pushStateInFlight.get(key);
+  }
+  async function enablePush(getToken) {
+    if (nativePush()) return enableNativePush(getToken);
+    return registerWebPush(getToken, { requestPermission: true });
   }
   /* زر تفعيل واضح داخل كل تطبيق مع شرح المنصة وحدّ APK بصدق */
   function bindPushButton(btn, getToken) {
@@ -2037,44 +2227,40 @@ window.Taxi = (() => {
     const label = btn.querySelector('[data-push-label]') || btn;
     const hint = btn.parentElement && btn.parentElement.querySelector('[data-push-hint]');
     const setHint = (enabled) => { if (hint) hint.classList.toggle('hidden', enabled); };
-    async function refresh() {
-      if (nativePush()) {
-        let done = false;
-        try { done = localStorage.getItem('wassalni-fcm-registered') === '1'; } catch { /* تجاهل */ }
-        const denied = window.WassalniNative.getPushPermissionState
-          && window.WassalniNative.getPushPermissionState() !== 'granted';
-        label.textContent = done && denied
-          ? 'الإشعارات غير مسموحة — فعّلها من إعدادات الهاتف'
-          : done
-            ? 'الإشعارات مفعّلة — تصلك نغمة حتى والتطبيق مغلق'
-            : 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
-        setHint(done && !denied);
-        return;
-      }
-      if (!pushSupported()) {
-        setHint(false);
-        label.textContent = isIosDevice() && !isStandalone()
-          ? 'الإشعارات: أضف التطبيق للشاشة الرئيسية أولاً'
-          : 'الإشعارات غير مدعومة هنا';
-        return;
-      }
-      if (Notification.permission === 'granted') {
-        try {
-          const reg = await navigator.serviceWorker.ready;
-          const sub = await reg.pushManager.getSubscription();
-          label.textContent = sub
-            ? 'الإشعارات مفعّلة — تصلك نغمة حتى والتطبيق مغلق'
-            : 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
-          setHint(Boolean(sub));
-        } catch { label.textContent = 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)'; setHint(false); }
-      } else if (Notification.permission === 'denied') {
+    function renderState(result) {
+      if (!result) return;
+      if (result.state === 'on') {
+        label.textContent = 'الإشعارات مفعّلة — تصلك نغمة حتى والتطبيق مغلق';
+        setHint(true);
+      } else if (result.state === 'denied') {
         label.textContent = 'الإشعارات محظورة — فعّلها من إعدادات الهاتف';
+        setHint(false);
+      } else if (result.state === 'ios-install') {
+        label.textContent = 'الإشعارات: أضف التطبيق للشاشة الرئيسية أولاً';
+        setHint(false);
+      } else if (result.state === 'unsupported') {
+        label.textContent = 'الإشعارات غير مدعومة هنا';
+        setHint(false);
+      } else if (result.state === 'unregistered' && result.permission === 'granted') {
+        label.textContent = 'إكمال تسجيل إشعارات الطلبات';
         setHint(false);
       } else {
         label.textContent = 'تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)';
         setHint(false);
       }
     }
+    let lastAuth = getToken && getToken();
+    async function refresh() {
+      lastAuth = getToken && getToken();
+      renderState(await pushState(getToken, { autoRegister: true }));
+    }
+    /* تسجيل الدخول قد يحدث بعد ربط الزر؛ عند تغير الجلسة نعيد الفحص
+       والتسجيل التلقائي بدل بقاء حالة قديمة من وضع الضيف. */
+    setInterval(() => {
+      const auth = getToken && getToken();
+      if (auth !== lastAuth) refresh();
+    }, 3000);
+    window.addEventListener('wassalni:push-state', (e) => renderState(e.detail));
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refresh();
@@ -2222,6 +2408,6 @@ window.Taxi = (() => {
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
     hydrateSupportLinks, legalLinksHtml, supportContactHtml, mountSupportContact,
-    createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported,
+    createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported, pushState,
   };
 })();

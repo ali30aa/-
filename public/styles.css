@@ -2266,3 +2266,29 @@ body.picking .center-pin{z-index:760}
 .driver-home-chip{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;min-height:42px;padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink-2);font:inherit;font-size:13px;font-weight:700;cursor:pointer;min-width:0}
 .driver-home-chip [data-push-label]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .driver-home-chip .ic{width:18px;height:18px;color:var(--brand);flex:none}
+
+/* v67: خدمات الزبون الست صغيرة — تكسي/مطاعم/سوبر ماركت/حلويات/خضروات/تك تك */
+.chip-sweets{background:#fce7f3}.chip-sweets .ic{color:#db2777}
+.chip-veg{background:#dcfce7}.chip-veg .ic{color:#15803d}
+#homeScreen .service-grid-lux{grid-template-columns:repeat(3,1fr);gap:9px;margin:0 0 12px}
+#homeScreen .service-grid-lux .service-card{min-height:138px;padding:11px 11px 10px;border-radius:19px}
+#homeScreen .service-grid-lux .svc-label{font-size:16px}
+#homeScreen .service-grid-lux .svc-sub{font-size:11.5px;line-height:1.45}
+#homeScreen .service-grid-lux .svc-art{height:52px;border-radius:12px}
+#homeScreen .service-grid-lux .svc-cta{bottom:17px;inset-inline-start:17px;font-size:11.5px;padding:5px 10px}
+#homeScreen .svc-sweets{background:linear-gradient(150deg,#f472b6,#ec4899 58%,#be185d)}
+#homeScreen .svc-veg{background:linear-gradient(150deg,#22c55e,#16a34a 58%,#166534)}
+@media (max-width:380px){
+  #homeScreen .service-grid-lux .svc-label{font-size:14.5px}
+  #homeScreen .service-grid-lux .service-card{min-height:128px;padding:10px 9px 9px}
+  #homeScreen .service-grid-lux .svc-art{height:46px}
+  #homeScreen .service-grid-lux .svc-cta{inset-inline-start:14px;bottom:14px;padding:4px 8px}
+}
+/* خريطة أقسام المحلات: أسماء المحلات المتعاقد معها فقط */
+.sources-map-wrap{margin:12px 0 4px}
+.sources-map-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.sources-map-head b{display:inline-flex;align-items:center;gap:7px;font-size:15px}
+.sources-map-head b .ic{width:19px;height:19px;color:var(--teal-dark)}
+.sources-map{height:230px;border-radius:18px;overflow:hidden;border:1.5px solid var(--line);z-index:0}
+.sources-map-note{margin:7px 2px 0;line-height:1.6}
+.source-map-label{font-weight:800}

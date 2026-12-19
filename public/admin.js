@@ -16,7 +16,7 @@
   };
   const TITLES = {
     overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
-    passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'السوبر ماركت والمنتجات', merchants: 'حسابات التجار',
+    passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'المتاجر والمنتجات', merchants: 'حسابات التجار',
     pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', reports: 'التقارير والتسويات', operations: 'التشغيل والنسخ والمراقبة', actions: 'سجل الإجراءات الإدارية', ratings: 'تقييمات الزبائن', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
@@ -1178,7 +1178,7 @@
   }
 
   /* ---------- مطاعم / متاجر وقوائمها ---------- */
-  const sourceFields = (kind) => [
+  const sourceFields = (kind, entity) => [
     { key: 'name', label: kind === 'restaurant' ? 'اسم المطعم' : 'اسم المتجر', required: true },
     { key: 'category', label: 'التصنيف', placeholder: kind === 'restaurant' ? 'مثال: مشويات، بيتزا، أكلات عراقية' : 'مثال: مواد غذائية، خضار وفواكه' },
     { key: 'description', label: 'وصف', type: 'textarea', placeholder: 'وصف قصير يظهر للزبائن' },
@@ -1191,7 +1191,10 @@
     { key: 'minOrder', label: 'الحد الأدنى للطلب (د.ع)', type: 'number', min: 0, step: 250 },
     { key: 'deliveryFee', label: 'رسم توصيل خاص (اختياري — فارغ = تسعيرة التوصيل العامة)', type: 'number', min: 0, step: 250 },
     { key: 'instagram', label: 'إنستغرام (@المعرّف أو رابط الصفحة)', placeholder: '@my.restaurant', ltr: true },
-    { key: 'shopKind', label: 'نوع النشاط (إن كان غير مطعم/سوبر ماركت)', placeholder: 'مثال: صيدلية' },
+    ...(kind === 'restaurant' ? [] : [{ key: 'shopKind', label: 'قسم المحل عند الزبون', type: 'select',
+      options: [['', 'سوبر ماركت'], ['حلويات', 'حلويات'], ['خضروات', 'خضروات'],
+        ...((entity && entity.shopKind && !['حلويات', 'خضروات', 'خضار'].includes(entity.shopKind))
+          ? [[entity.shopKind, entity.shopKind]] : [])] }]),
     { key: 'priceIncludesDelivery', label: 'الأسعار تشمل التوصيل (لا رسم إضافي على الزبون)', type: 'checkbox' },
     { key: 'isOpen', label: 'مفتوح الآن لاستقبال الطلبات', type: 'checkbox' },
     { key: 'active', label: 'مفعّل ويظهر للزبائن', type: 'checkbox' },
@@ -1285,7 +1288,7 @@
     openEntityForm({
       title: edit ? `تعديل ${entity.name || ''}` : (isRest ? 'إضافة مطعم جديد' : 'إضافة متجر جديد'),
       sub: 'البيانات الحقيقية فقط — تظهر للزبائن كما تكتبها هنا.',
-      fields: sourceFields(kind),
+      fields: sourceFields(kind, entity),
       mapPicker: true,
       values: edit ? { ...entity, instagram: entity.instagram ? '@' + entity.instagram : '',
         priceIncludesDelivery: Boolean(entity.priceIncludesDelivery),
@@ -1473,7 +1476,7 @@
     const edit = Boolean(merchant);
     const options = [
       ...((S.data?.restaurants) || []).map((r) => ['restaurant:' + r.id, 'مطعم: ' + (r.name || '—')]),
-      ...((S.data?.stores) || []).map((x) => ['market:' + x.id, 'سوبر ماركت: ' + (x.name || '—')]),
+      ...((S.data?.stores) || []).map((x) => ['market:' + x.id, (x.shopKind || 'سوبر ماركت') + ': ' + (x.name || '—')]),
     ];
     openEntityForm({
       title: edit ? `تعديل حساب ${merchant.name || ''}` : 'إضافة حساب تاجر',
