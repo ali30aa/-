@@ -20,6 +20,25 @@
     pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', reports: 'التقارير والتسويات', operations: 'التشغيل والنسخ والمراقبة', actions: 'سجل الإجراءات الإدارية', ratings: 'تقييمات الزبائن', tickets: 'تذاكر الدعم',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
+  const SUBTITLES = {
+    overview: 'كل المنصة أمامك لحظة بلحظة — مشاوير وطلبات وسائقون وإيرادات.',
+    rides: 'كل المشاوير بحالاتها الحية، مع تشخيص الإسناد عند البحث عن سائق.',
+    orders: 'طلبات المطاعم والمتاجر من موافقة التاجر حتى التسليم، مع الإسناد اليدوي للدلفري.',
+    drivers: 'السائقون والدلفري والتك تك: مستندات ولوحات ومناطق عمل وحظر وإيقاف.',
+    passengers: 'الركاب المسجلون ومحافظهم وحظرهم عند الحاجة.',
+    merchants: 'حسابات التجار ومهلة موافقتهم على الطلبات.',
+    restaurants: 'المطاعم المعتمدة وقوائمها وأطباقها وخصوماتها.',
+    stores: 'السوبر ماركت والحلويات والخضروات ومنتجاتها ومخزونها.',
+    pricing: 'أجور الفئات والتك تك والتوصيل والعمولات وأسعار المناطق.',
+    payments: 'بوابة سوبر كي وسجل مدفوعاتها واسترداداتها.',
+    sms: 'كود التحقق برقم الهاتف عند التسجيل واستعادة كلمة السر.',
+    coupons: 'العروض الترويجية وكوبون أول طلب ومكافأة السائقين الأوائل.',
+    reports: 'أرباح المنصة ومستحقات السائقين والتجار وتسوياتهم وسحوبات ماستركارد.',
+    operations: 'صحة النظام والنسخ الاحتياطي ومنع الاحتيال والإعدادات العامة والدعم.',
+    actions: 'كل إجراء إداري حساس مسجل بوقته وسببه.',
+    ratings: 'تقييمات الزبائن الحقيقية وردود الإدارة عليها.',
+    tickets: 'محادثات دعم الركاب مع الإدارة حتى الإغلاق.',
+  };
   T.installBackGuard(() => {
     if (S.section && S.section !== 'overview') switchSection('overview');
   });
@@ -167,6 +186,19 @@
     set('navUnrepliedRatings', (S.ratings || []).filter((r) => !r.adminReply).length);
     set('navPendingMerchant', (d.orders || []).filter((o) => o.status === 'pending_merchant').length);
     set('navIncidents', (d.incidents || []).filter((x) => x.status === 'open').length);
+    const bottomCounts = { rides: active, orders: (d.orders || []).filter((o) => T.ORDER_ACTIVE.includes(o.status)).length, drivers: pending };
+    document.querySelectorAll('[data-count]').forEach((el) => {
+      const n = bottomCounts[el.dataset.count] || 0;
+      el.textContent = fmtNum(n); el.classList.toggle('hidden', !n);
+    });
+    const k = d.kpis || {};
+    $('adminHeroChips').innerHTML = [
+      ['wheel', `${fmtNum(k.driversOnline ?? 0)} سائق متصل`],
+      ['car', `${fmtNum(active)} مشوار نشط`],
+      ['bag', `${fmtNum(bottomCounts.orders)} طلب توصيل نشط`],
+      ['cash', `إيراد اليوم ${fmt((k.revenueToday || 0) + (k.deliveryRevenueToday || 0))}`],
+    ].map(([ic, tx]) => `<span>${icon(ic)}${esc(tx)}</span>`).join('');
+    renderAttention();
     const openIncidents = (d.incidents || []).filter((x) => x.status === 'open');
     const expiringDocs = (d.drivers || []).flatMap((x) => (x.documentWarnings || [])
       .filter((w) => w.expired || w.daysLeft <= 7));
@@ -180,34 +212,67 @@
       ? `<div class="banner banner-warn" style="margin:0">${icon('headset')}<div><b>${fmtNum(open)} ${open === 1 ? 'تذكرة دعم مفتوحة' : 'تذاكر دعم مفتوحة'}</b>راجعها من قسم تذاكر الدعم.</div></div>`
       : `<div class="banner banner-info" style="margin:0">${icon('check')}<div><b>لا تذاكر دعم مفتوحة</b>كل رسائل الركاب معالجة حالياً.</div></div>`;
   }
+  function renderAttention() {
+    if (!S.data) return;
+    const d = S.data;
+    const items = [];
+    const pendingMerchant = (d.orders || []).filter((o) => o.status === 'pending_merchant').length;
+    if (pendingMerchant) items.push(['clock', 'gold', `${fmtNum(pendingMerchant)} طلب بانتظار موافقة التاجر`, 'تدخّل من طلبات التوصيل إن تأخر الرد', 'orders']);
+    const searching = (d.rides || []).filter((r) => r.status === 'searching').length;
+    if (searching) items.push(['search', 'pink', `${fmtNum(searching)} مشوار يبحث عن سائق الآن`, 'راجع تشخيص الإسناد في الرحلات', 'rides']);
+    const readyNoDriver = (d.orders || []).filter((o) => o.status === 'ready' && !o.driverId).length;
+    if (readyNoDriver) items.push(['bag', 'pink', `${fmtNum(readyNoDriver)} طلب جاهز بلا دلفري`, 'أسنده يدوياً لسائق دراجة من الطلبات', 'orders']);
+    const pendingDocs = (d.drivers || []).filter((x) => T.docStatus(x) === 'pending').length;
+    if (pendingDocs) items.push(['doc', 'blue', `${fmtNum(pendingDocs)} سائق مستنداته قيد المراجعة`, 'اعتمدها أو ارفضها من قسم السائقين', 'drivers']);
+    const pendingStores = [...(d.restaurants || []), ...(d.stores || [])].filter((x) => x.approvalStatus === 'pending').length;
+    if (pendingStores) items.push(['store', 'violet', `${fmtNum(pendingStores)} محل بانتظار موافقة الإدارة`, 'لن يظهر للزبائن قبل اعتمادك', 'stores']);
+    const unreplied = (S.ratings || []).filter((r) => !r.adminReply).length;
+    if (unreplied) items.push(['star', 'gold', `${fmtNum(unreplied)} تقييم بلا رد`, 'ردّك يصل الزبون صاحب التقييم', 'ratings']);
+    const payouts = (d.payoutRequests || []).filter((x) => x.status === 'pending').length;
+    if (payouts) items.push(['card', 'teal', `${fmtNum(payouts)} طلب سحب ماستركارد بانتظار التأكيد`, 'حوّل ثم أكّد من التقارير والتسويات', 'reports']);
+    $('attentionNote').textContent = items.length ? `${fmtNum(items.length)} بند يحتاج قرارك` : 'لا شيء عاجل';
+    $('attentionList').innerHTML = items.length ? items.map(([ic, tone, title, sub, go]) => `
+      <button type="button" class="admin-attn-row" data-goto="${go}">
+        <span class="admin-attn-ic tone-${tone}">${icon(ic)}</span>
+        <span class="admin-attn-main"><b>${esc(title)}</b><span>${esc(sub)}</span></span>
+        <span class="admin-attn-go">فتح ←</span>
+      </button>`).join('')
+      : `<div class="admin-attn-clear">${icon('check')}<div><b>كل شيء تحت السيطرة</b><span>لا طلبات عالقة ولا مستندات أو محلات بانتظار قرارك الآن.</span></div></div>`;
+    document.querySelectorAll('#attentionList [data-goto]').forEach((el) =>
+      el.addEventListener('click', () => switchSection(el.dataset.goto)));
+  }
   function renderKpis() {
     if (!S.data) return;
     const k = S.data.kpis || {};
     const cards = [
-      ['car', 'رحلات مكتملة اليوم', fmtNum(k.ridesToday || 0), ''],
-      ['cash', 'إيرادات اليوم', fmt(k.revenueToday || 0), 'yellow'],
-      ['wallet', 'عمولة المنصة اليوم', fmt(k.commissionToday || 0), ''],
-      ['wheel', 'سائقون متصلون الآن', fmtNum(k.driversOnline ?? S.nearby.length), ''],
-      ['users', 'ركاب مسجلون', fmtNum(k.passengers ?? (S.data.passengers || []).length), 'yellow'],
-      ['nav', 'رحلات نشطة الآن', fmtNum(k.activeRides ?? (S.data.rides || []).filter((r) => ACTIVE.includes(r.status)).length), ''],
-      ['bag', 'طلبات توصيل اليوم', fmtNum(k.ordersToday || 0), 'yellow'],
-      ['food', 'إيرادات التوصيل اليوم', fmt(k.deliveryRevenueToday || 0), ''],
-      ['clock', 'طلبات توصيل نشطة', fmtNum(k.activeOrders ?? (S.data.orders || []).filter((o) => T.ORDER_ACTIVE.includes(o.status)).length), ''],
-      ['ban', 'سائقون محظورون', fmtNum(k.bannedDrivers ?? (S.data.drivers || []).filter((x) => x.banned).length), 'yellow'],
-      ['ban', 'زبائن محظورون', fmtNum(k.bannedPassengers ?? (S.data.passengers || []).filter((x) => x.banned).length), ''],
+      ['cash', 'إيرادات اليوم', fmt((k.revenueToday || 0) + (k.deliveryRevenueToday || 0)), 'gold', 'reports', `مشاوير ${fmt(k.revenueToday || 0)} + توصيل ${fmt(k.deliveryRevenueToday || 0)}`],
+      ['wallet', 'عمولة المنصة اليوم', fmt(k.commissionToday || 0), 'teal', 'reports', `إجمالي الإيرادات ${fmt(k.revenueTotal || 0)}`],
+      ['wheel', 'سائقون متصلون الآن', fmtNum(k.driversOnline ?? S.nearby.length), 'navy', 'drivers', `من أصل ${fmtNum(k.driversTotal ?? (S.data.drivers || []).length)} سائق مسجل`],
+      ['car', 'رحلات مكتملة اليوم', fmtNum(k.ridesToday || 0), 'blue', 'rides', `${fmtNum(k.activeRides ?? 0)} مشوار نشط الآن`],
+      ['bag', 'طلبات توصيل اليوم', fmtNum(k.ordersToday || 0), 'pink', 'orders', `${fmtNum(k.activeOrders ?? 0)} طلب نشط الآن`],
+      ['users', 'ركاب مسجلون', fmtNum(k.passengers ?? (S.data.passengers || []).length), 'violet', 'passengers', `${fmtNum(k.completedRides || 0)} رحلة مكتملة إجمالاً`],
+      ['store', 'محلات على المنصة', fmtNum((S.data.restaurants || []).length + (S.data.stores || []).length), 'teal', 'stores', `${fmtNum((S.data.restaurants || []).length)} مطعم • ${fmtNum((S.data.stores || []).length)} متجر`],
+      ['headset', 'تذاكر دعم مفتوحة', fmtNum(k.openTickets ?? (S.data.tickets || []).filter((t) => t.status === 'open').length), 'gold', 'tickets', 'اضغط للرد على الركاب'],
     ];
-    $('kpiGrid').innerHTML = cards.map(([ic, lbl, val, cls]) => `
-      <div class="kpi ${cls}"><div class="kpi-ic">${icon(ic)}</div>
-      <div class="kpi-val">${val}</div><div class="kpi-lbl">${lbl}</div></div>`).join('');
+    $('kpiGrid').innerHTML = cards.map(([ic, lbl, val, tone, go, sub]) => `
+      <button type="button" class="kpi tone-${tone}" data-goto="${go}">
+        <span class="kpi-ic">${icon(ic)}</span>
+        <span class="kpi-val">${val}</span><span class="kpi-lbl">${lbl}</span>
+        <span class="kpi-sub">${esc(sub)}</span>
+      </button>`).join('');
+    document.querySelectorAll('#kpiGrid [data-goto]').forEach((el) =>
+      el.addEventListener('click', () => switchSection(el.dataset.goto)));
   }
   function renderChart() {
     if (!S.data) return;
     const daily = S.data.daily || [];
     if (!daily.length) {
+      $('chartTotal').textContent = '';
       $('chartDaily').innerHTML = T.emptyState('chart', 'لا بيانات بعد', 'ستظهر إيرادات الأيام عند اكتمال أول رحلات.');
       return;
     }
     const max = Math.max(1, ...daily.map((d) => d.revenue || 0));
+    $('chartTotal').textContent = `المجموع ${fmt(daily.reduce((sum, d) => sum + (d.revenue || 0), 0))}`;
     $('chartDaily').innerHTML = `<div class="bars" style="height:170px">${daily.map((d, i) => `
       <div class="bar-col"><span class="bar-val">${d.revenue ? fmtNum(d.revenue) : ''}</span>
       <div class="bar ${i === daily.length - 1 ? 'today' : ''}" style="height:${Math.max(3, (d.revenue || 0) / max * 82)}%"></div>
@@ -244,9 +309,28 @@
           { color: '#00795f', weight: 3, opacity: .55, dashArray: '2 8' }).addTo(S.mapLayer);
       }
     });
-    $('mapNote').textContent = drivers.length || active.length
-      ? `${fmtNum(drivers.length)} سائق متصل الآن • ${fmtNum(active.length)} رحلة نشطة — تتحدث الخريطة لحظياً مع حركة السيارات.`
-      : 'لا سائقين متصلين ولا رحلات نشطة حالياً — ستظهر السيارات هنا فور اتصالها.';
+    const activeOrders = (S.data?.orders || []).filter((o) => T.ORDER_ACTIVE.includes(o.status));
+    activeOrders.forEach((o) => {
+      if (typeof o.sourceLat === 'number' && typeof o.sourceLng === 'number') {
+        L.marker([o.sourceLat, o.sourceLng], { icon: T.originIcon() })
+          .bindPopup(`<b>طلب توصيل:</b> ${esc(o.sourceName || 'محل')}<br>${esc(T.orderStatusLabel(o.status))} • ${fmt(o.total)}`)
+          .addTo(S.mapLayer);
+        bounds.push([o.sourceLat, o.sourceLng]);
+      }
+      if (typeof o.deliveryLat === 'number' && typeof o.deliveryLng === 'number') {
+        L.marker([o.deliveryLat, o.deliveryLng], { icon: T.destIcon() })
+          .bindPopup(`<b>تسليم طلب:</b> ${esc(o.passengerName || 'زبون')}<br>${esc(o.deliveryAddress || '')}`)
+          .addTo(S.mapLayer);
+        bounds.push([o.deliveryLat, o.deliveryLng]);
+      }
+      if (typeof o.sourceLat === 'number' && typeof o.deliveryLat === 'number') {
+        L.polyline([[o.sourceLat, o.sourceLng], [o.deliveryLat, o.deliveryLng]],
+          { color: '#b54708', weight: 3, opacity: .5, dashArray: '2 8' }).addTo(S.mapLayer);
+      }
+    });
+    $('mapNote').textContent = drivers.length || active.length || activeOrders.length
+      ? `${fmtNum(drivers.length)} سائق متصل الآن • ${fmtNum(active.length)} مشوار نشط • ${fmtNum(activeOrders.length)} طلب توصيل نشط — تتحدث الخريطة لحظياً مع الحركة.`
+      : 'لا سائقين متصلين ولا مشاوير أو طلبات نشطة حالياً — ستظهر هنا فور بدء الحركة.';
     if (bounds.length > 1 && S.section === 'overview') {
       S.map.fitBounds(L.latLngBounds(bounds).pad(0.25), { animate: true });
     }
@@ -2067,20 +2151,22 @@
     } catch (e) { toast(e.message); }
   }
 
+  const BOTTOM_MAIN = ['overview', 'rides', 'orders', 'drivers'];
   function switchSection(name) {
     S.section = name;
-    document.querySelectorAll('#adminNav [data-section]').forEach((el) => {
+    document.querySelectorAll('[data-section]').forEach((el) => {
       el.classList.toggle('on', el.dataset.section === name);
       if (el.dataset.section === name) el.setAttribute('aria-current', 'page');
       else el.removeAttribute('aria-current');
     });
+    $('btnAdminMore').classList.toggle('on', !BOTTOM_MAIN.includes(name));
+    $('adminMoreSheet').classList.add('hidden');
     Object.keys(TITLES).forEach((key) => {
       $('sec' + key.charAt(0).toUpperCase() + key.slice(1)).classList.toggle('on', key === name);
     });
     $('adminTitle').textContent = TITLES[name];
-    if (window.innerWidth <= 960) {
-      document.querySelector('.admin-main').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    $('adminSubtitle').textContent = SUBTITLES[name] || '';
+    if (window.innerWidth <= 960) window.scrollTo({ top: 0, behavior: 'smooth' });
     if (name === 'overview' && S.map) setTimeout(() => { S.map.invalidateSize(); renderMap(); }, 80);
     if (name === 'reports') loadReport();
     if (name === 'ratings') loadRatings(true);
@@ -2136,8 +2222,32 @@
   function bind() {
     $('formAdminLogin').addEventListener('submit', login);
     $('btnAdminLogout').addEventListener('click', logout);
-    document.querySelectorAll('#adminNav [data-section]').forEach((el) => {
+    document.querySelectorAll('[data-section]').forEach((el) => {
       el.addEventListener('click', () => switchSection(el.dataset.section));
+    });
+    document.querySelectorAll('[data-goto]').forEach((el) => {
+      el.addEventListener('click', () => switchSection(el.dataset.goto));
+    });
+    const QUICK = { driver: ['drivers', 'btnNewDriver'], restaurant: ['restaurants', 'btnNewRestaurant'],
+      store: ['stores', 'btnNewStore'], merchant: ['merchants', 'btnNewMerchant'] };
+    document.querySelectorAll('[data-quick]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const [sec, btn] = QUICK[el.dataset.quick];
+        switchSection(sec);
+        setTimeout(() => $(btn).click(), 60);
+      });
+    });
+    $('btnAdminMore').addEventListener('click', () => $('adminMoreSheet').classList.remove('hidden'));
+    $('btnAdminMoreClose').addEventListener('click', () => $('adminMoreSheet').classList.add('hidden'));
+    $('adminMoreSheet').addEventListener('click', (e) => {
+      if (e.target === $('adminMoreSheet')) $('adminMoreSheet').classList.add('hidden');
+    });
+    document.querySelectorAll('[data-admin-action]').forEach((el) => {
+      el.addEventListener('click', () => {
+        $('adminMoreSheet').classList.add('hidden');
+        if (el.dataset.adminAction === 'logout') logout();
+        else openInstallGuide();
+      });
     });
     $('btnRefresh').addEventListener('click', () => { loadOverview(); loadRatings(true); });
     T.bindNotificationBell($('btnBellA'), { getToken: () => S.token, app: 'admin', badge: $('bellCountA') });

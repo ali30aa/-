@@ -80,16 +80,21 @@ html.boot-home #bootSplash{display:none!important}
       <span><b>وصلني إدارة</b><span>لوحة التحكم</span></span>
     </div>
     <nav class="admin-nav" id="adminNav">
+      <div class="admin-nav-group">التشغيل الحي</div>
       <button type="button" data-section="overview" class="on"><span data-icon="gauge"></span><span class="lbl">نظرة عامة حية</span></button>
       <button type="button" data-section="rides"><span data-icon="list"></span><span class="lbl">الرحلات</span><span class="nav-count hidden" id="navActiveRides"></span></button>
       <button type="button" data-section="orders"><span data-icon="bag"></span><span class="lbl">طلبات التوصيل</span><span class="nav-count hidden" id="navActiveOrders"></span></button>
+      <div class="admin-nav-group">الناس</div>
       <button type="button" data-section="drivers"><span data-icon="wheel"></span><span class="lbl">السائقون</span><span class="nav-count hidden" id="navPendingDocs"></span></button>
       <button type="button" data-section="passengers"><span data-icon="users"></span><span class="lbl">الركاب</span></button>
+      <button type="button" data-section="merchants"><span data-icon="briefcase"></span><span class="lbl">حسابات التجار</span><span class="nav-count hidden" id="navPendingMerchant"></span></button>
+      <div class="admin-nav-group">المحلات والقوائم</div>
       <button type="button" data-section="restaurants"><span data-icon="food"></span><span class="lbl">المطاعم والقوائم</span></button>
       <button type="button" data-section="stores"><span data-icon="store"></span><span class="lbl">السوبر ماركت</span></button>
-      <button type="button" data-section="merchants"><span data-icon="briefcase"></span><span class="lbl">حسابات التجار</span><span class="nav-count hidden" id="navPendingMerchant"></span></button>
+      <div class="admin-nav-group">المال والتسعير</div>
       <button type="button" data-section="pricing"><span data-icon="settings"></span><span class="lbl">التسعير</span></button>
       <button type="button" data-section="payments"><span data-icon="card"></span><span class="lbl">الدفع وسوبر كي</span></button>
+      <div class="admin-nav-group">النظام والدعم</div>
       <button type="button" data-section="sms"><span data-icon="shield"></span><span class="lbl">رسائل التحقق OTP</span></button>
       <button type="button" data-section="coupons"><span data-icon="ticket"></span><span class="lbl">العروض الترويجية</span></button>
       <button type="button" data-section="reports"><span data-icon="chart"></span><span class="lbl">التقارير والتسويات</span></button>
@@ -106,31 +111,56 @@ html.boot-home #bootSplash{display:none!important}
 
   <main class="admin-main">
     <div class="admin-top">
-      <h1 id="adminTitle">نظرة عامة حية</h1>
-      <span id="liveDot" class="live-dot is-connecting" role="status" aria-live="polite"><i></i><span id="liveNote">جارٍ الاتصال الحي…</span></span>
-      <button id="btnBellA" class="fab notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountA" aria-hidden="true"></span></button>
-      <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button"><span data-icon="download"></span>تصدير الرحلات CSV</button>
-      <button id="btnRefresh" class="btn btn-outline btn-sm" type="button"><span data-icon="refresh"></span>تحديث</button>
+      <div class="admin-top-main">
+        <span class="admin-eyebrow"><span data-icon="shield"></span>مركز قيادة وصلني</span>
+        <h1 id="adminTitle">نظرة عامة حية</h1>
+        <p id="adminSubtitle" class="admin-subtitle">كل المنصة أمامك لحظة بلحظة — مشاوير وطلبات وسائقون وإيرادات.</p>
+        <div class="admin-hero-chips" id="adminHeroChips"></div>
+      </div>
+      <div class="admin-top-actions">
+        <span id="liveDot" class="live-dot is-connecting" role="status" aria-live="polite"><i></i><span id="liveNote">جارٍ الاتصال الحي…</span></span>
+        <button id="btnBellA" class="fab notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountA" aria-hidden="true"></span></button>
+        <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button"><span data-icon="download"></span>تصدير CSV</button>
+        <button id="btnRefresh" class="btn btn-outline btn-sm" type="button"><span data-icon="refresh"></span>تحديث</button>
+      </div>
     </div>
 
     <!-- نظرة عامة -->
     <section id="secOverview" class="admin-sec on">
+      <div class="admin-quick" aria-label="إجراءات سريعة">
+        <button type="button" data-quick="driver"><span class="aq-ic aq-navy" data-icon="wheel"></span>إضافة سائق</button>
+        <button type="button" data-quick="restaurant"><span class="aq-ic aq-teal" data-icon="food"></span>إضافة مطعم</button>
+        <button type="button" data-quick="store"><span class="aq-ic aq-blue" data-icon="store"></span>إضافة متجر</button>
+        <button type="button" data-quick="merchant"><span class="aq-ic aq-violet" data-icon="briefcase"></span>حساب تاجر</button>
+        <button type="button" data-goto="pricing"><span class="aq-ic aq-gold" data-icon="settings"></span>التسعير</button>
+        <button type="button" data-goto="reports"><span class="aq-ic aq-pink" data-icon="chart"></span>التقارير</button>
+      </div>
       <div id="kpiGrid" class="kpi-grid"></div>
+      <div class="card admin-attention" id="adminAttention">
+        <div class="admin-panel-head"><h3><span data-icon="alert"></span>يحتاج انتباهك الآن</h3><span class="admin-panel-note" id="attentionNote"></span></div>
+        <div id="attentionList"></div>
+        <div id="overviewTicketsNote" style="margin-top:10px"></div>
+        <div id="overviewOpsNote" style="margin-top:10px"></div>
+      </div>
       <div class="admin-grid">
-        <div class="card" style="margin:0">
-          <h3>المراقبة الحية — السيارات والرحلات النشطة</h3>
+        <div class="card admin-map-card" style="margin:0">
+          <div class="admin-panel-head"><h3><span data-icon="map"></span>المراقبة الحية — السائقون والمشاوير والطلبات</h3><span class="admin-live-badge"><i></i>مباشر</span></div>
+          <div class="admin-map-legend">
+            <span><i class="lg lg-driver"></i>سائق متصل</span>
+            <span><i class="lg lg-from"></i>انطلاق مشوار</span>
+            <span><i class="lg lg-to"></i>وجهة</span>
+            <span><i class="lg lg-order"></i>طلب توصيل</span>
+          </div>
           <div id="adminMap" class="admin-map"></div>
           <p class="small muted" id="mapNote" style="margin-top:10px"></p>
         </div>
         <div class="card" style="margin:0">
-          <h3>إيرادات آخر سبعة أيام</h3>
+          <div class="admin-panel-head"><h3><span data-icon="chart"></span>إيرادات آخر سبعة أيام</h3><span class="admin-panel-note" id="chartTotal"></span></div>
           <div id="chartDaily"></div>
-          <div id="overviewTicketsNote" style="margin-top:14px"></div>
-          <div id="overviewOpsNote" style="margin-top:10px"></div>
         </div>
       </div>
       <div class="card">
-        <h3>أحدث الرحلات</h3>
+        <div class="admin-panel-head"><h3><span data-icon="list"></span>أحدث الرحلات</h3><button type="button" class="admin-link-btn" data-goto="rides">كل الرحلات ←</button></div>
         <div class="table-wrap"><table class="tbl">
           <thead><tr><th>الوقت</th><th>الراكب</th><th>السائق</th><th>المسار</th><th>الفئة</th><th>الأجرة</th><th>الحالة</th></tr></thead>
           <tbody id="recentRides"></tbody>
@@ -780,6 +810,42 @@ html.boot-home #bootSplash{display:none!important}
       </div>
     </section>
   </main>
+  <nav class="admin-bottom-nav" id="adminBottomNav" aria-label="تنقل الإدارة">
+    <button type="button" data-section="overview" class="on"><span data-icon="gauge"></span>الرئيسية</button>
+    <button type="button" data-section="rides"><span data-icon="car"></span>الرحلات<span class="nav-count hidden" data-count="rides"></span></button>
+    <button type="button" data-section="orders"><span data-icon="bag"></span>الطلبات<span class="nav-count hidden" data-count="orders"></span></button>
+    <button type="button" data-section="drivers"><span data-icon="wheel"></span>السائقون<span class="nav-count hidden" data-count="drivers"></span></button>
+    <button type="button" id="btnAdminMore"><span data-icon="menu"></span>المزيد</button>
+  </nav>
+  <div id="adminMoreSheet" class="admin-more hidden" role="dialog" aria-label="كل أقسام الإدارة">
+    <div class="admin-more-card">
+      <div class="admin-panel-head"><h3><span data-icon="shield"></span>كل أقسام الإدارة</h3>
+      <button type="button" id="btnAdminMoreClose" class="admin-more-close" aria-label="إغلاق"><span data-icon="x"></span></button></div>
+      <div class="admin-more-grid">
+          <button type="button" data-section="overview"><span data-icon="gauge"></span>نظرة عامة</button>
+          <button type="button" data-section="rides"><span data-icon="list"></span>الرحلات</button>
+          <button type="button" data-section="orders"><span data-icon="bag"></span>طلبات التوصيل</button>
+          <button type="button" data-section="drivers"><span data-icon="wheel"></span>السائقون</button>
+          <button type="button" data-section="passengers"><span data-icon="users"></span>الركاب</button>
+          <button type="button" data-section="merchants"><span data-icon="briefcase"></span>حسابات التجار</button>
+          <button type="button" data-section="restaurants"><span data-icon="food"></span>المطاعم والقوائم</button>
+          <button type="button" data-section="stores"><span data-icon="store"></span>المتاجر والمنتجات</button>
+          <button type="button" data-section="pricing"><span data-icon="settings"></span>التسعير</button>
+          <button type="button" data-section="payments"><span data-icon="card"></span>الدفع وسوبر كي</button>
+          <button type="button" data-section="coupons"><span data-icon="ticket"></span>العروض</button>
+          <button type="button" data-section="reports"><span data-icon="chart"></span>التقارير والتسويات</button>
+          <button type="button" data-section="sms"><span data-icon="shield"></span>رسائل OTP</button>
+          <button type="button" data-section="operations"><span data-icon="shield"></span>التشغيل والمراقبة</button>
+          <button type="button" data-section="actions"><span data-icon="list"></span>سجل الإجراءات</button>
+          <button type="button" data-section="ratings"><span data-icon="star"></span>تقييمات الزبائن</button>
+          <button type="button" data-section="tickets"><span data-icon="headset"></span>تذاكر الدعم</button>
+      </div>
+      <div class="admin-more-foot">
+        <button type="button" data-admin-action="install" class="install-admin-btn"><span data-icon="download"></span>إضافة إلى الشاشة الرئيسية</button>
+        <button type="button" data-admin-action="logout"><span data-icon="logout"></span>تسجيل الخروج</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- تعديل محفظة راكب -->
