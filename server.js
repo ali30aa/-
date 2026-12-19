@@ -3554,6 +3554,7 @@ app.post('/api/me/ratings', requireAuth(['passenger']), (req, res) => {
   }
   Object.assign(rating, {
     passengerName: req.account.name, targetName, stars, reasons,
+    ...(kind === 'order' ? { sourceId: entity.sourceId || null, sourceType: entity.type || null } : {}),
     comment: String(b.comment || '').slice(0, 500), updatedAt: Date.now(),
   });
   if (kind === 'ride') {
@@ -3865,6 +3866,24 @@ function publicItemView(item) {
     ...(item.stock !== undefined ? { stock: item.stock } : {}),
   };
 }
+/* تقييم المحل الحقيقي من تقييمات الزبائن لطلباتهم المسلّمة من هذا المحل
+ * (v71): متوسط النجوم وعدد التقييمات، وnull بصدق إن لا تقييم بعد. */
+function sourceRating(src, type) {
+  const byOrder = new Map();
+  for (const o of db.orders || []) {
+    if (o.sourceId === src.id && o.rating) byOrder.set(o.id, Number(o.rating));
+  }
+  for (const r of db.ratings || []) {
+    if (r.kind !== 'order' || !r.stars) continue;
+    const o = (db.orders || []).find((x) => x.id === r.entityId);
+    if ((o && o.sourceId === src.id) || r.sourceId === src.id) byOrder.set(r.entityId, Number(r.stars));
+  }
+  const stars = [...byOrder.values()].filter((n) => n >= 1 && n <= 5);
+  return {
+    rating: stars.length ? Math.round((stars.reduce((a, b) => a + b, 0) / stars.length) * 10) / 10 : null,
+    ratingsCount: stars.length,
+  };
+}
 function publicSourceView(src, type) {
   const itemsKey = type === 'restaurant' ? 'menu' : 'products';
   return {
@@ -3879,6 +3898,7 @@ function publicSourceView(src, type) {
     priceIncludesDelivery: Boolean(src.priceIncludesDelivery),
     instagram: src.instagram || '', instagramUrl: src.instagramUrl || '',
     shopKind: src.shopKind || '',
+    ...sourceRating(src, type),
     tableBooking: src.tableBooking || { enabled: false, capacity: 0, slots: [] },
     [itemsKey]: (src[itemsKey] || []).map(publicItemView),
   };

@@ -2021,16 +2021,71 @@
 
   const sourceNouns = {
     restaurant: { title: 'المطاعم', one: 'مطعم', empty: 'لا مطاعم مسجلة بعد', icon: 'food', items: 'القائمة',
-      sub: 'أقرب المطاعم المتعاقد معها إليك — على الخريطة وبأسمائها', listPath: '/api/restaurants' },
+      sub: '', listPath: '/api/restaurants' },
     market: { title: 'السوبر ماركت', one: 'متجر', empty: 'لا متاجر مسجلة بعد', icon: 'store', items: 'المنتجات',
-      sub: 'أقرب السوبر ماركت المتعاقد معها إليك — على الخريطة وبأسمائها', listPath: '/api/stores?kind=market' },
+      sub: '', listPath: '/api/stores?kind=market' },
     sweets: { title: 'الحلويات', one: 'محل حلويات', empty: 'لا محلات حلويات مسجلة بعد', icon: 'cake', items: 'المنتجات',
-      sub: 'أقرب محلات الحلويات المتعاقد معها إليك — على الخريطة وبأسمائها', listPath: '/api/stores?kind=sweets' },
+      sub: '', listPath: '/api/stores?kind=sweets' },
     vegetables: { title: 'الخضروات', one: 'محل خضروات', empty: 'لا محلات خضروات مسجلة بعد', icon: 'leaf', items: 'المنتجات',
-      sub: 'أقرب محلات الخضروات المتعاقد معها إليك — على الخريطة وبأسمائها', listPath: '/api/stores?kind=vegetables' },
+      sub: '', listPath: '/api/stores?kind=vegetables' },
   };
   const sourceApiPath = (type, id) => (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/')
     + encodeURIComponent(id);
+  /* v71: تصنيفات فرعية صغيرة بأيقونات حقيقية لكل قسم محلات — الضغط عليها
+     يصفّي المحلات التي لديها فعلاً أصناف/تصنيف مرتبط بها، بلا وهمي. */
+  const SECTION_SUBS = {
+    sweets: [
+      { label: 'دونات', icon: 'donut', keys: ['دونات', 'دونتس', 'donut'] },
+      { label: 'بقلاوة', icon: 'baklava', keys: ['بقلاوة', 'بقلاوه', 'baklava'] },
+      { label: 'كيك', icon: 'cake', keys: ['كيك', 'كعك', 'تورتة', 'cake'] },
+      { label: 'كرانشي', icon: 'choco', keys: ['كرانشي', 'شوكولاتة', 'شوكولاته', 'crunchy', 'chocolate'] },
+      { label: 'كنافة', icon: 'kunafa', keys: ['كنافة', 'كنافه', 'kunafa'] },
+      { label: 'آيس كريم', icon: 'icecream', keys: ['آيس كريم', 'ايس كريم', 'بوظة', 'ice cream'] },
+      { label: 'كوكيز', icon: 'cookie', keys: ['كوكيز', 'بسكويت', 'cookie'] },
+      { label: 'معجنات', icon: 'croissant', keys: ['معجنات', 'كرواسون', 'فطائر', 'croissant'] },
+    ],
+    restaurant: [
+      { label: 'غربي', icon: 'burger', keys: ['غربي', 'برجر', 'بيتزا', 'باستا', 'ساندويش', 'western'] },
+      { label: 'شرقي', icon: 'pot', keys: ['شرقي', 'عراقي', 'رز', 'دولمة', 'تشريب', 'eastern'] },
+      { label: 'مشاوي', icon: 'grill', keys: ['مشاوي', 'مشويات', 'كباب', 'تكة', 'grill'] },
+      { label: 'بيتزا', icon: 'pizza', keys: ['بيتزا', 'pizza'] },
+      { label: 'برجر', icon: 'burger', keys: ['برجر', 'burger'] },
+      { label: 'بحري', icon: 'fish', keys: ['بحري', 'سمك', 'روبيان', 'seafood', 'fish'] },
+      { label: 'دجاج', icon: 'chicken', keys: ['دجاج', 'كنتاكي', 'chicken'] },
+      { label: 'فطور', icon: 'breakfast', keys: ['فطور', 'ريوك', 'breakfast'] },
+    ],
+    market: [
+      { label: 'مواد غذائية', icon: 'basket', keys: ['مواد غذائية', 'غذائية', 'رز', 'سكر', 'طحين', 'معلبات'] },
+      { label: 'كرزات', icon: 'nuts', keys: ['كرزات', 'مكسرات', 'فستق', 'لوز', 'nuts'] },
+      { label: 'أجباس', icon: 'chips', keys: ['أجباس', 'اجباس', 'جبس', 'شيبس', 'chips'] },
+      { label: 'ألبان', icon: 'dairy', keys: ['ألبان', 'البان', 'حليب', 'جبن', 'لبن', 'dairy'] },
+      { label: 'عصائر', icon: 'juice', keys: ['عصائر', 'عصير', 'مشروبات', 'juice'] },
+      { label: 'لحوم', icon: 'meat', keys: ['لحوم', 'لحم', 'دجاج', 'meat'] },
+      { label: 'منظفات', icon: 'cleaning', keys: ['منظفات', 'تنظيف', 'غسيل'] },
+      { label: 'عناية', icon: 'care', keys: ['عناية', 'شامبو', 'صابون', 'تجميل'] },
+    ],
+    vegetables: [
+      { label: 'خضار طازجة', icon: 'tomato', keys: ['خضار', 'طماطم', 'خيار', 'باذنجان', 'فلفل'] },
+      { label: 'فواكه', icon: 'apple', keys: ['فواكه', 'فاكهة', 'تفاح', 'موز', 'برتقال', 'عنب'] },
+      { label: 'ورقيات', icon: 'herbs', keys: ['ورقيات', 'خس', 'بقدونس', 'نعناع', 'ريحان', 'سبانخ'] },
+      { label: 'جذريات', icon: 'carrot', keys: ['جذريات', 'جزر', 'بطاطا', 'بصل', 'ثوم'] },
+      { label: 'أعشاب', icon: 'leaf', keys: ['أعشاب', 'اعشاب', 'زعتر', 'أكليل'] },
+    ],
+  };
+  const normAr = (v) => String(v ?? '').toLowerCase()
+    .replace(/[إأآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim();
+  function sourceMatchesSub(e, sub) {
+    const items = e.menu || e.products || e.items || [];
+    const hay = [e.name, e.category, e.description,
+      ...items.flatMap((i) => [i && i.name, i && i.category])].map(normAr);
+    return sub.keys.some((k) => hay.some((h) => h && h.includes(normAr(k))));
+  }
+  function sourceRatingHtml(e) {
+    if (e.rating != null && e.ratingsCount) {
+      return `<span class="src-rating">${icon('star')}<b>${esc(String(e.rating))}</b><span>(${fmtNum(e.ratingsCount)})</span></span>`;
+    }
+    return '<span class="src-rating new">جديد</span>';
+  }
   const customerPoint = () => S.myLocation || S.from || null;
   function openBadge(e) {
     return T.isOpenNow(e)
@@ -2059,7 +2114,7 @@
     S.sourcesLoaded = false;
     S.sourcesCat = opts.category || '';
     $('sourcesTitle').textContent = sourceNouns[type].title;
-    $('sourcesSub').textContent = sourceNouns[type].sub;
+    $('sourcesSub').textContent = '';
     $('sourcesSearch').value = '';
     showStage('stageSources');
     renderSourcesCartBtn();
@@ -2098,95 +2153,35 @@
       renderSources();
     } catch { /* التحديث الحي اختياري */ }
   }
-  /* خريطة قسم المحلات: فقط المحلات المتعاقد معها والمعتمدة والظاهرة للزبون
-     (ما يعيده الخادم أصلاً)، بأسمائها على الخريطة، والأقرب أولاً عند معرفة
-     موقع الزبون. بلا أي محلات وهمية من الخريطة العامة. */
-  let sourcesMap = null;
-  let sourcesMapLayer = null;
-  function renderSourcesMap(list) {
-    const note = $('sourcesMapNote');
-    const type = S.sourcesType;
-    const nouns = sourceNouns[type];
-    const placed = list.filter((e) => typeof e.lat === 'number' && typeof e.lng === 'number');
-    const me = customerPoint();
-    if (typeof L === 'undefined') {
-      note.textContent = 'تعذّر تحميل الخريطة الآن — القائمة بالأسفل مرتبة وتعمل كالمعتاد.';
-      return;
-    }
-    try {
-      if (!sourcesMap) {
-        sourcesMap = T.initMap('sourcesMap', [33.3152, 44.3661], 12);
-        sourcesMapLayer = L.layerGroup().addTo(sourcesMap);
-      }
-    } catch {
-      note.textContent = 'تعذّر تحميل الخريطة الآن — القائمة بالأسفل مرتبة وتعمل كالمعتاد.';
-      return;
-    }
-    sourcesMapLayer.clearLayers();
-    const pts = [];
-    for (const e of placed) {
-      const marker = L.marker([e.lat, e.lng], { icon: T.sourceMapIcon(type) })
-        .bindTooltip(esc(e.name || nouns.one), {
-          permanent: true, direction: 'top', offset: [0, -20], className: 'map-label source-map-label',
-        })
-        .on('click', () => openSource(e.id));
-      marker.addTo(sourcesMapLayer);
-      pts.push([e.lat, e.lng]);
-    }
-    if (me) {
-      L.marker([me.lat, me.lng], { icon: T.meIcon(), interactive: false })
-        .bindTooltip('أنت هنا', { permanent: true, direction: 'top', offset: [0, -14], className: 'map-label' })
-        .addTo(sourcesMapLayer);
-      pts.push([me.lat, me.lng]);
-    }
-    requestAnimationFrame(() => {
-      if (!sourcesMap || currentStage !== 'stageSources') return;
-      sourcesMap.invalidateSize();
-      if (pts.length > 1) {
-        sourcesMap.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 15 });
-      } else if (pts.length === 1) {
-        sourcesMap.setView(pts[0], 14);
-      }
-    });
-    if (!S.sources.length) {
-      note.textContent = `لا ${SECTION_NOUN[type]} متعاقد معها بعد — عندما تضيفها الإدارة أو يعتمدها من تطبيق التاجر ستظهر هنا على الخريطة بأسمائها.`;
-    } else if (!placed.length) {
-      note.textContent = 'المحلات المتعاقد معها في القائمة بالأسفل، لكن مواقعها على الخريطة غير مسجلة بعد.';
-    } else if (me) {
-      note.textContent = `${fmtNum(placed.length)} على الخريطة بأسمائها — مرتبة من الأقرب إليك، اضغط الاسم أو العلامة لفتح المحل.`;
-    } else {
-      note.textContent = `${fmtNum(placed.length)} على الخريطة بأسمائها — اضغط «موقعي» لترتيبها من الأقرب إليك.`;
-    }
-  }
   function renderSources() {
     if (!S.sourcesLoaded) return;
     const type = S.sourcesType;
     const nouns = sourceNouns[type];
-    const q = $('sourcesSearch').value.trim();
-    const cats = [...new Set(S.sources.map((e) => e.category).filter(Boolean))];
-    $('sourcesCats').innerHTML = cats.length
-      ? [`<button class="chip ${!S.sourcesCat ? 'on' : ''}" type="button" data-src-cat=""><span>الكل</span></button>`,
-        ...cats.map((c) => `<button class="chip ${S.sourcesCat === c ? 'on' : ''}" type="button" data-src-cat="${esc(c)}"><span>${esc(c)}</span></button>`)].join('')
-      : '';
+    const q = normAr($('sourcesSearch').value.trim());
+    const subs = SECTION_SUBS[type] || [];
+    const activeSub = subs.find((x) => x.label === S.sourcesCat) || null;
+    $('sourcesCats').innerHTML = [
+      `<button class="subcat ${!S.sourcesCat ? 'on' : ''}" type="button" data-src-cat="">${icon(nouns.icon)}<span>الكل</span></button>`,
+      ...subs.map((x) => `<button class="subcat ${S.sourcesCat === x.label ? 'on' : ''}" type="button" data-src-cat="${esc(x.label)}">${icon(x.icon)}<span>${esc(x.label)}</span></button>`),
+    ].join('');
     $('sourcesCats').querySelectorAll('[data-src-cat]').forEach((el) =>
       el.addEventListener('click', () => { S.sourcesCat = el.dataset.srcCat; renderSources(); }));
     const me = customerPoint();
     const list = S.sources.filter((e) => {
-      if (S.sourcesCat && e.category !== S.sourcesCat) return false;
+      if (activeSub && !sourceMatchesSub(e, activeSub)) return false;
+      if (!activeSub && S.sourcesCat && e.category !== S.sourcesCat) return false;
       if (!q) return true;
       const itemNames = (e.menu || e.products || e.items || []).map((i) => i && i.name);
       return [e.name, e.description, e.category, e.address, ...itemNames]
-        .some((v) => v && String(v).includes(q));
+        .some((v) => v && normAr(v).includes(q));
     });
     if (me) {
       const dist = (e) => (typeof e.lat === 'number' && typeof e.lng === 'number'
         ? T.haversineKm(me, e) : Number.POSITIVE_INFINITY);
       list.sort((a, b) => dist(a) - dist(b));
     }
-    renderSourcesMap(list);
     if (!S.sources.length) {
-      $('sourcesList').innerHTML = T.emptyState(nouns.icon, nouns.empty,
-        'عندما تضيف الإدارة محلات حقيقية أو يعتمدها من تطبيق التاجر ستظهر هنا وعلى الخريطة بأسمائها لتطلب منها.');
+      $('sourcesList').innerHTML = T.emptyState(nouns.icon, nouns.empty, '');
       return;
     }
     if (!list.length) {
@@ -2194,15 +2189,13 @@
       return;
     }
     $('sourcesList').innerHTML = list.map((e) => `
-      <button class="src-card ${T.isOpenNow(e) ? '' : 'closed'}" type="button" data-source="${esc(e.id)}">
+      <button class="src-card src-card-small ${T.isOpenNow(e) ? '' : 'closed'}" type="button" data-source="${esc(e.id)}">
         ${T.thumbHtml(e.imageUrl, nouns.icon)}
         <span class="src-main">
-          <span class="src-name">${esc(e.name || nouns.one)} ${openBadge(e)}</span>
-          ${e.description ? `<span class="src-sub">${esc(e.description)}</span>` : ''}
-          ${e.category ? `<span class="src-sub">${esc(e.category)}</span>` : ''}
+          <span class="src-name">${esc(e.name || nouns.one)} ${sourceRatingHtml(e)}</span>
+          <span class="src-sub">${openBadge(e)}${e.category ? ` <span>${esc(e.category)}</span>` : ''}</span>
           ${sourceMetaHtml(e)}
         </span>
-        <span class="chev">${icon('back')}</span>
       </button>`).join('');
     $('sourcesList').querySelectorAll('[data-source]').forEach((el) =>
       el.addEventListener('click', () => openSource(el.dataset.source)));
@@ -4811,14 +4804,6 @@
     });
     /* مطاعم / سوبر ماركت / سلة / طلب */
     $('btnSourcesBack').addEventListener('click', showHome);
-    if ($('btnSourcesLocate')) $('btnSourcesLocate').addEventListener('click', async () => {
-      try {
-        const pos = await T.geolocate();
-        S.myLocation = { name: 'موقعك الحالي', lat: pos.lat, lng: pos.lng };
-        renderSources();
-        toast('رُتبت المحلات من الأقرب إليك');
-      } catch (e) { toast(e.message || 'تعذّر تحديد موقعك — فعّل إذن الموقع وحاول مجدداً', 5200); }
-    });
     $('sourcesSearch').addEventListener('input', renderSources);
     $('btnSourcesCart').addEventListener('click', openCheckout);
     $('btnSourceBack').addEventListener('click', () => openSources(S.sourcesType));

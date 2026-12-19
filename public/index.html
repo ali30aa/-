@@ -572,20 +572,12 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
       <div class="grow"><h2 id="sourcesTitle">المطاعم</h2><p class="sub" id="sourcesSub"></p></div>
       <button id="btnSourcesCart" class="icon-btn hidden" aria-label="السلة"><span data-icon="basket"></span></button>
     </div>
-    <div class="input-wrap src-search"><span data-icon="search"></span>
+    <div class="input-wrap src-search src-search-small"><span data-icon="search"></span>
       <input id="sourcesSearch" class="input" type="search" placeholder="ابحث بالاسم أو الصنف…" autocomplete="off">
       <button id="btnSourcesVoice" class="voice-btn voice-in-field" type="button" aria-label="بحث صوتي في المطاعم والمتاجر"><span data-icon="mic"></span></button>
     </div>
-    <div class="sources-map-wrap">
-      <div class="sources-map-head">
-        <b><span data-icon="map"></span>أقرب المحلات إليك على الخريطة</b>
-        <button id="btnSourcesLocate" class="mini-btn" type="button"><span data-icon="target"></span>موقعي</button>
-      </div>
-      <div id="sourcesMap" class="sources-map" aria-label="خريطة أقرب المحلات المتعاقد معها"></div>
-      <p id="sourcesMapNote" class="small muted sources-map-note"></p>
-    </div>
-    <div id="sourcesCats" class="filter-chips"></div>
-    <div id="sourcesList"></div>
+    <div id="sourcesCats" class="subcat-row" aria-label="تصنيفات فرعية"></div>
+    <div id="sourcesList" class="sources-grid"></div>
   </section>
 
   <!-- صفحة مطعم / متجر -->

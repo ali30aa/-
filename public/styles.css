@@ -2328,3 +2328,30 @@ body.picking .center-pin{z-index:760}
   background:#fff;color:#075985}
 html[data-theme="dark"] .chip-market{background:#123a3a;color:#a7f3f3}
 html[data-theme="dark"] .chip-market .ic{color:#5eead4}
+
+/* v71: أقسام المحلات بلا خريطة — بحث صغير، أيقونات تصنيفات فرعية،
+   محلات بمربعات صغيرة وتقييم حقيقي عند كل اسم */
+.src-search-small{margin:2px 0 10px}
+.src-search-small .input{height:42px;font-size:14px;border-radius:13px}
+.subcat-row{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+.subcat-row::-webkit-scrollbar{display:none}
+.subcat{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;
+  padding:8px 2px 7px;border-radius:16px;background:#fff;border:1.5px solid var(--line);
+  font-size:12px;font-weight:800;color:var(--ink-2)}
+.subcat .ic{width:26px;height:26px;color:var(--brand)}
+.subcat.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.subcat.on .ic{color:#fff}
+.sources-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sources-grid .empty{grid-column:1/-1}
+.src-card-small{flex-direction:column;align-items:stretch;gap:8px;padding:10px;margin:0;border-radius:16px;text-align:start}
+.src-card-small .thumb{width:100%;height:74px;border-radius:12px}
+.src-card-small .src-name{font-size:14.5px;gap:6px}
+.src-card-small .src-sub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.src-card-small .src-meta{gap:8px;font-size:11.5px;margin-top:4px}
+.src-rating{display:inline-flex;align-items:center;gap:3px;border-radius:999px;padding:2px 8px;
+  background:#fff7e0;color:#8a6100;border:1px solid #f3dd9a;font-size:12px;font-weight:800;white-space:nowrap}
+.src-rating .ic{width:13px;height:13px;color:#e8a400;fill:#e8a400}
+.src-rating.new{background:var(--brand-soft);color:var(--brand-dark);border-color:var(--line)}
+html[data-theme="dark"] .subcat{background:#1a2420}
+html[data-theme="dark"] .src-rating{background:#3a2f10;color:#ffd34d;border-color:#6b5518}
+@media (max-width:340px){.sources-grid{grid-template-columns:1fr}}
