@@ -148,7 +148,7 @@ window.Taxi = (() => {
   function brandArt(cls = '') {
     const body = document.body ? document.body.className : '';
     const src = body.includes('driver-body') ? '/icons/driver-192.png'
-      : body.includes('merchant-body') ? '/icons/merchant-192.png'
+      : body.includes('merchant-body') ? '/icons/merchant-192.png?v=85'
       : body.includes('admin-body') ? '/icons/admin-192.png'
       : '/icons/icon-192.png';
     return `<img class="brand-art ${cls}" src="${src}" alt="" aria-hidden="true">`;

@@ -2618,8 +2618,8 @@ app.get('/healthz', (_req, res) => res.json({
    رابط التنزيل قابل للضبط بمتغير بيئة لكل تطبيق، وإلا يُخدم من /updates. */
 const APP_RELEASES = {
   customer: { pkg: 'com.wassalni.app', versionCode: 12, versionName: '2.2' },
-  driver: { pkg: 'com.wassalni.driver', versionCode: 12, versionName: '2.2' },
-  merchant: { pkg: 'com.wassalni.merchant', versionCode: 12, versionName: '2.2' },
+  driver: { pkg: 'com.wassalni.driver', versionCode: 13, versionName: '2.3' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 13, versionName: '2.3' },
   admin: { pkg: 'com.wassalni.admin', versionCode: 12, versionName: '2.2' },
 };
 app.get('/api/app-version', (req, res) => {
