@@ -372,13 +372,26 @@
         perMin: num(pzEl(root, svc + 'PerMin').value),
         minFare: num(pzEl(root, svc + 'MinFare').value) };
     }
+    const pzDeliveryText = (d) => !d ? 'التوصيل: التسعيرة العامة'
+      : `التوصيل: داخل القضاء ${d.insideFee == null ? 'بالعامة' : fmt(d.insideFee)}`
+        + ` • إلى قضاء آخر ${d.outsideFee == null ? 'بالعامة' : fmt(d.outsideFee)}`;
+    function pzFillDelivery(root, delivery) {
+      pzEl(root, 'deliveryOn').checked = Boolean(delivery);
+      pzEl(root, 'deliveryInsideFee').value = delivery ? (delivery.insideFee ?? '') : '';
+      pzEl(root, 'deliveryOutsideFee').value = delivery ? (delivery.outsideFee ?? '') : '';
+    }
+    function pzReadDelivery(root) {
+      if (!pzEl(root, 'deliveryOn').checked) return null;
+      const fee = (k) => pzEl(root, k).value.trim() === '' ? null : num(pzEl(root, k).value);
+      return { insideFee: fee('deliveryInsideFee'), outsideFee: fee('deliveryOutsideFee') };
+    }
     function pzResetForm(card) {
       pzEditingId = null;
       ['name', 'governorate', 'district', 'commissionPercent'].forEach((k) => { pzEl(card, k).value = ''; });
       pzEl(card, 'radiusKm').value = 8;
       pzEl(card, 'enabled').value = 'true';
       pzEl(card, 'usePin').checked = true;
-      pzFillSpec(card, 'tuktuk', null); pzFillSpec(card, 'taxi', null);
+      pzFillSpec(card, 'tuktuk', null); pzFillSpec(card, 'taxi', null); pzFillDelivery(card, null);
       card.querySelector('[data-pz-title]').textContent = 'إضافة منطقة جديدة';
       card.querySelector('[data-pz-save]').innerHTML = `${icon('check')}حفظ المنطقة`;
       card.querySelector('[data-pz-cancel]').classList.add('hidden');
@@ -392,7 +405,7 @@
             <span class="ax-badge${z.enabled === false ? ' bad' : ' ok'}">${z.enabled === false ? 'موقوفة' : 'مفعّلة'}</span></div>
           <div class="ax-kv"><span>المحافظة / القضاء</span><b>${esc(z.governorate || '—')} / ${esc(z.district || '—')}</b></div>
           <div class="ax-kv"><span>الدبوس ونصف القطر</span><b>${z.lat != null ? `${esc(z.radiusKm)} كم حول الدبوس` : 'بالاسم فقط'}</b></div>
-          <div class="ax-kv"><span>الأسعار</span><b>${esc(pzSpecText(z.tuktuk, 'تك تك'))}<br>${esc(pzSpecText(z.taxi, 'تكسي'))}</b></div>
+          <div class="ax-kv"><span>الأسعار</span><b>${esc(pzSpecText(z.tuktuk, 'تك تك'))}<br>${esc(pzSpecText(z.taxi, 'تكسي'))}<br>${esc(pzDeliveryText(z.delivery))}</b></div>
           <div class="ax-kv"><span>عمولة المنطقة</span><b>${z.commissionPercent == null ? 'العامة' : esc(z.commissionPercent) + '٪'}</b></div>
           <div class="ax-actions">
             <button type="button" class="ax-btn ax-outline" data-pz-edit>تعديل</button>
@@ -411,7 +424,7 @@
           pzEl(card, 'commissionPercent').value = zone.commissionPercent ?? '';
           pzEl(card, 'enabled').value = zone.enabled === false ? 'false' : 'true';
           pzEl(card, 'usePin').checked = zone.lat != null;
-          pzFillSpec(card, 'tuktuk', zone.tuktuk); pzFillSpec(card, 'taxi', zone.taxi);
+          pzFillSpec(card, 'tuktuk', zone.tuktuk); pzFillSpec(card, 'taxi', zone.taxi); pzFillDelivery(card, zone.delivery);
           card.querySelector('[data-pz-title]').textContent = 'تعديل منطقة: ' + zone.name;
           card.querySelector('[data-pz-save]').innerHTML = `${icon('check')}حفظ التعديل`;
           card.querySelector('[data-pz-cancel]').classList.remove('hidden');
@@ -455,7 +468,10 @@
         <h3>${icon('pin')}أسعار المناطق — قضاء / محافظة</h3>
         <p class="ax-sub">سعر خاص لقضاء أو محافظة يغلّب السعر العام عند انطلاق الرحلة منها، للتك تك والتكسي
           (ثابت أو محسوب) مع عمولة اختيارية. يُحدَّد قضاء الانطلاق تلقائياً من موقع الزبون،
-          وإن لم توجد منطقة مطابقة يُستخدم السعر العام. الزبون يرى السعر النهائي فقط قبل التأكيد.</p>
+          وإن لم توجد منطقة مطابقة يُستخدم السعر العام. الزبون يرى السعر النهائي فقط قبل التأكيد.
+          وسعر التوصيل هنا لقضاء المحل: داخل نفس القضاء بسعر، وإلى قضاء آخر بسعر مختلف
+          (مثال: مطعم بالرفاعي توصيله داخل الرفاعي 1000، وإلى قلعة سكر بسعر آخر) —
+          وسعر المحل الخاص إن وُجد يبقى هو المطبق.</p>
         <h4 data-pz-title style="margin:0 0 12px;font-size:15px;font-weight:900;color:#0d211b">إضافة منطقة جديدة</h4>
         <div class="ax-grid">
           <div class="ax-field"><label>ابحث عن القضاء/المحافظة بالاسم</label>
@@ -487,7 +503,17 @@
               <option value="true">مفعّلة — تُطبق أسعارها</option>
               <option value="false">موقوفة — يُستخدم العام</option></select></div>
         </div>
-        <div class="ax-grid">${pzSpecFields('tuktuk', 'سعر التك تك في المنطقة')}${pzSpecFields('taxi', 'سعر التكسي في المنطقة')}</div>
+        <div class="ax-grid">${pzSpecFields('tuktuk', 'سعر التك تك في المنطقة')}${pzSpecFields('taxi', 'سعر التكسي في المنطقة')}
+          <div class="ax-group"><h4>${icon('bike')}سعر التوصيل من محلات هذه المنطقة</h4>
+            <div class="ax-field"><label><input type="checkbox" data-pz="deliveryOn" style="width:20px;height:20px;vertical-align:-4px">
+              سعر توصيل خاص لهذا القضاء (بدون تفعيل تُستخدم التسعيرة العامة بالمسافة)</label></div>
+            <div class="ax-field"><label>التوصيل داخل نفس القضاء (د.ع)</label>
+              <input class="ax-input" type="number" min="0" inputmode="numeric" data-pz="deliveryInsideFee" placeholder="1000"></div>
+            <div class="ax-field"><label>التوصيل إلى قضاء آخر (د.ع)</label>
+              <input class="ax-input" type="number" min="0" inputmode="numeric" data-pz="deliveryOutsideFee" placeholder="مثال: 3000"></div>
+            <p class="ax-sub">اترك أيّاً منهما فارغاً ليُحسب بالتسعيرة العامة. يُحدَّد قضاء المحل وقضاء الزبون
+              تلقائياً من مواقعهما، ويظهر السعر للزبون قبل التأكيد ويُحسب أجر الدلفري وعمولته منه.</p>
+          </div></div>
         <p class="ax-sub" style="margin-top:10px">سعر التكسي في المنطقة للفئة الاقتصادية، وسوبر ×1.25 وبلس ×1.5 تلقائياً.
           رحلات بين المحافظات تبقى بتسعيرتها العامة.</p>
         <div data-pz-msg></div>
@@ -553,6 +579,7 @@
             ? null : num(pzEl(card, 'commissionPercent').value),
           enabled: pzEl(card, 'enabled').value === 'true',
           tuktuk: pzReadSpec(card, 'tuktuk'), taxi: pzReadSpec(card, 'taxi'),
+          delivery: pzReadDelivery(card),
         };
         ev.currentTarget.disabled = true;
         try {

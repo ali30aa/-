@@ -232,9 +232,10 @@ async function reverseGeocodeAreaFresh(lat, lng, key) {
  * منطقة التسعير لنقطة انطلاق: مطابقة قضاء بالاسم أولاً ثم محافظة،
  * ثم أقرب دبوس منطقة ضمن نصف قطرها. بلا مناطق أو عند أي فشل: null (عام).
  */
-async function resolvePricingZone(from) {
+async function resolvePricingZone(from, filterFn) {
   try {
-    const zones = (db.pricingZones || []).filter((z) => z && z.enabled !== false);
+    const zones = (db.pricingZones || []).filter((z) => z && z.enabled !== false
+      && (!filterFn || filterFn(z)));
     if (!zones.length || !from || typeof from.lat !== 'number' || typeof from.lng !== 'number') return null;
     const area = await reverseGeocodeArea(from.lat, from.lng);
     if (area) {
@@ -264,6 +265,116 @@ function pricingZoneSnapshot(zone) {
   return { id: zone.id, name: zone.name, governorate: zone.governorate || '',
     district: zone.district || '',
     commissionPercent: zone.commissionPercent == null ? null : Number(zone.commissionPercent) };
+}
+/* ---------- تسعيرة التوصيل حسب قضاء المحل وقضاء الزبون (v83) ----------
+ * كل منطقة (قضاء/محافظة) قد تحمل delivery: { insideFee, outsideFee }:
+ * insideFee توصيل داخل نفس القضاء (مطعم بالرفاعي لزبون بالرفاعي = 1000)،
+ * outsideFee توصيل إلى قضاء آخر (الرفاعي ← قلعة سكر بسعر مختلف).
+ * سعر المحل الخاص (deliveryFee) يغلّب سعر المنطقة دائماً، وبلا منطقة
+ * مسعّرة يبقى الحساب العام بالمسافة. عمولة المنطقة إن ضُبطت تطبق
+ * على أجر الدلفري، وإلا عمولة التوصيل العامة. */
+function cleanDeliveryZoneSpec(v) {
+  if (v == null) return null;
+  if (typeof v !== 'object') return { error: 'سعر توصيل المنطقة غير صالح' };
+  const fee = (x) => {
+    if (x == null || x === '') return null;
+    const n = Number(x);
+    return Number.isFinite(n) && n >= 0 && n <= 1000000 ? Math.round(n) : undefined;
+  };
+  const insideFee = fee(v.insideFee); const outsideFee = fee(v.outsideFee);
+  if (insideFee === undefined || outsideFee === undefined) {
+    return { error: 'سعر توصيل المنطقة يجب أن يكون مبلغاً غير سالب أو فارغاً' };
+  }
+  if (insideFee == null && outsideFee == null) return null;
+  return { insideFee, outsideFee };
+}
+function zoneAddressMatch(zone, text) {
+  const t = normalizePlaceName(text);
+  if (!t) return false;
+  return [zone.district, zone.name].some((n) => {
+    const x = normalizePlaceName(n);
+    return x.length >= 3 && t.includes(x);
+  });
+}
+/* منطقة توصيل لنقطة: إحداثيات (اسم قضاء/محافظة ثم دبوس) أو اسم القضاء في العنوان */
+async function resolveDeliveryZone(point, addressText) {
+  const hasDelivery = (z) => z.delivery && (z.delivery.insideFee != null || z.delivery.outsideFee != null);
+  if (point && typeof point.lat === 'number' && typeof point.lng === 'number') {
+    const z = await resolvePricingZone(point, hasDelivery);
+    if (z) return z;
+  }
+  const zones = (db.pricingZones || []).filter((z) => z && z.enabled !== false && hasDelivery(z));
+  return zones.find((z) => zoneAddressMatch(z, addressText)) || null;
+}
+function sameDeliveryDistrict(zone, otherZone, otherPoint, otherAddress) {
+  if (!zone) return false;
+  if (otherZone && (otherZone.id === zone.id
+    || [otherZone.district, otherZone.name].some((n) => n
+      && [zone.district, zone.name].some((m) => m && placeNamesMatch(n, m))))) return true;
+  if (otherPoint && typeof zone.lat === 'number' && typeof zone.lng === 'number'
+    && typeof otherPoint.lat === 'number' && typeof otherPoint.lng === 'number'
+    && haversineKm(zone, otherPoint) <= (Number(zone.radiusKm) > 0 ? Number(zone.radiusKm) : 8)) return true;
+  return zoneAddressMatch(zone, otherAddress);
+}
+function deliveryZoneSnapshot(quote) {
+  if (!quote || !quote.zone) return null;
+  return { id: quote.zone.id, name: quote.zone.name,
+    governorate: quote.zone.governorate || '', district: quote.zone.district || '',
+    basis: quote.basis, sameDistrict: Boolean(quote.sameDistrict),
+    fromDistrict: quote.fromZone ? (quote.fromZone.district || quote.fromZone.name) : null,
+    toDistrict: quote.toZone ? (quote.toZone.district || quote.toZone.name) : null,
+    commissionPercent: quote.zone.commissionPercent == null
+      ? null : Number(quote.zone.commissionPercent) };
+}
+function orderDeliveryCommissionRate(o) {
+  const pct = o && o.deliveryZone ? Number(o.deliveryZone.commissionPercent) : NaN;
+  if (o && o.deliveryZone && o.deliveryZone.commissionPercent != null && Number.isFinite(pct)) {
+    return Math.min(90, Math.max(0, pct)) / 100;
+  }
+  return db.pricing.delivery.commission;
+}
+/**
+ * سعر التوصيل الأساسي (قبل «يشمل التوصيل»): استلام ذاتي صفر، ثم سعر
+ * المحل الخاص، ثم سعر منطقة قضاء المحل (داخل/خارج)، ثم العام بالمسافة.
+ */
+async function deliveryFeeQuote({ source, deliveryLat = null, deliveryLng = null,
+  deliveryAddress = '', fulfillment = 'delivery' } = {}) {
+  const priceIncludesDelivery = fulfillment === 'delivery' && Boolean(source && source.priceIncludesDelivery);
+  const done = (feeBase, basis, extra = {}) => ({
+    feeBase, fee: priceIncludesDelivery ? 0 : feeBase, priceIncludesDelivery,
+    basis, zone: null, fromZone: null, toZone: null, sameDistrict: false,
+    commissionRate: db.pricing.delivery.commission, ...extra,
+  });
+  if (fulfillment === 'pickup') return done(0, 'pickup');
+  if (source && source.deliveryFee != null) return done(source.deliveryFee, 'shop');
+  const fromPoint = source && source.lat != null && source.lng != null
+    ? { lat: Number(source.lat), lng: Number(source.lng) } : null;
+  const toPoint = deliveryLat != null && deliveryLng != null
+    ? { lat: Number(deliveryLat), lng: Number(deliveryLng) } : null;
+  const [fromZone, toZone] = await Promise.all([
+    resolveDeliveryZone(fromPoint, source && source.address),
+    resolveDeliveryZone(toPoint, deliveryAddress),
+  ]);
+  const zone = fromZone || toZone;
+  if (zone && zone.delivery) {
+    const sameDistrict = fromZone
+      ? sameDeliveryDistrict(zone, toZone, toPoint, deliveryAddress)
+      : sameDeliveryDistrict(zone, fromZone, fromPoint, source && source.address);
+    const fee = sameDistrict ? zone.delivery.insideFee : zone.delivery.outsideFee;
+    if (fee != null) {
+      const pct = Number(zone.commissionPercent);
+      return done(fee, sameDistrict ? 'zone-inside' : 'zone-outside', {
+        zone, fromZone, toZone, sameDistrict,
+        commissionRate: zone.commissionPercent != null && Number.isFinite(pct)
+          ? Math.min(90, Math.max(0, pct)) / 100 : db.pricing.delivery.commission,
+      });
+    }
+  }
+  const d = db.pricing.delivery;
+  let roadKm = 0;
+  if (fromPoint && toPoint) roadKm = haversineKm(fromPoint, toPoint) * 1.35;
+  return done(Math.round(Math.max(d.minFee, d.baseFee + d.perKm * roadKm)), 'distance',
+    { fromZone, toZone });
 }
 function cleanFareSpec(v) {
   if (!v || typeof v !== 'object') return null;
@@ -295,7 +406,11 @@ function cleanPricingZone(b, existing) {
   if (tuktuk && tuktuk.error) return { error: 'سعر التك تك: ' + tuktuk.error };
   const taxi = src.taxi == null ? null : cleanFareSpec(src.taxi);
   if (taxi && taxi.error) return { error: 'سعر التكسي: ' + taxi.error };
-  if (!tuktuk && !taxi) return { error: 'فعّل سعر التك تك أو سعر التكسي لهذه المنطقة على الأقل' };
+  const delivery = cleanDeliveryZoneSpec(src.delivery);
+  if (delivery && delivery.error) return { error: 'سعر التوصيل: ' + delivery.error };
+  if (!tuktuk && !taxi && !delivery) {
+    return { error: 'فعّل سعر التك تك أو التكسي أو التوصيل لهذه المنطقة على الأقل' };
+  }
   let commissionPercent = null;
   if (src.commissionPercent != null && src.commissionPercent !== '') {
     commissionPercent = Number(src.commissionPercent);
@@ -305,7 +420,7 @@ function cleanPricingZone(b, existing) {
   }
   return { name, governorate: String(src.governorate || '').trim().slice(0, 80),
     district: String(src.district || '').trim().slice(0, 80),
-    lat, lng, radiusKm, tuktuk, taxi, commissionPercent,
+    lat, lng, radiusKm, tuktuk, taxi, delivery, commissionPercent,
     enabled: src.enabled !== false };
 }
 
@@ -1725,7 +1840,7 @@ function rideCommissionOf(r) {
 function orderCommissionOf(o) {
   const feeBase = o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee;
   return o.commission != null ? o.commission
-    : Math.round(feeBase * db.pricing.delivery.commission);
+    : Math.round(feeBase * orderDeliveryCommissionRate(o));
 }
 function orderEarningOf(o) {
   const feeBase = o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee;
@@ -2590,6 +2705,13 @@ app.get('/api/config', (_req, res) => res.json({
   settings: publicSettingsView(),
   marketing: { firstOrder: firstOrderPublicView() },
   expansions: publicExpansionSettings(),
+  /* مناطق التوصيل المسعّرة للزبون: داخل القضاء/إلى قضاء آخر، بلا عمولة */
+  deliveryZones: (db.pricingZones || [])
+    .filter((z) => z && z.enabled !== false && z.delivery
+      && (z.delivery.insideFee != null || z.delivery.outsideFee != null))
+    .map((z) => ({ id: z.id, name: z.name, governorate: z.governorate || '',
+      district: z.district || '', lat: z.lat, lng: z.lng, radiusKm: z.radiusKm,
+      insideFee: z.delivery.insideFee, outsideFee: z.delivery.outsideFee })),
 }));
 
 function findCoupon(code) {
@@ -4294,6 +4416,35 @@ app.post('/api/payments/:id/cancel', requireAuth(['passenger']), async (req, res
 });
 
 /* ---------- طلبات التوصيل ---------- */
+/* سعر التوصيل الدقيق قبل التأكيد: قضاء المحل وقضاء الزبون (v83) */
+app.post('/api/delivery-fee/quote', async (req, res) => {
+  const b = req.body || {};
+  let type = b.type;
+  if (!['restaurant', 'market', 'sweets', 'vegetables'].includes(type)) {
+    return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت أو حلويات أو خضروات' });
+  }
+  if (type === 'sweets' || type === 'vegetables') type = 'market';
+  const source = type === 'restaurant'
+    ? db.restaurants.find((x) => x.id === b.sourceId)
+    : db.stores.find((x) => x.id === b.sourceId);
+  if (!source || !sourceVisibleToCustomers(source)) {
+    return res.status(404).json({ error: type === 'restaurant' ? 'المطعم غير موجود أو غير مفعّل' : 'المتجر غير موجود أو غير مفعّل' });
+  }
+  const deliveryLat = b.deliveryLat != null ? Number(b.deliveryLat) : null;
+  const deliveryLng = b.deliveryLng != null ? Number(b.deliveryLng) : null;
+  if ((deliveryLat != null && (Number.isNaN(deliveryLat) || Math.abs(deliveryLat) > 90))
+    || (deliveryLng != null && (Number.isNaN(deliveryLng) || Math.abs(deliveryLng) > 180))) {
+    return res.status(400).json({ error: 'إحداثيات عنوان التوصيل غير صالحة' });
+  }
+  const q = await deliveryFeeQuote({ source, deliveryLat, deliveryLng,
+    deliveryAddress: String(b.deliveryAddress || '').slice(0, 200),
+    fulfillment: b.fulfillment === 'pickup' ? 'pickup' : 'delivery' });
+  res.json({ ok: true, fee: q.fee, feeBase: q.feeBase, basis: q.basis,
+    priceIncludesDelivery: q.priceIncludesDelivery, sameDistrict: q.sameDistrict,
+    zoneName: q.zone ? q.zone.name : null,
+    fromDistrict: q.fromZone ? (q.fromZone.district || q.fromZone.name) : null,
+    toDistrict: q.toZone ? (q.toZone.district || q.toZone.name) : null });
+});
 app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   const b = req.body || {};
   const passenger = req.account; // requireAuth يرفض المحظور أصلاً
@@ -4368,23 +4519,15 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   if (source.minOrder && subtotal < source.minOrder) {
     return res.status(400).json({ error: `الحد الأدنى للطلب من هذا المكان ${source.minOrder} دينار` });
   }
-  // رسم التوصيل الأساسي (أجر الدلفري وعمولته منه دائماً)
-  let deliveryFeeBase;
-  if (fulfillment === 'pickup') deliveryFeeBase = 0;
-  else if (source.deliveryFee != null) {
-    deliveryFeeBase = source.deliveryFee;
-  } else {
-    const d = db.pricing.delivery;
-    let roadKm = 0;
-    if (source.lat != null && source.lng != null && deliveryLat != null && deliveryLng != null) {
-      roadKm = haversineKm({ lat: source.lat, lng: source.lng }, { lat: deliveryLat, lng: deliveryLng }) * 1.35;
-    }
-    deliveryFeeBase = Math.round(Math.max(d.minFee, d.baseFee + d.perKm * roadKm));
-  }
+  // رسم التوصيل الأساسي (أجر الدلفري وعمولته منه دائماً): سعر المحل
+  // الخاص أولاً، ثم سعر منطقة قضاء المحل داخل/خارج القضاء، ثم بالمسافة
+  const feeQuote = await deliveryFeeQuote({ source, deliveryLat, deliveryLng,
+    deliveryAddress, fulfillment });
+  const deliveryFeeBase = feeQuote.feeBase;
   // «السعر يشمل التوصيل»: الزبون لا يدفع رسماً إضافياً أبداً (لا ازدواج)،
   // ويتحمّله التاجر من أسعار أصنافه فيصل الدلفري أجره كاملاً بعد العمولة
-  const priceIncludesDelivery = fulfillment === 'delivery' && Boolean(source.priceIncludesDelivery);
-  const deliveryFee = priceIncludesDelivery ? 0 : deliveryFeeBase;
+  const priceIncludesDelivery = feeQuote.priceIncludesDelivery;
+  const deliveryFee = feeQuote.fee;
   let total = subtotal + deliveryFee;
   // كوبون أول طلب: يُطبق تلقائياً عند تفعيله فقط، وتتحمّله المنصة
   const firstDiscount = passengerFirstOrderEligible(passenger.id)
@@ -4408,7 +4551,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
       if (product.stock != null) product.stock -= qty;
     }
   }
-  const commission = Math.round(deliveryFeeBase * db.pricing.delivery.commission);
+  const commission = Math.round(deliveryFeeBase * feeQuote.commissionRate);
   const o = {
     id: id('o'), type: b.type, section: orderSection, sourceId: source.id, sourceName: source.name,
     sourceAddress: source.address || '', sourceLat: source.lat != null ? source.lat : null,
@@ -4416,6 +4559,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
     passengerFor: passengerFor || null,
     items, subtotal, subtotalBeforeDiscount, itemsDiscount, deliveryFee, deliveryFeeBase, priceIncludesDelivery, total, payment, payerId, fulfillment,
+    deliveryZone: deliveryZoneSnapshot(feeQuote),
     pickupCode: fulfillment === 'pickup' ? String(crypto.randomInt(1000, 10000)) : null,
     discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
     deliveryAddress, deliveryLat, deliveryLng,
@@ -6824,6 +6968,10 @@ function setOrderStatus(o, status, note) {
 }
 function publicOrder(o, viewer = { role: 'admin' }) {
   const { triedDrivers, triedAt, offeredTo, stockRestored, pushStage, pushNotifiedMerchant, ...rest } = o;
+  if (rest.deliveryZone && viewer.role !== 'admin') {
+    const { commissionPercent, ...pubZone } = rest.deliveryZone;
+    rest.deliveryZone = pubZone; // عمولة المنطقة داخلية لا تصل الزبون/الدلفري/التاجر
+  }
   if (!(viewer.role === 'driver' && offeredTo === viewer.id)) {
     rest.offerExpiresAt = null; rest.offerTimeoutMs = null;
   }
@@ -7325,7 +7473,7 @@ function assignOrderToDriver(o, d) {
 function settleDeliveredOrder(o) {
   setTimeout(() => maybeReferralReward(o.passengerId), 0).unref();
   const feeBase = o.fulfillment === 'pickup' ? 0 : (o.deliveryFeeBase != null ? o.deliveryFeeBase : o.deliveryFee);
-  o.commission = Math.round(feeBase * db.pricing.delivery.commission);
+  o.commission = Math.round(feeBase * orderDeliveryCommissionRate(o));
   o.driverEarning = feeBase - o.commission;
   o.deliveredAt = Date.now();
   if (o.payment === 'wallet' || o.payment === 'family') {

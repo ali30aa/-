@@ -15,7 +15,7 @@
     /* الخدمات والتوصيل */
     service: 'taxi', config: null,
     sources: [], sourcesType: 'restaurant', sourcesCat: '', source: null, sourceCat: '',
-    cart: null, deliveryPlace: null, orderPayment: 'cash',
+    cart: null, deliveryPlace: null, deliveryQuote: null, deliveryQuoteKey: '', deliveryQuoteErrorKey: '', orderPayment: 'cash',
     order: null, activeOrder: null, orderDriverLoc: null, orderChatUnread: 0, orderDismissedId: null, chatCtx: 'ride', sessionExpiresAt: null, superQiEnabled: false,
     otpRequired: false, otpChannel: 'sms', configLoaded: false, configError: false,
     sourcesLoaded: false, pendingCoupon: null,
@@ -2561,12 +2561,61 @@
   }
 
   /* ---------- تأكيد طلب التوصيل ---------- */
+  /* سعر التوصيل الدقيق من الخادم قبل التأكيد (v83): قضاء المحل وقضاء
+     الزبون — داخل نفس القضاء بسعر وإلى قضاء آخر بسعر مختلف يضبطه
+     الأدمن لكل منطقة، وسعر المحل الخاص يبقى المطبق إن وُجد. */
+  function deliveryQuoteKey() {
+    const src = S.cart && S.cart.source;
+    if (!src) return '';
+    const t = S.deliveryPlace || S.from;
+    const addr = ($('deliveryAddress') && $('deliveryAddress').value.trim()) || (t && t.name) || '';
+    return [S.cart.type, src.id, S.fulfillment,
+      t && typeof t.lat === 'number' ? t.lat.toFixed(4) + ',' + t.lng.toFixed(4) : '',
+      addr].join('|');
+  }
+  let deliveryQuoteInflight = '';
+  async function fetchDeliveryQuote(key) {
+    if (!key || deliveryQuoteInflight === key) return;
+    deliveryQuoteInflight = key;
+    const src = S.cart && S.cart.source;
+    const t = S.deliveryPlace || S.from;
+    try {
+      const data = await api('/api/delivery-fee/quote', { method: 'POST', body: {
+        type: S.cart.type, sourceId: src.id, fulfillment: S.fulfillment,
+        deliveryLat: t && typeof t.lat === 'number' ? t.lat : undefined,
+        deliveryLng: t && typeof t.lng === 'number' ? t.lng : undefined,
+        deliveryAddress: ($('deliveryAddress') && $('deliveryAddress').value.trim())
+          || (t && t.name) || undefined,
+      } });
+      if (deliveryQuoteKey() === key) {
+        S.deliveryQuote = data; S.deliveryQuoteKey = key; S.deliveryQuoteErrorKey = '';
+        if (currentStage === 'stageCheckout') renderCheckout();
+      }
+    } catch {
+      if (deliveryQuoteKey() === key) {
+        S.deliveryQuoteErrorKey = key; // تعذّر الاقتباس: تقدير بالمسافة كما كان
+        if (currentStage === 'stageCheckout') renderCheckout();
+      }
+    } finally {
+      if (deliveryQuoteInflight === key) deliveryQuoteInflight = '';
+    }
+  }
   function deliveryFeeEstimate() {
     const src = S.cart && S.cart.source;
     if (!src) return { fee: null, estimated: true };
     if (S.fulfillment === 'pickup') return { fee: 0, estimated: false, pickup: true };
     if (src.priceIncludesDelivery) return { fee: 0, estimated: false, included: true };
-    if (src.deliveryFee != null) return { fee: Number(src.deliveryFee) || 0, estimated: false };
+    if (src.deliveryFee != null) return { fee: Number(src.deliveryFee) || 0, estimated: false, basis: 'shop' };
+    const key = deliveryQuoteKey();
+    if (S.deliveryQuote && S.deliveryQuoteKey === key) {
+      return { fee: Number(S.deliveryQuote.fee) || 0, estimated: false,
+        basis: S.deliveryQuote.basis, zoneName: S.deliveryQuote.zoneName,
+        sameDistrict: S.deliveryQuote.sameDistrict };
+    }
+    if (S.deliveryQuoteErrorKey !== key) {
+      fetchDeliveryQuote(key);
+      return { fee: null, estimated: true };
+    }
     const d = S.config && S.config.pricing && S.config.pricing.delivery;
     if (!d) return { fee: null, estimated: true };
     const target = S.deliveryPlace || S.from;
@@ -2666,7 +2715,7 @@
     const cartBeforeDiscount = [...cart.items.values()]
       .reduce((sum, l) => sum + T.itemPricing(l.item).originalPrice * l.qty, 0);
     const cartItemDiscounts = Math.max(0, cartBeforeDiscount - subtotal);
-    const { fee, estimated, included, pickup } = deliveryFeeEstimate();
+    const { fee, estimated, included, pickup, basis, zoneName } = deliveryFeeEstimate();
     const hasUnavailable = [...cart.items.values()].some((l) => l.unavailable);
     const total = fee != null ? subtotal + fee : null;
     const min = src.minOrder || 0;
@@ -2676,12 +2725,17 @@
       cartItemDiscounts ? ['الأصناف قبل الخصم', fmt(cartBeforeDiscount)] : null,
       cartItemDiscounts ? ['خصومات الأصناف', '<span class="disc">−' + fmt(cartItemDiscounts) + '</span>'] : null,
       ['مجموع الأصناف', fmt(subtotal)],
-      [pickup ? 'الاستلام الذاتي' : included ? 'رسم التوصيل (مشمول في أسعار المتجر)' : 'رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''),
+      [pickup ? 'الاستلام الذاتي' : included ? 'رسم التوصيل (مشمول في أسعار المتجر)'
+        : basis === 'zone-inside' ? `رسم التوصيل (داخل ${zoneName || 'القضاء'})`
+        : basis === 'zone-outside' ? `رسم التوصيل (من ${zoneName || 'قضاء المحل'} إلى قضاء آخر)`
+        : 'رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''),
         pickup ? 'بلا أجرة توصيل — رمز استلام عند الجاهزية' : included ? 'مشمول — 0 د.ع إضافية' : fee != null ? fmt(fee) : 'جارٍ حسابه…'],
       belowMin ? [`الحد الأدنى للطلب`, `<span class="disc">${fmt(min)} — ينقصك ${fmt(min - subtotal)}</span>`] : null,
       !open ? ['حالة المصدر', '<span class="disc">مغلق الآن</span>'] : null,
     ].filter(Boolean).map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
       + `<div class="fare-line total"><span>المجموع</span><b>${total != null ? fmt(total) : fmt(subtotal) + ' + التوصيل'}</b></div>`
+      + (basis === 'zone-inside' || basis === 'zone-outside'
+        ? '<p class="small muted" style="margin-top:7px">سعر توصيل قضاء المحل كما ضبطته الإدارة — داخل القضاء بسعر وإلى قضاء آخر بسعر مختلف، وهو المبلغ نفسه الذي يُحسب في طلبك.</p>' : '')
       + (estimated && fee != null ? '<p class="small muted" style="margin-top:7px">رسم التوصيل تقديري هنا — المجموع النهائي يؤكده الخادم عند إنشاء الطلب ويظهر في التتبع.</p>' : '')
       + (fee == null ? '<p class="small muted" style="margin-top:7px">تعذّر حساب رسوم التوصيل الآن — لا تأكيد قبل معرفة الإجمالي.</p>' : '');
     $('orderConfirmTotal').textContent = total != null ? fmt(total) : '—';
@@ -4906,12 +4960,19 @@
       } catch (e) { toast(e.message); }
     });
     $('btnAddrPick').addEventListener('click', () => startPicking('delivery', 'stageCheckout'));
+    let addrQuoteTimer = null;
     $('deliveryAddress').addEventListener('input', () => {
       if (S.deliveryPlace
         && $('deliveryAddress').value.trim() !== S.deliveryPlace.name) {
         S.deliveryPlace = null;
         renderCheckout();
+        return;
       }
+      /* عنوان مكتوب يدوياً قد يغيّر قضاء الزبون وسعر التوصيل (v83) */
+      clearTimeout(addrQuoteTimer);
+      addrQuoteTimer = setTimeout(() => {
+        if (currentStage === 'stageCheckout') renderCheckout();
+      }, 600);
     });
     $('orderPayCash').addEventListener('click', () => { S.orderPayment = 'cash'; renderCheckout(); });
     $('orderPayWallet').addEventListener('click', () => { S.orderPayment = 'wallet'; renderCheckout(); });
