@@ -7584,7 +7584,8 @@ io.on('connection', (socket) => {
     }
     reply({ ok: true });
   });
-  socket.on('driver:location', (p = {}) => {
+  socket.on('driver:location', (p = {}, ack) => {
+    const reply = replyOf(ack);
     const s = me();
     if (!s || s.role !== 'driver' || typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
     const d = db.drivers.find((x) => x.id === s.id);
@@ -7628,6 +7629,7 @@ io.on('connection', (socket) => {
     }
     broadcastNearby();
     if (d.status === 'online') broadcastAdminThrottled(); // مراقبة حية في اللوحة
+    reply({ ok: true, locationAt: d.locationAt });
   });
 
   socket.on('ride:request', async (p = {}, ack) => {

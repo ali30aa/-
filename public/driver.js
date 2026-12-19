@@ -7,7 +7,7 @@
 
   const S = {
     token: null, driver: null, socket: null, map: null, online: false,
-    loc: null, watchId: null, lastEmit: 0, ride: null, offer: null, offerKind: 'ride',
+    loc: null, locAt: 0, locError: null, locTimer: null, watchId: null, lastEmit: 0, ride: null, offer: null, offerKind: 'ride',
     offerTimer: null, chatUnread: 0, markers: {}, smooth: {}, heading: null, earnings: null,
     order: null, orders: [], orderChatUnread: 0, chatCtx: 'ride',
     otpRequired: false, otpChannel: 'sms', followMe: true, radar: null, radarTimer: null,
@@ -361,6 +361,17 @@
     if (btn) btn.addEventListener('click', () => openPanel('مستنداتي', PANELS.documents));
     requestAnimationFrame(updateSheetHeight);
   }
+  /* حالة الموقع الحقيقية عند السائق الآن: لا نعتمد على لقطة locationStale
+     القديمة من الخادم وحدها؛ إن كان عندنا إصلاح حديث يصل للخادم فلا تحذير */
+  function locationProblem() {
+    if (!S.online) return null;
+    if (S.locError === 1) return { title: 'إذن الموقع مرفوض', text: 'فعّل إذن الموقع لتطبيق وصلني من إعدادات الهاتف حتى تصلك الطلبات القريبة منك.' };
+    const fixAge = S.locAt ? Date.now() - S.locAt : null;
+    if (S.loc && fixAge !== null && fixAge < 10 * 60000 && !S.locError) return null;
+    if (!S.loc) return { title: 'موقعك غير معروف بعد', text: 'اضغط زر الموقع على الخريطة واسمح بالإذن حتى تصلك الطلبات القريبة منك فعلاً.' };
+    const mins = Math.max(1, Math.round((fixAge || 0) / 60000));
+    return { title: 'آخر موقع وصلنا قبل ' + mins + ' دقيقة', text: 'افتح التطبيق واضغط زر الموقع على الخريطة حتى يتجدد موقعك وتصلك الطلبات القريبة.' };
+  }
   /* لماذا قد لا تصلك الطلبات؟ سبب واضح بدل الصمت */
   function renderReadiness() {
     const box = $('readinessBanner');
@@ -377,9 +388,9 @@
     } else if (S.online && blockers.length && !busy) {
       box.innerHTML = `<div class="banner banner-danger">${icon('alert')}<div>
         <b>لن تصلك طلبات الآن</b> ${esc(blockers.join(' • '))}</div></div>`;
-    } else if (S.online && S.driver.locationStale) {
+    } else if (S.online && locationProblem()) {
       box.innerHTML = `<div class="banner banner-warn">${icon('alert')}<div>
-        <b>موقعك قديم أو غير معروف</b> فعّل إذن الموقع حتى تصلك الطلبات القريبة منك فعلاً.</div></div>`;
+        <b>${esc(locationProblem().title)}</b> ${esc(locationProblem().text)}</div></div>`;
     } else box.innerHTML = '';
     requestAnimationFrame(updateSheetHeight);
   }
@@ -408,9 +419,15 @@
     S.followMe = true;
     /* لا طلب إذن موقع عند كل فتح: إن كان ممنوحاً نتابع، وإلا يطلبه
        زر «ابدأ العمل» أو زر GPS مرة واحدة بوضوح */
+    startLocHeartbeat();
     T.geolocationPermissionState().then((st) => {
       if (st === 'granted') { startWatch(); locateOnce(15); }
-      else if (S.onlineIntent) renderReadiness();
+      else if (S.onlineIntent && st !== 'denied') {
+        /* آيفون/PWA: حالة الإذن قد تكون prompt/unknown رغم سماح سابق،
+           والسائق اختار «ابدأ العمل» أصلاً — نستأنف التتبع فيظهر طلب
+           النظام مرة واحدة إن لزم بدل بقاء الموقع قديماً بصمت */
+        startWatch();
+      } else if (S.onlineIntent) { S.locError = 1; renderReadiness(); }
     });
   }
   /* تحقق OTP: يظهر فقط عندما يعلن الخادم إلزامه (مفعّل + مزود مضبوط) */
@@ -584,14 +601,20 @@
     btn.classList.add('busy');
     try {
       const p = await T.geolocate();
-      S.loc = { lat: p.lat, lng: p.lng };
+      S.loc = { lat: p.lat, lng: p.lng }; S.locAt = Date.now(); S.locError = null;
       setMyVehicle([p.lat, p.lng], S.heading);
       setAccuracyCircle(p.accuracy);
       S.followMe = true;
       centerOnMe(zoom, true);
       syncRadar();
+      emitLocation(true); // يصل للخادم فوراً لا يبقى محلياً فقط
+      renderReadiness();
       return p;
-    } catch { return null; } finally { btn.classList.remove('busy'); }
+    } catch (e) {
+      if (e && /مرفوض/.test(e.message || '')) S.locError = 1;
+      renderReadiness();
+      return null;
+    } finally { btn.classList.remove('busy'); }
   }
   function emitLocation(force = false) {
     if (!S.socket || !S.loc || (!S.online && !S.ride && !S.order)) return;
@@ -601,13 +624,19 @@
     const payload = { lat: S.loc.lat, lng: S.loc.lng, heading: S.heading };
     if (S.ride) payload.rideId = S.ride.id;
     if (S.order) payload.orderId = S.order.id;
-    S.socket.emit('driver:location', payload);
+    S.socket.emit('driver:location', payload, (ack) => {
+      if (ack && ack.ok && S.driver) {
+        S.driver.locationStale = false;
+        if (ack.locationAt) S.driver.locationAt = ack.locationAt;
+        renderReadiness();
+      }
+    });
   }
   function startWatch() {
     if (!navigator.geolocation || S.watchId !== null) return;
     S.watchId = navigator.geolocation.watchPosition((p) => {
       const firstFix = !S.loc;
-      S.loc = { lat: p.coords.latitude, lng: p.coords.longitude };
+      S.loc = { lat: p.coords.latitude, lng: p.coords.longitude }; S.locAt = Date.now(); S.locError = null;
       if (typeof p.coords.heading === 'number' && Number.isFinite(p.coords.heading) && p.coords.heading >= 0) {
         S.heading = p.coords.heading;
       }
@@ -624,10 +653,24 @@
       }
       emitLocation();
       if (S.ride || S.order) drawNavRouteThrottled();
-    }, () => { renderReadiness(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    }, (e) => { S.locError = (e && e.code) || 2; renderReadiness(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
   function stopWatch() {
     if (S.watchId !== null) { navigator.geolocation.clearWatch(S.watchId); S.watchId = null; }
+  }
+  /* نبضة موقع: آيفون لا ينادي watchPosition والسائق واقف، فكان موقع
+     الخادم يشيخ بعد 10 دقائق وتظهر «موقعك قديم» رغم الإذن والاتصال.
+     كل 30 ثانية نعيد إرسال آخر إصلاح ما دام التتبع حياً بلا خطأ،
+     وإن غاب الإصلاح نطلب واحداً جديداً (إلا إن رُفض الإذن). */
+  function startLocHeartbeat() {
+    if (S.locTimer) return;
+    S.locTimer = setInterval(() => {
+      if (!S.online && !S.ride && !S.order) return;
+      if (document.hidden) return;
+      if (S.loc && S.watchId !== null && !S.locError) emitLocation(true);
+      else if (!S.loc && S.locError !== 1) locateOnce(15);
+      renderReadiness();
+    }, 30000);
   }
   let navThrottle = 0;
   function drawNavRouteThrottled() {
@@ -1568,6 +1611,17 @@
     $('btnChatCloseD').addEventListener('click', () => $('chatPanelD').classList.remove('on'));
     $('chatFormD').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInputD').value); });
     window.addEventListener('resize', updateSheetHeight);
+    const resumeLocation = () => {
+      if (document.hidden || !S.token) return;
+      if (S.online || S.onlineIntent) {
+        if (S.watchId === null && S.locError !== 1) startWatch();
+        if (S.loc) emitLocation(true); else if (S.locError !== 1) locateOnce(15);
+      }
+      renderReadiness();
+    };
+    document.addEventListener('visibilitychange', resumeLocation);
+    window.addEventListener('pageshow', resumeLocation);
+    window.addEventListener('focus', resumeLocation);
     initSheetDragD();
     if (window.ResizeObserver) new ResizeObserver(updateSheetHeight).observe($('sheetD'));
   }
