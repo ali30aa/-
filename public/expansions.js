@@ -1,6 +1,6 @@
 'use strict';
 /* وصلني — توسعات الزبون (يُحمّل بعد app.js): طرود، سيارة بالساعة، نقل أثاث، رحلة جماعية،
-   تصفح كضيف، محفظة عائلية، حجوزات طاولات، عروض ذكية.
+   محفظة عائلية، حجوزات طاولات، عروض ذكية.
    آمن تماماً إن غابت العناصر أو الجلسة أو الخادم — لا يكسر الصفحة أبداً. */
 (() => {
   try {
@@ -41,8 +41,6 @@
       moving: ['نقل أثاث', 'Furniture moving'], movingSub: ['مع عمال تحميل', 'With loading helpers'],
       tuktuk: ['تك تك', 'Tuk tuk'], tuktukSub: ['مشوار اقتصادي قريب', 'Budget short ride'],
       shared: ['رحلة جماعية', 'Shared ride'], sharedSub: ['ادفع أقل', 'Pay less'],
-      guest: ['تصفح كضيف', 'Browse as guest'],
-      guestSub: ['شاهد المطاعم والأسعار دون حساب — سجّل عند الطلب', 'See restaurants and prices without an account — sign in to order'],
       myServices: ['خدماتي', 'My services'], family: ['المحفظة العائلية', 'Family wallet'],
       reservations: ['حجوزات طاولاتي', 'My table reservations'], smart: ['العروض الذكية', 'Smart offers'],
       from: ['من أين؟', 'From where?'], to: ['إلى أين؟', 'To where?'],
@@ -987,28 +985,6 @@
         if (anchor) nav.insertBefore(btn, anchor); else nav.appendChild(btn);
       });
     }
-    function injectGuestButton() {
-      if (token()) return;
-      const stage = $('stageAuth');
-      if (!stage || stage.querySelector('[data-wx-guest]')) return;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'wx-guest-btn';
-      btn.dataset.wxGuest = '1';
-      btn.innerHTML = `${icon('search')}${esc(t('guest'))}`;
-      btn.title = t('guestSub');
-      btn.addEventListener('click', () => {
-        window.dispatchEvent(new CustomEvent('wassalni:guest'));
-      });
-      const hero = stage.querySelector('.auth-hero');
-      if (hero) hero.insertAdjacentElement('afterend', btn);
-      else stage.insertBefore(btn, stage.firstChild);
-      const sub = document.createElement('p');
-      sub.className = 'small muted';
-      sub.style.cssText = 'text-align:center;line-height:1.7;margin:2px 0 10px';
-      sub.textContent = t('guestSub');
-      btn.insertAdjacentElement('afterend', sub);
-    }
     function injectSmartOffersHome() {
       /* قسم عروض ذكية في الرئيسية: يظهر فقط بعروض حقيقية وموافقة مفعّلة */
       if (!token() || document.querySelector('[data-wx-smart-home]')) return;
@@ -1048,13 +1024,12 @@
     function init() {
       injectServiceCards();
       injectDrawerLinks();
-      injectGuestButton();
       injectSmartOffersHome();
       /* إعادة حقن خفيفة إن أعاد app.js رسم الرئيسية/الدرج لاحقاً */
       let tries = 0;
       const iv = setInterval(() => {
         tries += 1;
-        injectServiceCards(); injectDrawerLinks(); injectGuestButton();
+        injectServiceCards(); injectDrawerLinks();
         if (tries >= 10) clearInterval(iv);
       }, 1500);
     }

@@ -8,7 +8,7 @@
   const S = {
     token: null, user: null, socket: null, map: null,
     from: null, to: null, myLocation: null, routeInfo: null, category: 'economy', payment: 'cash',
-    coupon: null, flags: { scheduled: false, intercity: false, shared: false }, guest: false, fulfillment: 'delivery', health: { halal: false, vegetarian: false, maxCalories: null, allergenFree: [] },
+    coupon: null, flags: { scheduled: false, intercity: false, shared: false }, fulfillment: 'delivery', health: { halal: false, vegetarian: false, maxCalories: null, allergenFree: [] },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
     picking: null, pickReturn: 'stageOptions', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
     markers: {}, smooth: {}, nearbySmooth: new Map(), nearbyLayer: null, searchTimer: null, installPrompt: null, doneRideId: null,
@@ -246,6 +246,8 @@
   }
   /* الشاشة الرئيسية أول ما يراه الزبون بعد الدخول — تحية وخدمات، بلا خريطة */
   function showHome() {
+    /* v84: لا دخول للرئيسية بلا حساب — أُلغي وضع الضيف نهائياً */
+    if (!S.token) { showStage('stageAuth'); return; }
     if (S.picking) { S.picking = null; document.body.classList.remove('picking'); $('centerPin').classList.add('hidden'); $('pickBar').classList.add('hidden'); }
     currentStage = 'home';
     document.body.dataset.stage = 'home';
@@ -366,11 +368,7 @@
 
   function requireAccount(actionLabel) {
     if (S.user && S.token) return true;
-    try {
-      if (S.to) localStorage.setItem('wassalni-guest-destination', JSON.stringify(S.to));
-      persistCart();
-    } catch {}
-    toast(`سجّل دخولك أو أنشئ حسابك لإتمام ${actionLabel} — حفظنا وجهتك وسلتك`);
+    toast(`سجّل دخولك أو أنشئ حسابك لإتمام ${actionLabel}`);
     showStage('stageAuth');
     return false;
   }
@@ -383,19 +381,7 @@
     if ($('homeSub')) $('homeSub').textContent = homeDaypart();
     $('homeGreeting').textContent = first || 'أهلاً بك في وصلني';
     if ($('homeAvatar')) $('homeAvatar').textContent = first ? first[0] : 'و';
-    if (!first && $('homeWallet')) $('homeWallet').textContent = 'ضيف';
   }
-  function enterGuest() {
-    S.guest = true; S.user = null; S.token = null;
-    renderHomeIdentity('');
-    $('homeWallet').textContent = 'ضيف';
-    restoreCart();
-    loadConfig();
-    showHome();
-    connectSocket(); // الضيف يستلم تحديثات المتاجر والمنتجات حياً
-    toast('وضع الضيف: تصفح المطاعم والمتاجر والأسعار والبحث، والتسجيل عند الطلب فقط');
-  }
-  window.addEventListener('wassalni:guest', enterGuest);
   /* ---------- خريطة وعلامات ---------- */
   function initMap() {
     try {
@@ -605,12 +591,7 @@
     }
   }
   function enterApp() {
-    S.guest = false;
-    try {
-      const savedDest = JSON.parse(localStorage.getItem('wassalni-guest-destination') || 'null');
-      if (savedDest && !S.to) S.to = savedDest;
-      if (S.to) $('inputTo').value = S.to.name || '';
-    } catch {}
+    try { localStorage.removeItem('wassalni-guest-destination'); } catch {}
     restoreCart();
     showHome();
     connectSocket();
@@ -785,7 +766,7 @@
     S.plus = null; S.plusError = null; S.shareInfo = null; S.cartChanges = [];
     try { localStorage.removeItem('wassalni-cart-v1'); } catch {}
     clearInterval(S.supportPoll);
-    S.flags = { scheduled: false, intercity: false, shared: false }; S.guest = false; S.fulfillment = 'delivery';
+    S.flags = { scheduled: false, intercity: false, shared: false }; S.fulfillment = 'delivery';
     ['activeRideSlot', 'activeOrderSlot', 'homeCartSlot', 'offersList',
       'searchRecentList', 'searchFavList',
       'searchResults', 'chatMessages'].forEach((id) => {
@@ -817,7 +798,7 @@
     });
     T.onBanned(S.socket, logout);
     S.socket.on('auth:error', (p) => {
-      if (!S.token) return; // ضيف بلا جلسة: التحديثات العامة فقط
+      if (!S.token) return; // بلا جلسة لا سوكيت ولا تطبيق — صفحة الدخول فقط
       if (p && (p.status === 401 || p.status === 403)) {
         toast('انتهت جلستك — سجّل دخولك مجدداً', 5200);
         logout(false);
@@ -5192,11 +5173,10 @@
           }).catch(() => {});
       }
     } else {
-      /* v51: الرئيسية فوراً بوضع الضيف دون انتظار الشبكة أو الجلسة؛
-         كوكي الجلسة تُتحقق خلفياً وإن صحّت يدخل حسابه تلقائياً */
-      S.guest = true;
-      showHome();
-      connectSocket(); // الضيف يستلم تحديثات المتاجر والمنتجات حياً
+      /* v84: أُلغي وضع الضيف — بلا جلسة محفوظة تظهر صفحة إنشاء
+         الحساب/تسجيل الدخول مباشرة ولا تُفتح الرئيسية أبداً.
+         كوكي جلسة صالحة وحدها تدخله حسابه تلقائياً من الخلفية. */
+      showStage('stageAuth');
       T.hideBootSplash();
       T.verifyWithRetry('/api/me', null, 2).then((data) => {
         if (data.role === 'passenger' && data.token && !S.token) {
@@ -5206,7 +5186,7 @@
           saveSession();
           enterApp();
         }
-      }).catch(() => { /* يبقى ضيفاً يتصفح، والتسجيل عند الطلب */ });
+      }).catch(() => { /* يبقى في صفحة الدخول حتى يسجّل */ });
     }
   }
   init();

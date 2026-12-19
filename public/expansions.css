@@ -4,9 +4,6 @@
 .wx-card{position:relative;color:#fff}
 .wx-card{padding:0 0 8px}
 .wx-card .svc-art{display:block;line-height:0}
-.wx-guest-btn{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:54px;margin:14px 0 4px;
-  border-radius:16px;background:#fff;border:1.5px dashed #c9a227;color:#6b4e00;font-weight:800;font-size:15.5px}
-.wx-guest-btn:active{transform:scale(.985)}
 
 /* ---------- لوحة كاملة ---------- */
 .wx-overlay{position:fixed;inset:0;z-index:1200;background:rgba(3,46,38,.55);backdrop-filter:blur(3px);

@@ -3186,3 +3186,35 @@ html[data-theme="dark"] .chip-tuktuk{background:#2a1b4d}
   .admin-body .admin-top .live-dot.is-online i,.admin-live-badge i{animation:none}
   .admin-quick button,.admin-body .kpi{transition:none}
 }
+
+/* ---------- v84: زبون فقط — لغة أولاً بكتابة أنعم ثم الدخول مباشرة ---------- */
+.customer-app .lang-gate{z-index:10000;padding:24px;
+  background:radial-gradient(720px 460px at 88% -8%,rgba(255,154,46,.34),transparent 62%),
+    radial-gradient(640px 460px at 4% 108%,rgba(0,166,166,.30),transparent 58%),
+    linear-gradient(165deg,#fff8ef 0%,#fdf3e7 46%,#eaf6f4 100%)}
+.customer-app .lang-card{background:rgba(255,255,255,.94);border:1px solid rgba(255,255,255,.9);
+  border-radius:34px;padding:40px 30px 34px;backdrop-filter:blur(10px);
+  box-shadow:0 28px 70px rgba(120,72,20,.16),0 4px 18px rgba(0,125,125,.10)}
+.customer-app .lang-welcome{margin-top:18px;font-size:14.5px;font-weight:600;color:#e85d00;letter-spacing:.01em}
+.customer-app .lang-card h2{margin:6px 0 2px;font-size:28px;font-weight:600;line-height:1.55;color:#2b3a42}
+.customer-app .lang-card .sub{font-size:15px;font-weight:500;color:#8496a0;letter-spacing:.05em;line-height:1.7}
+.customer-app .lang-choice{margin-top:16px;min-height:61px;border-radius:21px;
+  font-size:18.5px;font-weight:600;letter-spacing:.01em}
+.customer-app .lang-choice[data-lang="ar"]{background:linear-gradient(135deg,#ff9a2e,#f96d00 62%,#e85d00);
+  color:#fff;box-shadow:0 14px 30px rgba(249,109,0,.30)}
+.customer-app .lang-choice[data-lang="en"]{background:#fff;color:#007d7d;
+  border:1.5px solid #bfe6e6;box-shadow:0 10px 24px rgba(0,125,125,.12)}
+.customer-app #stageAuth .auth-hero h2{font-size:25px;font-weight:600;line-height:1.65;color:#2b3a42}
+.customer-app #stageAuth .auth-hero .sub{font-weight:500;color:#8496a0;line-height:1.95}
+.customer-app #stageAuth .tabs button{font-weight:600}
+.customer-app #stageAuth .field label{font-weight:600;color:#5b6b66}
+.customer-app #stageAuth .input{font-weight:500}
+.customer-app #stageAuth .btn{font-weight:600}
+html[data-theme="dark"] .customer-app .lang-gate{
+  background:radial-gradient(720px 460px at 88% -8%,rgba(249,109,0,.30),transparent 62%),
+    radial-gradient(640px 460px at 4% 108%,rgba(0,166,166,.28),transparent 58%),
+    linear-gradient(165deg,#1d1710 0%,#141d1b 55%,#0c1a1c 100%)}
+html[data-theme="dark"] .customer-app .lang-card{background:rgba(22,34,31,.95);border-color:rgba(255,255,255,.08)}
+html[data-theme="dark"] .customer-app .lang-card h2,
+html[data-theme="dark"] .customer-app #stageAuth .auth-hero h2{color:#f2f7f5}
+html[data-theme="dark"] .customer-app .lang-choice[data-lang="en"]{background:rgba(255,255,255,.06);color:#7fe3e3;border-color:rgba(127,227,227,.35)}
