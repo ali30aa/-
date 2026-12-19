@@ -2387,3 +2387,81 @@ html[data-theme="dark"] .src-rating{background:#3a2f10;color:#ffd34d;border-colo
 html[data-theme="dark"] .section-item-result{background:#1a2420}
 html[data-theme="dark"] .avail-badge.on{background:#123528;color:#6ee7b7}
 html[data-theme="dark"] .avail-badge.off{background:#3a1717;color:#fca5a5}
+
+/* v74: رئيسية الزبون بلا مستطيل بحث شامل — بطل أصغر مرفوع وخدمات أعلى.
+   حُذف بحث الرئيسية نهائياً بطلب علي (بحث الأقسام الصغير يبقى داخل كل
+   قسم)، وصغُرت الشخصية والتكسي و«وين رايح اليوم؟» ونصها، وارتفعت
+   الشرائح وبطاقات الخدمات الست لتظهر أكثر دون تمرير. */
+#homeScreen .home-scroll{padding:calc(6px + var(--safe-t)) 14px 16px}
+#homeScreen .home-head{margin-bottom:2px}
+.home-avatar{width:40px;height:40px;font-size:17px}
+#homeScreen .home-hello .sub{font-size:11px}
+#homeGreeting{font-size:15.5px}
+.home-logo-mark{width:38px;height:38px}
+.home-logo-text b{font-size:21px}
+.home-logo-text small{font-size:9.5px}
+#homeScreen .home-head .fab{width:40px;height:40px}
+.home-hero{margin-top:0}
+.home-location{gap:8px;padding:2px}
+.home-location-pin{width:34px;height:34px}
+.home-location-pin .ic{width:18px;height:18px}
+.home-location-text small{font-size:11px}
+.home-location-text b{font-size:14.5px}
+.home-location-change{font-size:11.5px}
+.home-hero-main{gap:4px;padding:0}
+.home-hero-copy{flex:1.05}
+.home-hero-copy h1{font-size:30px;line-height:1.15}
+.home-hero-copy p{margin-top:5px;font-size:13px;line-height:1.5}
+#homeScreen .home-wallet{margin-top:8px;padding:6px 11px;font-size:12px}
+#homeScreen .home-wallet .ic{width:16px;height:16px}
+.home-mascot{flex:0 1 46%;max-width:172px}
+.home-chips{padding:2px 2px 6px}
+.home-chip{min-height:38px;padding:0 13px;font-size:13px}
+.home-chip .ic{width:17px;height:17px}
+.home-services-head{margin:2px 2px 8px}
+.home-services-head h2{font-size:19px;padding-bottom:4px}
+.home-services-head button{font-size:13px;padding:6px 2px}
+#homeScreen .service-grid-lux{gap:8px;margin:0 0 10px}
+#homeScreen .service-grid-lux .service-card{min-height:128px;padding:10px 10px 9px}
+#homeScreen .service-grid-lux .svc-label{font-size:15px}
+#homeScreen .service-grid-lux .svc-sub{font-size:11px}
+#homeScreen .service-grid-lux .svc-art{height:46px}
+#homeScreen .service-grid-lux .svc-cta{bottom:15px;inset-inline-start:15px}
+@media (max-width:380px){
+  .home-avatar{width:38px;height:38px}
+  #homeScreen .home-head .fab{width:38px;height:38px}
+  .home-hero-copy h1{font-size:27px}
+  .home-hero-copy p{font-size:12.5px}
+  .home-mascot{flex-basis:44%}
+  #homeScreen .service-grid-lux .service-card{min-height:120px;padding:9px 8px 8px}
+  #homeScreen .service-grid-lux .svc-label{font-size:14px}
+  #homeScreen .service-grid-lux .svc-art{height:42px}
+  #homeScreen .service-grid-lux .svc-cta{bottom:13px;inset-inline-start:13px}
+}
+
+/* v75: مركز الإشعارات عند الجرس — قائمة حقيقية وعدّاد غير المقروء */
+.notif-bell{position:relative}
+.notif-count{position:absolute;top:-4px;inset-inline-end:-4px;min-width:20px;height:20px;
+  padding:0 5px;border-radius:999px;background:#e11d48;color:#fff;border:2px solid var(--card,#fff);
+  font-size:11px;font-weight:900;line-height:16px;text-align:center;z-index:2}
+.home-bell-dot.notif-count{width:auto;height:20px;top:-4px;inset-inline-end:-4px}
+.notif-center{max-height:min(86dvh,760px);display:flex;flex-direction:column}
+.notif-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.notif-head h2{display:flex;align-items:center;gap:8px;margin:0;font-size:20px}
+.notif-head-actions{display:flex;align-items:center;gap:6px}
+.notif-list{overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px 0 6px}
+.notif-item{display:flex;align-items:flex-start;gap:11px;width:100%;text-align:start;
+  padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.notif-item.unread{background:color-mix(in srgb,var(--orange,#f96d00) 9%,var(--card));
+  border-color:color-mix(in srgb,var(--orange,#f96d00) 45%,var(--line))}
+.notif-ic{flex:none;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;
+  background:#ffedd5;color:#c2410c}
+.notif-ic.tone-offer{background:#fef3c7;color:#b45309}
+.notif-ic.tone-update{background:#dbeafe;color:#1d4ed8}
+.notif-ic.tone-wallet{background:#dcfce7;color:#15803d}
+.notif-ic.tone-support{background:#e0e7ff;color:#4338ca}
+.notif-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.notif-title{font-weight:900;line-height:1.45;display:flex;align-items:center;gap:7px}
+.notif-unread-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#e11d48}
+.notif-body{color:var(--muted);font-size:13px;line-height:1.6}
+.notif-time{color:var(--faint,var(--muted));font-size:11.5px;font-weight:700}

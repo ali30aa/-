@@ -729,6 +729,7 @@
     S.socket.on('disconnect', () => { S.socketConnected = false; renderOnline(); });
     T.onBanned(S.socket, logout);
     S.socket.on('call:signal', (p) => voiceCall.handleSignal(p));
+    S.socket.on('notification:new', () => window.dispatchEvent(new Event('wassalni:notification')));
     S.socket.on('driver:doc-alert', (p) => {
       if (p && p.driver) applyDriver({ ...S.driver, ...p.driver });
       if (p && p.message) toast(p.message, 8000);
@@ -1574,6 +1575,7 @@
     initMap();
     bind();
     T.bindPushButton($('btnPushD'), () => S.token);
+    T.bindNotificationBell($('btnBellD'), { getToken: () => S.token, app: 'driver', badge: $('bellCountD') });
     T.bindInstallGuide({
       appName: 'وصلني سائق', icon: '/icons/driver-192.png',
       colorDesc: 'برتقالية داكنة بعجلة قيادة ذهبية', buttonSelector: '.install-driver-btn',

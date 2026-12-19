@@ -2329,6 +2329,144 @@ window.Taxi = (() => {
     refresh();
   }
 
+  /* ---------- مركز الإشعارات داخل التطبيق: الجرس v75 ----------
+   * الضغط على الجرس يفتح قائمة إشعارات حقيقية من الخادم (طلبات وحالتها
+   * وعروض وتحديثات) مع عدّاد غير المقروء وتمييز كمقروء، ولا علاقة له
+   * بدعم المتصفح لإشعارات الدفع: تفعيل الدفع يبقى بزرّه في القائمة. */
+  const NOTIF_ICONS = { request: 'bell', order: 'bag', offer: 'ticket',
+    update: 'download', support: 'headset', wallet: 'wallet', alert: 'bell' };
+  function notifAppQuery(app) {
+    const bridge = window.WassalniNative;
+    let code = 0;
+    try { code = bridge && bridge.getAppVersionCode ? Number(bridge.getAppVersionCode()) || 0 : 0; } catch { code = 0; }
+    return `app=${encodeURIComponent(app || 'customer')}${code ? '&versionCode=' + code : ''}`;
+  }
+  async function fetchNotifications(getToken, app) {
+    return api('/api/notifications?' + notifAppQuery(app), { token: getToken() });
+  }
+  function renderNotifBadge(badge, count) {
+    if (!badge) return;
+    const n = Number(count) || 0;
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.classList.toggle('hidden', n <= 0);
+    badge.classList.toggle('notif-count', n > 0);
+  }
+  async function refreshNotificationBadge(getToken, badge, app) {
+    if (!badge || !getToken || !getToken()) { renderNotifBadge(badge, 0); return 0; }
+    try {
+      const data = await fetchNotifications(getToken, app);
+      renderNotifBadge(badge, data.unreadCount);
+      return data.unreadCount || 0;
+    } catch { return 0; }
+  }
+  function openNotifications({ getToken, app = 'customer', badge = null, onOpen = null } = {}) {
+    document.querySelectorAll('.notif-center-wrap').forEach((el) => el.remove());
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-wrap notif-center-wrap';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-label', 'الإشعارات');
+    wrap.innerHTML = `<div class="modal notif-center">
+      <div class="sheet-handle"></div>
+      <div class="notif-head">
+        <h2>${icon('bell')} الإشعارات</h2>
+        <span class="notif-head-actions">
+          <button class="btn btn-ghost btn-sm" type="button" data-notif-read-all>تمييز الكل كمقروء</button>
+          <button class="icon-btn" type="button" data-notif-close aria-label="إغلاق">${icon('x')}</button>
+        </span>
+      </div>
+      <div class="notif-list" data-notif-list>${skeleton(4)}</div>
+    </div>`;
+    document.body.appendChild(wrap);
+    requestAnimationFrame(() => wrap.classList.add('on'));
+    const close = () => { wrap.classList.remove('on'); setTimeout(() => wrap.remove(), 220); };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.querySelector('[data-notif-close]').addEventListener('click', close);
+    const listEl = wrap.querySelector('[data-notif-list]');
+    let items = [];
+    function render() {
+      if (!items.length) {
+        listEl.innerHTML = emptyState('bell', 'لا إشعارات بعد',
+          'طلباتك وحالتها والعروض والتحديثات ستظهر هنا أولاً بأول.');
+        return;
+      }
+      listEl.innerHTML = items.map((n) => `
+        <button class="notif-item${n.unread ? ' unread' : ''}" type="button" data-notif-id="${esc(n.id)}">
+          <span class="notif-ic tone-${esc(n.kind || 'alert')}">${icon(NOTIF_ICONS[n.kind] || 'bell')}</span>
+          <span class="notif-main">
+            <span class="notif-title">${esc(n.title)}${n.unread ? '<i class="notif-unread-dot" aria-label="غير مقروء"></i>' : ''}</span>
+            ${n.body ? `<span class="notif-body">${esc(n.body)}</span>` : ''}
+            <span class="notif-time">${fmtDateTime(n.createdAt)}</span>
+          </span>
+          <span class="chev">${icon('back')}</span>
+        </button>`).join('');
+      listEl.querySelectorAll('[data-notif-id]').forEach((el) => {
+        el.addEventListener('click', async () => {
+          const n = items.find((x) => x.id === el.dataset.notifId);
+          if (!n) return;
+          if (n.unread) {
+            n.unread = false; n.readAt = Date.now(); render();
+            try {
+              const data = await api(`/api/notifications/${encodeURIComponent(n.id)}/read`,
+                { method: 'POST', body: {}, token: getToken() });
+              renderNotifBadge(badge, data.unreadCount);
+            } catch { /* التمييز المحلي يكفي الآن ويُعاد عند الفتح */ }
+          }
+          close();
+          if (onOpen) { onOpen(n); return; }
+          if (n.kind === 'update') {
+            const bridge = window.WassalniNative;
+            if (bridge && bridge.checkForUpdate) { bridge.checkForUpdate(); return; }
+          }
+          const target = n.url || '/';
+          if (target !== window.location.pathname) window.location.href = target;
+        });
+      });
+    }
+    wrap.querySelector('[data-notif-read-all]').addEventListener('click', async () => {
+      items.forEach((n) => { n.unread = false; n.readAt = Date.now(); });
+      render(); renderNotifBadge(badge, 0);
+      try {
+        await api('/api/notifications/read-all', { method: 'POST', body: {}, token: getToken() });
+      } catch (e) { toast(e.message); }
+    });
+    (async () => {
+      try {
+        const data = await fetchNotifications(getToken, app);
+        items = data.notifications || [];
+        renderNotifBadge(badge, data.unreadCount);
+        render();
+      } catch (e) {
+        listEl.innerHTML = emptyState('alert', 'تعذّر تحميل الإشعارات', e.message)
+          + '<button class="btn btn-ghost" type="button" data-notif-retry>حاول مجدداً</button>';
+        const retry = listEl.querySelector('[data-notif-retry]');
+        if (retry) retry.addEventListener('click', () => { close(); openNotifications({ getToken, app, badge, onOpen }); });
+      }
+    })();
+    return wrap;
+  }
+  /* ربط جرس أي تطبيق: عدّاد حي يُحدَّث عند الفتح والعودة وكل دقيقة،
+     والضغط يفتح مركز الإشعارات — لا رسالة دعم متصفح أبداً. */
+  function bindNotificationBell(btn, { getToken, app = 'customer', badge = null, onOpen = null, onGuest = null } = {}) {
+    if (!btn) return;
+    const refresh = () => refreshNotificationBadge(getToken, badge, app);
+    btn.addEventListener('click', () => {
+      if (!getToken || !getToken()) { if (onGuest) onGuest(); else toast('سجّل دخولك أولاً لعرض إشعاراتك'); return; }
+      openNotifications({ getToken, app, badge, onOpen });
+    });
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refresh();
+    });
+    window.addEventListener('wassalni:notification', refresh);
+    let lastAuth = getToken && getToken();
+    setInterval(() => {
+      const auth = getToken && getToken();
+      if (auth !== lastAuth) { lastAuth = auth; refresh(); }
+    }, 3000);
+    setInterval(refresh, 60000);
+    refresh();
+  }
+
   /* روابط واتساب الثابتة في القوائم تُحدَّث برقم الإدارة المضبوط */
   if (typeof document.querySelector === 'function'
     && document.querySelector('[data-support-whatsapp]')) hydrateSupportLinks();
@@ -2461,6 +2599,6 @@ window.Taxi = (() => {
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
     hydrateSupportLinks, legalLinksHtml, supportContactHtml, mountSupportContact,
-    createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported, pushState,
+    createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported, pushState, openNotifications, bindNotificationBell, refreshNotificationBadge,
   };
 })();

@@ -396,7 +396,7 @@ function emptyDb() {
     restaurants: [], stores: [], orders: [], adminActions: [], revokedTokens: {},
     merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
-    smsSettings: defaultSmsSettings(), pushSubscriptions: [], fcmTokens: [], pushSettings: {},
+    smsSettings: defaultSmsSettings(), pushSubscriptions: [], fcmTokens: [], pushSettings: {}, notifications: [],
     settings: defaultGeneralSettings(), opsSettings: defaultOpsSettings(),
     backups: [], fraudEvents: [], incidents: [], settlements: [], payoutRequests: [],
     marketingRewards: [], docAlerts: [], cancelLog: [],
@@ -479,7 +479,7 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens',
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications',
     'backups', 'fraudEvents', 'incidents', 'settlements', 'payoutRequests', 'marketingRewards', 'docAlerts', 'cancelLog',
     'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
     'tableReservations', 'smartOffers', 'smartOfferDeliveries']) {
@@ -800,7 +800,67 @@ async function sendPush(role, userId, payload) {
   }));
   return { sent };
 }
+/* ---------- مركز الإشعارات داخل التطبيق (الجرس) v75 ----------
+ * كل إشعار دفع حقيقي يُحفظ أيضاً في صندوق إشعارات صاحبه، فيراه عند
+ * الضغط على الجرس حتى لو كان المتصفح لا يدعم الدفع أو التطبيق مغلقاً
+ * وقت الحدث. نفس الوسم (مشوار/طلب واحد) يحدّث الإشعار نفسه بأحدث حالة
+ * بدل إغراق القائمة، والمكالمة الواردة لحظية لا تُحفظ. */
+function notificationKind(tag) {
+  const t = String(tag || '');
+  if (/^(ride-offer|order-offer|merchant-order|table)-/.test(t)) return 'request';
+  if (/^(ride|order|shared|moving|recurring)-/.test(t)) return 'order';
+  if (/^(smart-offer|coupon|offer)-/.test(t)) return 'offer';
+  if (/^update-/.test(t)) return 'update';
+  if (/^support-/.test(t)) return 'support';
+  if (/^(referral|early-bonus|payout|family)-/.test(t)) return 'wallet';
+  return 'alert';
+}
+function notificationView(n) {
+  return { id: n.id, kind: n.kind || notificationKind(n.tag), title: n.title,
+    body: n.body || '', url: n.url || '/', tag: n.tag || '',
+    createdAt: n.createdAt, readAt: n.readAt || null, unread: !n.readAt };
+}
+function unreadNotifications(role, userId) {
+  return (db.notifications || []).filter((n) => n.role === role && n.userId === userId && !n.readAt).length;
+}
+function recordNotification(role, userId, payload, opts = {}) {
+  if (!role || !userId || !payload || !payload.title) return null;
+  const tag = String(payload.tag || '').slice(0, 160);
+  if (tag.startsWith('call-')) return null; // مكالمة واردة لحظية، ليست إشعاراً يُقرأ لاحقاً
+  if (!Array.isArray(db.notifications)) db.notifications = [];
+  const now = Number(opts.createdAt) || Date.now();
+  let n = tag ? db.notifications.find((x) => x.role === role && x.userId === userId && x.tag === tag) : null;
+  if (n) {
+    if (opts.onlyIfAbsent) return n;
+    n.title = String(payload.title).slice(0, 160);
+    n.body = String(payload.body || '').slice(0, 500);
+    n.url = String(payload.url || '/').slice(0, 300);
+    n.kind = payload.kind || notificationKind(tag);
+    n.createdAt = now; n.readAt = opts.readAt || null;
+  } else {
+    n = { id: id('ntf'), role, userId, kind: payload.kind || notificationKind(tag),
+      title: String(payload.title).slice(0, 160), body: String(payload.body || '').slice(0, 500),
+      url: String(payload.url || '/').slice(0, 300), tag, createdAt: now, readAt: opts.readAt || null };
+    db.notifications.push(n);
+  }
+  /* صندوق كل حساب محدود: الأحدث 100 إشعار فقط */
+  const mine = db.notifications.filter((x) => x.role === role && x.userId === userId)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  if (mine.length > 100) {
+    const drop = new Set(mine.slice(100).map((x) => x.id));
+    db.notifications = db.notifications.filter((x) => !drop.has(x.id));
+  }
+  saveDb();
+  try { emitTo(role, userId, 'notification:new',
+    { notification: notificationView(n), unreadCount: unreadNotifications(role, userId) }); } catch { /* لا مقبس مفتوح */ }
+  if (role === 'admin') {
+    try { io.to('admins').emit('notification:new',
+      { notification: notificationView(n), unreadCount: unreadNotifications(role, userId) }); } catch { /* لا لوحة مفتوحة */ }
+  }
+  return n;
+}
 function notifyPush(role, userId, payload) {
+  recordNotification(role, userId, payload);
   sendPush(role, userId, payload).catch(() => { /* الإشعار لا يكسر العمل */ });
   sendFcm(role, userId, payload).catch(() => { /* الإشعار لا يكسر العمل */ });
 }
@@ -3106,6 +3166,136 @@ app.get('/api/call/ice-servers', requireAuth(['passenger', 'driver']), (_req, re
     iceServers.push({ urls: turnUrls, username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
   }
   res.json({ ok: true, iceServers, turnConfigured });
+});
+/* ---------- مركز الإشعارات: قائمة الجرس الحقيقية من الخادم v75 ----------
+ * عند أول فتح يُشتق ما فات صاحب الحساب من بياناته الحقيقية نفسها
+ * (مشاويره/طلباته الحالية والسابقة، عروض فعالة، تحديث APK أحدث من
+ * نسخته) دون أي إشعار وهمي، ثم تصل الأحداث الجديدة لحظياً عبر
+ * recordNotification مع كل إشعار دفع. */
+const RIDE_NOTIF_TEXT = {
+  scheduled: ['مشوار مجدول', 'مشوارك المجدول محفوظ وسنبحث عن سائق في وقته'],
+  searching: ['جارٍ البحث عن سائق', 'نبحث الآن عن أقرب سائق لمشوارك'],
+  accepted: ['قبل سائق مشوارك', 'تابع وصوله على الخريطة'],
+  arriving: ['سائقك في الطريق إليك', 'تابع وصوله على الخريطة'],
+  arrived: ['سائقك وصل', 'هو بانتظارك عند نقطة الانطلاق'],
+  in_progress: ['مشوارك جارٍ', 'أنت في الطريق إلى وجهتك'],
+  completed: ['وصلت بالسلامة', 'شكراً لركوبك مع وصلني'],
+  cancelled: ['أُلغي المشوار', 'يمكنك طلب مشوار جديد متى شئت'],
+  no_driver: ['تعذّر العثور على سائق', 'حاول مرة أخرى بعد قليل'],
+  awaiting_payment: ['مشوار بانتظار الدفع', 'أتمم الدفع ليبدأ البحث عن سائق'],
+};
+const ORDER_NOTIF_TEXT = {
+  awaiting_payment: ['طلب بانتظار الدفع', 'أتمم الدفع ليصل طلبك إلى المحل'],
+  pending_merchant: ['طلبك بانتظار موافقة المحل', 'سنعلمك فور الموافقة وبدء التحضير'],
+  accepted: ['وافق المحل على طلبك', 'سيبدأ تحضير طلبك الآن'],
+  preparing: ['جاري تحضير طلبك', 'المطعم/المتجر بدأ تجهيز طلبك'],
+  ready: ['طلبك جاهز', 'بانتظار الدلفري لاستلامه أو لاستلامك'],
+  assigned: ['الدلفري في طريقه', 'استلم طلبك قريباً ويوصله إليك'],
+  at_source: ['الدلفري وصل إلى المحل', 'يستلم طلبك الآن'],
+  picked_up: ['استلم الدلفري طلبك', 'طلبك في الطريق إليك'],
+  on_the_way: ['طلبك في الطريق إليك', 'تابع الدلفري على الخريطة'],
+  at_customer: ['الدلفري وصل', 'هو عندك الآن لاستلام الطلب'],
+  delivered: ['تم توصيل طلبك', 'بالعافية، شكراً لطلبك من وصلني'],
+  cancelled: ['أُلغي طلبك', 'يمكنك الطلب مجدداً متى شئت'],
+};
+function ensureDerivedNotifications(role, userId, query = {}) {
+  const activeRide = ['scheduled', 'searching', 'accepted', 'arriving', 'arrived', 'in_progress', 'awaiting_payment'];
+  const activeOrder = ['awaiting_payment', 'pending_merchant', 'accepted', 'preparing', 'ready',
+    'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'];
+  if (role === 'passenger') {
+    for (const r of db.rides.filter((x) => x.passengerId === userId || (x.coPassenger && x.coPassenger.id === userId))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20)) {
+      const text = RIDE_NOTIF_TEXT[r.status]; if (!text) continue;
+      const at = r.completedAt || r.updatedAt || r.createdAt || Date.now();
+      recordNotification(role, userId,
+        { title: text[0], body: text[1], url: '/', tag: 'ride-' + r.id },
+        { onlyIfAbsent: true, createdAt: at, readAt: activeRide.includes(r.status) ? null : at });
+    }
+    for (const o of db.orders.filter((x) => x.passengerId === userId)
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20)) {
+      const text = ORDER_NOTIF_TEXT[o.status]; if (!text) continue;
+      const at = o.deliveredAt || o.updatedAt || o.createdAt || Date.now();
+      recordNotification(role, userId,
+        { title: text[0], body: `${o.sourceName ? o.sourceName + ' — ' : ''}${text[1]}`, url: '/', tag: 'order-' + o.id },
+        { onlyIfAbsent: true, createdAt: at, readAt: activeOrder.includes(o.status) ? null : at });
+    }
+    /* عروض حقيقية فعالة فقط: كوبونات الإدارة وخصم أول طلب إن كان مؤهلاً */
+    for (const c of db.coupons.filter((x) => x.active !== false)) {
+      recordNotification(role, userId,
+        { title: `عرض: خصم ${c.percent}%`, body: `${c.desc || 'استخدم الرمز'} — الرمز ${c.code}`, url: '/', tag: 'coupon-' + c.code, kind: 'offer' },
+        { onlyIfAbsent: true });
+    }
+    if (passengerFirstOrderEligible(userId)) {
+      const fo = firstOrderPublicView();
+      recordNotification(role, userId,
+        { title: 'عرض أول طلب', body: fo.type === 'amount' ? `خصم ${fo.amount} د.ع على أول طلب لك` : `خصم ${fo.percent}% على أول طلب لك`,
+          url: '/', tag: 'offer-first-order', kind: 'offer' },
+        { onlyIfAbsent: true });
+    }
+    /* عرض أُلغي/انتهى لا يبقى في الجرس كأنه قائم */
+    const liveOffers = new Set(db.coupons.filter((x) => x.active !== false).map((x) => 'coupon-' + x.code));
+    if (passengerFirstOrderEligible(userId)) liveOffers.add('offer-first-order');
+    const before = db.notifications.length;
+    db.notifications = db.notifications.filter((n) => !(n.role === role && n.userId === userId
+      && n.kind === 'offer' && /^(coupon|offer)-/.test(n.tag) && !liveOffers.has(n.tag)));
+    if (db.notifications.length !== before) saveDb();
+  }
+  if (role === 'merchant') {
+    for (const o of db.orders.filter((x) => x.status === 'pending_merchant'
+      && merchantsOfSource(x.type, x.sourceId).some((m) => m.id === userId))) {
+      recordNotification(role, userId,
+        { title: 'طلب جديد بانتظار موافقتك', body: `طلب من ${o.passengerName || 'زبون'} — المجموع ${o.total} د.ع`,
+          url: '/merchant.html', tag: 'merchant-order-' + o.id },
+        { onlyIfAbsent: true, createdAt: o.createdAt || Date.now() });
+    }
+  }
+  if (role === 'driver') {
+    for (const r of db.rides.filter((x) => x.driverId === userId && activeRide.includes(x.status))) {
+      recordNotification(role, userId,
+        { title: 'عندك مشوار جارٍ', body: 'افتح تطبيق السائق لمتابعة المشوار', url: '/driver.html', tag: 'ride-' + r.id },
+        { onlyIfAbsent: true, createdAt: r.createdAt || Date.now() });
+    }
+    for (const o of db.orders.filter((x) => x.driverId === userId && activeOrder.includes(x.status))) {
+      recordNotification(role, userId,
+        { title: 'عندك طلب توصيل جارٍ', body: 'افتح تطبيق السائق لمتابعة التوصيل', url: '/driver.html', tag: 'order-' + o.id },
+        { onlyIfAbsent: true, createdAt: o.createdAt || Date.now() });
+    }
+  }
+  /* إشعار تحديث: فقط إن أخبرنا التطبيق بنسخته وكانت أقدم من المنشورة */
+  const appKey = APP_RELEASES[query.app] ? query.app
+    : Object.keys(APP_RELEASES).find((k) => APP_RELEASES[k].pkg === query.app);
+  const clientCode = Number(query.versionCode) || 0;
+  if (appKey && clientCode > 0 && clientCode < APP_RELEASES[appKey].versionCode) {
+    recordNotification(role, userId,
+      { title: 'يتوفر تحديث جديد لوصلني',
+        body: `الإصدار ${APP_RELEASES[appKey].versionName} جاهز — اضغط للتحديث من داخل التطبيق دون حذف`,
+        url: `/updates/wassalni-${appKey}.apk`, tag: `update-${appKey}-${APP_RELEASES[appKey].versionCode}`, kind: 'update' },
+      { onlyIfAbsent: true });
+  }
+}
+app.get('/api/notifications', requireAuth(['passenger', 'driver', 'merchant', 'admin']), (req, res) => {
+  const role = req.session.kind; const userId = req.session.id;
+  ensureDerivedNotifications(role, userId, req.query || {});
+  const list = (db.notifications || [])
+    .filter((n) => n.role === role && n.userId === userId)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100).map(notificationView);
+  res.json({ ok: true, notifications: list, unreadCount: list.filter((n) => n.unread).length });
+});
+app.post('/api/notifications/read-all', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
+  const now = Date.now();
+  for (const n of db.notifications || []) {
+    if (n.role === req.session.kind && n.userId === req.session.id && !n.readAt) n.readAt = now;
+  }
+  await persistNow();
+  res.json({ ok: true, unreadCount: 0 });
+});
+app.post('/api/notifications/:id/read', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
+  const n = (db.notifications || []).find((x) => x.id === req.params.id
+    && x.role === req.session.kind && x.userId === req.session.id);
+  if (!n) return res.status(404).json({ error: 'الإشعار غير موجود' });
+  if (!n.readAt) { n.readAt = Date.now(); await persistNow(); }
+  res.json({ ok: true, notification: notificationView(n),
+    unreadCount: unreadNotifications(req.session.kind, req.session.id) });
 });
 app.get('/api/push/key', (_req, res) => {
   res.json({ ok: true, publicKey: vapidKeys().publicKey });

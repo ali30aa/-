@@ -100,6 +100,7 @@
       if (payload && payload.overview) { S.data = payload.overview; renderAll(); }
       else loadOverview();
     });
+    S.socket.on('notification:new', () => window.dispatchEvent(new Event('wassalni:notification')));
     S.socket.on('admin:alert', (payload) => {
       if (payload && payload.body) toast(`${payload.title || 'تنبيه تشغيل'}: ${payload.body}`, 7000);
       loadOverview();
@@ -2139,6 +2140,7 @@
       el.addEventListener('click', () => switchSection(el.dataset.section));
     });
     $('btnRefresh').addEventListener('click', () => { loadOverview(); loadRatings(true); });
+    T.bindNotificationBell($('btnBellA'), { getToken: () => S.token, app: 'admin', badge: $('bellCountA') });
     $('btnRefreshRatings').addEventListener('click', () => loadRatings(true));
     ['ratingsKindFilter', 'ratingsStarsFilter', 'ratingsReplyFilter']
       .forEach((idv) => $(idv).addEventListener('change', renderRatings));

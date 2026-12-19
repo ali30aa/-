@@ -90,6 +90,7 @@
     let t = null;
     S.socket.on('order:update', () => { clearTimeout(t); t = setTimeout(loadAll, 400); });
     S.socket.on('merchant:account', () => loadAll());
+    S.socket.on('notification:new', () => window.dispatchEvent(new Event('wassalni:notification')));
     T.onBanned(S.socket, logout);
   }
   function showAlert(msg) {
@@ -573,6 +574,7 @@
     $('mtab' + el.dataset.mtab.charAt(0).toUpperCase() + el.dataset.mtab.slice(1)).classList.add('on');
   }));
   T.bindPushButton($('btnPushM'), () => S.token);
+  T.bindNotificationBell($('btnBellM'), { getToken: () => S.token, app: 'merchant', badge: $('bellCountM') });
   $('formMerchantLogin').addEventListener('submit', login);
   $('btnMerchantLogout').addEventListener('click', () => logout(true));
   $('btnMerchantRefresh').addEventListener('click', loadAll);
