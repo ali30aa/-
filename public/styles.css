@@ -3218,3 +3218,35 @@ html[data-theme="dark"] .customer-app .lang-card{background:rgba(22,34,31,.95);b
 html[data-theme="dark"] .customer-app .lang-card h2,
 html[data-theme="dark"] .customer-app #stageAuth .auth-hero h2{color:#f2f7f5}
 html[data-theme="dark"] .customer-app .lang-choice[data-lang="en"]{background:rgba(255,255,255,.06);color:#7fe3e3;border-color:rgba(127,227,227,.35)}
+
+/* v88: كتابة شريط الخدمات العلوي بلون أيقونتها وبطاقتها نفسها.
+   بطلب علي من لقطة الهاتف («الكتابة الفوك تكسي مطاعم… خلي ألوانها
+   للأيقونات نفسها»): كانت الأيقونات ملوّنة والكتابة داكنة إلا
+   السوبر ماركت. الآن كتابة كل شريحة وأيقونتها بلون واحد واضح هو
+   لون بطاقتها تحتها، بحدّ ملوّن خفيف ووزن أثقل، ونسخة ليلية
+   بدرجات فاتحة من اللون نفسه. محصور بتطبيق الزبون. */
+.customer-app .home-chip{font-weight:900}
+.customer-app .home-chip.chip-taxi{color:#c2410c;border-color:#fed7aa}
+.customer-app .home-chip.chip-taxi .ic{color:#c2410c}
+.customer-app .home-chip.chip-food{color:#0f766e;border-color:#99f6e4}
+.customer-app .home-chip.chip-food .ic{color:#0f766e}
+.customer-app .home-chip.chip-market{color:#1d4ed8;border-color:#bfdbfe}
+.customer-app .home-chip.chip-market .ic{color:#1d4ed8}
+.customer-app .home-chip.chip-sweets{color:#be185d;border-color:#fbcfe8}
+.customer-app .home-chip.chip-sweets .ic{color:#be185d}
+.customer-app .home-chip.chip-veg{color:#15803d;border-color:#bbf7d0}
+.customer-app .home-chip.chip-veg .ic{color:#15803d}
+.customer-app .home-chip.chip-tuktuk{color:#6d28d9;border-color:#ddd6fe}
+.customer-app .home-chip.chip-tuktuk .ic{color:#6d28d9}
+html[data-theme="dark"] .customer-app .home-chip.chip-taxi{background:#3a2110;color:#fdba74;border-color:#7c3a10}
+html[data-theme="dark"] .customer-app .home-chip.chip-taxi .ic{color:#fdba74}
+html[data-theme="dark"] .customer-app .home-chip.chip-food{background:#123a36;color:#5eead4;border-color:#155e56}
+html[data-theme="dark"] .customer-app .home-chip.chip-food .ic{color:#5eead4}
+html[data-theme="dark"] .customer-app .home-chip.chip-market{background:#16294d;color:#93c5fd;border-color:#274b8f}
+html[data-theme="dark"] .customer-app .home-chip.chip-market .ic{color:#93c5fd}
+html[data-theme="dark"] .customer-app .home-chip.chip-sweets{background:#3b1128;color:#f9a8d4;border-color:#701a45}
+html[data-theme="dark"] .customer-app .home-chip.chip-sweets .ic{color:#f9a8d4}
+html[data-theme="dark"] .customer-app .home-chip.chip-veg{background:#12351f;color:#86efac;border-color:#1d5c35}
+html[data-theme="dark"] .customer-app .home-chip.chip-veg .ic{color:#86efac}
+html[data-theme="dark"] .customer-app .home-chip.chip-tuktuk{background:#2a1b4d;color:#c4b5fd;border-color:#4c2d8f}
+html[data-theme="dark"] .customer-app .home-chip.chip-tuktuk .ic{color:#c4b5fd}
