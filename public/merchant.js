@@ -10,14 +10,15 @@
   });
 
   const merchantRing = T.createAlertRingtone();
-  const S = { token: null, merchant: null, sources: [], orders: [], sales: null, socket: null, seenPending: new Set(), itemCtx: null, sourceCtx: null };
+  const S = { token: null, merchant: null, sources: [], orders: [], sales: null, socket: null, seenPending: new Set(), itemCtx: null, sourceCtx: null, orderFilter: 'all', reportPeriod: 'week', report: null, reportLoading: false };
   T.installBackGuard(() => {
     const active = document.querySelector('[data-mtab].on');
-    if (active && active.dataset.mtab !== 'orders') {
-      const first = document.querySelector('[data-mtab="orders"]');
-      if (first) first.click();
-    }
+    if (active && active.dataset.mtab !== 'dashboard') goTab('dashboard');
   });
+  function goTab(tab) {
+    const btn = document.querySelector(`[data-mtab="${tab}"]`);
+    if (btn) btn.click();
+  }
 
   async function login(ev) {
     ev.preventDefault();
@@ -107,75 +108,248 @@
     el._h = setTimeout(() => { if (!S.orders.some((o) => o.status === 'pending_merchant')) el.classList.add('hidden'); }, 12000);
   }
 
+  function dayStart(offset = 0) {
+    const d = new Date(); d.setHours(0, 0, 0, 0);
+    return d.getTime() - offset * 86400000;
+  }
+  const orderAt = (o) => o.deliveredAt || o.updatedAt || o.createdAt || 0;
+  function deliveredOrders() { return S.orders.filter((o) => o.status === 'delivered'); }
+  function salesOnDay(offset) {
+    const from = dayStart(offset); const to = from + 86400000;
+    return deliveredOrders().filter((o) => orderAt(o) >= from && orderAt(o) < to)
+      .reduce((sum, o) => sum + (o.subtotal || 0), 0);
+  }
+  function greeting() {
+    const h = new Date().getHours();
+    if (h < 5) return 'ليلة سعيدة،';
+    if (h < 12) return 'صباح الخير،';
+    if (h < 17) return 'نهارك سعيد،';
+    return 'مساء الخير،';
+  }
+
   function renderAll() {
     if (!S.merchant) return;
-    $('merchantName').textContent = S.merchant.name || 'حساب التاجر';
+    const name = S.merchant.name || 'حساب التاجر';
+    $('merchantName').textContent = name;
+    $('merchantHello').textContent = greeting();
+    $('merchantAvatar').textContent = (name.trim()[0] || 'و');
     $('merchantSourcesLine').textContent = (S.merchant.sources || [])
       .map((x) => x.name + (x.approvalStatus === 'pending' ? ' (بانتظار الموافقة)' : '')).join(' • ')
-      || 'أنشئ متجرك أو مطعمك من تبويب «متجري والقائمة»';
-    const sales = S.sales || {};
+      || 'أنشئ متجرك أو مطعمك من تبويب «متجري»';
+    const openCount = S.sources.filter((x) => x.isOpen !== false).length;
+    $('merchantOpenChip').textContent = S.sources.length
+      ? (openCount ? `${fmtNum(openCount)} من ${fmtNum(S.sources.length)} مفتوح لاستقبال الطلبات` : 'كل متاجرك مغلقة الآن')
+      : '';
     const pending = S.orders.filter((o) => o.status === 'pending_merchant').length;
     if (!pending) merchantRing.stop();
-    const cards = [
-      ['bag', 'بانتظار موافقتك', fmtNum(pending), pending ? 'yellow' : ''],
-      ['cash', 'مبيعات اليوم (أصناف)', fmt(sales.salesToday || 0), ''],
-      ['chart', 'إجمالي المبيعات', fmt(sales.salesTotal || 0), 'yellow'],
-      ['check', 'طلبات مُسلّمة', fmtNum(sales.ordersDelivered || 0), ''],
-    ];
-    $('merchantStats').innerHTML = cards.map(([ic, lbl, val, cls]) => `
-      <div class="kpi ${cls}"><div class="kpi-ic">${icon(ic)}</div>
-      <div class="kpi-val">${val}</div><div class="kpi-lbl">${lbl}</div></div>`).join('');
     const pc = $('pendingCount');
     pc.textContent = fmtNum(pending);
     pc.classList.toggle('hidden', !pending);
+    renderDashboard();
     renderOrders();
     renderSources();
     renderAccount();
+  }
+
+  /* v77: لوحة قيادة التاجر الحية — كل رقم من طلباته ومتاجره الحقيقية */
+  function renderDashboard() {
+    const wrap = $('merchantDashboard');
+    if (!wrap) return;
+    const sales = S.sales || {};
+    const pending = S.orders.filter((o) => o.status === 'pending_merchant');
+    const preparing = S.orders.filter((o) => ['accepted', 'preparing'].includes(o.status));
+    const withDriver = S.orders.filter((o) => ['ready', 'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'].includes(o.status));
+    const deliveredToday = deliveredOrders().filter((o) => orderAt(o) >= dayStart(0));
+    const todaySales = sales.salesToday || 0;
+    const yesterdaySales = salesOnDay(1);
+    const avgOrder = deliveredToday.length ? Math.round(todaySales / deliveredToday.length) : 0;
+    let deltaHtml = '';
+    if (yesterdaySales > 0) {
+      const pct = Math.round(((todaySales - yesterdaySales) / yesterdaySales) * 100);
+      deltaHtml = `<span class="${pct >= 0 ? 'up' : 'down'}">${pct >= 0 ? '▲' : '▼'} ${fmtNum(Math.abs(pct))}% عن أمس</span>`;
+    } else if (todaySales > 0) {
+      deltaHtml = '<span class="up">أول مبيعاتك اليوم — بالتوفيق</span>';
+    }
+    /* رسم آخر 7 أيام من الطلبات المسلّمة الحقيقية */
+    const days = [6, 5, 4, 3, 2, 1, 0].map((off) => ({
+      off, value: off === 0 ? todaySales : salesOnDay(off),
+      label: off === 0 ? 'اليوم' : new Date(dayStart(off)).toLocaleDateString('ar-IQ-u-nu-latn', { weekday: 'short' }),
+    }));
+    const maxDay = Math.max(...days.map((d) => d.value), 1);
+    const chartHtml = days.some((d) => d.value > 0) ? `
+      <div class="m-chart">${days.map((d) => `
+        <div class="m-chart-col${d.off === 0 ? ' today' : ''}">
+          <span class="m-chart-val">${d.value ? fmtNum(d.value) : ''}</span>
+          <span class="m-chart-bar" style="height:${Math.max(4, Math.round((d.value / maxDay) * 78))}px"></span>
+          <span class="m-chart-day">${esc(d.label)}</span>
+        </div>`).join('')}
+      </div>` : '<div class="m-empty-note">لا مبيعات مسلّمة في آخر 7 أيام بعد — أول طلب يصل زبونك سيظهر هنا.</div>';
+    /* ما يحتاج انتباهك */
+    const attn = [];
+    if (pending.length) attn.push(['bag', `${fmtNum(pending.length)} طلب بانتظار موافقتك`, 'وافق أو ارفض قبل انتهاء المهلة', 'orders', 'pending']);
+    S.sources.forEach((src) => {
+      if (src.approvalStatus === 'pending') attn.push(['clock', `${src.name} بانتظار موافقة الإدارة`, 'جهّز قائمتك وصورك أثناء الانتظار', 'menu', null]);
+      if (src.approvalStatus === 'rejected') attn.push(['alert', `${src.name} مرفوض من الإدارة`, src.approvalRejectReason || 'عدّل البيانات ليُعاد للمراجعة', 'menu', null]);
+      if (src.isOpen === false && src.approvalStatus !== 'pending') attn.push(['power', `${src.name} مغلق الآن`, 'لن تصلك طلبات جديدة حتى تفتحه', 'menu', null]);
+      const items = (src.type === 'restaurant' ? src.menu : src.products) || [];
+      items.filter((i) => i.stock != null && i.stock <= 3 && i.available !== false).slice(0, 3)
+        .forEach((i) => attn.push(['box', `مخزون منخفض: ${i.name}`, `بقي ${fmtNum(i.stock)} في ${src.name}`, 'menu', null]));
+    });
+    /* الأكثر مبيعاً من الطلبات المسلّمة */
+    const itemAgg = new Map();
+    deliveredOrders().forEach((o) => (o.items || []).forEach((i) => {
+      const cur = itemAgg.get(i.name) || { name: i.name, qty: 0, revenue: 0 };
+      cur.qty += i.qty || 1;
+      cur.revenue += (i.price || 0) * (i.qty || 1);
+      itemAgg.set(i.name, cur);
+    }));
+    const topItems = [...itemAgg.values()].sort((a, b) => b.qty - a.qty).slice(0, 5);
+    const recent = S.orders.slice(0, 5);
+    wrap.innerHTML = `
+    <div class="m-dash">
+      <div class="m-sales-hero">
+        <div class="m-sales-lbl">${icon('cash')} مبيعات اليوم (أصناف مسلّمة)</div>
+        <div class="m-sales-val num">${fmt(todaySales)}</div>
+        <div class="m-sales-sub">
+          ${deltaHtml}
+          <span>${fmtNum(deliveredToday.length)} طلب مسلّم اليوم</span>
+          ${avgOrder ? `<span>متوسط الطلب ${fmt(avgOrder)}</span>` : ''}
+          <span>إجمالي المبيعات ${fmt(sales.salesTotal || 0)}</span>
+        </div>
+      </div>
+      <div class="m-kpis">
+        <button type="button" class="m-kpi${pending.length ? ' hot' : ''}" data-dash-go="orders" data-dash-filter="pending">
+          <span class="m-kpi-ic">${icon('bag')}</span><b class="num">${fmtNum(pending.length)}</b><span>بانتظار موافقتك</span></button>
+        <button type="button" class="m-kpi" data-dash-go="orders" data-dash-filter="preparing">
+          <span class="m-kpi-ic">${icon('clock')}</span><b class="num">${fmtNum(preparing.length)}</b><span>قيد التحضير</span></button>
+        <button type="button" class="m-kpi" data-dash-go="orders" data-dash-filter="driver">
+          <span class="m-kpi-ic">${icon('bike')}</span><b class="num">${fmtNum(withDriver.length)}</b><span>جاهز / مع الدلفري</span></button>
+        <button type="button" class="m-kpi" data-dash-go="orders" data-dash-filter="done">
+          <span class="m-kpi-ic">${icon('check')}</span><b class="num">${fmtNum(sales.ordersDelivered || 0)}</b><span>طلبات مُسلّمة</span></button>
+      </div>
+      ${attn.length ? `<div class="m-panel m-attn">
+        <div class="m-panel-head"><h3>${icon('alert')} يحتاج انتباهك</h3></div>
+        ${attn.slice(0, 6).map(([ic, title, sub, tab, filter]) => `
+          <button type="button" class="m-row" style="width:100%;text-align:start;background:none" data-dash-go="${tab}"${filter ? ` data-dash-filter="${filter}"` : ''}>
+            <span class="m-row-ic">${icon(ic)}</span>
+            <span class="m-row-main"><b>${esc(title)}</b><span>${esc(sub)}</span></span>
+            <span class="m-row-end">${icon('back')}</span>
+          </button>`).join('')}
+      </div>` : ''}
+      <div class="m-quick">
+        <button type="button" data-dash-add-item><span class="m-q-ic m-q-violet">${icon('plus')}</span>إضافة صنف</button>
+        <button type="button" data-dash-go="menu"><span class="m-q-ic m-q-gold">${icon('store')}</span>متجري وقائمتي</button>
+        <button type="button" data-dash-go="expansions"><span class="m-q-ic m-q-pink">${icon('ticket')}</span>حجوزات وعروض</button>
+        <button type="button" data-dash-go="account"><span class="m-q-ic m-q-teal">${icon('chart')}</span>تقارير وتسويات</button>
+      </div>
+      <div class="m-panel">
+        <div class="m-panel-head"><h3>${icon('chart')} مبيعات آخر 7 أيام</h3><span class="m-panel-note">د.ع — أصناف مسلّمة</span></div>
+        ${chartHtml}
+      </div>
+      <div class="m-panel">
+        <div class="m-panel-head"><h3>${icon('star')} الأكثر مبيعاً عندك</h3></div>
+        ${topItems.length ? topItems.map((i, idx) => `
+          <div class="m-row">
+            <span class="m-row-ic">${icon(idx === 0 ? 'star' : 'bag')}</span>
+            <span class="m-row-main"><b>${esc(i.name)}</b><span>بيع ${fmtNum(i.qty)} مرة</span></span>
+            ${i.revenue ? `<span class="m-row-end num">${fmt(i.revenue)}</span>` : ''}
+          </div>`).join('')
+          : '<div class="m-empty-note">لا أصناف مباعة بعد — بعد أول طلب مسلّم ستظهر هنا أصنافك الأقوى.</div>'}
+      </div>
+      <div class="m-panel">
+        <div class="m-panel-head"><h3>${icon('history')} أحدث الطلبات</h3>
+          <button type="button" class="mini-act" data-dash-go="orders">كل الطلبات</button></div>
+        ${recent.length ? recent.map((o) => `
+          <button type="button" class="m-row" style="width:100%;text-align:start;background:none" data-dash-go="orders">
+            <span class="m-row-ic">${icon('bag')}</span>
+            <span class="m-row-main"><b>${esc(o.sourceName || '')} — ${esc(o.passengerName || 'زبون')}</b>
+            <span>${T.orderStatusLabel(o.status)} • ${fmtDateTime(o.createdAt)}</span></span>
+            <span class="m-row-end num">${fmt(o.total)}</span>
+          </button>`).join('')
+          : '<div class="m-empty-note">لا طلبات بعد — طلبات زبائنك ستظهر هنا لحظياً مع تنبيه صوتي.</div>'}
+      </div>
+    </div>`;
+    wrap.querySelectorAll('[data-dash-go]').forEach((el) => el.addEventListener('click', () => {
+      if (el.dataset.dashFilter) S.orderFilter = el.dataset.dashFilter;
+      goTab(el.dataset.dashGo);
+      if (el.dataset.dashGo === 'orders') renderOrders();
+    }));
+    const addBtn = wrap.querySelector('[data-dash-add-item]');
+    if (addBtn) addBtn.addEventListener('click', () => {
+      const src = S.sources[0];
+      if (src) openItemForm(src.type, src, null);
+      else { goTab('menu'); toast('أنشئ متجرك أولاً ثم أضف أصنافك'); }
+    });
   }
 
   function orderCard(o, history) {
     const items = o.items || [];
     const actions = [];
     if (o.status === 'pending_merchant') {
-      actions.push(`<button class="btn btn-primary btn-sm" type="button" data-m-accept="${esc(o.id)}">${icon('check')} موافقة على الطلب</button>`);
+      actions.push(`<button class="btn merchant-cta btn-sm" type="button" data-m-accept="${esc(o.id)}">${icon('check')} موافقة على الطلب</button>`);
       actions.push(`<button class="btn btn-danger btn-sm" type="button" data-m-reject="${esc(o.id)}">${icon('x')} رفض</button>`);
     } else if (o.status === 'accepted') {
-      actions.push(`<button class="btn btn-primary btn-sm" type="button" data-m-status="preparing" data-id="${esc(o.id)}">${icon('clock')} بدء التحضير</button>`);
+      actions.push(`<button class="btn merchant-cta btn-sm" type="button" data-m-status="preparing" data-id="${esc(o.id)}">${icon('clock')} بدء التحضير</button>`);
     } else if (o.status === 'preparing') {
       actions.push(`<button class="btn btn-yellow btn-sm" type="button" data-m-status="ready" data-id="${esc(o.id)}">${icon('check')} جاهز للاستلام</button>`);
     }
-    return `<div class="merchant-order ${o.status === 'pending_merchant' ? 'is-pending' : ''}">
-      <div class="merchant-order-head">
-        <span><b>${esc(o.sourceName || '')}</b>
-          <span class="status-pill st-${esc(o.status)}"><i></i>${T.orderStatusLabel(o.status)}</span></span>
-        <span class="small muted num">${fmtDateTime(o.createdAt)}</span>
+    return `<div class="merchant-order ${o.status === 'pending_merchant' ? 'is-pending' : ''} st-${esc(o.status)}">
+      <div class="m-order-top">
+        <span class="m-order-store">${esc(o.sourceName || '')}</span>
+        <span class="status-pill st-${esc(o.status)}"><i></i>${T.orderStatusLabel(o.status)}</span>
+        <span class="m-order-total num">${fmt(o.total)}</span>
       </div>
-      <div class="merchant-order-body">
-        <div>${items.map((i) => `${fmtNum(i.qty || 1)} × <b>${esc(i.name)}</b>${i.note ? ` <span class="muted small">(${esc(i.note)})</span>` : ''}`).join('<br>')}</div>
-        <div class="small" style="margin-top:8px;line-height:1.8">
-          الزبون: <b>${esc(o.passengerName || '—')}</b>${o.phone ? ` • <a href="tel:${esc(o.phone)}" class="num">${esc(o.phone)}</a>` : ''}<br>
-          العنوان: ${esc(o.deliveryAddress || '—')}${o.note ? `<br>ملاحظة: ${esc(o.note)}` : ''}<br>
-          ${o.itemsDiscount ? `الأصناف قبل خصوماتك ${fmt(o.subtotalBeforeDiscount)} − خصومات الأصناف ${fmt(o.itemsDiscount)} = ` : ''}الأصناف ${fmt(o.subtotal)} + ${o.priceIncludesDelivery
-            ? 'التوصيل مشمول في أسعارك (لا يدفع الزبون رسماً إضافياً)'
-            : `توصيل ${fmt(o.deliveryFee)}`} = <b>${fmt(o.total)}</b>
-          • الدفع: ${T.paymentLabel(o.payment)}${o.payment === 'cash' ? ' عند الاستلام' : ''}
-          ${o.driverName ? `<br>سائق الدلفري: <b>${esc(o.driverName)}</b>` : ''}
-          ${o.cancelReason ? `<br><span class="muted">${esc(o.cancelReason)}</span>` : ''}
-          ${o.status === 'pending_merchant' && o.approvalDeadline ? `<br><span class="muted">وافق قبل ${esc(new Date(o.approvalDeadline).toLocaleTimeString('ar-IQ-u-nu-latn', { hour: 'numeric', minute: '2-digit' }))} وإلا أُلغي الطلب تلقائياً</span>` : ''}
-        </div>
+      <div class="m-order-time num">${fmtDateTime(o.createdAt)}</div>
+      <div class="m-order-items">
+        ${items.map((i) => `<span class="m-item-chip"><span class="m-qty num">${fmtNum(i.qty || 1)}×</span>${esc(i.name)}${i.note ? ` <small>(${esc(i.note)})</small>` : ''}</span>`).join('')}
       </div>
+      <div class="m-order-meta">
+        الزبون: <b>${esc(o.passengerName || '—')}</b>${o.phone ? ` • <a href="tel:${esc(o.phone)}" class="num">${esc(o.phone)}</a>` : ''}<br>
+        العنوان: ${esc(o.deliveryAddress || '—')}${o.note ? `<br>ملاحظة: ${esc(o.note)}` : ''}<br>
+        ${o.itemsDiscount ? `الأصناف قبل خصوماتك ${fmt(o.subtotalBeforeDiscount)} − خصومات الأصناف ${fmt(o.itemsDiscount)} = ` : ''}الأصناف ${fmt(o.subtotal)} + ${o.priceIncludesDelivery
+          ? 'التوصيل مشمول في أسعارك (لا يدفع الزبون رسماً إضافياً)'
+          : `توصيل ${fmt(o.deliveryFee)}`} = <b>${fmt(o.total)}</b>
+        • الدفع: ${T.paymentLabel(o.payment)}${o.payment === 'cash' ? ' عند الاستلام' : ''}
+        ${o.driverName ? `<br>سائق الدلفري: <b>${esc(o.driverName)}</b>` : ''}
+        ${o.cancelReason ? `<br><span class="muted">${esc(o.cancelReason)}</span>` : ''}
+      </div>
+      ${o.status === 'pending_merchant' && o.approvalDeadline
+        ? `<span class="m-deadline">${icon('clock')} وافق قبل ${esc(new Date(o.approvalDeadline).toLocaleTimeString('ar-IQ-u-nu-latn', { hour: 'numeric', minute: '2-digit' }))} وإلا أُلغي الطلب تلقائياً</span>` : ''}
       ${actions.length && !history ? `<div class="merchant-order-actions">${actions.join('')}</div>` : ''}
     </div>`;
   }
+  const ORDER_FILTERS = [
+    ['all', 'الكل', () => true],
+    ['pending', 'بانتظار الموافقة', (o) => o.status === 'pending_merchant'],
+    ['preparing', 'قيد التحضير', (o) => ['accepted', 'preparing'].includes(o.status)],
+    ['driver', 'جاهز / مع الدلفري', (o) => ['ready', 'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'].includes(o.status)],
+    ['done', 'منتهية', (o) => !T.ORDER_ACTIVE.includes(o.status)],
+  ];
   function renderOrders() {
-    const active = S.orders.filter((o) => T.ORDER_ACTIVE.includes(o.status));
-    const history = S.orders.filter((o) => !T.ORDER_ACTIVE.includes(o.status));
-    $('merchantOrders').innerHTML = active.map((o) => orderCard(o, false)).join('');
-    $('merchantOrdersEmpty').innerHTML = active.length ? ''
-      : T.emptyState('bag', 'لا طلبات حالية', 'طلبات زبائن مطعمك/متجرك ستظهر هنا لحظياً مع تنبيه صوتي لتوافق عليها.');
-    $('merchantHistory').innerHTML = history.slice(0, 30).map((o) => orderCard(o, true)).join('');
-    $('merchantHistoryEmpty').innerHTML = history.length ? ''
-      : T.emptyState('history', 'لا طلبات سابقة بعد', 'الطلبات المُسلّمة والملغاة ستظهر هنا.');
+    const filtersEl = $('merchantOrderFilters');
+    if (filtersEl) {
+      filtersEl.innerHTML = ORDER_FILTERS.map(([key, label, fn]) => `
+        <button type="button" role="tab" data-m-filter="${key}" class="${S.orderFilter === key ? 'on' : ''}">
+          ${label}<span class="m-f-count num">${fmtNum(S.orders.filter(fn).length)}</span>
+        </button>`).join('');
+      filtersEl.querySelectorAll('[data-m-filter]').forEach((el) => el.addEventListener('click', () => {
+        S.orderFilter = el.dataset.mFilter;
+        renderOrders();
+      }));
+    }
+    const activeFn = (ORDER_FILTERS.find(([k]) => k === S.orderFilter) || ORDER_FILTERS[0])[2];
+    const list = S.orders.filter(activeFn);
+    const isDone = S.orderFilter === 'done';
+    $('merchantOrders').innerHTML = list.slice(0, isDone ? 30 : 100).map((o) => orderCard(o, isDone)).join('');
+    const emptyTexts = {
+      all: ['bag', 'لا طلبات بعد', 'طلبات زبائن مطعمك/متجرك ستظهر هنا لحظياً مع تنبيه صوتي لتوافق عليها.'],
+      pending: ['check', 'لا طلبات بانتظار موافقتك', 'كل طلب جديد سيظهر هنا فوراً مع نغمة تنبيه.'],
+      preparing: ['clock', 'لا طلبات قيد التحضير', 'بعد موافقتك على طلب وبدء تحضيره سيظهر هنا.'],
+      driver: ['bike', 'لا طلبات جاهزة أو مع الدلفري', 'عندما تعلّم طلباً جاهزاً سيُعرض على سائقي الدلفري ويظهر هنا.'],
+      done: ['history', 'لا طلبات منتهية بعد', 'الطلبات المُسلّمة والملغاة ستظهر هنا.'],
+    };
+    const [eIcon, eTitle, eSub] = emptyTexts[S.orderFilter] || emptyTexts.all;
+    $('merchantOrdersEmpty').innerHTML = list.length ? '' : T.emptyState(eIcon, eTitle, eSub);
     $('merchantOrders').querySelectorAll('[data-m-accept]').forEach((el) =>
       el.addEventListener('click', () => decide(el.dataset.mAccept, 'accept', el)));
     $('merchantOrders').querySelectorAll('[data-m-reject]').forEach((el) =>
@@ -218,7 +392,7 @@
   }
   function renderSources() {
     const wrap = $('merchantSources');
-    const createCard = `<div class="card">
+    const createCard = `<div class="card merchant-card">
       <div class="entity-head"><h3>${icon('store')} متاجري ومطاعمي</h3>
         <button class="btn btn-yellow btn-sm" type="button" id="btnMerchantCreateSource">${icon('plus')} + إنشاء متجر / مطعم</button>
       </div>
@@ -226,15 +400,22 @@
       يُربط بحسابك فوراً، ويظهر للزبائن بعد موافقة الإدارة — وبانتظارها جهّز قائمتك وأسعارك وصورك.</p>
     </div>`;
     if (!S.sources.length) {
-      wrap.innerHTML = createCard + `<div class="card">${T.emptyState('store', 'لا متجر في حسابك بعد',
+      wrap.innerHTML = createCard + `<div class="card merchant-card">${T.emptyState('store', 'لا متجر في حسابك بعد',
         'اضغط «+ إنشاء متجر / مطعم» وأضف بياناته، ثم أضف أطباقك أو منتجاتك بصورها من الاستوديو.')}</div>`;
       $('btnMerchantCreateSource').addEventListener('click', () => openSourceForm(null));
       return;
     }
-    wrap.innerHTML = createCard + S.sources.map((src) => {
+    const allItems = S.sources.flatMap((src) => (src.type === 'restaurant' ? src.menu : src.products) || []);
+    const summaryHtml = `<div class="m-kpis" style="margin-bottom:13px">
+      <div class="m-kpi"><span class="m-kpi-ic">${icon('store')}</span><b class="num">${fmtNum(S.sources.length)}</b><span>متاجري ومطاعمي</span></div>
+      <div class="m-kpi"><span class="m-kpi-ic">${icon('list')}</span><b class="num">${fmtNum(allItems.length)}</b><span>كل الأصناف</span></div>
+      <div class="m-kpi"><span class="m-kpi-ic">${icon('check')}</span><b class="num">${fmtNum(allItems.filter((i) => i.available !== false).length)}</b><span>متوفر للطلب</span></div>
+      <div class="m-kpi"><span class="m-kpi-ic">${icon('ticket')}</span><b class="num">${fmtNum(allItems.filter((i) => i.discountType && i.discountValue).length)}</b><span>عليه خصم</span></div>
+    </div>`;
+    wrap.innerHTML = summaryHtml + createCard + S.sources.map((src) => {
       const isRest = src.type === 'restaurant';
       const items = (isRest ? src.menu : src.products) || [];
-      return `<div class="card">
+      return `<div class="card merchant-card">
         <div class="entity-head">
           <h3>${T.thumbHtml(src.imageUrl, isRest ? 'food' : 'store', 'thumb-sm')} ${esc(src.name || '')}</h3>
           <span class="open-badge ${src.isOpen !== false ? '' : 'closed'}"><i></i>${src.isOpen !== false ? 'مفتوح الآن' : 'مغلق الآن'}</span>
@@ -552,14 +733,68 @@
     } finally { btn.disabled = false; }
   }
 
+  async function loadReport() {
+    if (S.reportLoading || !S.token) return;
+    S.reportLoading = true;
+    try {
+      S.report = await api(`/api/merchant/report?period=${encodeURIComponent(S.reportPeriod)}`, { token: S.token });
+    } catch { S.report = null; }
+    S.reportLoading = false;
+    renderReport();
+  }
+  function renderReport() {
+    const wrap = $('merchantReport');
+    if (!wrap) return;
+    const periods = [['day', 'اليوم'], ['week', 'آخر 7 أيام']];
+    const head = `<div class="card merchant-card">
+      <h3>${icon('chart')} تقاريري وتسوياتي</h3>
+      <div class="m-report-periods" style="margin-top:12px">
+        ${periods.map(([k, lbl]) => `<button type="button" data-m-period="${k}" class="${S.reportPeriod === k ? 'on' : ''}">${lbl}</button>`).join('')}
+      </div>`;
+    if (!S.report) {
+      wrap.innerHTML = head + '<div class="m-empty-note">جارٍ تحميل تقريرك…</div></div>';
+    } else {
+      const st = S.report.statement || {};
+      const settlements = S.report.settlements || [];
+      wrap.innerHTML = head + `
+      <div class="m-stat-grid">
+        <div class="m-stat gold"><span>مبيعات الفترة (أصناف مسلّمة)</span><b class="num">${fmt(st.sales || 0)}</b></div>
+        <div class="m-stat"><span>طلبات مسلّمة بالفترة</span><b class="num">${fmtNum(st.orders || 0)}</b></div>
+        <div class="m-stat"><span>مبيعات نقدية</span><b class="num">${fmt(st.cashSales || 0)}</b></div>
+        <div class="m-stat"><span>مبيعات إلكترونية</span><b class="num">${fmt(st.electronicSales || 0)}</b></div>
+        <div class="m-stat"><span>خصومات أصنافك بالفترة</span><b class="num">${fmt(st.itemDiscounts || 0)}</b></div>
+        <div class="m-stat"><span>رسوم توصيل بالفترة</span><b class="num">${fmt(st.deliveryFees || 0)}</b></div>
+        <div class="m-stat gold"><span>المستحق لك الآن (لم يُسوَّ بعد)</span><b class="num">${fmt(st.outstanding || 0)}</b></div>
+        <div class="m-stat"><span>سُوّي لك حتى الآن</span><b class="num">${fmt(st.settlementsPaidTotal || 0)}</b></div>
+      </div>
+      <h3 style="margin-top:18px">${icon('wallet')} آخر التسويات المستلمة</h3>
+      ${settlements.length ? settlements.slice(0, 10).map((x) => `
+        <div class="m-settle-row">
+          <span class="m-row-ic" style="width:40px;height:40px;flex:none;border-radius:13px;display:grid;place-items:center;background:var(--m-soft);color:var(--m-violet)">${icon('cash')}</span>
+          <span class="m-row-main"><b class="num">${fmt(x.amount)}</b>
+          <span>${fmtDateTime(x.paidAt)}${x.note ? ' • ' + esc(x.note) : ''}</span></span>
+        </div>`).join('')
+        : '<div class="m-empty-note">لا تسويات مستلمة بعد — عندما تسوّي الإدارة مستحقاتك ستظهر هنا بتاريخها ومبلغها.</div>'}
+    </div>`;
+    }
+    wrap.querySelectorAll('[data-m-period]').forEach((el) => el.addEventListener('click', () => {
+      if (S.reportPeriod === el.dataset.mPeriod) return;
+      S.reportPeriod = el.dataset.mPeriod;
+      S.report = null;
+      renderReport();
+      loadReport();
+    }));
+  }
   function renderAccount() {
-    $('merchantAccountInfo').innerHTML = `<div class="card">
+    renderReport();
+    if (!S.report && !S.reportLoading) loadReport();
+    $('merchantAccountInfo').innerHTML = `<div class="card merchant-card">
       <h3>${icon('store')} حسابك</h3>
       <p style="line-height:1.9">${esc(S.merchant.name || '')}<br>
       <span class="num muted">${esc(S.merchant.phone || '')}</span><br>
       متاجرك: ${esc((S.merchant.sources || []).map((x) => x.name
         + (x.approvalStatus === 'pending' ? ' (بانتظار موافقة الإدارة)' : x.approvalStatus === 'rejected' ? ' (مرفوض)' : '')).join('، ')
-        || 'لا شيء بعد — أنشئ متجرك من تبويب «متجري والقائمة»')}</p>
+        || 'لا شيء بعد — أنشئ متجرك من تبويب «متجري»')}</p>
       <button id="btnMerchantLogout2" class="btn btn-danger" type="button" style="max-width:280px">${icon('logout')} تسجيل الخروج</button>
     </div>`;
     $('btnMerchantLogout2').addEventListener('click', () => logout(true));
@@ -571,7 +806,10 @@
   document.querySelectorAll('[data-mtab]').forEach((el) => el.addEventListener('click', () => {
     document.querySelectorAll('[data-mtab]').forEach((x) => x.classList.toggle('on', x === el));
     document.querySelectorAll('.merchant-sec').forEach((x) => x.classList.remove('on'));
-    $('mtab' + el.dataset.mtab.charAt(0).toUpperCase() + el.dataset.mtab.slice(1)).classList.add('on');
+    const sec = $('mtab' + el.dataset.mtab.charAt(0).toUpperCase() + el.dataset.mtab.slice(1));
+    if (sec) sec.classList.add('on');
+    if (el.dataset.mtab === 'account') loadReport();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }));
   T.bindPushButton($('btnPushM'), () => S.token);
   T.bindNotificationBell($('btnBellM'), { getToken: () => S.token, app: 'merchant', badge: $('bellCountM') });

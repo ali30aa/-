@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>وصلني — حساب المطعم / السوبر ماركت</title>
-<meta name="description" content="حساب تاجر وصلني: وافق على طلبات مطعمك أو متجرك، حضّرها، وأدر قائمتك وصورها.">
-<meta name="theme-color" content="#260c42">
+<title>وصلني تاجر — حساب المطعم / السوبر ماركت</title>
+<meta name="description" content="حساب تاجر وصلني: لوحة قيادة حية لمبيعاتك وطلباتك، وافق وحضّر وأدر قائمتك وصورها.">
+<meta name="theme-color" content="#2a0a4a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="وصلني تاجر">
@@ -17,13 +17,13 @@
 <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/icons/merchant-splash-1170x2532.png">
 <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/icons/merchant-splash-750x1334.png">
 <style>/* v51: رسم فوري قبل أي ملف خارجي — لا شاشة سوداء أبداً */
-html,body{margin:0;background:#faf7ff}
-.boot-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;color:#0d211b;font-family:system-ui,sans-serif;background:radial-gradient(700px 420px at 85% -10%,rgba(10,168,126,.22),transparent 60%),radial-gradient(600px 420px at 0% 110%,rgba(0,121,95,.20),transparent 55%),#faf7ff}
-.boot-splash .boot-logo{width:104px;height:104px;border-radius:28px;overflow:hidden;box-shadow:0 18px 44px rgba(4,63,52,.28)}
+html,body{margin:0;background:#f6f1fd}
+.boot-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;color:#2a0a4a;font-family:system-ui,sans-serif;background:radial-gradient(700px 420px at 85% -10%,rgba(147,51,234,.28),transparent 60%),radial-gradient(600px 420px at 0% 110%,rgba(245,168,0,.22),transparent 55%),#f6f1fd}
+.boot-splash .boot-logo{width:104px;height:104px;border-radius:28px;overflow:hidden;box-shadow:0 18px 44px rgba(42,10,74,.35)}
 .boot-splash .boot-logo img{display:block;width:100%;height:100%;object-fit:cover}
 .boot-splash .boot-name{font-size:32px;font-weight:900}
-.boot-splash p{margin:0;color:#5b6b66;font-size:14px;font-weight:700}
-.boot-splash .boot-spin{width:26px;height:26px;border-radius:50%;border:3px solid rgba(0,121,95,.25);border-top-color:#00795f;animation:boot-spin .8s linear infinite}
+.boot-splash p{margin:0;color:#6d5a8f;font-size:14px;font-weight:700}
+.boot-splash .boot-spin{width:26px;height:26px;border-radius:50%;border:3px solid rgba(124,58,237,.25);border-top-color:#7c3aed;animation:boot-spin .8s linear infinite}
 @keyframes boot-spin{to{transform:rotate(360deg)}}
 html.boot-home #homeScreen{display:block!important}
 html.boot-home #bootSplash{display:none!important}
@@ -40,12 +40,12 @@ html.boot-home #bootSplash{display:none!important}
 <script>/* bootFailsafe v51 */setTimeout(function(){var b=document.getElementById('bootSplash');if(b)b.remove();},6000);</script>
 
 
-<section id="merchantLoginView" class="admin-login">
-  <div class="admin-login-card">
+<section id="merchantLoginView" class="admin-login merchant-login">
+  <div class="admin-login-card merchant-login-card">
     <div class="auth-hero">
-      <div class="auth-logo"><span data-icon="brand"></span></div>
+      <div class="auth-logo merchant-auth-logo"><img src="/icons/merchant-192.png" alt="" width="76" height="76"></div>
       <h2>حساب المطعم / السوبر ماركت</h2>
-      <p class="sub">طلبات زبائنك تصلك هنا أولاً — وافق أو ارفض، ثم حضّر وعلّمها جاهزة لسائق الدلفري</p>
+      <p class="sub">متجرك كله في جيبك — مبيعاتك وطلباتك وقائمتك لحظة بلحظة، وافق وحضّر وعلّمها جاهزة للدلفري</p>
     </div>
     <form id="formMerchantLogin" autocomplete="on">
       <div id="merchantLoginError" class="form-error" role="alert"></div>
@@ -61,7 +61,7 @@ html.boot-home #bootSplash{display:none!important}
           <input id="merchantPassword" class="input" type="password" autocomplete="current-password" placeholder="كلمة السر التي أعطتك إياها الإدارة" required>
         </div>
       </div>
-      <button id="btnMerchantLogin" class="btn btn-primary" type="submit">دخول حساب التاجر</button>
+      <button id="btnMerchantLogin" class="btn merchant-cta" type="submit">دخول حساب التاجر</button>
     </form>
     <p class="small muted auth-legal-note" style="text-align:center;margin-top:16px;line-height:1.7">
       حساب التاجر تنشئه إدارة وصلني، ومن داخله تنشئ متجرك أو مطعمك بنفسك.<br>
@@ -75,56 +75,73 @@ html.boot-home #bootSplash{display:none!important}
 </section>
 
 <div id="merchantAppView" class="merchant-shell hidden">
-  <header class="merchant-top">
-    <span class="brand-mark"><span data-icon="brand"></span></span>
-    <span class="merchant-top-main">
-      <b id="merchantName">حساب التاجر</b>
-      <span id="merchantSourcesLine" class="small muted"></span>
-    </span>
-    <span id="merchantLive" class="live-dot is-connecting" role="status" aria-live="polite"><i></i>جارٍ الاتصال…</span>
-    <button id="btnBellM" class="fab notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountM" aria-hidden="true"></span></button>
-    <button id="btnMerchantLogout" class="btn btn-ghost btn-sm" type="button"><span data-icon="logout"></span>خروج</button>
+  <!-- v77: ترويسة بطل بهوية التاجر البنفسجية والذهبية -->
+  <header class="merchant-hero">
+    <div class="merchant-hero-glow" aria-hidden="true"></div>
+    <div class="merchant-hero-top">
+      <span class="merchant-avatar" id="merchantAvatar" aria-hidden="true">و</span>
+      <span class="merchant-top-main">
+        <span class="merchant-hello" id="merchantHello">أهلاً بك</span>
+        <b id="merchantName">حساب التاجر</b>
+        <span id="merchantSourcesLine" class="merchant-sources-line"></span>
+      </span>
+      <button id="btnBellM" class="merchant-icon-btn notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountM" aria-hidden="true"></span></button>
+      <button id="btnMerchantLogout" class="merchant-icon-btn" type="button" aria-label="تسجيل الخروج"><span data-icon="logout"></span></button>
+    </div>
+    <div class="merchant-hero-meta">
+      <span id="merchantLive" class="live-dot is-connecting" role="status" aria-live="polite"><i></i>جارٍ الاتصال…</span>
+      <span id="merchantOpenChip" class="merchant-open-chip"></span>
+    </div>
   </header>
 
   <div id="merchantAlert" class="merchant-alert hidden" role="alert"></div>
-  <div id="merchantStats" class="kpi-grid"></div>
 
-  <nav class="merchant-tabs" role="tablist" aria-label="أقسام حساب التاجر">
-    <button type="button" data-mtab="orders" class="on"><span data-icon="bag"></span>الطلبات<span id="pendingCount" class="nav-count hidden"></span></button>
-    <button type="button" data-mtab="menu"><span data-icon="store"></span>متجري والقائمة</button>
-    <button type="button" data-mtab="account"><span data-icon="settings"></span>الحساب</button>
-  </nav>
-
-  <section id="mtabOrders" class="merchant-sec on">
-    <div class="card">
-      <div class="entity-head"><h3>طلبات واردة وحالية</h3>
-        <button id="btnMerchantRefresh" class="btn btn-outline btn-sm" type="button"><span data-icon="refresh"></span>تحديث</button>
-      </div>
-      <p class="small muted" style="line-height:1.7">الطلب الجديد يحتاج موافقتك أولاً. بعد الموافقة ابدأ التحضير، ثم علّمه جاهزاً ليُعرض على سائقي الدلفري (الدراجات).</p>
-      <div id="merchantOrders"></div>
-      <div id="merchantOrdersEmpty"></div>
-    </div>
-    <div class="card">
-      <h3>سجل الطلبات والمبيعات</h3>
-      <div id="merchantHistory"></div>
-      <div id="merchantHistoryEmpty"></div>
-    </div>
+  <!-- لوحة القيادة -->
+  <section id="mtabDashboard" class="merchant-sec on">
+    <div id="merchantDashboard"></div>
   </section>
 
+  <!-- الطلبات -->
+  <section id="mtabOrders" class="merchant-sec">
+    <div class="merchant-sec-head">
+      <div>
+        <h3>طلبات واردة وحالية</h3>
+        <p>الطلب الجديد يحتاج موافقتك أولاً، ثم التحضير، ثم «جاهز» ليُعرض على سائقي الدلفري.</p>
+      </div>
+      <button id="btnMerchantRefresh" class="merchant-refresh" type="button" aria-label="تحديث الطلبات"><span data-icon="refresh"></span></button>
+    </div>
+    <div id="merchantOrderFilters" class="merchant-filters" role="tablist" aria-label="تصفية الطلبات"></div>
+    <div id="merchantOrders"></div>
+    <div id="merchantOrdersEmpty"></div>
+    <div id="merchantHistory" class="hidden"></div>
+    <div id="merchantHistoryEmpty" class="hidden"></div>
+  </section>
+
+  <!-- متجري والقائمة -->
   <section id="mtabMenu" class="merchant-sec">
     <div id="merchantSources"></div>
   </section>
 
+  <!-- الحساب والتقارير والتسويات -->
   <section id="mtabAccount" class="merchant-sec">
-    <div class="card">
+    <div id="merchantReport"></div>
+    <div class="card merchant-card">
       <h3>إشعارات الطلبات</h3>
       <p class="small muted" style="line-height:1.8;margin-bottom:12px">فعّل الإشعارات حتى تصلك نغمة عند كل طلب جديد والتطبيق مغلق. على آيفون أضف التطبيق إلى الشاشة الرئيسية أولاً من زر المشاركة في Safari ثم افتحه من أيقونته واسمح بالإشعارات. ملفات APK الحالية لا تستقبل إشعارات الدفع وتحتاج Firebase لاحقاً.</p>
-      <button id="btnPushM" class="btn btn-primary" type="button"><span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)</span></button>
+      <button id="btnPushM" class="btn merchant-cta" type="button"><span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات (نغمة والتطبيق مغلق)</span></button>
     </div>
     <div id="merchantAccountInfo"></div>
     <div id="merchantSupport"></div>
     <div id="merchantChangePassword"></div>
   </section>
+
+  <!-- v77: تنقل سفلي ثابت واضح -->
+  <nav class="merchant-tabs merchant-bottom-nav" role="tablist" aria-label="أقسام حساب التاجر">
+    <button type="button" data-mtab="dashboard" class="on"><span data-icon="gauge"></span><span>الرئيسية</span></button>
+    <button type="button" data-mtab="orders"><span data-icon="bag"></span><span>الطلبات</span><span id="pendingCount" class="nav-count hidden"></span></button>
+    <button type="button" data-mtab="menu"><span data-icon="store"></span><span>متجري</span></button>
+    <button type="button" data-mtab="account"><span data-icon="user"></span><span>الحساب</span></button>
+  </nav>
 </div>
 
 <div id="merchantItemModal" class="modal-wrap" role="dialog" aria-label="نموذج صنف">
@@ -137,7 +154,7 @@ html.boot-home #bootSplash{display:none!important}
       <div id="merchantItemFields" class="form-grid"></div>
       <div class="entity-actions">
         <button id="btnMerchantItemCancel" class="btn btn-ghost" type="button">إلغاء</button>
-        <button id="btnMerchantItemSave" class="btn btn-primary" type="submit">حفظ</button>
+        <button id="btnMerchantItemSave" class="btn merchant-cta" type="submit">حفظ</button>
       </div>
     </form>
   </div>
@@ -153,7 +170,7 @@ html.boot-home #bootSplash{display:none!important}
       <div id="merchantSourceFields" class="form-grid"></div>
       <div class="entity-actions">
         <button id="btnMerchantSourceCancel" class="btn btn-ghost" type="button">إلغاء</button>
-        <button id="btnMerchantSourceSave" class="btn btn-primary" type="submit">حفظ</button>
+        <button id="btnMerchantSourceSave" class="btn merchant-cta" type="submit">حفظ</button>
       </div>
     </form>
   </div>

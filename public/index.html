@@ -272,8 +272,9 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
 </section>
 
 <main id="sheet" class="sheet">
-  <button id="sheetDragHandle" class="sheet-drag-handle" type="button" aria-label="اسحب للأسفل لإخفاء البطاقة، وللأعلى لإظهارها" aria-expanded="true">
+  <button id="sheetDragHandle" class="sheet-drag-handle" type="button" aria-label="اسحب البطاقة للأعلى للتفاصيل، وللأسفل لتصغيرها" aria-expanded="true">
     <span class="sheet-handle" aria-hidden="true"></span>
+    <span class="sheet-drag-label" id="sheetDragLabel">اسحب للتفاصيل</span>
   </button>
   <div id="sheetPeek" class="sheet-peek" aria-hidden="true">
     <span class="sheet-peek-text"><b id="sheetPeekName">السائق</b><span id="sheetPeekSub"></span></span>
@@ -504,9 +505,10 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   </section>
 
   <!-- التتبع -->
-  <section id="stageTracking" class="stage">
+  <section id="stageTracking" class="stage track-stage">
     <h2 id="trackStatusTitle">سائقك في الطريق</h2>
     <p class="sub" id="trackStatusSub"></p>
+    <div class="track-progress" aria-hidden="true"><i id="trackProgressBar"></i></div>
     <div class="steps" id="trackSteps"></div>
     <div class="driver-card driver-card-v32">
       <div class="dc-fare"><div class="lbl">الأجرة</div><div class="val" id="trackFare">—</div></div>
@@ -648,7 +650,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   </section>
 
   <!-- تتبع طلب التوصيل -->
-  <section id="stageOrder" class="stage">
+  <section id="stageOrder" class="stage track-stage">
     <div class="order-track-head">
       <button id="btnOrderBack" class="icon-btn order-back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span></button>
       <div>
@@ -658,6 +660,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
       <span class="live-chip" id="orderLiveChip"><i></i>مباشر</span>
     </div>
     <div class="order-eta-card" id="orderEtaCard"></div>
+    <div class="track-progress" aria-hidden="true"><i id="orderProgressBar"></i></div>
     <div class="map-legend" id="orderMapLegend" aria-label="دليل الخريطة"></div>
     <div class="order-timeline" id="orderSteps" aria-label="مراحل الطلب"></div>
     <div id="orderDriverSlot"></div>

@@ -2507,3 +2507,476 @@ body[data-stage="stageOrder"] .action-btn .ic{width:18px;height:18px}
 body[data-stage="stageOrder"] #btnCancelOrder,body[data-stage="stageOrder"] #btnPayOrderNow{min-height:40px;font-size:13.5px;border-radius:12px;margin-top:6px!important}
 /* تعميم: بطاقة تتبع المشوار (تكسي/تك تك) أصغر أيضاً حتى تبقى المركبة المتحركة ظاهرة */
 body[data-stage="stageTracking"] .sheet{max-height:38dvh}
+
+/* ============================================================
+   v77: تطبيق التاجر بهوية خاصة — بنفسجي عميق وذهبي، لوحة قيادة
+   حية وتنقل سفلي. كل القواعد محصورة بـ .merchant-body حتى لا
+   تمس الزبون/السائق/الإدارة.
+   ============================================================ */
+.merchant-body{
+  --m-deep:#2a0a4a; --m-violet:#5b21b6; --m-violet-2:#7c3aed; --m-violet-3:#a855f7;
+  --m-gold:#f5a800; --m-gold-2:#ffc61a; --m-ink:#241036; --m-muted:#7a6a96;
+  --m-line:#e9e0f7; --m-soft:#f3ecfe; --m-bg:#f6f1fd;
+  --m-grad:linear-gradient(140deg,#3b0f6e 0%,#5b21b6 55%,#7c3aed 100%);
+  --m-grad-gold:linear-gradient(135deg,#ffd23e,#ffc61a 55%,#f5a800);
+  background:
+    radial-gradient(720px 380px at 90% -6%,rgba(147,51,234,.16),transparent 62%),
+    radial-gradient(620px 420px at -10% 108%,rgba(245,168,0,.14),transparent 58%),
+    var(--m-bg);
+  color:var(--m-ink);
+}
+.merchant-body .merchant-shell{max-width:760px;margin:0 auto;padding:14px 14px calc(104px + var(--safe-b))}
+/* الترويسة البطل */
+.merchant-hero{position:relative;overflow:hidden;border-radius:26px;padding:18px 18px 15px;color:#fff;
+  background:var(--m-grad);box-shadow:0 20px 44px rgba(59,15,110,.38);margin-bottom:14px}
+.merchant-hero::after{content:"";position:absolute;inset-inline-end:-46px;top:-64px;width:190px;height:190px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,198,26,.5),rgba(255,198,26,0) 68%)}
+.merchant-hero-glow{position:absolute;inset-inline-start:-70px;bottom:-110px;width:230px;height:230px;border-radius:50%;
+  background:radial-gradient(circle,rgba(168,85,247,.55),rgba(168,85,247,0) 70%)}
+.merchant-hero-top{position:relative;z-index:1;display:flex;align-items:center;gap:12px}
+.merchant-avatar{width:56px;height:56px;flex:none;border-radius:19px;display:grid;place-items:center;
+  font-size:24px;font-weight:900;color:#3a2400;background:var(--m-grad-gold);
+  box-shadow:0 10px 24px rgba(245,168,0,.45),inset 0 1px 0 rgba(255,255,255,.6)}
+.merchant-hero .merchant-top-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.merchant-hello{font-size:12.5px;font-weight:700;color:#d8c8f7}
+.merchant-hero .merchant-top-main b{font-size:19px;font-weight:900;line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.merchant-sources-line{font-size:12.5px;color:#c9b3f2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.merchant-icon-btn{position:relative;width:46px;height:46px;flex:none;border-radius:15px;display:grid;place-items:center;
+  background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(6px)}
+.merchant-icon-btn:active{transform:scale(.94)}
+.merchant-icon-btn .ic{width:22px;height:22px}
+.merchant-icon-btn .notif-count{position:absolute;top:-6px;inset-inline-end:-6px}
+.merchant-hero-meta{position:relative;z-index:1;display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.merchant-hero .live-dot{background:rgba(255,255,255,.14);color:#efe7ff;border:1px solid rgba(255,255,255,.2)}
+.merchant-open-chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;
+  padding:5px 12px;border-radius:999px;background:rgba(255,198,26,.2);color:#ffe9a8;border:1px solid rgba(255,198,26,.45)}
+.merchant-open-chip:empty{display:none}
+/* زر رئيسي بهوية التاجر */
+.merchant-cta{background:var(--m-grad);color:#fff;box-shadow:0 12px 26px rgba(91,33,182,.38)}
+.merchant-body .btn-primary{background:var(--m-grad);box-shadow:0 10px 24px rgba(91,33,182,.35)}
+.merchant-body .card{border:1px solid var(--m-line);border-radius:22px;box-shadow:0 8px 26px rgba(59,15,110,.08)}
+.merchant-card h3,.merchant-body .card>h3{color:var(--m-deep)}
+.merchant-login-card{border:1px solid var(--m-line);box-shadow:0 24px 60px rgba(59,15,110,.18)}
+.merchant-auth-logo{width:84px;height:84px;border-radius:24px;overflow:hidden;margin:0 auto;
+  box-shadow:0 16px 36px rgba(59,15,110,.35)}
+.merchant-auth-logo img{display:block;width:100%;height:100%;object-fit:cover}
+/* تنبيه طلب جديد */
+.merchant-body .merchant-alert{background:linear-gradient(135deg,#fff7dd,#ffeeb8);border:1.5px solid var(--m-gold-2);
+  color:#6b4e00;border-radius:18px;box-shadow:0 12px 28px rgba(245,168,0,.28)}
+/* لوحة القيادة */
+.m-dash{display:flex;flex-direction:column;gap:13px}
+.m-sales-hero{position:relative;overflow:hidden;border-radius:24px;padding:19px;color:#fff;background:var(--m-grad);
+  box-shadow:0 18px 40px rgba(59,15,110,.34)}
+.m-sales-hero::after{content:"";position:absolute;inset-inline-start:-40px;top:-80px;width:200px;height:200px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,198,26,.42),rgba(255,198,26,0) 68%)}
+.m-sales-lbl{position:relative;z-index:1;font-size:13px;font-weight:800;color:#d8c8f7;display:flex;align-items:center;gap:7px}
+.m-sales-lbl .ic{width:17px;height:17px;color:var(--m-gold-2)}
+.m-sales-val{position:relative;z-index:1;font-size:36px;font-weight:900;line-height:1.25;font-variant-numeric:tabular-nums}
+.m-sales-sub{position:relative;z-index:1;display:flex;gap:8px;flex-wrap:wrap;margin-top:7px}
+.m-sales-sub span{font-size:12.5px;font-weight:800;padding:4px 11px;border-radius:999px;
+  background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.22)}
+.m-sales-sub .up{color:#8df0c0}.m-sales-sub .down{color:#ffb4a8}
+.m-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.m-kpi{background:#fff;border:1px solid var(--m-line);border-radius:19px;padding:13px 10px;text-align:center;
+  box-shadow:0 6px 18px rgba(59,15,110,.07);cursor:pointer;transition:transform .15s}
+.m-kpi:active{transform:scale(.96)}
+.m-kpi .m-kpi-ic{width:38px;height:38px;margin:0 auto 7px;border-radius:13px;display:grid;place-items:center;
+  background:var(--m-soft);color:var(--m-violet)}
+.m-kpi .m-kpi-ic .ic{width:20px;height:20px}
+.m-kpi b{display:block;font-size:19px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2}
+.m-kpi span{font-size:11.5px;font-weight:700;color:var(--m-muted);line-height:1.4;display:block}
+.m-kpi.hot{border-color:var(--m-gold-2);background:linear-gradient(160deg,#fffaf0,#fff3d1)}
+.m-kpi.hot .m-kpi-ic{background:var(--m-grad-gold);color:#5a3d00;animation:m-kpi-pulse 1.6s infinite}
+@keyframes m-kpi-pulse{0%{box-shadow:0 0 0 0 rgba(245,168,0,.5)}70%{box-shadow:0 0 0 10px rgba(245,168,0,0)}100%{box-shadow:0 0 0 0 rgba(245,168,0,0)}}
+.m-panel{background:#fff;border:1px solid var(--m-line);border-radius:22px;padding:16px;
+  box-shadow:0 8px 26px rgba(59,15,110,.08)}
+.m-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.m-panel-head h3{font-size:16px;font-weight:900;color:var(--m-deep);display:flex;align-items:center;gap:8px}
+.m-panel-head h3 .ic{color:var(--m-violet-2);width:20px;height:20px}
+.m-panel-head .m-panel-note{font-size:12px;font-weight:700;color:var(--m-muted)}
+/* رسم مبيعات آخر 7 أيام */
+.m-chart{display:flex;align-items:flex-end;gap:8px;height:128px;padding-top:8px}
+.m-chart-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end;min-width:0}
+.m-chart-val{font-size:10.5px;font-weight:800;color:var(--m-muted);font-variant-numeric:tabular-nums;
+  white-space:nowrap;overflow:hidden;max-width:100%}
+.m-chart-bar{width:100%;max-width:34px;border-radius:9px 9px 4px 4px;min-height:5px;
+  background:linear-gradient(180deg,var(--m-violet-3),var(--m-violet));transition:height .5s ease}
+.m-chart-col.today .m-chart-bar{background:linear-gradient(180deg,#ffd23e,var(--m-gold))}
+.m-chart-col.today .m-chart-val{color:#9a6a00}
+.m-chart-day{font-size:11.5px;font-weight:800;color:var(--m-muted)}
+.m-chart-col.today .m-chart-day{color:var(--m-deep)}
+.m-empty-note{text-align:center;color:var(--m-muted);font-size:13.5px;font-weight:700;line-height:1.8;padding:14px 8px}
+/* إجراءات سريعة */
+.m-quick{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.m-quick button{background:#fff;border:1px solid var(--m-line);border-radius:18px;padding:13px 6px;
+  display:flex;flex-direction:column;align-items:center;gap:7px;font-size:12px;font-weight:800;color:var(--m-deep);
+  box-shadow:0 6px 18px rgba(59,15,110,.06)}
+.m-quick button:active{transform:scale(.95)}
+.m-quick .m-q-ic{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;color:#fff}
+.m-quick .m-q-ic .ic{width:21px;height:21px}
+.m-q-violet{background:var(--m-grad)} .m-q-gold{background:var(--m-grad-gold);color:#5a3d00!important}
+.m-q-teal{background:linear-gradient(140deg,#0aa87e,#00795f)} .m-q-pink{background:linear-gradient(140deg,#ec4899,#be185d)}
+/* صفوف لوحة القيادة: تنبيهات وأصناف وطلبات أخيرة */
+.m-row{display:flex;align-items:center;gap:11px;padding:10px 2px;border-bottom:1px dashed var(--m-line)}
+.m-row:last-child{border-bottom:none}
+.m-row .m-row-ic{width:40px;height:40px;flex:none;border-radius:13px;display:grid;place-items:center;
+  background:var(--m-soft);color:var(--m-violet)}
+.m-row .m-row-ic .ic{width:20px;height:20px}
+.m-row .m-row-main{flex:1;min-width:0}
+.m-row .m-row-main b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-row .m-row-main span{font-size:12.5px;color:var(--m-muted);font-weight:700}
+.m-row .m-row-end{font-weight:900;font-variant-numeric:tabular-nums;color:var(--m-deep);flex:none}
+.m-attn{border-color:#f3d67b;background:linear-gradient(160deg,#fffdf4,#fff8e2)}
+.m-attn .m-panel-head h3 .ic{color:var(--m-gold)}
+/* رأس قسم الطلبات وفلاترها */
+.merchant-sec-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:2px 2px 12px}
+.merchant-sec-head h3{font-size:19px;font-weight:900;color:var(--m-deep)}
+.merchant-sec-head p{font-size:13px;color:var(--m-muted);font-weight:700;line-height:1.7;margin-top:3px}
+.merchant-refresh{width:44px;height:44px;flex:none;border-radius:14px;display:grid;place-items:center;
+  background:#fff;border:1px solid var(--m-line);color:var(--m-violet);box-shadow:0 6px 16px rgba(59,15,110,.08)}
+.merchant-refresh:active{transform:rotate(40deg)}
+.merchant-filters{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 12px;scrollbar-width:none}
+.merchant-filters::-webkit-scrollbar{display:none}
+.merchant-filters button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:8px 15px;
+  border-radius:999px;background:#fff;border:1.5px solid var(--m-line);font-weight:800;font-size:13.5px;color:var(--m-muted)}
+.merchant-filters button.on{background:var(--m-grad);border-color:transparent;color:#fff;
+  box-shadow:0 8px 20px rgba(91,33,182,.32)}
+.merchant-filters .m-f-count{font-size:11.5px;font-weight:900;background:var(--m-soft);color:var(--m-violet);
+  border-radius:999px;padding:1px 8px;font-variant-numeric:tabular-nums}
+.merchant-filters button.on .m-f-count{background:rgba(255,255,255,.22);color:#fff}
+/* بطاقة طلب التاجر */
+.merchant-body .merchant-order{border:1px solid var(--m-line);border-radius:21px;padding:15px;margin-bottom:12px;
+  background:#fff;box-shadow:0 8px 24px rgba(59,15,110,.08);border-inline-start:5px solid var(--m-violet-3)}
+.merchant-body .merchant-order.is-pending{border-color:var(--m-gold-2);border-inline-start-color:var(--m-gold);
+  background:linear-gradient(165deg,#fffdf6,#fff9e8);box-shadow:0 12px 30px rgba(245,168,0,.22)}
+.merchant-body .merchant-order.st-delivered{border-inline-start-color:#0a8a5f;opacity:.92}
+.merchant-body .merchant-order.st-cancelled{border-inline-start-color:#d92d20;opacity:.75}
+.m-order-top{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.m-order-store{font-weight:900;font-size:15.5px;color:var(--m-deep)}
+.m-order-total{margin-inline-start:auto;font-size:18px;font-weight:900;color:var(--m-violet);
+  font-variant-numeric:tabular-nums}
+.m-order-time{font-size:12px;color:var(--m-muted);font-weight:700}
+.m-order-items{display:flex;flex-wrap:wrap;gap:7px;margin:11px 0 4px}
+.m-item-chip{display:inline-flex;align-items:center;gap:6px;background:var(--m-soft);color:var(--m-deep);
+  border:1px solid var(--m-line);border-radius:12px;padding:6px 11px;font-size:13.5px;font-weight:800}
+.m-item-chip .m-qty{background:var(--m-grad);color:#fff;border-radius:8px;padding:0 7px;font-size:12px;
+  font-variant-numeric:tabular-nums}
+.m-item-chip small{color:var(--m-muted);font-weight:700}
+.m-order-meta{font-size:13.5px;line-height:1.85;color:#4a3a66;margin-top:8px}
+.m-order-meta b{color:var(--m-deep)}
+.m-order-meta a{color:var(--m-violet);font-weight:800}
+.m-deadline{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:12.5px;font-weight:900;
+  color:#8a6400;background:#fff3d1;border:1px solid #f3d67b;border-radius:999px;padding:4px 12px}
+.m-deadline .ic{width:15px;height:15px}
+.merchant-body .merchant-order-actions{display:flex;gap:9px;margin-top:13px}
+.merchant-body .merchant-order-actions .btn{flex:1;min-width:130px;min-height:50px;border-radius:15px}
+.merchant-body .btn-danger{background:#fdecea;color:#d92d20;box-shadow:none}
+/* متجري والقائمة */
+.merchant-body .entity-head h3{color:var(--m-deep)}
+.merchant-body .approval-badge{background:var(--m-soft);color:var(--m-violet);border:1px solid var(--m-line)}
+.merchant-body .list-row{border:1px solid var(--m-line);border-radius:17px;background:#fff;margin-bottom:9px}
+.merchant-body .merchant-item-price{color:var(--m-violet)}
+.merchant-body .avail-switch.on .as-track{background:var(--m-violet-2)}
+/* تقارير وتسويات الحساب */
+.m-report-periods{display:flex;gap:8px;margin-bottom:13px}
+.m-report-periods button{flex:1;min-height:42px;border-radius:13px;background:#fff;border:1.5px solid var(--m-line);
+  font-weight:800;font-size:13.5px;color:var(--m-muted)}
+.m-report-periods button.on{background:var(--m-grad);border-color:transparent;color:#fff}
+.m-stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.m-stat{background:var(--m-soft);border:1px solid var(--m-line);border-radius:16px;padding:12px 13px}
+.m-stat span{display:block;font-size:12px;font-weight:800;color:var(--m-muted)}
+.m-stat b{font-size:17px;font-weight:900;color:var(--m-deep);font-variant-numeric:tabular-nums}
+.m-stat.gold{background:linear-gradient(155deg,#fff7dd,#ffedb8);border-color:#f3d67b}
+.m-settle-row{display:flex;align-items:center;gap:11px;padding:11px 2px;border-bottom:1px dashed var(--m-line)}
+.m-settle-row:last-child{border-bottom:none}
+.m-settle-row .m-row-main{flex:1;min-width:0}
+.m-settle-row .m-row-main b{display:block;font-size:14px}
+.m-settle-row .m-row-main span{font-size:12.5px;color:var(--m-muted);font-weight:700}
+/* التنقل السفلي */
+.merchant-bottom-nav{position:fixed;z-index:700;bottom:calc(10px + var(--safe-b));inset-inline:12px;
+  max-width:736px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;
+  background:rgba(42,10,74,.94);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.14);
+  border-radius:24px;padding:8px;box-shadow:0 22px 48px rgba(42,10,74,.45)}
+.merchant-bottom-nav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:3px;min-height:56px;border-radius:17px;background:transparent;box-shadow:none;
+  font-size:11.5px;font-weight:800;color:#c9b3f2;padding:6px 2px}
+.merchant-bottom-nav button .ic{width:22px;height:22px}
+.merchant-bottom-nav button.on{background:linear-gradient(150deg,rgba(255,198,26,.24),rgba(168,85,247,.32));color:#fff}
+.merchant-bottom-nav button.on .ic{color:var(--m-gold-2)}
+.merchant-bottom-nav .nav-count{position:absolute;top:2px;inset-inline-end:calc(50% - 24px);
+  background:var(--m-gold);color:#3a2400}
+@media (max-width:560px){
+  .m-kpis{grid-template-columns:repeat(4,1fr);gap:7px}
+  .m-kpi b{font-size:16px}.m-kpi span{font-size:10.5px}
+  .m-sales-val{font-size:30px}
+  .merchant-hero .merchant-top-main b{font-size:17px}
+}
+@media (prefers-reduced-motion:reduce){
+  .m-kpi.hot .m-kpi-ic{animation:none}
+  .m-chart-bar{transition:none}
+}
+.merchant-hero .live-dot{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800;
+  padding:5px 12px;border-radius:999px}
+.merchant-hero .live-dot i{width:8px;height:8px;border-radius:50%;background:#f5c542;flex:none}
+.merchant-hero .live-dot.is-online i{background:#2ee6a8;animation:pulse 1.8s infinite}
+.merchant-hero .live-dot.is-offline i{background:#ff8a7a}
+.merchant-bottom-nav .nav-count{font-size:11px;font-weight:900;border-radius:999px;padding:1px 7px;
+  font-variant-numeric:tabular-nums;min-width:20px;text-align:center}
+.merchant-body .status-pill{background:var(--m-soft);color:var(--m-violet)}
+.merchant-body .st-pending_merchant{background:#fff3d1;color:#8a6400}
+.merchant-body .st-delivered{background:#e2f4ee;color:#065f4a}
+.merchant-body .st-cancelled{background:#fdecea;color:#b42318}
+
+/* ============================================================
+   v78: بطاقة تتبع فخمة قابلة للسحب بثلاثة مستويات
+   مصغّرة/متوسطة/موسّعة — مراحل كاملة داخل العرض، بلا تمرير
+   أفقي وبلا قصّ، والخريطة والمركبة المتحركة خلفها ظاهرتان.
+   ============================================================ */
+.sheet-drag-label{display:none}
+body[data-stage="stageOrder"] .sheet,
+body[data-stage="stageTracking"] .sheet{
+  display:flex;flex-direction:column;max-height:none;overflow:hidden;
+  inset-inline:10px;bottom:calc(8px + var(--safe-b));width:auto;
+  padding:2px 14px 12px;border-radius:30px;
+  background:
+    radial-gradient(520px 190px at 88% -70px,rgba(255,198,26,.28),transparent 62%),
+    radial-gradient(460px 220px at 0% 115%,rgba(0,166,166,.16),transparent 60%),
+    linear-gradient(165deg,rgba(255,255,255,.97),rgba(244,251,248,.96));
+  border:1px solid rgba(255,255,255,.85);
+  box-shadow:0 24px 60px rgba(3,46,38,.30),0 4px 16px rgba(3,46,38,.14),
+    inset 0 1px 0 rgba(255,255,255,.95);
+  backdrop-filter:blur(18px) saturate(1.25);-webkit-backdrop-filter:blur(18px) saturate(1.25);
+  transition:height .38s cubic-bezier(.3,1,.3,1),transform .34s cubic-bezier(.3,1,.3,1);
+}
+body[data-stage="stageOrder"] .sheet.sheet-dragging,
+body[data-stage="stageTracking"] .sheet.sheet-dragging{transition:none}
+body[data-stage="stageOrder"] .sheet-drag-handle,
+body[data-stage="stageTracking"] .sheet-drag-handle{
+  flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:8px 0 6px;margin:0;touch-action:none}
+body[data-stage="stageOrder"] .sheet-handle,
+body[data-stage="stageTracking"] .sheet-handle{
+  width:58px;height:6px;margin:0;border-radius:99px;
+  background:linear-gradient(90deg,var(--brand),#00a6a6 55%,#f5a800);
+  box-shadow:0 2px 8px rgba(0,121,95,.28)}
+body[data-stage="stageOrder"] .sheet-drag-label,
+body[data-stage="stageTracking"] .sheet-drag-label{
+  display:block;font-size:10.5px;line-height:1;font-weight:900;color:var(--muted);
+  letter-spacing:.2px}
+body[data-stage="stageOrder"] .track-stage.on,
+body[data-stage="stageTracking"] .track-stage.on{
+  display:flex;flex-direction:column;min-height:0;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;scrollbar-width:none;padding-bottom:2px}
+body[data-stage="stageOrder"] .track-stage.on::-webkit-scrollbar,
+body[data-stage="stageTracking"] .track-stage.on::-webkit-scrollbar{display:none}
+body[data-stage="stageOrder"] .order-track-head{gap:10px;align-items:center;flex:none}
+body[data-stage="stageOrder"] .order-back-btn{
+  width:38px;height:38px;border-radius:14px;background:#fff;color:var(--brand-dark);
+  border:1px solid var(--line);box-shadow:0 5px 14px rgba(4,63,52,.10)}
+body[data-stage="stageOrder"] #orderStatusTitle,
+body[data-stage="stageTracking"] #trackStatusTitle{
+  font-size:19px;line-height:1.35;font-weight:950;color:var(--ink);overflow-wrap:anywhere}
+body[data-stage="stageOrder"] #orderStatusSub,
+body[data-stage="stageTracking"] #trackStatusSub{
+  font-size:12.5px;line-height:1.55;font-weight:750;color:var(--muted);
+  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+body[data-stage="stageOrder"] .live-chip{
+  margin:0;padding:4px 10px;font-size:11px;background:#fff1f2;color:#be123c;
+  border:1px solid #fecdd3;box-shadow:0 4px 12px rgba(190,18,60,.10)}
+.track-progress{
+  flex:none;height:7px;margin:9px 1px 8px;border-radius:99px;overflow:hidden;
+  background:linear-gradient(90deg,rgba(0,121,95,.10),rgba(245,168,0,.16));
+  box-shadow:inset 0 1px 3px rgba(4,63,52,.14)}
+.track-progress i{
+  display:block;height:100%;width:4%;border-radius:99px;
+  background:linear-gradient(90deg,var(--brand),#00a6a6 58%,#f5a800);
+  box-shadow:0 0 12px rgba(0,166,166,.45);transition:width .65s cubic-bezier(.3,1,.3,1)}
+.track-progress.is-cancelled i{background:linear-gradient(90deg,#e5484d,#f97316)}
+body[data-stage="stageOrder"] .order-eta-card{
+  flex:none;padding:10px 12px;margin:8px 0 0;border-radius:18px;gap:10px;
+  background:linear-gradient(135deg,#043f34,#00795f 58%,#00a6a6);
+  box-shadow:0 12px 26px rgba(4,63,52,.24)}
+body[data-stage="stageOrder"] .order-eta-card .eta-ic{
+  width:38px;height:38px;border-radius:13px;background:rgba(255,255,255,.16)}
+body[data-stage="stageOrder"] .order-eta-card .eta-main{min-width:0}
+body[data-stage="stageOrder"] .order-eta-card .eta-main b{
+  font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+body[data-stage="stageOrder"] .order-eta-card .eta-main span{
+  font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+body[data-stage="stageOrder"] .map-legend{display:none}
+/* المراحل الثماني: شبكة ٤×٢ كاملة داخل البطاقة، لا سحب يساراً/يميناً */
+body[data-stage="stageOrder"] .order-timeline{
+  flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:6px;margin:2px 0 8px;overflow:visible}
+body[data-stage="stageOrder"] .otl-step{
+  min-width:0;min-height:62px;flex-direction:column;align-items:center;justify-content:flex-start;
+  text-align:center;gap:4px;padding:7px 3px 6px;border-radius:16px;
+  background:rgba(255,255,255,.66);border:1px solid rgba(4,63,52,.07)}
+body[data-stage="stageOrder"] .otl-step::before{display:none}
+body[data-stage="stageOrder"] .otl-step.done{background:rgba(0,121,95,.09);border-color:rgba(0,121,95,.14)}
+body[data-stage="stageOrder"] .otl-step.now{
+  background:linear-gradient(160deg,rgba(255,198,26,.24),rgba(0,166,166,.13));
+  border-color:rgba(245,168,0,.42);box-shadow:0 7px 18px rgba(245,168,0,.16)}
+body[data-stage="stageOrder"] .otl-dot{width:27px;height:27px;border-width:2px;background:#fff}
+body[data-stage="stageOrder"] .otl-dot .ic{width:14px;height:14px}
+body[data-stage="stageOrder"] .otl-text{
+  flex-direction:column;align-items:center;gap:1px;padding:0;min-width:0}
+body[data-stage="stageOrder"] .otl-text b{
+  font-size:10.5px;line-height:1.35;font-weight:900;overflow-wrap:anywhere}
+body[data-stage="stageOrder"] .otl-time{font-size:9.5px;line-height:1.3}
+body[data-stage="stageOrder"] .order-cancelled{
+  grid-column:1/-1;padding:10px 12px;margin:0;border-radius:16px}
+/* مراحل المشوار الخمس داخل العرض دائماً */
+body[data-stage="stageTracking"] .steps{
+  flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:5px;margin:2px 0 8px}
+body[data-stage="stageTracking"] .step{
+  min-width:0;min-height:60px;padding:7px 2px 6px;border-radius:16px;
+  background:rgba(255,255,255,.66);border:1px solid rgba(4,63,52,.07);
+  font-size:10.5px;line-height:1.35;font-weight:900;overflow-wrap:anywhere}
+body[data-stage="stageTracking"] .step::before{display:none}
+body[data-stage="stageTracking"] .step.done{background:rgba(0,121,95,.09)}
+body[data-stage="stageTracking"] .step.now{
+  background:linear-gradient(160deg,rgba(255,198,26,.24),rgba(0,166,166,.13));
+  border-color:rgba(245,168,0,.42)}
+body[data-stage="stageTracking"] .step .step-dot{
+  width:27px;height:27px;margin:0 auto 4px;border-width:2px;background:#fff}
+body[data-stage="stageTracking"] .step .step-dot .ic{width:14px;height:14px}
+/* بطاقة الدلفري/السائق: صورة ولوحة بارزتان */
+body[data-stage="stageOrder"] .driver-card,
+body[data-stage="stageTracking"] .driver-card{
+  flex:none;gap:10px;padding:10px 12px;margin:0;border-radius:20px;
+  background:linear-gradient(135deg,rgba(255,255,255,.96),rgba(232,247,241,.92));
+  border:1px solid rgba(0,121,95,.16);
+  box-shadow:0 10px 24px rgba(4,63,52,.10),inset 0 1px 0 #fff}
+body[data-stage="stageOrder"] .dc-photo-plate .avatar,
+body[data-stage="stageTracking"] .dc-photo-plate .avatar{
+  width:50px;height:50px;border-radius:16px;font-size:18px;
+  box-shadow:0 0 0 3px #fff,0 0 0 5px rgba(245,168,0,.55),0 8px 18px rgba(4,63,52,.20)}
+body[data-stage="stageOrder"] .driver-name,
+body[data-stage="stageTracking"] .driver-name{font-size:15.5px;line-height:1.4;overflow-wrap:anywhere}
+body[data-stage="stageOrder"] .driver-car,
+body[data-stage="stageTracking"] .driver-car{
+  font-size:11.5px;line-height:1.5;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+body[data-stage="stageOrder"] .dc-fare .val,
+body[data-stage="stageTracking"] .dc-fare .val{font-size:17px}
+body[data-stage="stageOrder"] .banner{flex:none;padding:10px 12px;margin:0;border-radius:18px;font-size:12.5px;line-height:1.6}
+body[data-stage="stageOrder"] .action-row,
+body[data-stage="stageTracking"] .action-row{flex:none;gap:7px;margin:8px 0 0}
+body[data-stage="stageOrder"] .action-btn,
+body[data-stage="stageTracking"] .action-btn{
+  min-height:54px;padding:7px 2px;font-size:11px;line-height:1.35;border-radius:16px;gap:3px;
+  background:rgba(255,255,255,.82);border:1px solid rgba(0,121,95,.13);
+  box-shadow:0 6px 16px rgba(4,63,52,.07);overflow-wrap:anywhere}
+body[data-stage="stageOrder"] .action-btn .ic,
+body[data-stage="stageTracking"] .action-btn .ic{width:20px;height:20px}
+body[data-stage="stageOrder"] .action-btn.call-online,
+body[data-stage="stageTracking"] .action-btn.call-online{
+  background:linear-gradient(135deg,#f96d00,#f5a800);color:#fff;border-color:transparent;
+  box-shadow:0 10px 22px rgba(249,109,0,.30)}
+body[data-stage="stageOrder"] .action-btn.call-online .ic,
+body[data-stage="stageTracking"] .action-btn.call-online .ic{color:#fff}
+body[data-stage="stageOrder"] .order-details{flex:none;margin:8px 0 0}
+body[data-stage="stageOrder"] .order-details summary{
+  padding:11px 13px;font-size:13px;border-radius:16px;background:rgba(255,255,255,.82)}
+body[data-stage="stageOrder"] #btnCancelOrder,
+body[data-stage="stageOrder"] #btnPayOrderNow,
+body[data-stage="stageTracking"] #btnCancelRide{
+  flex:none;min-height:44px;font-size:14px;border-radius:16px;margin-top:8px!important}
+body[data-stage="stageTracking"] #trackPassengerNote{flex:none}
+body[data-stage="stageTracking"] .track-cancel-count{flex:none;margin-top:8px}
+/* المصغّرة: الحالة والوقت والسائق فقط، والخريطة هي البطل */
+body[data-stage="stageOrder"] .sheet[data-detent="mini"] .order-timeline,
+body[data-stage="stageOrder"] .sheet[data-detent="mini"] .order-details,
+body[data-stage="stageOrder"] .sheet[data-detent="mini"] .action-row,
+body[data-stage="stageOrder"] .sheet[data-detent="mini"] #orderRateSlot,
+body[data-stage="stageOrder"] .sheet[data-detent="mini"] #btnCancelOrder,
+body[data-stage="stageOrder"] .sheet[data-detent="mini"] #btnPayOrderNow,
+body[data-stage="stageTracking"] .sheet[data-detent="mini"] .steps,
+body[data-stage="stageTracking"] .sheet[data-detent="mini"] .action-row,
+body[data-stage="stageTracking"] .sheet[data-detent="mini"] #trackPassengerNote,
+body[data-stage="stageTracking"] .sheet[data-detent="mini"] .track-cancel-count,
+body[data-stage="stageTracking"] .sheet[data-detent="mini"] #btnCancelRide{display:none}
+body[data-stage="stageOrder"] .sheet[data-detent="mini"] .driver-card,
+body[data-stage="stageTracking"] .sheet[data-detent="mini"] .driver-card{margin-top:8px}
+/* المتوسطة: كل الأساسيات، والتفاصيل الطويلة للموسّعة */
+body[data-stage="stageOrder"] .sheet[data-detent="medium"] .order-details,
+body[data-stage="stageOrder"] .sheet[data-detent="medium"] #orderRateSlot{display:none}
+html[data-theme="dark"] body[data-stage="stageOrder"] .sheet,
+html[data-theme="dark"] body[data-stage="stageTracking"] .sheet{
+  background:
+    radial-gradient(520px 190px at 88% -70px,rgba(245,168,0,.20),transparent 62%),
+    linear-gradient(165deg,rgba(24,38,34,.97),rgba(13,27,24,.96));
+  border-color:rgba(255,255,255,.12)}
+html[data-theme="dark"] body[data-stage="stageOrder"] .otl-step,
+html[data-theme="dark"] body[data-stage="stageTracking"] .step,
+html[data-theme="dark"] body[data-stage="stageOrder"] .driver-card,
+html[data-stage="dark"] body[data-stage="stageTracking"] .driver-card,
+html[data-theme="dark"] body[data-stage="stageOrder"] .action-btn,
+html[data-theme="dark"] body[data-stage="stageTracking"] .action-btn{background:rgba(255,255,255,.06)}
+@media (min-width:760px){
+  body[data-stage="stageOrder"] .sheet,
+  body[data-stage="stageTracking"] .sheet{
+    inset-inline-start:22px;inset-inline-end:auto;width:452px;bottom:22px;border-radius:30px}
+}
+@media (prefers-reduced-motion:reduce){
+  body[data-stage="stageOrder"] .sheet,
+  body[data-stage="stageTracking"] .sheet,
+  .track-progress i{transition:none}
+}
+
+/* v79: بطاقات الخدمات الست — ألوان جذابة ورسوم كاملة واضحة فوق الزر.
+   بطلب علي من اللقطة: الألوان لم تجذبه والصور كانت مقصوصة تحت زر
+   احجز/اطلب/تسوّق الآن. الآن كل بطاقة: لوحة رسم فاتحة فيها الرسم
+   كاملاً (سيارة تكسي كاملة، تك تك كامل، طبق مطاعم، متجر وعربة، كيك
+   حلويات، صندوق خضروات) ثم اسم الخدمة ثم زر بحجم موحد في التدفق —
+   لا شيء يغطي الرسم ولا يُقصّ منه شيء. شبكة ثلاثية صغيرة كما طلب. */
+#homeScreen .service-grid-lux{gap:9px}
+#homeScreen .service-grid-lux .service-card{
+  min-height:150px;padding:8px 8px 10px;border-radius:20px;gap:5px;
+  align-items:stretch;text-align:center;color:#fff;border:none;
+  box-shadow:0 12px 26px rgba(23,32,42,.20),inset 0 1px 0 rgba(255,255,255,.35)}
+#homeScreen .service-grid-lux .service-card::before{width:110px;height:110px;inset-inline-end:-44px;top:-56px;background:rgba(255,255,255,.18)}
+#homeScreen .service-grid-lux .service-card::after{display:none}
+#homeScreen .service-grid-lux .svc-taxi{background:linear-gradient(155deg,#ffa53d,#f96d00 55%,#c2410c)}
+#homeScreen .service-grid-lux .svc-food{background:linear-gradient(155deg,#2dd4bf,#0d9488 55%,#134e4a)}
+#homeScreen .service-grid-lux .svc-market{background:linear-gradient(155deg,#38bdf8,#2563eb 55%,#1e3a8a)}
+#homeScreen .service-grid-lux .svc-sweets{background:linear-gradient(155deg,#f9a8d4,#db2777 55%,#831843)}
+#homeScreen .service-grid-lux .svc-veg{background:linear-gradient(155deg,#4ade80,#16a34a 55%,#14532d)}
+#homeScreen .service-grid-lux .svc-tuktuk{background:linear-gradient(155deg,#a78bfa,#7c3aed 55%,#4c1d95)}
+#homeScreen .service-grid-lux .svc-art{order:1;flex:none;height:64px;margin:0;
+  border-radius:14px;overflow:hidden;line-height:0;
+  background:linear-gradient(165deg,#ffffff,#eef6f3);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.65),0 6px 14px rgba(23,32,42,.16)}
+#homeScreen .service-grid-lux .svc-art-svg{width:100%;height:100%;display:block}
+#homeScreen .service-grid-lux .svc-label{order:2;font-size:15.5px;font-weight:900;
+  line-height:1.3;text-align:center;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.18)}
+#homeScreen .service-grid-lux .svc-sub{display:none}
+#homeScreen .service-grid-lux .svc-cta{order:3;position:static;align-self:center;
+  margin-top:auto;width:min(82px,100%);height:30px;padding:0 8px;
+  justify-content:center;white-space:nowrap;line-height:1;box-sizing:border-box;
+  background:#fff;font-size:12px;font-weight:900;border-radius:999px;
+  box-shadow:0 6px 14px rgba(23,32,42,.22)}
+#homeScreen .svc-taxi .svc-cta{color:#c2410c}
+#homeScreen .svc-food .svc-cta{color:#0f766e}
+#homeScreen .svc-market .svc-cta{color:#1d4ed8}
+#homeScreen .svc-sweets .svc-cta{color:#be185d}
+#homeScreen .svc-veg .svc-cta{color:#15803d}
+#homeScreen .svc-tuktuk .svc-cta{color:#6d28d9}
+/* الشرائح السريعة بألوان البطاقات نفسها */
+.chip-taxi{background:#ffedd5}.chip-taxi .ic{color:#ea580c}
+.chip-food{background:#ccfbf1}.chip-food .ic{color:#0f766e}
+.chip-market{background:#dbeafe;color:#1e40af}.chip-market .ic{color:#2563eb}
+.chip-sweets{background:#fce7f3}.chip-sweets .ic{color:#db2777}
+.chip-veg{background:#dcfce7}.chip-veg .ic{color:#15803d}
+.chip-tuktuk{background:#ede9fe}.chip-tuktuk .ic{color:#7c3aed}
+html[data-theme="dark"] .chip-food{background:#123a36}
+html[data-theme="dark"] .chip-market{background:#16294d;color:#bfdbfe}
+html[data-theme="dark"] .chip-tuktuk{background:#2a1b4d}
+@media (max-width:380px){
+  #homeScreen .service-grid-lux .service-card{min-height:142px;padding:7px 7px 9px}
+  #homeScreen .service-grid-lux .svc-art{height:58px}
+  #homeScreen .service-grid-lux .svc-label{font-size:14.5px}
+  #homeScreen .service-grid-lux .svc-cta{width:min(76px,100%);height:28px;font-size:11.5px}
+}

@@ -53,11 +53,18 @@
   /* الخريطة تظهر فقط في تدفق المشوار وتتبع الطلب — الرئيسية والمطاعم/المتاجر صفحات كاملة بلا خريطة */
   const MAP_STAGES = ['stageSearch', 'stageOptions', 'stageSearching', 'stageNoDriver',
     'stageScheduled', 'stageTracking', 'stageDone', 'stageOrder'];
+  const TRACK_STAGES = ['stageTracking', 'stageOrder'];
+  const TRACK_DETENTS = ['mini', 'medium', 'expanded'];
+  let sheetDetent = 'medium';
   function showStage(id) {
-    if (currentStage !== id) {
+    const entering = currentStage !== id;
+    if (entering) {
       $('sheet').scrollTop = 0; currentStage = id;
-      /* بطاقة السائق تبدأ ظاهرة دائماً، والإخفاء بالسحب داخل التتبع فقط */
+      /* بطاقة الخيارات تبدأ ظاهرة، وبطاقة التتبع تبدأ متوسطة فخمة
+         لا تغطي الخريطة، والسحب يصغّرها أو يوسّعها بثلاثة مستويات */
       setSheetCollapsed(false, true);
+      if (TRACK_STAGES.includes(id)) setTrackDetent('medium', true);
+      else clearTrackDetent();
     }
     document.documentElement.classList.remove('boot-home');
     $('homeScreen').classList.add('hidden');
@@ -71,13 +78,54 @@
       if (S.map) S.map.invalidateSize();
     });
   }
-  /* بطاقة معلومات السائق: صغيرة، تُخفى بالسحب للأسفل حتى مقبض وشريط
-     مصغّر فيه زر اتصال، وتُظهَر بالسحب للأعلى أو ضغط المقبض (v41) */
+  /* بطاقة تتبع فخمة بثلاثة مستويات: مصغّرة للخريطة، متوسطة للحالة
+     والمراحل والسائق، وموسّعة للتفاصيل — بلا تمرير أفقي وبلا قص نص */
   const SHEET_PEEK_PX = 72;
+  function trackDetentHeights() {
+    const vh = Math.max(480, window.innerHeight || 720);
+    return {
+      mini: Math.round(Math.min(196, Math.max(168, vh * 0.24))),
+      medium: Math.round(Math.min(478, Math.max(386, vh * 0.56))),
+      expanded: Math.round(Math.min(680, Math.max(470, vh * 0.78))),
+    };
+  }
+  function syncSheetHeightVar() {
+    document.documentElement.style.setProperty('--sheet-h', sheetVisibleHeight() + 'px');
+    if (S.map) S.map.invalidateSize();
+  }
+  function setTrackDetent(name, instant) {
+    const el = $('sheet');
+    if (!el || !TRACK_DETENTS.includes(name)) return;
+    sheetDetent = name;
+    el.dataset.detent = name;
+    el.classList.remove('sheet-collapsed');
+    el.style.transform = '';
+    el.style.height = trackDetentHeights()[name] + 'px';
+    const handle = $('sheetDragHandle');
+    if (handle) {
+      handle.setAttribute('aria-expanded', name === 'mini' ? 'false' : 'true');
+      handle.setAttribute('aria-label', name === 'expanded'
+        ? 'اسحب البطاقة للأسفل لتصغيرها'
+        : 'اسحب البطاقة للأعلى للتفاصيل، وللأسفل لتصغيرها');
+    }
+    const label = $('sheetDragLabel');
+    if (label) label.textContent = name === 'expanded' ? 'اسحب للتصغير'
+      : name === 'mini' ? 'اسحب للأعلى' : 'اسحب للتفاصيل';
+    if (instant) syncSheetHeightVar();
+    else requestAnimationFrame(syncSheetHeightVar);
+  }
+  function clearTrackDetent() {
+    const el = $('sheet');
+    if (!el) return;
+    delete el.dataset.detent;
+    el.style.height = '';
+    const label = $('sheetDragLabel');
+    if (label) label.textContent = 'اسحب للتفاصيل';
+  }
   function sheetVisibleHeight() {
     const el = $('sheet');
     if (!el || el.classList.contains('hidden')) return 0;
-    if (['stageTracking', 'stageOptions'].includes(currentStage) && el.classList.contains('sheet-collapsed')) {
+    if (currentStage === 'stageOptions' && el.classList.contains('sheet-collapsed')) {
       return SHEET_PEEK_PX;
     }
     return el.offsetHeight;
@@ -85,17 +133,16 @@
   function setSheetCollapsed(collapsed, instant) {
     const el = $('sheet');
     if (!el) return;
-    const on = Boolean(collapsed) && ['stageTracking', 'stageOptions'].includes(currentStage);
+    const on = Boolean(collapsed) && currentStage === 'stageOptions';
     el.classList.toggle('sheet-collapsed', on);
     el.style.transform = '';
     const handle = $('sheetDragHandle');
-    if (handle) handle.setAttribute('aria-expanded', on ? 'false' : 'true');
+    if (handle && !TRACK_STAGES.includes(currentStage)) {
+      handle.setAttribute('aria-expanded', on ? 'false' : 'true');
+    }
     const peek = $('sheetPeek');
     if (peek) peek.setAttribute('aria-hidden', on ? 'false' : 'true');
-    requestAnimationFrame(() => {
-      document.documentElement.style.setProperty('--sheet-h', sheetVisibleHeight() + 'px');
-      if (S.map) S.map.invalidateSize();
-    });
+    requestAnimationFrame(syncSheetHeightVar);
     void instant;
   }
   function initSheetDrag() {
@@ -110,10 +157,13 @@
     const maxShift = () => Math.max(0, el.offsetHeight - SHEET_PEEK_PX);
     const baseShift = () => (el.classList.contains('sheet-collapsed') ? maxShift() : 0);
     function onDown(ev) {
-      if (!['stageTracking', 'stageOptions'].includes(currentStage)) return;
-      if (ev.target.closest && ev.target.closest('#btnPeekCall, #btnPeekOrder')) return;
+      const isTrack = TRACK_STAGES.includes(currentStage);
+      if (!isTrack && currentStage !== 'stageOptions') return;
+      if (ev.target.closest && ev.target.closest(
+        '#btnPeekCall, #btnPeekOrder, button:not(#sheetDragHandle), a, input, select, textarea, summary')) return;
       drag = {
-        id: ev.pointerId, startY: ev.clientY, base: baseShift(),
+        id: ev.pointerId, startY: ev.clientY, base: baseShift(), track: isTrack,
+        startHeight: el.offsetHeight, startDetent: sheetDetent,
         lastY: ev.clientY, lastAt: performance.now(), velocity: 0, moved: false,
       };
       el.classList.add('sheet-dragging');
@@ -128,28 +178,52 @@
         drag.velocity = (ev.clientY - drag.lastY) / (now - drag.lastAt);
         drag.lastY = ev.clientY; drag.lastAt = now;
       }
-      const shift = Math.min(maxShift(), Math.max(0, drag.base + dy));
-      el.style.transform = `translateY(${shift}px)`;
-      document.documentElement.style.setProperty('--sheet-h',
-        Math.max(SHEET_PEEK_PX, el.offsetHeight - shift) + 'px');
+      if (drag.track) {
+        const heights = trackDetentHeights();
+        const height = Math.min(heights.expanded,
+          Math.max(heights.mini, drag.startHeight - dy));
+        el.style.height = height + 'px';
+        document.documentElement.style.setProperty('--sheet-h', height + 'px');
+      } else {
+        const shift = Math.min(maxShift(), Math.max(0, drag.base + dy));
+        el.style.transform = `translateY(${shift}px)`;
+        document.documentElement.style.setProperty('--sheet-h',
+          Math.max(SHEET_PEEK_PX, el.offsetHeight - shift) + 'px');
+      }
       if (ev.cancelable) ev.preventDefault();
     }
     function onUp(ev) {
       if (!drag || ev.pointerId !== drag.id) return;
       const dy = ev.clientY - drag.startY;
       const wasCollapsed = el.classList.contains('sheet-collapsed');
+      const finished = drag;
       el.classList.remove('sheet-dragging');
-      el.style.transform = '';
-      if (drag.moved) {
-        suppressClick = true;
-        /* سحب واضح أو رمية سريعة: للأسفل يُخفي، وللأعلى يُظهر */
-        if (dy > 48 || drag.velocity > 0.45) setSheetCollapsed(true);
-        else if (dy < -48 || drag.velocity < -0.45) setSheetCollapsed(false);
-        else setSheetCollapsed(wasCollapsed);
-      }
       drag = null;
+      if (!finished.moved) return;
+      suppressClick = true;
+      if (finished.track) {
+        const heights = trackDetentHeights();
+        const current = el.offsetHeight;
+        let target = TRACK_DETENTS.reduce((best, name) =>
+          Math.abs(heights[name] - current) < Math.abs(heights[best] - current)
+            ? name : best, 'medium');
+        const startIdx = TRACK_DETENTS.indexOf(finished.startDetent);
+        if (finished.velocity < -0.45) {
+          target = TRACK_DETENTS[Math.min(TRACK_DETENTS.length - 1, startIdx + 1)];
+        } else if (finished.velocity > 0.45) {
+          target = TRACK_DETENTS[Math.max(0, startIdx - 1)];
+        }
+        setTrackDetent(target);
+        return;
+      }
+      el.style.transform = '';
+      if (dy > 48 || finished.velocity > 0.45) setSheetCollapsed(true);
+      else if (dy < -48 || finished.velocity < -0.45) setSheetCollapsed(false);
+      else setSheetCollapsed(wasCollapsed);
     }
-    [handle, peek, optionsPeek].forEach((target) => {
+    const trackHeads = document.querySelectorAll(
+      '#stageOrder .order-track-head, #stageTracking > h2, #stageTracking > .sub');
+    [handle, peek, optionsPeek, ...trackHeads].forEach((target) => {
       if (!target) return;
       target.addEventListener('pointerdown', onDown);
       target.addEventListener('pointermove', onMove, { passive: false });
@@ -157,10 +231,18 @@
       target.addEventListener('pointercancel', onUp);
     });
     handle.addEventListener('click', () => {
-      if (!['stageTracking', 'stageOptions'].includes(currentStage)) return;
       if (suppressClick) { suppressClick = false; return; }
+      if (TRACK_STAGES.includes(currentStage)) {
+        setTrackDetent(sheetDetent === 'mini' ? 'medium'
+          : sheetDetent === 'medium' ? 'expanded' : 'medium');
+        return;
+      }
+      if (currentStage !== 'stageOptions') return;
       setSheetCollapsed(!el.classList.contains('sheet-collapsed'));
     });
+    window.addEventListener('resize', () => {
+      if (TRACK_STAGES.includes(currentStage)) setTrackDetent(sheetDetent, true);
+    }, { passive: true });
   }
   /* الشاشة الرئيسية أول ما يراه الزبون بعد الدخول — تحية وخدمات، بلا خريطة */
   function showHome() {
@@ -1335,6 +1417,8 @@
   function renderSteps(status) {
     const order = STEP_DEFS.map(([s]) => s);
     const idx = order.indexOf(status);
+    const bar = $('trackProgressBar');
+    if (bar) bar.style.width = `${Math.max(4, (Math.max(0, idx) / (STEP_DEFS.length - 1)) * 100)}%`;
     $('trackSteps').innerHTML = STEP_DEFS.map(([s, label, ic], i) => `
       <div class="step ${i < idx ? 'done' : i === idx ? 'now' : ''}">
         <span class="step-dot">${icon(i < idx ? 'check' : ic)}</span>${label}
@@ -2645,13 +2729,13 @@
 
   /* ---------- تتبع طلب التوصيل ---------- */
   const ORDER_STEPS = [
-    ['received', 'تم استلام الطلب', 'check'],
-    ['pending_merchant', 'بانتظار موافقة المطعم/المتجر', 'clock'],
-    ['preparing', 'جاري تحضير الطلب', 'food'],
-    ['ready', 'في انتظار الدلفري', 'bag'],
-    ['assigned', 'الدلفري في طريقه إلى المطعم/المتجر', 'bike'],
-    ['picked_up', 'استلم الدلفري الطلب', 'box'],
-    ['on_the_way', 'الطلب في طريقه إليك', 'nav'],
+    ['received', 'تم الاستلام', 'check'],
+    ['pending_merchant', 'موافقة المتجر', 'clock'],
+    ['preparing', 'التحضير', 'food'],
+    ['ready', 'انتظار الدلفري', 'bag'],
+    ['assigned', 'إلى المتجر', 'bike'],
+    ['picked_up', 'استلم الطلب', 'box'],
+    ['on_the_way', 'في طريقه إليك', 'nav'],
     ['delivered', 'تم التوصيل', 'flag'],
   ];
   function orderStepIndex(status) {
@@ -2822,14 +2906,20 @@
     $('orderStatusTitle').textContent = orderTitle(o);
     $('orderLiveChip').classList.toggle('hidden', !T.ORDER_ACTIVE.includes(o.status));
     const idx = orderStepIndex(o.status);
+    const progressBar = $('orderProgressBar');
+    if (progressBar) {
+      progressBar.style.width = o.status === 'cancelled' ? '100%'
+        : `${Math.max(4, (Math.max(0, idx) / (ORDER_STEPS.length - 1)) * 100)}%`;
+      progressBar.parentElement.classList.toggle('is-cancelled', o.status === 'cancelled');
+    }
     $('orderSteps').innerHTML = (o.status === 'cancelled'
       ? `<div class="order-cancelled">${icon('alert')}<div><b>أُلغي هذا الطلب</b>
           <span>${esc(o.cancelReason || 'أُلغي الطلب')}${o.cancelledAt ? ` • ${fmtTime(o.cancelledAt)}` : ''}</span></div></div>`
       : '') + ORDER_STEPS.map(([s, label, ic], i) => {
         const at = orderStageAt(o, s);
         const state = o.status === 'delivered' || i < idx ? 'done' : i === idx ? 'now' : '';
-        const text = s === 'pending_merchant' ? `بانتظار موافقة ${srcWord}`
-          : s === 'assigned' ? `الدلفري في طريقه إلى ${srcWord}` : label;
+        const text = s === 'pending_merchant' ? `موافقة ${srcWord}`
+          : s === 'assigned' ? `إلى ${srcWord}` : label;
         return `<div class="otl-step ${state}">
           <span class="otl-dot">${icon(state === 'done' ? 'check' : ic)}</span>
           <span class="otl-text"><b>${text}</b>
@@ -4622,12 +4712,14 @@
         renderHomeLocation(); // عرض موقعي فقط، لا تثبيت مبدأ دون تأكيد
       } catch (e) { toast(e.message); }
     });
-    /* صور خدمات واقعية مضمّنة (service-art.js)؛ رسم SVG احتياط إن غابت */
+    /* بطاقات الخدمات: رسم كامل واضح (سيارة/تك تك/كيك…) لا صورة مقصوصة
+       تحت الزر — بطلب علي v79. الإعلانات تبقى بصورها الواقعية. */
     document.querySelectorAll('[data-art],[data-ad-art]').forEach((el) => {
-      const photo = window.WASSALNI_SERVICE_ART && window.WASSALNI_SERVICE_ART[el.dataset.art || el.dataset.adArt];
+      if (el.dataset.art) { el.innerHTML = T.serviceArt(el.dataset.art); return; }
+      const photo = window.WASSALNI_SERVICE_ART && window.WASSALNI_SERVICE_ART[el.dataset.adArt];
       el.innerHTML = photo
         ? `<img class="svc-photo" src="${photo}" alt="" loading="eager" decoding="async">`
-        : T.serviceArt(el.dataset.art || el.dataset.adArt);
+        : T.serviceArt(el.dataset.adArt);
     });
     /* إعلانا الرئيسية: تنقل بالسحب ونقاط وحركة تلقائية هادئة تقف عند اللمس */
     (() => {

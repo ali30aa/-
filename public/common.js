@@ -395,6 +395,39 @@ window.Taxi = (() => {
       ${sparkles([[194, 24, 6], [24, 30, 5]])}
       </svg>`;
     }
+    if (kind === 'tuktuk') {
+      /* تك تك كامل من الجانب: مظلة ومقعد وسائق وثلاث عجلات ظاهرة كلها */
+      return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+      ${defs(lin('tukBody', [[0, '#c4b5fd'], [.45, '#8b5cf6'], [1, '#5b21b6']])
+        + lin('tukGlass', [[0, '#e0f2fe'], [1, '#7dd3fc']])
+        + lin('tukRoad', [[0, '#3b3654'], [1, '#211d33']], 0, 1) + rimDef)}
+      <circle cx="192" cy="18" r="10" fill="#fde68a"/><circle cx="192" cy="18" r="16" fill="#fde68a" opacity=".3"/>
+      <g fill="#ffffff" opacity=".85"><ellipse cx="36" cy="20" rx="17" ry="7"/><ellipse cx="49" cy="16" rx="11" ry="5.5"/></g>
+      <rect x="0" y="92" width="220" height="26" fill="url(#${u}tukRoad)"/>
+      <g fill="#fde68a"><rect x="10" y="103" width="26" height="4" rx="2"/><rect x="56" y="103" width="26" height="4" rx="2"/>
+      <rect x="102" y="103" width="26" height="4" rx="2"/><rect x="148" y="103" width="26" height="4" rx="2"/>
+      <rect x="190" y="103" width="24" height="4" rx="2"/></g>
+      <ellipse cx="110" cy="96" rx="84" ry="6.5" fill="#000" opacity=".28"/>
+      <path d="M34 84 L34 52 C34 34 48 24 68 23 L128 23 C146 23 156 32 160 46 L168 62 C180 65 188 71 189 79 C190 85 186 88 179 88 L172 88 A17 17 0 0 0 138 88 L86 88 A17 17 0 0 0 52 88 L42 88 C36 88 34 87 34 84 Z" fill="url(#${u}tukBody)"/>
+      <path d="M34 84 L34 52 C34 34 48 24 68 23 L128 23 C146 23 156 32 160 46 L164 55 L34 55 Z" fill="#ffffff" opacity=".16"/>
+      <path d="M46 52 L46 40 C46 32 52 28 61 28 L84 28 L84 52 Z" fill="url(#${u}tukGlass)"/>
+      <path d="M92 28 L122 28 C134 28 142 34 146 44 L149 52 L92 52 Z" fill="url(#${u}tukGlass)"/>
+      <path d="M52 50 L64 30 L70 30 L60 50 Z" fill="#ffffff" opacity=".55"/>
+      <path d="M100 50 L116 30 L121 32 L108 50 Z" fill="#ffffff" opacity=".4"/>
+      <rect x="40" y="58" width="34" height="20" rx="6" fill="#4c1d95" opacity=".55"/>
+      <path d="M42 63 H72 M42 69 H72 M42 75 H72" stroke="#fde68a" stroke-width="2.6" stroke-linecap="round" opacity=".8"/>
+      <path d="M88 58 L88 84 M152 58 C156 66 157 76 156 84" stroke="#2e1065" stroke-width="2" fill="none" opacity=".5"/>
+      <rect x="96" y="62" width="11" height="3.4" rx="1.7" fill="#ede9fe"/>
+      <path d="M34 70 H168" stroke="#fde68a" stroke-width="3" opacity=".85"/>
+      <ellipse cx="184" cy="68" rx="14" ry="7" fill="#fef9c3" opacity=".55"/>
+      <path d="M174 64 L188 67 C189 70 188 73 185 73 L175 72 Z" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.2"/>
+      <path d="M36 64 L45 63 L45 70 L36 71 Z" fill="#fb7185"/>
+      <rect x="92" y="12" width="36" height="13" rx="4" fill="#fde68a" stroke="#d97706" stroke-width="1.6"/>
+      <text x="110" y="22.5" text-anchor="middle" font-size="9.5" font-weight="800" fill="#451a03">تك تك</text>
+      ${wheel(69, 88, 15)}${wheel(155, 88, 15)}
+      ${sparkles([[204, 38, 5], [16, 44, 4]])}
+      </svg>`;
+    }
     /* بين المحافظات: طريق سريع بمنظر ولوحة إرشادية */
     return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
     ${defs(lin('sky', [[0, '#bfe9f7'], [1, '#eafaf3']], 0, 1)
