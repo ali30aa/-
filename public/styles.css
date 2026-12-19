@@ -3305,3 +3305,29 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-veg .sv
 html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-tuktuk{background:#2a1b4d;border-color:#4c2d8f}
 html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-tuktuk .svc-label{color:#c4b5fd}
 html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-tuktuk .svc-cta{color:#c4b5fd;border-color:#4c2d8f}
+
+/* v90: بطاقة التكسي وحدها ترجع مثل قبل v89.
+   بطلب علي («فقط أيقونة التكسي رجعها مثل قبل»): التكسي وحده
+   بالتدرّج البرتقالي القوي وكتابة بيضاء وزر أبيض كما كان،
+   وبقية الخدمات الخمس تبقى بألوان شرائحها الخفيفة من v89.
+   ليلاً يبقى البرتقالي القوي نفسه كما كان قبل v89.
+   محصور بتطبيق الزبون. */
+.customer-app #homeScreen .service-grid-lux .svc-taxi{
+  background:linear-gradient(155deg,#ffa53d,#f96d00 55%,#c2410c);
+  border-color:transparent;color:#fff;
+  box-shadow:0 12px 26px rgba(23,32,42,.20),inset 0 1px 0 rgba(255,255,255,.35)}
+.customer-app #homeScreen .service-grid-lux .svc-taxi::before{background:rgba(255,255,255,.18)}
+.customer-app #homeScreen .service-grid-lux .svc-taxi .svc-art{
+  background:linear-gradient(165deg,#ffffff,#eef6f3);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.65),0 6px 14px rgba(23,32,42,.16)}
+.customer-app #homeScreen .service-grid-lux .svc-taxi .svc-label{
+  color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.18)}
+.customer-app #homeScreen .service-grid-lux .svc-taxi .svc-cta{
+  background:#fff;color:#c2410c;border-color:transparent;
+  box-shadow:0 6px 14px rgba(23,32,42,.22)}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi{
+  background:linear-gradient(155deg,#ffa53d,#f96d00 55%,#c2410c);border-color:transparent}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi::before{background:rgba(255,255,255,.18)}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi .svc-label{color:#fff}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi .svc-cta{
+  background:#fff;color:#c2410c;border-color:transparent}
