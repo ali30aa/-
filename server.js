@@ -61,7 +61,13 @@ const DEFAULT_PRICING = {
   intercityPerKm: 120,
   intercityMin: 18000, // حد أدنى بين المحافظات
   airportFare: 20000,  // أجرة مطار أساسية للاقتصادي
+  /* v98 نطاقات أصناف السائقين (كم) — قابلة للتعديل من الإدارة */
+  driverClassRadiusKm: { local: 5, intercity: 20, tuktuk: 5, delivery: 20 },
 };
+/* v98 أصناف السائقين: كل سائق صنف واحد يأخذ طلباته فقط */
+const DRIVER_CLASSES = ['local', 'intercity', 'tuktuk', 'delivery'];
+const DRIVER_CLASS_LABELS = { local: 'تكسي داخلي', intercity: 'تكسي محافظات', tuktuk: 'تك تك', delivery: 'دلفري' };
+const DRIVER_CLASS_VEHICLE = { local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' };
 const round250 = (n) => Math.max(0, Math.round(n / 250) * 250);
 
 function calculateFare(pricing, { distanceKm = 0, durationMin = 0, category = 'economy', intercity = false, airport = false, couponPercent = 0, zoneSpec = null } = {}) {
@@ -658,8 +664,13 @@ function mergePricing(saved) {
     if (!categories[name] && val && typeof val === 'object') categories[name] = { ...val };
   }
   delete categories.motorbike; // الدراجات للدلفري فقط، لا سعر مشوار أفراد
+  const driverClassRadiusKm = { ...DEFAULT_PRICING.driverClassRadiusKm };
+  for (const cls of DRIVER_CLASSES) {
+    const v = Number(p.driverClassRadiusKm && p.driverClassRadiusKm[cls]);
+    if (Number.isFinite(v) && v >= 0.5 && v <= 100) driverClassRadiusKm[cls] = v;
+  }
   return {
-    ...clone(DEFAULT_PRICING), ...p, categories,
+    ...clone(DEFAULT_PRICING), ...p, categories, driverClassRadiusKm,
     delivery: { ...DEFAULT_PRICING.delivery, ...(p.delivery || {}) },
   };
 }
@@ -794,7 +805,15 @@ function normalizeDb(db) {
   // لا اتصال بعد إعادة التشغيل: كل السائقين غير متصلين حتى يتصلوا فعلياً
   for (const d of db.drivers) {
     d.status = 'offline';
-    if (!['car', 'motorbike', 'truck'].includes(d.vehicleType)) d.vehicleType = 'car';
+    if (!['car', 'motorbike', 'truck', 'tuktuk'].includes(d.vehicleType)) d.vehicleType = 'car';
+    /* v98 تصنيف السائقين الحاليين تلقائياً بحسب مركبتهم، ومن أعلن
+       رحلة بين محافظات يصير صنفه محافظات حتى لا تنكسر رحلاته */
+    if (!DRIVER_CLASSES.includes(d.driverClass)) {
+      const hasIntercityTrip = (db.intercityTrips || []).some((t) => t.driverId === d.id && t.status === 'open');
+      d.driverClass = hasIntercityTrip && (d.vehicleType || 'car') === 'car' ? 'intercity'
+        : d.vehicleType === 'tuktuk' ? 'tuktuk'
+        : d.vehicleType === 'motorbike' ? 'delivery' : 'local';
+    }
     if (d.color === undefined) d.color = '';
     if (d.city === undefined) d.city = '';
     d.createdByAdmin = Boolean(d.createdByAdmin);
@@ -1205,6 +1224,57 @@ const haversineKm = (a, b) => {
   return 2 * R * Math.asin(Math.sqrt(s));
 };
 
+/* ---------- v98 أصناف السائقين ونطاقاتهم ---------- */
+function driverClassOf(d) {
+  if (d && DRIVER_CLASSES.includes(d.driverClass)) return d.driverClass;
+  const vt = (d && d.vehicleType) || 'car';
+  return vt === 'tuktuk' ? 'tuktuk' : vt === 'motorbike' ? 'delivery' : 'local';
+}
+function syncDriverClass(d, cls) {
+  d.driverClass = cls;
+  d.vehicleType = DRIVER_CLASS_VEHICLE[cls];
+  if (cls === 'delivery') d.category = 'delivery';
+  else if (cls === 'tuktuk') d.category = 'tuktuk';
+  else if (!CATEGORIES.includes(d.category)) d.category = 'economy';
+}
+function classRadiusKm(cls) {
+  const v = Number(db.pricing && db.pricing.driverClassRadiusKm
+    && db.pricing.driverClassRadiusKm[cls]);
+  return Number.isFinite(v) && v > 0 ? v : DEFAULT_PRICING.driverClassRadiusKm[cls];
+}
+/* توسّع تدريجي بالمسافة فقط إن لم يوجد سائق من الصنف ضمن النطاق:
+   النطاق كما ضبطته الإدارة أول 45 ثانية، ثم ضعفاه، ثم ثلاثة أضعافه.
+   الصنف نفسه لا يتوسع أبداً — التك تك لا يأخذ تكسي مهما طال الانتظار. */
+function effectiveClassRadiusKm(cls, startedAt) {
+  const base = classRadiusKm(cls);
+  const age = startedAt ? Date.now() - startedAt : 0;
+  const mult = age >= 90000 ? 3 : age >= 45000 ? 2 : 1;
+  return base * mult;
+}
+function driverRefPoint(d) {
+  if (d && d.lat != null && d.lng != null) return { lat: d.lat, lng: d.lng };
+  if (d && d.workArea && d.workArea.lat != null && d.workArea.lng != null) {
+    return { lat: d.workArea.lat, lng: d.workArea.lng };
+  }
+  return null;
+}
+/* هل السائق ضمن دائرة صنفه من نقطة الطلب؟ بلا موقع حي ولا منطقة
+   عمل لا يمكن إثبات القرب فلا يصله الطلب حتى يحدّد موقعه. */
+function withinClassRadius(d, cls, target, startedAt) {
+  if (!target || target.lat == null || target.lng == null) return true;
+  const ref = driverRefPoint(d);
+  if (!ref) return false;
+  return haversineKm(ref, target) <= effectiveClassRadiusKm(cls, startedAt);
+}
+function rideDriverClass(r) {
+  if (!r) return 'local';
+  if ((r.serviceDetails && r.serviceDetails.intercityTripId)
+    || r.serviceType === 'intercity' || r.intercity || r.distanceKm > 60) return 'intercity';
+  if (r.serviceType === 'tuktuk') return 'tuktuk';
+  if (r.serviceType === 'parcel') return 'delivery';
+  return 'local';
+}
+
 /**
  * وقت الوصول المتوقع بالدقائق: مسافة الطريق التقريبية (خط مستقيم × 1.35)
  * بسرعة مدينية واقعية 28 كم/ساعة. إن أرسل العميل بيانات مسار فعلية
@@ -1470,7 +1540,10 @@ function driverView(d) {
   const readiness = driverReadiness(d);
   return {
     id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, plateParts: parseIraqiPlate(d.plate), photoUrl: d.photoUrl || null, category: d.category,
-    vehicleType: d.vehicleType || 'car', color: d.color || '', city: d.city || '', workArea: d.workArea || null,
+    vehicleType: d.vehicleType || 'car', driverClass: driverClassOf(d),
+    driverClassLabel: DRIVER_CLASS_LABELS[driverClassOf(d)],
+    classRadiusKm: classRadiusKm(driverClassOf(d)),
+    color: d.color || '', city: d.city || '', workArea: d.workArea || null,
     phoneVerified: Boolean(d.phoneVerifiedAt),
     createdByAdmin: Boolean(d.createdByAdmin),
     banned: Boolean(d.banned), banReason: d.banReason != null ? d.banReason : null,
@@ -3228,7 +3301,17 @@ app.post('/api/auth/register', async (req, res) => {
     return res.status(400).json({ error: 'هذا الرقم مسجل مسبقاً، سجّل الدخول بدلاً من إنشاء حساب' });
   }
   let driverPlate = null;
+  let regDriverClass = null;
   if (role === 'driver') {
+    /* v98 صنف السائق إلزامي في الواجهة؛ إن غاب من عميل قديم يُشتق
+       من نوع المركبة حتى لا ينكسر تسجيله، والصنف غير الصالح يُرفض */
+    if (b.driverClass !== undefined && b.driverClass !== ''
+      && !DRIVER_CLASSES.includes(b.driverClass)) {
+      return res.status(400).json({ error: 'اختر صنفك: تكسي داخلي، تكسي محافظات، تك تك، أو دلفري' });
+    }
+    regDriverClass = DRIVER_CLASSES.includes(b.driverClass) ? b.driverClass
+      : b.vehicleType === 'tuktuk' ? 'tuktuk'
+      : b.vehicleType === 'motorbike' ? 'delivery' : 'local';
     driverPlate = parseIraqiPlate(b);
     if (!driverPlate) return res.status(400).json({ error: PLATE_ERROR });
     if (!b.photoDataUrl && !b.photoUrl) return res.status(400).json({ error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' });
@@ -3267,6 +3350,7 @@ app.post('/api/auth/register', async (req, res) => {
       account.plate = driverPlate.plate; account.photoUrl = driverPhotoUrl;
       if (CATEGORIES.includes(b.category) || ['moving', 'tuktuk'].includes(b.category)) account.category = b.category;
       if (VEHICLE_TYPES.includes(b.vehicleType)) account.vehicleType = b.vehicleType;
+      syncDriverClass(account, regDriverClass);
       if (b.color) account.color = String(b.color).slice(0, 30);
       if (b.city) account.city = String(b.city).slice(0, 40);
     }
@@ -3280,13 +3364,14 @@ app.post('/api/auth/register', async (req, res) => {
     };
     db.users.push(account);
   } else {
-    const vehicleType = VEHICLE_TYPES.includes(b.vehicleType) ? b.vehicleType : 'car';
+    const vehicleType = b.vehicleType === 'truck' && !DRIVER_CLASSES.includes(b.driverClass)
+      ? 'truck' : DRIVER_CLASS_VEHICLE[regDriverClass];
     account = {
       id: id('d'), name, phone, salt, passHash, phoneVerifiedAt,
       car: String(b.car || '').slice(0, 60), plate: driverPlate.plate, photoUrl: driverPhotoUrl,
       color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
-      vehicleType, createdByAdmin: false,
-      category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : vehicleType === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
+      vehicleType, driverClass: regDriverClass, createdByAdmin: false,
+      category: vehicleType === 'truck' ? 'moving' : regDriverClass === 'delivery' ? 'delivery' : regDriverClass === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
       rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
       banned: false, banReason: null, bannedAt: null, bannedBy: null,
       lat: null, lng: null,
@@ -4619,8 +4704,8 @@ function cleanIntercityPoint(p) {
 }
 app.post('/api/intercity/trips', requireAuth(['driver']), (req, res) => {
   const d = req.account;
-  if ((d.vehicleType || 'car') !== 'car') {
-    return res.status(400).json({ error: 'رحلات بين المحافظات لسيارات الصالون فقط' });
+  if (driverClassOf(d) !== 'intercity' || (d.vehicleType || 'car') !== 'car') {
+    return res.status(400).json({ error: 'رحلات بين المحافظات لصنف تكسي محافظات (سيارة صالون) فقط — غيّر صنفك من الإدارة إن كنت منهم' });
   }
   if (!d.documents || d.documents.status !== 'approved' || driverProfileBlockers(d).length) {
     return res.status(400).json({ error: 'أكمل مستنداتك وصورتك ولوحتك العراقية أولاً حتى تعلن رحلة' });
@@ -4704,10 +4789,11 @@ app.get('/api/intercity/trips', requireAuth(['passenger']), (req, res) => {
     .filter((t) => t.status === 'open' && t.departAt > Date.now() - 2 * 3600000)
     .filter((t) => {
       const d = db.drivers.find((x) => x.id === t.driverId);
-      return d && !d.banned && !d.suspended && (d.vehicleType || 'car') === 'car'
+      return d && !d.banned && !d.suspended && driverClassOf(d) === 'intercity'
+        && (d.vehicleType || 'car') === 'car'
         && d.documents && d.documents.status === 'approved' && !driverProfileBlockers(d).length;
     })
-    .filter((t) => !hasFrom || haversineKm(t.from, { lat: fromLat, lng: fromLng }) <= 60)
+    .filter((t) => !hasFrom || haversineKm(t.from, { lat: fromLat, lng: fromLng }) <= classRadiusKm('intercity'))
     .filter((t) => !hasTo || haversineKm(t.to, { lat: toLat, lng: toLng }) <= 60)
     .sort((a, b) => a.departAt - b.departAt)
     .map((t) => intercityTripView(t, { role: 'passenger', id: req.account.id }));
@@ -4721,7 +4807,7 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
   const t = (db.intercityTrips || []).find((x) => x.id === req.params.id && x.status === 'open');
   if (!t) return res.status(404).json({ error: 'هذه الرحلة لم تعد متاحة' });
   const d = db.drivers.find((x) => x.id === t.driverId);
-  if (!d || d.banned || (d.vehicleType || 'car') !== 'car') {
+  if (!d || d.banned || driverClassOf(d) !== 'intercity' || (d.vehicleType || 'car') !== 'car') {
     return res.status(400).json({ error: 'سائق هذه الرحلة غير متاح حالياً' });
   }
   const seats = Array.isArray(req.body && req.body.seats)
@@ -6179,6 +6265,15 @@ function parseDriverBody(b, existing) {
     if (!VEHICLE_TYPES.includes(b.vehicleType)) return { error: 'نوع المركبة يجب أن يكون سيارة أو دراجة أو سيارة حمل أو تك تك' };
     out.vehicleType = b.vehicleType;
   }
+  if (b.driverClass !== undefined && b.driverClass !== '') {
+    if (!DRIVER_CLASSES.includes(b.driverClass)) {
+      return { error: 'صنف السائق يجب أن يكون: تكسي داخلي، تكسي محافظات، تك تك، أو دلفري' };
+    }
+    out.driverClass = b.driverClass; out.driverClassExplicit = true;
+  } else if (isNew) {
+    out.driverClass = out.vehicleType === 'tuktuk' ? 'tuktuk'
+      : out.vehicleType === 'motorbike' ? 'delivery' : 'local';
+  }
   if (b.category !== undefined) {
     if (!CATEGORIES.includes(b.category) && !['delivery', 'moving', 'tuktuk'].includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
     out.category = b.category;
@@ -6219,12 +6314,14 @@ app.post('/api/admin/drivers', (req, res) => {
   if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
   const f = parsed.fields;
   const { salt, passHash } = hashPassword(f.password);
-  const vehicleType = f.vehicleType || 'car';
+  const driverClass = f.driverClass || 'local';
+  const vehicleType = f.vehicleType === 'truck' && !f.driverClassExplicit
+    ? 'truck' : DRIVER_CLASS_VEHICLE[driverClass];
   const d = {
     id: id('d'), name: f.name, phone: f.phone, salt, passHash,
     car: f.car || '', color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '', workArea: f.workArea || null,
-    vehicleType, createdByAdmin: true,
-    category: vehicleType === 'motorbike' ? 'delivery' : vehicleType === 'truck' ? 'moving' : vehicleType === 'tuktuk' ? 'tuktuk' : (f.category || 'economy'),
+    vehicleType, driverClass, createdByAdmin: true,
+    category: vehicleType === 'truck' ? 'moving' : driverClass === 'delivery' ? 'delivery' : driverClass === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(f.category) ? f.category : 'economy'),
     rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
     banned: false, banReason: null, bannedAt: null, bannedBy: null,
     lat: null, lng: null,
@@ -6248,6 +6345,13 @@ app.put('/api/admin/drivers/:id', (req, res) => {
   const f = parsed.fields;
   for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'color', 'plate', 'photoUrl', 'city', 'workArea']) {
     if (f[field] !== undefined) d[field] = f[field];
+  }
+  /* v98 تغيير الصنف من الإدارة يزامن نوع المركبة والفئة معه */
+  if (f.driverClass !== undefined) syncDriverClass(d, f.driverClass);
+  else if (f.vehicleType !== undefined && f.vehicleType !== 'truck') {
+    syncDriverClass(d, f.vehicleType === 'tuktuk' ? 'tuktuk'
+      : f.vehicleType === 'motorbike' ? 'delivery'
+      : driverClassOf(d) === 'intercity' ? 'intercity' : 'local');
   }
   if (d.vehicleType === 'motorbike') d.category = 'delivery';
   else if (d.vehicleType === 'truck') d.category = 'moving';
@@ -7236,7 +7340,7 @@ function nearbyDriversFor(passengerId = null) {
       && d.documents && d.documents.status === 'approved'
       && d.id !== assignedDriverId
       && !driverBusy(d)
-      && (d.vehicleType || 'car') === 'car') // سيارات تكسي مؤهلة متصلة فعلاً فقط
+      && driverClassOf(d) === 'local' && (d.vehicleType || 'car') === 'car') // v98 تكسي داخلي فقط على خريطة الزبون
     .map((d) => ({
       // مفتاح معتم ثابت للحركة السلسة، بلا معرّف/اسم/هاتف السائق
       id: 'near-' + crypto.createHash('sha256').update('nearby:' + d.id).digest('hex').slice(0, 16),
@@ -7722,6 +7826,12 @@ function dispatchReport(entity, kind) {
     if (expiredDocs(d).length) { bump('مستندات منتهية'); continue; }
     if (driverProfileBlockers(d).length) { bump('صورة/لوحة عراقية ناقصة'); continue; }
     if (d.status !== 'online') { bump('غير متصل'); continue; }
+    /* v98 الصنف أولاً: كل سائق يأخذ طلب صنفه فقط */
+    const needClass = kind === 'order' ? 'delivery' : rideDriverClass(entity);
+    if (driverClassOf(d) !== needClass) {
+      bump('صنف مختلف (هو ' + DRIVER_CLASS_LABELS[driverClassOf(d)]
+        + ' والطلب ' + DRIVER_CLASS_LABELS[needClass] + ')'); continue;
+    }
     if (kind === 'ride') {
       const wanted = entity.vehicleTypes && entity.vehicleTypes.length ? entity.vehicleTypes : ['car'];
       if (!wanted.includes(d.vehicleType || 'car')) { bump('نوع مركبة غير مناسب لهذه الخدمة'); continue; }
@@ -7732,8 +7842,11 @@ function dispatchReport(entity, kind) {
     if (!driverReachable(d)) { bump('مغلق التطبيق بلا إشعارات/انتهت 12 ساعة'); continue; }
     const target = kind === 'ride' ? entity.from
       : (entity.sourceLat != null ? { lat: entity.sourceLat, lng: entity.sourceLng } : null);
-    const limit = kind === 'ride' && (entity.intercity || entity.distanceKm > 60) ? 75 : 30;
-    if (target && d.lat != null && d.lng != null && haversineKm(d, target) > limit) { bump('أبعد من نطاق البحث'); continue; }
+    const startedAt = kind === 'ride' ? entity.searchStartedAt : (entity.readyAt || entity.createdAt);
+    if (target && !driverRefPoint(d)) { bump('لا موقع حي ولا منطقة عمل لتحديد النطاق'); continue; }
+    if (!withinClassRadius(d, needClass, target, startedAt)) {
+      bump('خارج نطاق صنفه (' + effectiveClassRadiusKm(needClass, startedAt) + ' كم)'); continue;
+    }
     if (driverBusy(d)) { bump('مشغول'); continue; }
     if (triedRecently(entity, d.id)) { bump('بانتظار إعادة العرض'); continue; }
     candidates++;
@@ -7744,15 +7857,16 @@ function eligibleDrivers(r) {
   // مشاوير الأفراد لسيارات التكسي فقط؛ الدراجات للدلفري فقط
   // فئة السائق يجب أن تغطي فئة الطلب (بلس يخدم الكل، اقتصادية لا يخدم بلس)
   const wantedVehicles = r.vehicleTypes && r.vehicleTypes.length ? r.vehicleTypes : ['car'];
-  const pickupLimitKm = r.intercity || r.distanceKm > 60 ? 75 : 30;
+  const needClass = rideDriverClass(r);
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
+      && driverClassOf(d) === needClass
       && !fraudSuspended(d) && !expiredDocs(d).length && !driverProfileBlockers(d).length
       && wantedVehicles.includes(d.vehicleType || 'car')
       && (!['taxi', 'hourly', 'shared'].includes(r.serviceType || 'taxi') || (CATEGORY_RANK[d.category] || 1) >= (CATEGORY_RANK[r.category] || 1))
       && d.documents && d.documents.status === 'approved'
       && driverReachable(d)
-      && (d.lat == null || d.lng == null || haversineKm(d, r.from) <= pickupLimitKm)
+      && withinClassRadius(d, needClass, r.from, r.searchStartedAt)
       && !triedRecently(r, d.id)
       && !db.orders.some((x) => x.status === 'ready' && x.offeredTo === d.id)
       && !driverBusy(d))
@@ -7778,6 +7892,14 @@ function scheduleReoffer(entity, kind) {
   const waits = Object.values(entity.triedAt || {})
     .map((t) => (t.at + (t.cooldownMs || REOFFER_COOLDOWN_MS)) - now)
     .filter((w) => w > 0);
+  /* v98 عند توسّع دائرة الصنف (45 ثم 90 ثانية) أعد العرض فوراً */
+  const startedAt = kind === 'ride' ? entity.searchStartedAt : (entity.readyAt || entity.createdAt);
+  if (startedAt) {
+    for (const boundary of [45000, 90000]) {
+      const w = startedAt + boundary - now;
+      if (w > 0) waits.push(w);
+    }
+  }
   if (!waits.length) return;
   clearTimer(timers, entity.id);
   timers.set(entity.id, setTimeout(() => {
@@ -7853,11 +7975,13 @@ function eligibleOrderDrivers(o) {
   return db.drivers
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
       && !fraudSuspended(d) && !expiredDocs(d).length && !driverProfileBlockers(d).length
-      && (d.vehicleType || 'car') === 'motorbike' // الدلفري لسائقي الدراجات فقط
+      && driverClassOf(d) === 'delivery' // v98 الدلفري صنفاً ودراجة
+      && (d.vehicleType || 'car') === 'motorbike'
       && d.documents && d.documents.status === 'approved'
       && driverReachable(d)
-      && (d.lat == null || d.lng == null || o.sourceLat == null
-        || haversineKm(d, { lat: o.sourceLat, lng: o.sourceLng }) <= 30)
+      && withinClassRadius(d, 'delivery',
+        o.sourceLat == null ? null : { lat: o.sourceLat, lng: o.sourceLng },
+        o.readyAt || o.createdAt)
       && !triedRecently(o, d.id)
       && !db.rides.some((x) => x.status === 'searching' && x.offeredTo === d.id)
       && !driverBusy(d))
@@ -7938,7 +8062,7 @@ function adminSetOrderStatus(o, status) {
 }
 function assignOrderToDriver(o, d) {
   if (!['accepted', 'ready', 'preparing'].includes(o.status)) return 'لا يمكن إسناد الطلب قبل موافقة المطعم/المتجر وتحضيره';
-  if ((d.vehicleType || 'car') !== 'motorbike') return 'طلبات التوصيل تُسند لسائقي الدراجات (الدلفري) فقط، لا لسيارات التكسي';
+  if (driverClassOf(d) !== 'delivery' || (d.vehicleType || 'car') !== 'motorbike') return 'طلبات التوصيل تُسند لصنف الدلفري (الدراجات) فقط، لا لغيرهم';
   if (d.banned) return 'هذا السائق محظور ولا يمكن إسناد طلب إليه';
   if (d.suspended) return 'هذا السائق موقوف ولا يمكن إسناد طلب إليه';
   if (fraudSuspended(d)) return 'هذا السائق موقوف مؤقتاً بسبب إلغاءات متكررة';
@@ -8397,6 +8521,9 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'الرحلة لم تعد متاحة' });
     }
     if (d.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
+    if (driverClassOf(d) !== rideDriverClass(r)) {
+      return reply({ ok: false, error: 'هذا الطلب ليس ضمن صنفك (' + DRIVER_CLASS_LABELS[driverClassOf(d)] + ')' });
+    }
     clearTimer(offerTimers, r.id);
     clearTimer(deadlineTimers, r.id);
     r.offeredTo = null;
@@ -8575,6 +8702,9 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'الطلب لم يعد متاحاً' });
     }
     if (d.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
+    if (driverClassOf(d) !== 'delivery') {
+      return reply({ ok: false, error: 'طلبات التوصيل لصنف الدلفري فقط' });
+    }
     clearTimer(orderOfferTimers, o.id);
     o.offeredTo = null;
     o.driverId = d.id; o.driverName = d.name;

@@ -505,6 +505,11 @@ window.Taxi = (() => {
   };
   const TAXI_CATEGORIES = ['economy', 'super', 'plus'];
   const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : (d && d.vehicleType === 'truck') ? 'سيارة حمل' : (d && d.vehicleType === 'tuktuk') ? 'تك تك' : 'سيارة';
+  /* v98 أصناف السائقين */
+  const DRIVER_CLASSES = { local: 'تكسي داخلي', intercity: 'تكسي محافظات', tuktuk: 'تك تك', delivery: 'دلفري' };
+  const driverClassOf = (d) => (d && DRIVER_CLASSES[d.driverClass]) ? d.driverClass
+    : (d && d.vehicleType === 'tuktuk') ? 'tuktuk' : (d && d.vehicleType === 'motorbike') ? 'delivery' : 'local';
+  const driverClassLabel = (d) => DRIVER_CLASSES[driverClassOf(d)];
   const STATUS = {
     searching: 'جارٍ البحث عن سائق', pending_confirmation: 'بانتظار تأكيد الإدارة', no_driver: 'تعذّر العثور على سائق', scheduled: 'رحلة مجدولة',
     awaiting_payment: 'بانتظار إتمام الدفع',
@@ -2662,7 +2667,7 @@ window.Taxi = (() => {
 
   return {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime, itemPricing, itemPriceHtml,
-    icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
+    icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel, DRIVER_CLASSES, driverClassOf, driverClassLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
     haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, shareText,

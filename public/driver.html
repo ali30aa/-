@@ -137,6 +137,17 @@ html.boot-home #bootSplash{display:none!important}
         </div>
       </div>
       <div class="field">
+        <label for="dRegDriverClass">صنفك — شنو أنت؟</label>
+        <select id="dRegDriverClass" class="input" required>
+          <option value="">اختر صنفك…</option>
+          <option value="local">تكسي داخلي — رحلات قريبة ضمن ٥ كم</option>
+          <option value="intercity">تكسي محافظات — حجوزات بين المحافظات ضمن ٢٠ كم</option>
+          <option value="tuktuk">تك تك — رحلات تك تك ضمن ٥ كم</option>
+          <option value="delivery">دلفري — طلبات توصيل ضمن ٢٠ كم</option>
+        </select>
+        <p class="small muted" style="margin:6px 2px 0;line-height:1.7">كل صنف تصله طلباته فقط، ولا تصلك إشعارات غير صنفك.</p>
+      </div>
+      <div class="field">
         <label for="dRegVehicleType">نوع المركبة</label>
         <select id="dRegVehicleType" class="input">
           <option value="car">سيارة — مشاوير تكسي فقط</option>

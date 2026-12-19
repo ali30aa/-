@@ -210,7 +210,7 @@
        والفارغة خضراء، وتنعكس فوراً عند الزبون. سيارات الصالون 4 كراسي 1-4. */
     const icState = { from: null, to: null, booked: new Set(), timers: {} };
     const myVehicleType = () => { const s = session.get('driver'); return (s && s.driver && s.driver.vehicleType) || 'car'; };
-    const isSaloon = () => myVehicleType() === 'car';
+    const isSaloon = () => { const s = session.get('driver'); const d = s && s.driver; return Boolean(d && d.driverClass === 'intercity' && myVehicleType() === 'car'); }; // v98 صنف محافظات فقط
     /* v97: مجسم السيارة الكحلية مكشوفة السقف بكراسيها البيضاء — نفس صورة
        الزبون (ic-car-art.js) وبنفس مواضع الكراسي، أرقام صغيرة منطقية */
     const IC_SEAT_POS = { 1: [66.4, 50.7], 2: [33.7, 70.7], 3: [50, 70.9], 4: [65.9, 70.7] };
@@ -414,7 +414,7 @@
             <span class="dx-ic-card-ic">${icon('road')}</span>
             <span class="dx-ic-card-tx"><b>بين المحافظات</b><span>أعلن رحلتك وعلّم كراسيك واستلم الحجوزات</span></span>
             <span class="dx-ic-card-chev">${icon('back')}</span></button>`
-        : '<div class="dx-note">رحلات بين المحافظات لسيارات الصالون فقط — مركبتك الحالية لا تعلن رحلات كراسي.</div>';
+        : '<div class="dx-note">رحلات بين المحافظات لصنف تكسي محافظات فقط — صنفك الحالي لا تصله إشعاراتها. تغيير الصنف يكون من الإدارة.</div>';
       body.innerHTML = icEntry +
         (rides.length ? rides.map(rideHtml).join('')
           : '<div class="dx-empty">لا خدمات إضافية مسندة إليك الآن.<br>عند قبولك طلب طرد أو بالساعة أو نقل أو جماعية سيظهر هنا مع تفاصيله.</div>')
@@ -469,7 +469,7 @@
     let drawerBtn = null;
     function injectFab() {
       if (!token()) return;
-      /* v97: بطاقة بين المحافظات الكبيرة في واجهة السائق — لسيارات الصالون فقط،
+      /* v97/v98: بطاقة بين المحافظات الكبيرة في واجهة السائق — لصنف محافظات فقط،
          بعد زر «ابدأ العمل» وقبل رقائق الإشعارات، دون إزحام الخريطة */
       const homeEl = document.getElementById('stageHomeD');
       if (homeEl && isSaloon() && !(icCard && homeEl.contains(icCard))) {

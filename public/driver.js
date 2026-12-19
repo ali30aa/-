@@ -310,12 +310,15 @@
     $('dDrawerAvatar').outerHTML = T.driverAvatarHtml(driver).replace('class="avatar', 'id="dDrawerAvatar" class="avatar');
     $('dDrawerCar').innerHTML = `${esc([T.vehicleLabel(driver), driver.car, driver.color].filter(Boolean).join(' • '))} ${T.plateHtml(driver.plate, driver.vehicleType)}`;
     const bike = driver.vehicleType === 'motorbike';
-    $('jobsTodayLabel').textContent = bike ? 'طلبات اليوم' : 'رحلات اليوم';
+    /* v98 واجهة السائق بصنفه: اسم ونطاق وأدوات صنفه فقط */
+    const dClass = T.driverClassOf ? T.driverClassOf(driver) : 'local';
+    document.body.dataset.driverClass = dClass;
+    $('jobsTodayLabel').textContent = dClass === 'delivery' ? 'طلبات اليوم' : 'رحلات اليوم';
     $('vehicleCard').innerHTML = `<div class="vehicle-strip">
       <span class="vc-ic">${icon(bike ? 'bike' : 'car')}</span>
       <span class="vehicle-strip-main"><b>${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</b>
       <span>${T.plateHtml(driver.plate, driver.vehicleType)}</span></span>
-      <span class="vehicle-badge">${bike ? 'دلفري' : esc(T.CATEGORIES[driver.category]?.name || T.vehicleLabel(driver))}</span>
+      <span class="vehicle-badge">${esc(T.driverClassLabel ? T.driverClassLabel(driver) : '')}${driver.classRadiusKm ? ` • ضمن ${driver.classRadiusKm} كم` : ''}</span>
     </div>`;
     renderDocsBanner();
     renderReadiness();
@@ -486,6 +489,7 @@
       return;
     }
     if (!isLogin && !$('dRegName').value.trim()) { showFormError('dRegError', 'أدخل اسمك'); return; }
+    if (!isLogin && !$('dRegDriverClass').value) { showFormError('dRegError', 'اختر صنفك: تكسي داخلي، تكسي محافظات، تك تك، أو دلفري'); $('dRegDriverClass').focus(); return; }
     if (!isLogin && password.length < 6) { showFormError('dRegError', 'كلمة السر قصيرة، يجب أن تكون 6 أحرف على الأقل'); return; }
     const regPlate = !isLogin ? T.readPlateFields($('formRegisterD')) : null;
     const regPhoto = !isLogin ? T.readDriverPhoto($('formRegisterD')) : {};
@@ -509,7 +513,8 @@
         ? { role: 'driver', phone, password }
         : {
           role: 'driver', name: $('dRegName').value.trim(), phone, password,
-          vehicleType: $('dRegVehicleType').value,
+          driverClass: $('dRegDriverClass').value,
+          vehicleType: ({ local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' })[$('dRegDriverClass').value] || $('dRegVehicleType').value,
           car: $('dRegCar').value.trim(), color: $('dRegColor').value.trim(),
           city: $('dRegCity').value.trim(), ...regPlate, ...regPhoto,
           category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegVehicleType').value === 'truck' ? 'moving' : $('dRegVehicleType').value === 'tuktuk' ? 'tuktuk' : $('dRegCategory').value,

@@ -422,8 +422,10 @@
     const q = $('driversSearch').value.trim();
     const f = $('driversFilter').value;
     const vf = $('driversVehicleFilter').value;
+    const cf = ($('driversClassFilter') || {}).value || '';
     const drivers = (S.data.drivers || []).filter((d) => {
       const docs = T.docStatus(d);
+      if (cf && (T.driverClassOf ? T.driverClassOf(d) : d.driverClass) !== cf) return false;
       if (vf && (d.vehicleType || 'car') !== vf) return false;
       if (f === 'online' && d.status !== 'online') return false;
       if (f === 'suspended' && !(d.suspended || d.status === 'suspended')) return false;
@@ -444,7 +446,8 @@
         <td><span class="vehicle-badge">${icon(bike ? 'bike' : 'car')}${T.vehicleLabel(d)}</span>
           <br>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}
           <br>${T.plateHtml(d.plate, d.vehicleType) || '<span class="cell-sub" style="color:var(--danger,#c0392b)">لوحة ناقصة</span>'}</td>
-        <td>${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}</td>
+        <td><span class="vehicle-badge">${esc(T.driverClassLabel ? T.driverClassLabel(d) : (d.driverClassLabel || '—'))}</span>
+          <br><span class="cell-sub">${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}${d.classRadiusKm ? ` • ضمن ${d.classRadiusKm} كم` : ''}</span></td>
         <td>${T.ratingText(d.rating)}</td>
         <td>${pill(docStatus)}
           <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || d.licenseNumber || 'لم تُرسل')}${docs.licenseExpiry ? ` • تنتهي ${esc(docs.licenseExpiry)}` : ''}</span>
@@ -568,10 +571,17 @@
     $('pricingDelivery').innerHTML = DELIVERY_FIELDS.map(([key, label, step]) => `
       <div class="field" style="margin:0"><label>${label}</label>
       <input class="input num" type="number" min="0" step="${step}" data-price-delivery="${key}" value="${del[key] ?? ''}"></div>`).join('');
+    const radius = p.driverClassRadiusKm || {};
+    const RADIUS_FIELDS = [['local', 'تكسي داخلي (كم)'], ['intercity', 'تكسي محافظات (كم)'],
+      ['tuktuk', 'تك تك (كم)'], ['delivery', 'دلفري (كم)']];
+    const radiusEl = $('pricingClassRadius');
+    if (radiusEl) radiusEl.innerHTML = RADIUS_FIELDS.map(([key, label]) => `
+      <div class="field" style="margin:0"><label>${label}</label>
+      <input class="input num" type="number" min="0.5" max="100" step="0.5" data-price-radius="${key}" value="${radius[key] ?? ''}"></div>`).join('');
     $('pricingGeneral').innerHTML = GENERAL_FIELDS.map(([key, label, step]) => `
       <div class="field" style="margin:0"><label>${label}</label>
       <input class="input num" type="number" min="0" step="${step}" data-price-general="${key}" value="${p[key] ?? ''}"></div>`).join('');
-    document.querySelectorAll('[data-price-cat],[data-price-general],[data-price-delivery]').forEach((el) => {
+    document.querySelectorAll('[data-price-cat],[data-price-general],[data-price-delivery],[data-price-radius]').forEach((el) => {
       el.addEventListener('input', () => { S.pricingDirty = true; });
     });
   }
@@ -589,6 +599,10 @@
     pricing.delivery = {};
     document.querySelectorAll('[data-price-delivery]').forEach((el) => {
       pricing.delivery[el.dataset.priceDelivery] = Number(el.value) || 0;
+    });
+    pricing.driverClassRadiusKm = {};
+    document.querySelectorAll('[data-price-radius]').forEach((el) => {
+      pricing.driverClassRadiusKm[el.dataset.priceRadius] = Number(el.value) || 0;
     });
     const btn = $('btnSavePricing');
     btn.disabled = true;
@@ -1162,6 +1176,10 @@
         { key: 'phone', label: 'رقم الهاتف', type: 'tel', required: true, ltr: true, placeholder: '07xxxxxxxxx' },
         { key: 'password', label: edit ? 'كلمة سر جديدة (اختيارية)' : 'كلمة السر', type: 'password', required: !edit, placeholder: '٦ أحرف على الأقل' },
         {
+          key: 'driverClass', label: 'صنف السائق', type: 'select', required: true,
+          options: [['local', 'تكسي داخلي — رحلات قريبة ضمن ٥ كم'], ['intercity', 'تكسي محافظات — بين المحافظات ضمن ٢٠ كم'], ['tuktuk', 'تك تك — ضمن ٥ كم'], ['delivery', 'دلفري — توصيل ضمن ٢٠ كم']],
+        },
+        {
           key: 'vehicleType', label: 'نوع المركبة', type: 'select',
           options: [['car', 'سيارة — مشاوير تكسي فقط'], ['motorbike', 'دراجة نارية — دلفري فقط (توصيل طلبات)'], ['truck', 'سيارة حمل — طرود كبيرة'], ['tuktuk', 'تك تك — مشاوير تك تك فقط']],
         },
@@ -1194,14 +1212,16 @@
         registrationNumber: docs.registrationNumber || driver.registrationNumber || '',
         registrationExpiry: docs.registrationExpiry || '',
         password: '',
-      } : { vehicleType: 'car', category: 'economy' },
+      } : { vehicleType: 'car', category: 'economy', driverClass: 'local' },
       onSave: async (v) => {
         if (!/^07\d{9}$/.test(v.phone.replace(/[\s-]/g, ''))) {
           throw new Error('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً');
         }
-        if (v.vehicleType === 'motorbike') v.category = 'delivery';
-        if (v.vehicleType === 'truck') v.category = 'moving';
-        if (v.vehicleType === 'tuktuk') v.category = 'tuktuk';
+        /* v98 الصنف يقود نوع المركبة والفئة */
+        v.vehicleType = ({ local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' })[v.driverClass] || v.vehicleType;
+        if (v.driverClass === 'delivery') v.category = 'delivery';
+        else if (v.driverClass === 'tuktuk') v.category = 'tuktuk';
+        else if (!['economy', 'super', 'plus'].includes(v.category)) v.category = 'economy';
         if (edit && !v.password) delete v.password;
         if (edit) {
           await api(`/api/admin/drivers/${encodeURIComponent(driver.id)}`,
@@ -1230,7 +1250,7 @@
       return [o.sourceName, o.passengerName, o.driverName, o.phone, o.deliveryAddress]
         .some((v) => v && String(v).includes(q));
     });
-    const assignable = (S.data.drivers || []).filter((d) => !d.banned && d.vehicleType === 'motorbike'); // الدلفري للدراجات فقط
+    const assignable = (S.data.drivers || []).filter((d) => !d.banned && (T.driverClassOf ? T.driverClassOf(d) : d.driverClass) === 'delivery' && d.vehicleType === 'motorbike'); // v98 الدلفري صنفاً ودراجة
     $('ordersTableBody').innerHTML = orders.map((o) => {
       const items = o.items || [];
       const canAssign = ['accepted', 'preparing', 'ready', 'assigned'].includes(o.status);
@@ -2305,6 +2325,7 @@
     $('passengersSearch').addEventListener('input', renderPassengers);
     $('passengersFilter').addEventListener('change', renderPassengers);
     $('driversVehicleFilter').addEventListener('change', renderDrivers);
+    if ($('driversClassFilter')) $('driversClassFilter').addEventListener('change', renderDrivers);
     $('ordersSearch').addEventListener('input', renderOrders);
     $('ordersFilter').addEventListener('change', renderOrders);
     $('ordersTypeFilter').addEventListener('change', renderOrders);

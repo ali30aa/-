@@ -249,6 +249,13 @@ html.boot-home #bootSplash{display:none!important}
             <option value="suspended">موقوفون</option>
             <option value="banned">محظورون</option>
           </select>
+          <select id="driversClassFilter" class="input" aria-label="تصفية حسب صنف السائق">
+            <option value="">كل الأصناف</option>
+            <option value="local">تكسي داخلي</option>
+            <option value="intercity">تكسي محافظات</option>
+            <option value="tuktuk">تك تك</option>
+            <option value="delivery">دلفري</option>
+          </select>
           <select id="driversVehicleFilter" class="input" aria-label="تصفية حسب نوع المركبة">
             <option value="">كل المركبات</option>
             <option value="car">سيارات</option>
@@ -388,6 +395,11 @@ html.boot-home #bootSplash{display:none!important}
           <h3>تسعير التوصيل (مطاعم وسوبر ماركت)</h3>
           <p class="muted small" style="margin-bottom:14px;line-height:1.7">رسم التوصيل = الرسم الأساسي + (تسعيرة الكيلومتر × المسافة)، وبحد أدنى. عمولة المنصة نسبة من رسم التوصيل (٠٫٢ = ٢٠٪) والباقي ربح السائق. إن حدّدت رسم توصيل خاصاً لمطعم من قسم المطاعم يُستخدم بدل هذه التسعيرة.</p>
           <div class="pricing-grid" id="pricingDelivery"></div>
+        </div>
+        <div class="card">
+          <h3>نطاقات أصناف السائقين (كم)</h3>
+          <p class="muted small" style="margin-bottom:14px;line-height:1.7">كل سائق تصله طلبات صنفه فقط وضمن دائرته من موقعه أو منطقة عمله. إن لم يوجد سائق من الصنف ضمن النطاق تتوسع الدائرة تدريجياً بالمسافة فقط، ولا يصل الطلب لصنف آخر أبداً.</p>
+          <div class="pricing-grid" id="pricingClassRadius"></div>
         </div>
         <div class="card">
           <h3>عناصر التسعير العامة</h3>
