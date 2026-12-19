@@ -4581,6 +4581,14 @@ function intercityTripView(t, viewer) {
         mine: Boolean(b && viewer && viewer.role === 'passenger' && b.passengerId === viewer.id) };
     }),
     freeSeats: [1, 2, 3, 4].filter((n) => !(t.bookings || []).some((x) => x.seat === n && x.status !== 'cancelled')).length,
+    /* v97: حجوزات الزبائن باسمهم ورقمهم تظهر لسائق الرحلة وحده في قسمه */
+    bookings: (viewer && viewer.role === 'driver' && viewer.id === t.driverId)
+      ? (t.bookings || []).filter((b) => b.by === 'passenger' && b.status !== 'cancelled').map((b) => {
+        const r = b.rideId ? db.rides.find((x) => x.id === b.rideId) : null;
+        return { seat: b.seat, name: b.name || (r && r.passengerName) || '', phone: b.phone || (r && r.phone) || '',
+          status: b.status, rideStatus: r ? r.status : null, at: b.at };
+      }).sort((a, b) => a.seat - b.seat)
+      : undefined,
     seatPrice: price.seatPrice, carTotal: price.carTotal, distanceKm: price.distanceKm,
     driver: d ? { id: d.id, name: d.name, photoUrl: d.photoUrl || null, car: d.car || '',
       color: d.color || '', plate: d.plate || '', rating: d.rating != null ? d.rating : null,
