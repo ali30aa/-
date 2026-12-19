@@ -5881,6 +5881,59 @@ app.post('/api/admin/ban', (req, res) => {
   res.json(out);
 });
 
+
+/* ---------- تصفير كلمة السر من الإدارة: زبون/سائق/تاجر ---------- */
+app.post('/api/admin/reset-password', async (req, res) => {
+  const b = req.body || {};
+  if (!['passenger', 'driver', 'merchant'].includes(b.targetType)) {
+    return res.status(400).json({ error: 'حدّد نوع الحساب: زبون أو سائق أو تاجر' });
+  }
+  if (typeof b.newPassword !== 'string' || b.newPassword.length < 6) {
+    return res.status(400).json({ error: 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل' });
+  }
+  if (b.newPassword.length > 128) {
+    return res.status(400).json({ error: 'كلمة السر الجديدة طويلة جداً، الحد الأقصى 128 حرفاً' });
+  }
+  const account = b.targetType === 'driver'
+    ? db.drivers.find((d) => d.id === b.targetId)
+    : b.targetType === 'merchant'
+      ? db.merchants.find((m) => m.id === b.targetId)
+      : db.users.find((u) => u.id === b.targetId);
+  if (!account) return res.status(404).json({ error: 'الحساب غير موجود' });
+  const oldSalt = account.salt; const oldPassHash = account.passHash;
+  const oldStatus = account.status;
+  const removedSessions = Object.entries(db.sessions)
+    .filter(([, sess]) => sess.kind === b.targetType && sess.id === account.id);
+  const { salt, passHash } = hashPassword(b.newPassword);
+  account.salt = salt; account.passHash = passHash;
+  for (const [t] of removedSessions) delete db.sessions[t]; // إلغاء كل الجلسات القديمة
+  if (b.targetType === 'driver') account.status = 'offline';
+  const action = {
+    id: id('act'), action: 'password_reset', targetType: b.targetType,
+    targetId: account.id, targetName: account.name,
+    reason: 'صفّرت الإدارة كلمة السر وألغت الجلسات القديمة',
+    admin: ADMIN_USER, createdAt: Date.now(),
+  };
+  db.adminActions.push(action);
+  try {
+    await persistNow();
+  } catch (e) {
+    // تراجع كامل إن تعذّر الحفظ المؤكد: لا كلمة سر نصف مطبقة ولا جلسات ضائعة
+    account.salt = oldSalt; account.passHash = oldPassHash;
+    if (b.targetType === 'driver') account.status = oldStatus;
+    for (const [t, sess] of removedSessions) db.sessions[t] = sess;
+    db.adminActions = db.adminActions.filter((a) => a.id !== action.id);
+    saveDb();
+    console.error('persist admin reset-password failed', e.message);
+    return res.status(503).json({ error: 'تعذّر حفظ كلمة السر الجديدة الآن، حاول بعد لحظات' });
+  }
+  disconnectAccount(b.targetType, account.id, 'auth:error',
+    { error: 'صفّرت الإدارة كلمة سر حسابك، سجّل الدخول بكلمة السر الجديدة', status: 401 });
+  if (b.targetType === 'driver') { advanceOffersFrom(account.id); broadcastNearby(); }
+  broadcastAdmin();
+  res.json({ ok: true, targetType: b.targetType, targetId: account.id, sessionsRevoked: removedSessions.length });
+});
+
 /* ---------- حسابات التجار من لوحة التحكم ---------- */
 function parseMerchantBody(b, existing) {
   const out = {};

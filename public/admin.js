@@ -24,9 +24,9 @@
     overview: 'كل المنصة أمامك لحظة بلحظة — مشاوير وطلبات وسائقون وإيرادات.',
     rides: 'كل المشاوير بحالاتها الحية، مع تشخيص الإسناد عند البحث عن سائق.',
     orders: 'طلبات المطاعم والمتاجر من موافقة التاجر حتى التسليم، مع الإسناد اليدوي للدلفري.',
-    drivers: 'السائقون والدلفري والتك تك: مستندات ولوحات ومناطق عمل وحظر وإيقاف.',
-    passengers: 'الركاب المسجلون ومحافظهم وحظرهم عند الحاجة.',
-    merchants: 'حسابات التجار ومهلة موافقتهم على الطلبات.',
+    drivers: 'السائقون والدلفري والتك تك: مستندات ولوحات ومناطق عمل وتصفير كلمة السر وحظر وإيقاف.',
+    passengers: 'الركاب المسجلون ومحافظهم وتصفير كلمة السر لمن نسيها وحظرهم عند الحاجة.',
+    merchants: 'حسابات التجار وتصفير كلمة السر ومهلة موافقتهم على الطلبات.',
     restaurants: 'المطاعم المعتمدة وقوائمها وأطباقها وخصوماتها.',
     stores: 'السوبر ماركت والحلويات والخضروات ومنتجاتها ومخزونها.',
     pricing: 'أجور الفئات والتك تك والتوصيل والعمولات وأسعار المناطق.',
@@ -382,6 +382,41 @@
       ? `<span class="badge badge-banned">${icon('ban')}محظور</span>${u.banReason ? `<br><span class="cell-sub">${esc(u.banReason)}</span>` : ''}`
       : '';
   }
+
+  /* ---------- تصفير كلمة السر من الإدارة (زبون/سائق/تاجر) ---------- */
+  function openPasswordResetForm(targetType, targetId, name, phone) {
+    const who = targetType === 'driver' ? 'السائق' : targetType === 'merchant' ? 'التاجر' : 'الزبون';
+    openEntityForm({
+      title: `تصفير كلمة سر ${who}`,
+      sub: `عيّن كلمة سر جديدة لـ«${name || who}»${phone ? ` (${phone})` : ''} وأعطها له ليدخل بها. عند التنفيذ تُلغى كل جلساته القديمة فوراً ويُسجَّل خروجه من أجهزته.`,
+      saveLabel: 'تصفير كلمة السر',
+      fields: [
+        { key: 'newPassword', label: 'كلمة السر الجديدة', type: 'password', required: true, placeholder: '٦ أحرف على الأقل' },
+        { key: 'confirmPassword', label: 'تأكيد كلمة السر الجديدة', type: 'password', required: true, placeholder: 'أعد كتابتها كما هي' },
+      ],
+      values: { newPassword: '', confirmPassword: '' },
+      onSave: async (v) => {
+        if (v.newPassword.length < 6) throw new Error('كلمة السر الجديدة قصيرة، يجب أن تكون ٦ أحرف على الأقل');
+        if (v.newPassword !== v.confirmPassword) throw new Error('تأكيد كلمة السر لا يطابق كلمة السر الجديدة');
+        const ok = await T.confirmDialog(
+          `تأكيد تصفير كلمة سر ${who} «${name || ''}»؟\nستُلغى كل جلساته القديمة فوراً، ولن يدخل إلا بكلمة السر الجديدة التي تعطيها له.`,
+          { title: 'تصفير كلمة السر', confirmText: 'نعم، صفّرها', danger: true });
+        if (!ok) throw new Error('لم يُنفَّذ التصفير — راجع كلمة السر ثم اضغط «تصفير كلمة السر» للتأكيد');
+        await api('/api/admin/reset-password', {
+          method: 'POST', token: S.token,
+          body: { targetType, targetId, newPassword: v.newPassword },
+        });
+        toast(`صُفّرت كلمة سر ${who} وأُلغيت جلساته القديمة — أعطه كلمة السر الجديدة ليدخل بها`, 6000);
+        loadOverview();
+      },
+    });
+  }
+  function bindPasswordResetButtons(root) {
+    root.querySelectorAll('[data-password-reset]').forEach((el) => {
+      el.addEventListener('click', () => openPasswordResetForm(
+        el.dataset.passwordReset, el.dataset.id, el.dataset.name || '', el.dataset.phone || ''));
+    });
+  }
   function renderDrivers() {
     if (!S.data) return;
     const q = $('driversSearch').value.trim();
@@ -420,6 +455,7 @@
             : esc((d.receiveBlockers || []).join(' • ') || 'غير قابل لاستقبال الطلبات')}</span></td>
         <td><div class="row-actions">
           <button class="mini-act" type="button" data-driver-edit="${esc(d.id)}">${icon('edit')}تعديل</button>
+          <button class="mini-act warn" type="button" data-password-reset="driver" data-id="${esc(d.id)}" data-name="${esc(d.name || '')}" data-phone="${esc(d.phone || '')}">${icon('lock')}تصفير كلمة السر</button>
           ${docStatus !== 'approved' ? `<button class="mini-act" type="button" data-driver-act="approve-docs" data-id="${esc(d.id)}">${icon('check')}اعتماد المستندات</button>` : ''}
           ${docStatus === 'pending' ? `<button class="mini-act danger" type="button" data-driver-act="reject-docs" data-id="${esc(d.id)}">${icon('x')}رفض المستندات</button>` : ''}
           ${suspended
@@ -442,6 +478,7 @@
         if (d) openDriverForm(d);
       });
     });
+    bindPasswordResetButtons($('driversTableBody'));
     bindBanButtons($('driversTableBody'));
   }
   async function driverAction(driverId, action) {
@@ -475,6 +512,7 @@
       <td>${u.createdAt ? fmtDate(u.createdAt) : '—'}</td>
       <td><div class="row-actions">
         <button class="mini-act yellow" type="button" data-wallet="${esc(u.id)}" data-name="${esc(u.name || '')}" data-balance="${u.wallet || 0}">${icon('wallet')}شحن / تعديل المحفظة</button>
+        <button class="mini-act warn" type="button" data-password-reset="passenger" data-id="${esc(u.id)}" data-name="${esc(u.name || '')}" data-phone="${esc(u.phone || '')}">${icon('lock')}تصفير كلمة السر</button>
         ${u.banned
           ? `<button class="mini-act" type="button" data-unban="passenger" data-id="${esc(u.id)}" data-name="${esc(u.name || '')}">${icon('check')}رفع الحظر</button>`
           : `<button class="mini-act danger" type="button" data-ban="passenger" data-id="${esc(u.id)}" data-name="${esc(u.name || '')}">${icon('ban')}حظر الزبون</button>`}
@@ -493,6 +531,7 @@
         setTimeout(() => $('walletAmount').focus(), 300);
       });
     });
+    bindPasswordResetButtons($('passengersTableBody'));
     bindBanButtons($('passengersTableBody'));
   }
 
@@ -943,7 +982,7 @@
       return `<div class="field ${f.span ? 'span-2' : ''}"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>
         <input class="input ${f.ltr ? 'ltr' : ''}" data-ef="${f.key}" type="${f.type || 'text'}"
           ${f.step ? `step="${f.step}"` : ''} ${f.min != null ? `min="${f.min}"` : ''}
-          placeholder="${esc(f.placeholder || '')}" value="${esc(v ?? '')}" autocomplete="off"></div>`;
+          placeholder="${esc(f.placeholder || '')}" value="${esc(v ?? '')}" autocomplete="${f.type === 'password' ? 'new-password' : 'off'}"></div>`;
     }).join('');
     T.bindImageFields($('entityFields'), () => S.token);
     T.bindPlateFields($('entityFields'));
@@ -1041,7 +1080,7 @@
       if (!el) continue;
       if (f.type === 'checkbox') values[f.key] = el.checked;
       else if (f.type === 'number') values[f.key] = el.value === '' ? undefined : Number(el.value);
-      else values[f.key] = el.value.trim();
+      else values[f.key] = f.type === 'password' ? el.value : el.value.trim(); // كلمة السر كما كُتبت حرفياً
       if (f.required && (values[f.key] === '' || values[f.key] === undefined)) {
         const err = $('entityFormError');
         err.textContent = `حقل «${f.label}» مطلوب`;
@@ -1538,6 +1577,7 @@
         </span>
         <span class="row-actions">
           <button class="mini-act" type="button" data-merchant-edit="${esc(m.id)}">${icon('edit')}تعديل والربط</button>
+          <button class="mini-act warn" type="button" data-password-reset="merchant" data-id="${esc(m.id)}" data-name="${esc(m.name || '')}" data-phone="${esc(m.phone || '')}">${icon('lock')}تصفير كلمة السر</button>
           ${m.banned
             ? `<button class="mini-act" type="button" data-unban="merchant" data-id="${esc(m.id)}" data-name="${esc(m.name || '')}">${icon('check')}رفع الحظر</button>`
             : `<button class="mini-act danger" type="button" data-ban="merchant" data-id="${esc(m.id)}" data-name="${esc(m.name || '')}">${icon('ban')}حظر التاجر</button>`}
@@ -1562,6 +1602,7 @@
           loadOverview();
         } catch (e) { toast(e.message); }
       }));
+    bindPasswordResetButtons($('merchantsList'));
     bindBanButtons($('merchantsList'));
   }
   function openMerchantForm(merchant) {
@@ -1610,6 +1651,7 @@
       restaurant_created: 'إضافة مطعم', store_created: 'إضافة متجر',
       order_assigned: 'إسناد طلب', order_status: 'تغيير حالة طلب',
       pricing_updated: 'تحديث التسعير', wallet_adjust: 'تعديل محفظة',
+      password_reset: 'تصفير كلمة السر',
     };
     const targetLabels = { driver: 'سائق', passenger: 'زبون', merchant: 'تاجر', restaurant: 'مطعم', store: 'متجر', order: 'طلب' };
     $('actionsTableBody').innerHTML = list.map((a) => `<tr>
