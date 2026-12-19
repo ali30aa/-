@@ -61,7 +61,9 @@ const DEFAULT_PRICING = {
   intercityPerKm: 120,
   intercityMin: 18000, // حد أدنى بين المحافظات
   airportFare: 20000,  // أجرة مطار أساسية للاقتصادي
-  /* v98 نطاقات أصناف السائقين (كم) — قابلة للتعديل من الإدارة */
+  /* v98 نطاقات أصناف السائقين (كم) — قابلة للتعديل من الإدارة.
+     v99: تكسي محافظات خط ثابت من كراج إلى كراج يحدّده السائق بنفسه،
+     لا نطاق انتظار طلبات قريبة؛ قيمة intercity تبقى للتوافق فقط ولا تُستخدم. */
   driverClassRadiusKm: { local: 5, intercity: 20, tuktuk: 5, delivery: 20 },
 };
 /* v98 أصناف السائقين: كل سائق صنف واحد يأخذ طلباته فقط */
@@ -1261,6 +1263,8 @@ function driverRefPoint(d) {
 /* هل السائق ضمن دائرة صنفه من نقطة الطلب؟ بلا موقع حي ولا منطقة
    عمل لا يمكن إثبات القرب فلا يصله الطلب حتى يحدّد موقعه. */
 function withinClassRadius(d, cls, target, startedAt) {
+  /* v99: المحافظات خط ثابت من كراج إلى كراج — لا نطاق انتظار أبداً */
+  if (cls === 'intercity') return true;
   if (!target || target.lat == null || target.lng == null) return true;
   const ref = driverRefPoint(d);
   if (!ref) return false;
@@ -1268,8 +1272,10 @@ function withinClassRadius(d, cls, target, startedAt) {
 }
 function rideDriverClass(r) {
   if (!r) return 'local';
-  if ((r.serviceDetails && r.serviceDetails.intercityTripId)
-    || r.serviceType === 'intercity' || r.intercity || r.distanceKm > 60) return 'intercity';
+  /* v99: صنف المحافظات لحجوزات كراسي خطه الثابت المعلن فقط؛ السائق لا
+     ينتظر طلبات قريبة. رحلة التكسي الطويلة العامة تبقى للتكسي الداخلي
+     بسعر بين المحافظات، ولا تُعرض على سائق محافظات كطلب قريب. */
+  if (r.serviceDetails && r.serviceDetails.intercityTripId) return 'intercity';
   if (r.serviceType === 'tuktuk') return 'tuktuk';
   if (r.serviceType === 'parcel') return 'delivery';
   return 'local';
@@ -1542,7 +1548,8 @@ function driverView(d) {
     id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, plateParts: parseIraqiPlate(d.plate), photoUrl: d.photoUrl || null, category: d.category,
     vehicleType: d.vehicleType || 'car', driverClass: driverClassOf(d),
     driverClassLabel: DRIVER_CLASS_LABELS[driverClassOf(d)],
-    classRadiusKm: classRadiusKm(driverClassOf(d)),
+    /* v99: المحافظات خط ثابت لا نطاق — لا يُعرض له «ضمن كم» */
+    classRadiusKm: driverClassOf(d) === 'intercity' ? null : classRadiusKm(driverClassOf(d)),
     color: d.color || '', city: d.city || '', workArea: d.workArea || null,
     phoneVerified: Boolean(d.phoneVerifiedAt),
     createdByAdmin: Boolean(d.createdByAdmin),
@@ -4780,11 +4787,39 @@ app.post('/api/intercity/trips/:id/cancel', requireAuth(['driver']), (req, res) 
   saveDb(); broadcastIntercityTrip(t);
   res.json({ ok: true, trip: intercityTripView(t, { role: 'driver', id: req.account.id }) });
 });
+/* v99 مطابقة خط المحافظات الثابت: السائق يحدّد خطه من كراج إلى كراج
+   (كراج قضاء الرفاعي ← كراج كربلاء) ولا ينتظر طلبات قريبة، فلا نطاق
+   20 كم يقيّد ظهور رحلته. الزبون الباحث عن نفس الخط/الاتجاه يراها:
+   يطابق طرف الخط بالاسم (الرفاعي تطابق كراج الرفاعي) أو بقرب طرف
+   الخط نفسه من بحثه، وبنفس الاتجاه مبدأً ومقصداً. */
+function icPlaceTokens(name) {
+  return String(name || '')
+    .replace(/[ً-ٰٟ]/g, '')
+    .replace(/إ|أ|آ/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3
+      && !['كراج', 'محطه', 'قضاء', 'محافظه', 'مدينه', 'ناحيه', 'شارع', 'طريق'].includes(w));
+}
+function icEndpointMatch(tripPoint, searchPoint, searchName) {
+  if (!searchPoint && !searchName) return true;
+  const tripTokens = icPlaceTokens(tripPoint && tripPoint.name);
+  const searchTokens = icPlaceTokens(searchName);
+  if (tripTokens.length && searchTokens.length
+    && tripTokens.some((w) => searchTokens.includes(w))) return true;
+  if (searchPoint && tripPoint && tripPoint.lat != null && tripPoint.lng != null) {
+    return haversineKm(tripPoint, searchPoint) <= 75;
+  }
+  return false;
+}
 app.get('/api/intercity/trips', requireAuth(['passenger']), (req, res) => {
   const fromLat = Number(req.query.fromLat); const fromLng = Number(req.query.fromLng);
   const toLat = Number(req.query.toLat); const toLng = Number(req.query.toLng);
-  const hasFrom = Number.isFinite(fromLat) && Number.isFinite(fromLng);
-  const hasTo = Number.isFinite(toLat) && Number.isFinite(toLng);
+  const fromPoint = Number.isFinite(fromLat) && Number.isFinite(fromLng)
+    ? { lat: fromLat, lng: fromLng } : null;
+  const toPoint = Number.isFinite(toLat) && Number.isFinite(toLng)
+    ? { lat: toLat, lng: toLng } : null;
+  const fromName = String(req.query.fromName || '').slice(0, 80);
+  const toName = String(req.query.toName || '').slice(0, 80);
   const trips = (db.intercityTrips || [])
     .filter((t) => t.status === 'open' && t.departAt > Date.now() - 2 * 3600000)
     .filter((t) => {
@@ -4793,8 +4828,8 @@ app.get('/api/intercity/trips', requireAuth(['passenger']), (req, res) => {
         && (d.vehicleType || 'car') === 'car'
         && d.documents && d.documents.status === 'approved' && !driverProfileBlockers(d).length;
     })
-    .filter((t) => !hasFrom || haversineKm(t.from, { lat: fromLat, lng: fromLng }) <= classRadiusKm('intercity'))
-    .filter((t) => !hasTo || haversineKm(t.to, { lat: toLat, lng: toLng }) <= 60)
+    .filter((t) => icEndpointMatch(t.from, fromPoint, fromName)
+      && icEndpointMatch(t.to, toPoint, toName))
     .sort((a, b) => a.departAt - b.departAt)
     .map((t) => intercityTripView(t, { role: 'passenger', id: req.account.id }));
   res.json({ ok: true, trips });

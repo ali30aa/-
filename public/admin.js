@@ -447,7 +447,7 @@
           <br>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}
           <br>${T.plateHtml(d.plate, d.vehicleType) || '<span class="cell-sub" style="color:var(--danger,#c0392b)">لوحة ناقصة</span>'}</td>
         <td><span class="vehicle-badge">${esc(T.driverClassLabel ? T.driverClassLabel(d) : (d.driverClassLabel || '—'))}</span>
-          <br><span class="cell-sub">${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}${d.classRadiusKm ? ` • ضمن ${d.classRadiusKm} كم` : ''}</span></td>
+          <br><span class="cell-sub">${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}${d.driverClass === 'intercity' ? ' • خط ثابت كراج ← كراج' : d.classRadiusKm ? ` • ضمن ${d.classRadiusKm} كم` : ''}</span></td>
         <td>${T.ratingText(d.rating)}</td>
         <td>${pill(docStatus)}
           <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || d.licenseNumber || 'لم تُرسل')}${docs.licenseExpiry ? ` • تنتهي ${esc(docs.licenseExpiry)}` : ''}</span>
@@ -572,12 +572,14 @@
       <div class="field" style="margin:0"><label>${label}</label>
       <input class="input num" type="number" min="0" step="${step}" data-price-delivery="${key}" value="${del[key] ?? ''}"></div>`).join('');
     const radius = p.driverClassRadiusKm || {};
-    const RADIUS_FIELDS = [['local', 'تكسي داخلي (كم)'], ['intercity', 'تكسي محافظات (كم)'],
+    /* v99: المحافظات خط ثابت من كراج إلى كراج — لا نطاق انتظار له */
+    const RADIUS_FIELDS = [['local', 'تكسي داخلي (كم)'],
       ['tuktuk', 'تك تك (كم)'], ['delivery', 'دلفري (كم)']];
     const radiusEl = $('pricingClassRadius');
     if (radiusEl) radiusEl.innerHTML = RADIUS_FIELDS.map(([key, label]) => `
       <div class="field" style="margin:0"><label>${label}</label>
-      <input class="input num" type="number" min="0.5" max="100" step="0.5" data-price-radius="${key}" value="${radius[key] ?? ''}"></div>`).join('');
+      <input class="input num" type="number" min="0.5" max="100" step="0.5" data-price-radius="${key}" value="${radius[key] ?? ''}"></div>`).join('')
+      + '<p class="small muted" style="grid-column:1/-1;margin:2px 0 0">تكسي المحافظات خط ثابت من كراج إلى كراج يحدّده السائق بنفسه — لا نطاق انتظار طلبات قريبة له.</p>';
     $('pricingGeneral').innerHTML = GENERAL_FIELDS.map(([key, label, step]) => `
       <div class="field" style="margin:0"><label>${label}</label>
       <input class="input num" type="number" min="0" step="${step}" data-price-general="${key}" value="${p[key] ?? ''}"></div>`).join('');
@@ -601,6 +603,9 @@
       pricing.delivery[el.dataset.priceDelivery] = Number(el.value) || 0;
     });
     pricing.driverClassRadiusKm = {};
+    if (S.data && S.data.pricing && S.data.pricing.driverClassRadiusKm) {
+      pricing.driverClassRadiusKm.intercity = S.data.pricing.driverClassRadiusKm.intercity;
+    }
     document.querySelectorAll('[data-price-radius]').forEach((el) => {
       pricing.driverClassRadiusKm[el.dataset.priceRadius] = Number(el.value) || 0;
     });
@@ -1177,7 +1182,7 @@
         { key: 'password', label: edit ? 'كلمة سر جديدة (اختيارية)' : 'كلمة السر', type: 'password', required: !edit, placeholder: '٦ أحرف على الأقل' },
         {
           key: 'driverClass', label: 'صنف السائق', type: 'select', required: true,
-          options: [['local', 'تكسي داخلي — رحلات قريبة ضمن ٥ كم'], ['intercity', 'تكسي محافظات — بين المحافظات ضمن ٢٠ كم'], ['tuktuk', 'تك تك — ضمن ٥ كم'], ['delivery', 'دلفري — توصيل ضمن ٢٠ كم']],
+          options: [['local', 'تكسي داخلي — رحلات قريبة ضمن ٥ كم'], ['intercity', 'تكسي محافظات — خط ثابت من كراج إلى كراج'], ['tuktuk', 'تك تك — ضمن ٥ كم'], ['delivery', 'دلفري — توصيل ضمن ٢٠ كم']],
         },
         {
           key: 'vehicleType', label: 'نوع المركبة', type: 'select',

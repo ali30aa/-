@@ -73,6 +73,19 @@
       .dx-photos img{width:80px;height:80px;object-fit:cover;border-radius:13px;border:1.5px solid #dce8e1}
       .dx-sec-t{font-size:16px;font-weight:900;color:#043f34;margin:18px 0 10px}
       .dx-ic-input{width:100%;box-sizing:border-box;padding:12px 13px;border:1.5px solid #c9dcd2;border-radius:13px;font:inherit;font-size:14.5px;margin-bottom:9px;background:#fff}
+      /* v99: مستطيل المبدأ/المقصد مثل تصميم الزبون — خط ثابت كراج لكراج */
+      .dx-ic-route-box{background:linear-gradient(160deg,#fff8ea,#fff);border:1.5px solid #f0d9a8;
+        border-radius:20px;padding:14px;margin-bottom:12px;box-shadow:0 8px 26px rgba(146,96,0,.10)}
+      .dx-ic-field{display:flex;align-items:center;gap:9px;margin-bottom:10px}
+      .dx-ic-field .dx-ic-input{flex:1;min-width:0;margin-bottom:0}
+      .dx-ic-dot{width:13px;height:13px;border-radius:50%;flex:none;border:2.5px solid #fff;box-shadow:0 0 0 2px rgba(0,0,0,.08)}
+      .dx-ic-dot-from{background:#00a87e}.dx-ic-dot-to{background:#e8590c}
+      .dx-ic-pin{flex:none;width:44px;height:44px;border-radius:14px;border:1.5px solid #f0d9a8;
+        background:#fff;color:#b97a00;display:flex;align-items:center;justify-content:center;cursor:pointer;font:inherit}
+      .dx-ic-pin:active{transform:scale(.95)}.dx-ic-pin .ic{width:21px;height:21px}
+      .dx-ic-legend{display:flex;align-items:center;gap:6px;margin:2px 0 0;font-size:12.5px;color:#63766e;flex-wrap:wrap}
+      .dx-ic-key{width:15px;height:15px;border-radius:5px;display:inline-block}
+      .dx-ic-key-free{background:#12b76a}.dx-ic-key-booked{background:#e03131}
       .dx-ic-results{border:1.5px solid #dce8e1;border-radius:13px;overflow:hidden;margin:-4px 0 10px;background:#fff}
       .dx-ic-result{display:block;width:100%;text-align:start;background:#fff;border:none;border-bottom:1px solid #eef2ef;padding:10px 12px;font:inherit;cursor:pointer}
       .dx-ic-seats{display:flex;gap:9px;margin:10px 0}
@@ -252,19 +265,34 @@
     }
     function icSectionHtml(myTrips) {
       const draftSeats = [1, 2, 3, 4].map((n) => ({ seat: n, state: icState.booked.has(n) ? 'booked' : 'free' }));
-      return `<h3 class="dx-sec-t">أضف رحلة بين المحافظات</h3>
-      <div class="dx-item">
-        <div class="dx-note">أعلن رحلتك: المبدأ والمقصد ووقت الانطلاق، وعلّم الكراسي المحجوزة عندك
-        بالضغط عليها فتصير <b>حمراء</b> عند الزبون، والفارغة تبقى <b>خضراء</b> ليحجزها.</div>
-        <input class="dx-ic-input" data-dx-ic-from type="search" placeholder="المبدأ — من أين تنطلق؟" autocomplete="off">
+      /* v99: شاشة سائق المحافظات مثل تصميم الزبون — هو يحدّد خطه الثابت
+         من كراج إلى كراج عندما يأتي دوره، ولا ينتظر طلبات قريبة منه */
+      return `<h3 class="dx-sec-t">خطّك الثابت — حدّد المبدأ والمقصد</h3>
+      <div class="dx-ic-route-box">
+        <div class="dx-ic-field">
+          <span class="dx-ic-dot dx-ic-dot-from"></span>
+          <input class="dx-ic-input" data-dx-ic-from type="search" placeholder="المبدأ — كراج الانطلاق، مثلاً: كراج الرفاعي" autocomplete="off">
+          <button class="dx-ic-pin" type="button" data-dx-ic-gps aria-label="تحديد موقعي الحالي" title="موقعي الحالي">${icon('pin')}</button>
+        </div>
         <div class="dx-ic-results" data-dx-ic-from-results style="display:none"></div>
-        <input class="dx-ic-input" data-dx-ic-to type="search" placeholder="المقصد — ابحث مثلاً: بغداد" autocomplete="off">
+        <div class="dx-ic-field">
+          <span class="dx-ic-dot dx-ic-dot-to"></span>
+          <input class="dx-ic-input" data-dx-ic-to type="search" placeholder="المقصد — كراج الوصول، مثلاً: كراج كربلاء" autocomplete="off">
+        </div>
         <div class="dx-ic-results" data-dx-ic-to-results style="display:none"></div>
+        <p class="dx-ic-legend"><span class="dx-ic-key dx-ic-key-free"></span>كرسي فارغ
+          <span class="dx-ic-key dx-ic-key-booked"></span>كرسي محجوز</p>
+      </div>
+      <div class="dx-item">
+        <div class="dx-note">رحلاتك خطوط ثابتة من كراج إلى كراج، وأنت تحدّد المبدأ والمقصد
+        عندما يأتي دورك — لا تنتظر طلبات قريبة منك. علّم الكراسي المحجوزة عندك بالضغط
+        عليها فتصير <b>حمراء</b> عند الزبون، والفارغة تبقى <b>خضراء</b> ليحجزها،
+        وحجوزات خطّك تصلك مباشرة مهما بعدت عن الزبون.</div>
         <label class="small" style="display:block;margin-bottom:5px;color:#63766e">وقت الانطلاق</label>
         <input class="dx-ic-input" data-dx-ic-depart type="datetime-local">
         <div class="small" style="color:#63766e">كراسي سيارتك الصالون 1-4 — اضغط الكرسي المحجوز ليصير أحمر:</div>
         <div data-dx-ic-draft>${icCarHtml(draftSeats, null)}</div>
-        <div class="dx-actions"><button type="button" class="dx-btn dx-primary" data-dx-ic-create>إعلان الرحلة للزبائن</button></div>
+        <div class="dx-actions"><button type="button" class="dx-btn dx-primary" data-dx-ic-create>إعلان الرحلة — جاهز للانطلاق</button></div>
         <div data-dx-ic-msg></div>
       </div>
       ${(myTrips || []).length ? '<h3 class="dx-sec-t">رحلاتي المعلنة</h3>' : ''}
@@ -305,6 +333,20 @@
     }
     function icWire(body, reload) {
       icBindPlace(body, '[data-dx-ic-from]', '[data-dx-ic-from-results]', 'from');
+      /* v99: دبوس صغير بجانب المبدأ يحدّد موقع السائق الحالي مثل الزبون */
+      const gpsBtn = body.querySelector('[data-dx-ic-gps]');
+      if (gpsBtn) gpsBtn.addEventListener('click', async () => {
+        gpsBtn.disabled = true;
+        try {
+          const loc = await T.geolocate();
+          const name = await T.reverseName(loc.lat, loc.lng);
+          icState.from = { name, lat: loc.lat, lng: loc.lng };
+          const fromInput = body.querySelector('[data-dx-ic-from]');
+          if (fromInput) fromInput.value = name;
+          toast('حُدّد موقعك الحالي مبدأً لخطّك');
+        } catch { toast('تعذّر تحديد موقعك — فعّل إذن الموقع أو اكتب كراج الانطلاق'); }
+        gpsBtn.disabled = false;
+      });
       icBindPlace(body, '[data-dx-ic-to]', '[data-dx-ic-to-results]', 'to');
       const draft = body.querySelector('[data-dx-ic-draft]');
       if (draft) draft.querySelectorAll('[data-dx-ic-seat]').forEach((btn) => btn.addEventListener('click', () => {
@@ -347,7 +389,7 @@
             bookedSeats: [...icState.booked],
           } });
           icState.booked = new Set();
-          toast('أُعلنت رحلتك — الزبائن يرون سيارتك وكراسيك الآن');
+          toast('أُعلن خطّك — الزبائن الباحثون عنه يرون سيارتك وكراسيك الآن');
           reload();
         } catch (e) {
           if (msg) msg.innerHTML = `<div class="dx-err">${esc(e.message || 'تعذّر إعلان الرحلة')}</div>`;
@@ -369,13 +411,13 @@
       }
       updateIcCard(myTrips);
       body.innerHTML = icSectionHtml(myTrips)
-        + (myTrips.length ? '' : '<div class="dx-empty">لا رحلات معلنة منك الآن.<br>أعلن رحلتك أعلاه ليرى الزبائن سيارتك وكراسيك ويحجزوا الفارغ الأخضر.</div>')
+        + (myTrips.length ? '' : '<div class="dx-empty">لا خطوط معلنة منك الآن.<br>حدّد مبدأك ومقصدك أعلاه عندما يأتي دورك، ليرى الزبائن سيارتك وكراسيك ويحجزوا الفارغ الأخضر.</div>')
         + `<button type="button" class="dx-btn dx-outline" data-dx-ic-refresh>${icon('refresh')}تحديث الرحلات والحجوزات</button>`;
       body.querySelector('[data-dx-ic-refresh]').addEventListener('click', () => loadIntercity(body));
       icWire(body, () => loadIntercity(body));
     }
     function openIntercity() {
-      const body = openPanel('', { title: 'بين المحافظات', sub: 'رحلاتك وكراسي سيارتك وحجوزات الزبائن', icon: 'road', headClass: 'dx-head-ic' });
+      const body = openPanel('', { title: 'بين المحافظات', sub: 'خطّك الثابت من كراج إلى كراج وكراسي سيارتك وحجوزات الزبائن', icon: 'road', headClass: 'dx-head-ic' });
       loadIntercity(body);
     }
     let icCard = null; let icDrawerBtn = null;
@@ -391,7 +433,7 @@
         const sub = icCard.querySelector('[data-dx-ic-sub]');
         if (sub) sub.textContent = trips && trips.length
           ? `عندك ${trips.length} ${trips.length === 1 ? 'رحلة معلنة' : 'رحلات معلنة'} — علّم كراسيك واستلم الحجوزات`
-          : 'أعلن رحلتك وعلّم كراسيك واستلم الحجوزات';
+          : 'حدّد خطّك من كراج إلى كراج وعلّم كراسيك واستلم الحجوزات';
       }
     }
 
@@ -412,7 +454,7 @@
       const icEntry = isSaloon()
         ? `<button type="button" class="dx-ic-card" data-dx-ic-open style="margin:0 0 14px">
             <span class="dx-ic-card-ic">${icon('road')}</span>
-            <span class="dx-ic-card-tx"><b>بين المحافظات</b><span>أعلن رحلتك وعلّم كراسيك واستلم الحجوزات</span></span>
+            <span class="dx-ic-card-tx"><b>بين المحافظات</b><span>حدّد خطّك من كراج إلى كراج وعلّم كراسيك واستلم الحجوزات</span></span>
             <span class="dx-ic-card-chev">${icon('back')}</span></button>`
         : '<div class="dx-note">رحلات بين المحافظات لصنف تكسي محافظات فقط — صنفك الحالي لا تصله إشعاراتها. تغيير الصنف يكون من الإدارة.</div>';
       body.innerHTML = icEntry +
@@ -477,7 +519,7 @@
         icCard.type = 'button'; icCard.className = 'dx-ic-card'; icCard.dataset.dxIntercity = '1';
         icCard.setAttribute('aria-label', 'بين المحافظات — رحلاتك وكراسي سيارتك');
         icCard.innerHTML = `<span class="dx-ic-card-ic">${icon('road')}</span>
-          <span class="dx-ic-card-tx"><b>بين المحافظات</b><span data-dx-ic-sub>أعلن رحلتك وعلّم كراسيك واستلم الحجوزات</span></span>
+          <span class="dx-ic-card-tx"><b>بين المحافظات</b><span data-dx-ic-sub>حدّد خطّك من كراج إلى كراج وعلّم كراسيك واستلم الحجوزات</span></span>
           <span class="dx-ic-card-badge" style="display:none">0</span>
           <span class="dx-ic-card-chev">${icon('back')}</span>`;
         icCard.addEventListener('click', openIntercity);

@@ -310,7 +310,7 @@
     $('dDrawerAvatar').outerHTML = T.driverAvatarHtml(driver).replace('class="avatar', 'id="dDrawerAvatar" class="avatar');
     $('dDrawerCar').innerHTML = `${esc([T.vehicleLabel(driver), driver.car, driver.color].filter(Boolean).join(' • '))} ${T.plateHtml(driver.plate, driver.vehicleType)}`;
     const bike = driver.vehicleType === 'motorbike';
-    /* v98 واجهة السائق بصنفه: اسم ونطاق وأدوات صنفه فقط */
+    /* v98/v99 واجهة السائق بصنفه: اسم ونطاقه (المحافظات خط ثابت) وأدوات صنفه فقط */
     const dClass = T.driverClassOf ? T.driverClassOf(driver) : 'local';
     document.body.dataset.driverClass = dClass;
     $('jobsTodayLabel').textContent = dClass === 'delivery' ? 'طلبات اليوم' : 'رحلات اليوم';
@@ -318,7 +318,7 @@
       <span class="vc-ic">${icon(bike ? 'bike' : 'car')}</span>
       <span class="vehicle-strip-main"><b>${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</b>
       <span>${T.plateHtml(driver.plate, driver.vehicleType)}</span></span>
-      <span class="vehicle-badge">${esc(T.driverClassLabel ? T.driverClassLabel(driver) : '')}${driver.classRadiusKm ? ` • ضمن ${driver.classRadiusKm} كم` : ''}</span>
+      <span class="vehicle-badge">${esc(T.driverClassLabel ? T.driverClassLabel(driver) : '')}${dClass === 'intercity' ? ' • خط ثابت كراج ← كراج' : driver.classRadiusKm ? ` • ضمن ${driver.classRadiusKm} كم` : ''}</span>
     </div>`;
     renderDocsBanner();
     renderReadiness();

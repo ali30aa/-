@@ -2131,7 +2131,8 @@
   }
   async function loadIcTrips() {
     if (!IC.from || !IC.to) { renderIcTrips(); return; }
-    const q = new URLSearchParams({ fromLat: IC.from.lat, fromLng: IC.from.lng, toLat: IC.to.lat, toLng: IC.to.lng });
+    const q = new URLSearchParams({ fromLat: IC.from.lat, fromLng: IC.from.lng, toLat: IC.to.lat, toLng: IC.to.lng,
+      fromName: IC.from.name || '', toName: IC.to.name || '' });
     try {
       const data = await api('/api/intercity/trips?' + q, { token: S.token });
       IC.trips = data.trips || [];
