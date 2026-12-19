@@ -8,6 +8,33 @@ window.Taxi = (() => {
   const fmtKm = (n) => (Math.round((Number(n) || 0) * 10) / 10).toLocaleString('ar-IQ-u-nu-latn') + ' كم';
   const fmtDate = (t) => t ? new Date(t).toLocaleDateString((()=>{try{return localStorage.getItem('wassalni-lang')==='en'?'en-GB':'ar-IQ-u-nu-latn';}catch{return 'ar-IQ-u-nu-latn';}})(), { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
   const fmtTime = (t) => t ? new Date(t).toLocaleTimeString((()=>{try{return localStorage.getItem('wassalni-lang')==='en'?'en-GB':'ar-IQ-u-nu-latn';}catch{return 'ar-IQ-u-nu-latn';}})(), { hour: 'numeric', minute: '2-digit' }) : '—';
+  /* خصم الصنف (v69): يقبل صنف الكتالوج الخام (price قبل الخصم مع
+   * discountType/Value) أو عرض الزبون/سطر الطلب (price بعد الخصم مع
+   * originalPrice/discountAmount) ويعيد السعرين ونسبة الخصم. */
+  function itemPricing(item) {
+    const it = item || {};
+    const originalPrice = Math.round(Number(it.originalPrice != null ? it.originalPrice : it.price) || 0);
+    let finalPrice;
+    if (it.finalPrice != null) finalPrice = Math.round(Number(it.finalPrice) || 0);
+    else if (it.originalPrice != null && it.discountAmount) finalPrice = Math.round(Number(it.price) || 0);
+    else if (it.discountType === 'percent') finalPrice = originalPrice - Math.round(originalPrice * (Number(it.discountValue) || 0) / 100);
+    else if (it.discountType === 'amount') finalPrice = originalPrice - Math.round(Number(it.discountValue) || 0);
+    else finalPrice = originalPrice;
+    finalPrice = Math.max(0, Math.min(originalPrice, finalPrice));
+    const discountAmount = Math.max(0, originalPrice - finalPrice);
+    const discountPercent = discountAmount > 0 && originalPrice > 0
+      ? Math.round(discountAmount / originalPrice * 100) : 0;
+    return { originalPrice, finalPrice, discountAmount, discountPercent,
+      discountType: it.discountType || null, discountValue: Number(it.discountValue) || 0,
+      hasDiscount: discountAmount > 0 };
+  }
+  function itemPriceHtml(item) {
+    const d = itemPricing(item);
+    if (!d.hasDiscount) return `<span class="price-now num">${fmt(d.finalPrice)}</span>`;
+    return `<span class="price-now num">${fmt(d.finalPrice)}</span> `
+      + `<s class="price-old num" title="السعر قبل الخصم">${fmt(d.originalPrice)}</s> `
+      + `<span class="discount-badge">خصم ${fmtNum(d.discountPercent)}%</span>`;
+  }
   const fmtDateTime = (t) => t ? fmtDate(t) + ' • ' + fmtTime(t) : '—';
 
   /* ---------- أيقونات SVG مرسومة (خطوط نظيفة، بلا إيموجي) ---------- */
@@ -2399,7 +2426,7 @@ window.Taxi = (() => {
   }
 
   return {
-    $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime,
+    $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime, itemPricing, itemPriceHtml,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,

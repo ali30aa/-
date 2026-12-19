@@ -154,7 +154,7 @@
         <div class="small" style="margin-top:8px;line-height:1.8">
           الزبون: <b>${esc(o.passengerName || '—')}</b>${o.phone ? ` • <a href="tel:${esc(o.phone)}" class="num">${esc(o.phone)}</a>` : ''}<br>
           العنوان: ${esc(o.deliveryAddress || '—')}${o.note ? `<br>ملاحظة: ${esc(o.note)}` : ''}<br>
-          الأصناف ${fmt(o.subtotal)} + ${o.priceIncludesDelivery
+          ${o.itemsDiscount ? `الأصناف قبل خصوماتك ${fmt(o.subtotalBeforeDiscount)} − خصومات الأصناف ${fmt(o.itemsDiscount)} = ` : ''}الأصناف ${fmt(o.subtotal)} + ${o.priceIncludesDelivery
             ? 'التوصيل مشمول في أسعارك (لا يدفع الزبون رسماً إضافياً)'
             : `توصيل ${fmt(o.deliveryFee)}`} = <b>${fmt(o.total)}</b>
           • الدفع: ${T.paymentLabel(o.payment)}${o.payment === 'cash' ? ' عند الاستلام' : ''}
@@ -253,19 +253,22 @@
             ${icon('edit')} تعديل بيانات المتجر</button>
         </div>
         <div>${items.map((i) => `
-          <div class="list-row" style="cursor:default">
+          <div class="list-row merchant-item-row" style="cursor:default">
             ${T.thumbHtml(i.imageUrl, isRest ? 'food' : 'box', 'thumb-sm')}
-            <span class="row-main"><span class="row-title">${esc(i.name || '')}</span>
-              ${i.available === false ? ' <span class="badge badge-danger">غير متوفر</span>' : ''}
-              <br><span class="row-sub">${esc([i.category, i.description, i.unit].filter(Boolean).join(' • '))}</span></span>
-            <span class="row-end"><b class="num">${fmt(i.price)}</b>
-              ${src.priceIncludesDelivery ? '<br><span class="small muted">شامل التوصيل</span>' : ''}</span>
-            <span class="row-actions">
-              <button class="avail-switch ${i.available !== false ? 'on' : ''}" type="button"
-                data-m-avail="${esc(src.type)}:${esc(src.id)}:${esc(i.id)}" data-avail="${i.available !== false ? '0' : '1'}"
-                aria-pressed="${i.available !== false}" title="زر التوفر: فعّله ليُطلب الصنف أو أطفئه">
-                <span class="as-track"><span class="as-knob"></span></span>${i.available !== false ? 'متوفر' : 'غير متوفر'}
-              </button>
+            <span class="row-main merchant-item-main">
+              <span class="row-title">${esc(i.name || '')}</span>
+              ${[i.category, i.description, i.unit].filter(Boolean).length
+                ? `<span class="row-sub">${esc([i.category, i.description, i.unit].filter(Boolean).join(' • '))}</span>` : ''}
+              <span class="merchant-item-price">${T.itemPriceHtml(i)}${src.priceIncludesDelivery ? ' <span class="small muted">شامل التوصيل</span>' : ''}</span>
+              <span class="merchant-item-avail">
+                <button class="avail-switch ${i.available !== false ? 'on' : ''}" type="button"
+                  data-m-avail="${esc(src.type)}:${esc(src.id)}:${esc(i.id)}" data-avail="${i.available !== false ? '0' : '1'}"
+                  aria-pressed="${i.available !== false}" title="زر التوفر: فعّله ليُطلب الصنف أو أطفئه">
+                  <span class="as-track"><span class="as-knob"></span></span>${i.available !== false ? 'متوفر' : 'غير متوفر'}
+                </button>
+              </span>
+            </span>
+            <span class="row-actions merchant-item-actions">
               <button class="mini-act" type="button" data-m-edit-item="${esc(src.type)}:${esc(src.id)}:${esc(i.id)}">${icon('edit')}تعديل والصورة</button>
               <button class="mini-act danger" type="button" data-m-del-item="${esc(src.type)}:${esc(src.id)}:${esc(i.id)}">${icon('trash')}حذف</button>
             </span>
@@ -343,6 +346,16 @@
         <span class="small muted">${src.priceIncludesDelivery
           ? 'أسعار متجرك تشمل التوصيل — لن يُضاف أي رسم توصيل على الزبون'
           : 'التوصيل يُضاف على الزبون عند الطلب فوق هذا السعر'}</span></div>
+      <div class="field"><label>خصم على هذا ${isRest ? 'الطبق' : 'المنتج'} (اختياري)</label>
+        <select class="input" data-mf="discountType">
+          <option value="" ${!v.discountType ? 'selected' : ''}>بدون خصم</option>
+          <option value="percent" ${v.discountType === 'percent' ? 'selected' : ''}>نسبة مئوية %</option>
+          <option value="amount" ${v.discountType === 'amount' ? 'selected' : ''}>مبلغ ثابت (د.ع)</option>
+        </select></div>
+      <div class="field"><label>قيمة الخصم</label>
+        <input class="input num" data-mf="discountValue" type="number" min="0" step="any"
+          value="${v.discountValue ? esc(v.discountValue) : ''}" placeholder="مثال: 20 أو 2000">
+        <span class="small discount-preview" data-discount-preview></span></div>
       ${isRest ? '' : `<div class="field"><label>الوحدة</label>
         <input class="input" data-mf="unit" value="${esc(v.unit || '')}" placeholder="كغم / علبة / لتر"></div>
       <div class="field"><label>المخزون</label>
@@ -358,6 +371,21 @@
         <input class="input" data-mf="allergens" value="${esc((v.allergens || []).join(','))}" placeholder="gluten,milk,egg,peanut,nuts,soy,fish,shellfish,sesame"></div>
       <label class="check-row"><input type="checkbox" data-mf="available" ${v.available !== false ? 'checked' : ''}>متوفر للطلب الآن</label>`;
     T.bindImageFields($('merchantItemFields'), () => S.token);
+    const updDiscountPreview = () => {
+      const f = $('merchantItemFields');
+      const price = Number(f.querySelector('[data-mf="price"]').value) || 0;
+      const type = f.querySelector('[data-mf="discountType"]').value || null;
+      const value = Number(f.querySelector('[data-mf="discountValue"]').value) || 0;
+      const box = f.querySelector('[data-discount-preview]');
+      if (!type || !value || !price) { box.textContent = type ? 'أدخل قيمة الخصم لترى السعر بعد الخصم' : ''; return; }
+      const d = T.itemPricing({ price, discountType: type, discountValue: value });
+      box.textContent = d.finalPrice > 0 && d.hasDiscount
+        ? `يراه الزبون: ${fmt(d.finalPrice)} بدل ${fmt(d.originalPrice)} (خصم ${fmtNum(d.discountPercent)}%)`
+        : 'الخصم أكبر من السعر — قلّل قيمته';
+    };
+    $('merchantItemFields').querySelectorAll('[data-mf="price"],[data-mf="discountType"],[data-mf="discountValue"]')
+      .forEach((el) => el.addEventListener('input', updDiscountPreview));
+    updDiscountPreview();
     $('merchantItemModal').classList.add('on');
   }
   async function submitItemForm(ev) {
@@ -371,6 +399,8 @@
     const body = {
       name: get('name'), category: get('category'), description: get('description'),
       price: Number(get('price')),
+      discountType: get('discountType') || null,
+      discountValue: get('discountType') ? Number(get('discountValue')) : 0,
       imageUrl: $('merchantItemFields').querySelector('[data-ef="imageUrl"]').value,
       available: $('merchantItemFields').querySelector('[data-mf="available"]').checked,
       halal: get('halal') === '' ? null : get('halal') === 'true',

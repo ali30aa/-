@@ -582,6 +582,10 @@ function normalizeDb(db) {
     if (src.createdByMerchantId === undefined) src.createdByMerchantId = null;
     src.priceIncludesDelivery = Boolean(src.priceIncludesDelivery);
     if (src.shopKind === undefined) src.shopKind = '';
+    for (const item of [...(src.menu || []), ...(src.products || [])]) {
+      if (!['percent', 'amount'].includes(item.discountType)) { item.discountType = null; item.discountValue = 0; }
+      else if (typeof item.discountValue !== 'number') item.discountValue = Number(item.discountValue) || 0;
+    }
     if (src.instagram === undefined) src.instagram = '';
     src.instagramUrl = src.instagram ? `https://www.instagram.com/${src.instagram}/` : '';
     if (!src.tableBooking || typeof src.tableBooking !== 'object') {
@@ -598,6 +602,12 @@ function normalizeDb(db) {
     if (o.pickupCode === undefined) o.pickupCode = null;
     if (o.discount === undefined) o.discount = 0;
     if (o.firstOrderDiscount === undefined) o.firstOrderDiscount = false;
+    if (o.itemsDiscount === undefined) {
+      o.itemsDiscount = o.items.reduce((s, i) => s + (i.discountAmount || 0) * (i.qty || 1), 0);
+    }
+    if (o.subtotalBeforeDiscount === undefined) {
+      o.subtotalBeforeDiscount = (o.subtotal || 0) + (o.itemsDiscount || 0);
+    }
     if (o.status === 'new') o.status = 'pending_merchant'; // طلبات قبل حسابات التجار تنتظر الموافقة
     if (o.merchantStatus === undefined) {
       o.merchantStatus = o.status === 'pending_merchant' ? 'pending'
@@ -1722,6 +1732,7 @@ function merchantStatement(merchantId, range) {
     sales: inPeriod.reduce((s, o) => s + o.subtotal, 0),
     deliveryFees: inPeriod.reduce((s, o) => s + (o.deliveryFee || 0), 0),
     discounts: inPeriod.reduce((s, o) => s + (o.discount || 0), 0),
+    itemDiscounts: inPeriod.reduce((s, o) => s + (o.itemsDiscount || 0), 0),
     cashSales: inPeriod.filter((o) => o.payment === 'cash').reduce((s, o) => s + o.subtotal, 0),
     electronicSales: inPeriod.filter((o) => o.payment !== 'cash').reduce((s, o) => s + o.subtotal, 0),
     receivableTotal, settlementsPaidTotal,
@@ -1740,6 +1751,7 @@ function buildReport(range) {
   const orderCommission = orders.reduce((s, o) => s + orderCommissionOf(o), 0);
   const discounts = rides.reduce((s, r) => s + (r.discount || 0), 0)
     + orders.reduce((s, o) => s + (o.discount || 0), 0);
+  const itemDiscounts = orders.reduce((s, o) => s + (o.itemsDiscount || 0), 0);
   const daily = [];
   const dayCount = Math.min(62, Math.max(1, Math.round((range.to - range.from) / 86400000)));
   for (let i = 0; i < dayCount; i++) {
@@ -1763,7 +1775,7 @@ function buildReport(range) {
       rides: rides.length, rideRevenue, rideCommission,
       orders: orders.length, orderSales, orderDeliveryFees, orderCommission,
       platformRevenue: rideCommission + orderCommission,
-      discounts,
+      discounts, itemDiscounts,
       driverOutstanding: drivers.reduce((s, x) => s + x.outstanding, 0),
       merchantOutstanding: merchants.reduce((s, x) => s + Math.max(0, x.outstanding), 0),
       settlementsInPeriod: db.settlements.filter((x) => inRange(x.paidAt, range))
@@ -3317,6 +3329,10 @@ function invoiceView(kind, e) {
       : `${e.sourceName || 'طلب توصيل'}`,
     items: isRide ? [] : (e.items || []),
     subtotal: isRide ? e.total + (e.discount || 0) : e.subtotal,
+    subtotalBeforeDiscount: isRide ? null : (e.subtotalBeforeDiscount != null ? e.subtotalBeforeDiscount
+      : (e.items || []).reduce((s, i) => s + (i.originalPrice || i.price || 0) * (i.qty || 1), 0)),
+    itemsDiscount: isRide ? 0 : (e.itemsDiscount != null ? e.itemsDiscount
+      : Math.max(0, (e.items || []).reduce((s, i) => s + (i.discountAmount || 0) * (i.qty || 1), 0))),
     deliveryFee: isRide ? 0 : (e.deliveryFee || 0),
     discount: e.discount || 0,
     total: e.total, payment: e.payment, payerId: e.payerId || null, fulfillment: e.fulfillment || null, serviceType: e.serviceType || null,
@@ -3587,15 +3603,18 @@ app.post('/api/me/orders/:id/reorder-check', requireAuth(['passenger']), (req, r
       unavailable.push({ itemId: line.itemId, name: line.name, qty: line.qty });
       continue;
     }
-    const priceChanged = item.price !== line.price;
-    if (priceChanged) priceChanges.push({ itemId: item.id, name: item.name, oldPrice: line.price, newPrice: item.price });
+    const d = itemDiscount(item);
+    const priceChanged = d.finalPrice !== line.price;
+    if (priceChanged) priceChanges.push({ itemId: item.id, name: item.name, oldPrice: line.price, newPrice: d.finalPrice });
     items.push({
-      itemId: item.id, name: item.name, price: item.price, oldPrice: line.price,
+      itemId: item.id, name: item.name, price: d.finalPrice, finalPrice: d.finalPrice,
+      originalPrice: d.originalPrice, discountType: d.discountType, discountValue: d.discountValue,
+      discountAmount: d.discountAmount, discountPercent: d.discountPercent, oldPrice: line.price,
       qty: Math.min(line.qty, item.stock != null ? item.stock : line.qty),
       note: line.note || '', available: true, priceChanged,
     });
   }
-  res.json({ ok: true, sourceId: source.id, type: o.type, sourceName: source.name, items, unavailable, priceChanges });
+  res.json({ ok: true, sourceId: source.id, type: o.type, section: o.section || o.type, sourceName: source.name, items, unavailable, priceChanges });
 });
 app.get('/api/me/invoices', requireAuth(['passenger']), (req, res) => {
   res.json({ ok: true, invoices: passengerInvoices(req.account.id) });
@@ -3814,10 +3833,29 @@ function sourceVisibility(src, item) {
   else message = 'حُفظ المنتج وصار يظهر فوراً للزبون والضيف في قسمه والبحث.';
   return { visible, approvalStatus, active, message };
 }
+/* خصم الصنف الذي يضعه التاجر (v69): price في الكتالوج هو السعر قبل
+ * الخصم، والزبون يدفع finalPrice. نسبة مئوية أو مبلغ ثابت اختيارياً. */
+function itemDiscount(item) {
+  const originalPrice = Math.round(Number(item && item.price) || 0);
+  const discountType = item && ['percent', 'amount'].includes(item.discountType) ? item.discountType : null;
+  const discountValue = discountType ? Number(item.discountValue) || 0 : 0;
+  let discountAmount = 0;
+  if (discountType === 'percent') discountAmount = Math.round(originalPrice * discountValue / 100);
+  else if (discountType === 'amount') discountAmount = Math.round(discountValue);
+  discountAmount = Math.min(Math.max(0, discountAmount), Math.max(0, originalPrice - 1));
+  const finalPrice = originalPrice - discountAmount;
+  const discountPercent = originalPrice > 0 && discountAmount > 0
+    ? Math.round(discountAmount / originalPrice * 100) : 0;
+  return { originalPrice, discountType, discountValue, discountAmount, discountPercent, finalPrice };
+}
 function publicItemView(item) {
+  const d = itemDiscount(item);
   return {
     id: item.id, name: item.name || '', description: item.description || '',
-    category: item.category || '', price: Number(item.price) || 0,
+    category: item.category || '', price: d.finalPrice, finalPrice: d.finalPrice,
+    originalPrice: d.originalPrice, discountType: d.discountType,
+    discountValue: d.discountValue, discountAmount: d.discountAmount,
+    discountPercent: d.discountPercent,
     imageUrl: item.imageUrl || '', available: item.available !== false,
     halal: item.halal === true ? true : item.halal === false ? false : null,
     vegetarian: item.vegetarian === true ? true : item.vegetarian === false ? false : null,
@@ -3953,7 +3991,10 @@ app.get('/api/search', (req, res) => {
         id: item.id, itemId: item.id, sourceId: e.id, sourceType,
         sourceName: e.name || '', name: item.name || '',
         category: item.category || '', description: item.description || '',
-        price: Number(item.price) || 0, unit: item.unit || '',
+        ...(() => { const d = itemDiscount(item); return { price: d.finalPrice, finalPrice: d.finalPrice,
+          originalPrice: d.originalPrice, discountType: d.discountType, discountValue: d.discountValue,
+          discountAmount: d.discountAmount, discountPercent: d.discountPercent }; })(),
+        unit: item.unit || '',
         priceIncludesDelivery: Boolean(e.priceIncludesDelivery),
         halal: item.halal === true ? true : item.halal === false ? false : null,
         vegetarian: item.vegetarian === true ? true : item.vegetarian === false ? false : null,
@@ -4081,8 +4122,12 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     if (!item) return res.status(400).json({ error: 'أحد الأصناف المطلوبة غير موجود' });
     if (item.available === false) return res.status(400).json({ error: `الصنف «${item.name}» غير متوفر حالياً` });
     wanted.set(item.id, (wanted.get(item.id) || 0) + qty);
+    const d = itemDiscount(item);
     items.push({
-      itemId: item.id, name: item.name, price: item.price, qty,
+      itemId: item.id, name: item.name, price: d.finalPrice, qty,
+      originalPrice: d.originalPrice, discountType: d.discountType,
+      discountValue: d.discountValue, discountAmount: d.discountAmount,
+      discountPercent: d.discountPercent,
       note: String((line && line.note) || '').slice(0, 200),
     });
   }
@@ -4095,6 +4140,8 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     }
   }
   const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
+  const subtotalBeforeDiscount = items.reduce((s, i) => s + (i.originalPrice || i.price) * i.qty, 0);
+  const itemsDiscount = Math.max(0, subtotalBeforeDiscount - subtotal);
   if (source.minOrder && subtotal < source.minOrder) {
     return res.status(400).json({ error: `الحد الأدنى للطلب من هذا المكان ${source.minOrder} دينار` });
   }
@@ -4145,7 +4192,7 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     sourceLng: source.lng != null ? source.lng : null,
     passengerId: passenger.id, passengerName: passenger.name, phone: passenger.phone,
     passengerFor: passengerFor || null,
-    items, subtotal, deliveryFee, deliveryFeeBase, priceIncludesDelivery, total, payment, payerId, fulfillment,
+    items, subtotal, subtotalBeforeDiscount, itemsDiscount, deliveryFee, deliveryFeeBase, priceIncludesDelivery, total, payment, payerId, fulfillment,
     pickupCode: fulfillment === 'pickup' ? String(crypto.randomInt(1000, 10000)) : null,
     discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
     deliveryAddress, deliveryLat, deliveryLng,
@@ -5687,6 +5734,28 @@ function parseMenuItemBody(b, existing) {
       out.calories = Math.round(v);
     }
   } else if (isNew && out.calories === undefined) out.calories = null;
+  // خصم اختياري يضعه التاجر/الإدارة: نسبة مئوية أو مبلغ ثابت (v69)
+  { // يُتحقق دائماً حتى لا يبقى خصم قديم أكبر من سعر جديد مخفّض
+    const rawType = b.discountType !== undefined ? b.discountType : out.discountType;
+    const type = rawType == null || rawType === '' || rawType === 'none' ? null : String(rawType);
+    if (type !== null && !['percent', 'amount'].includes(type)) {
+      return { error: 'نوع الخصم يجب أن يكون نسبة مئوية أو مبلغاً ثابتاً أو بدون خصم' };
+    }
+    if (!type) { out.discountType = null; out.discountValue = 0; }
+    else {
+      const rawValue = b.discountValue !== undefined ? b.discountValue : out.discountValue;
+      const v = Number(rawValue);
+      if (!Number.isFinite(v) || v <= 0) {
+        return { error: type === 'percent' ? 'أدخل نسبة خصم أكبر من صفر' : 'أدخل مبلغ خصم أكبر من صفر' };
+      }
+      if (type === 'percent' && v >= 100) return { error: 'نسبة الخصم يجب أن تكون أقل من 100%' };
+      out.discountType = type;
+      out.discountValue = type === 'percent' ? Math.round(v * 10) / 10 : Math.round(v);
+      if (itemDiscount(out).finalPrice <= 0 || (type === 'amount' && out.discountValue >= out.price)) {
+        return { error: 'الخصم أكبر من سعر الصنف — اجعل السعر بعد الخصم أكبر من صفر' };
+      }
+    }
+  }
   return { fields: out };
 }
 function sourceCrud(kind) {

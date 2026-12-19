@@ -1337,13 +1337,13 @@
     listEl.innerHTML = items.map((i) => `
       <div class="list-row" style="cursor:default">
         ${T.thumbHtml(i.imageUrl, isRest ? 'food' : 'box', 'thumb-sm')}
-        <span class="row-main">
+        <span class="row-main merchant-item-main">
           <span class="row-title">${esc(i.name || 'صنف')}</span>
-          ${i.available === false ? ' <span class="badge badge-danger">غير متوفر</span>' : ''}
-          ${!isRest && typeof i.stock === 'number' ? ` <span class="badge ${i.stock <= 0 ? 'badge-danger' : i.stock <= 5 ? 'badge-warn' : ''}">المخزون ${fmtNum(i.stock)}</span>` : ''}
-          <br><span class="row-sub">${esc([i.category, i.description, i.unit].filter(Boolean).join(' • '))}</span>
+          ${[i.category, i.description, i.unit].filter(Boolean).length
+            ? `<span class="row-sub">${esc([i.category, i.description, i.unit].filter(Boolean).join(' • '))}</span>` : ''}
+          <span class="merchant-item-price">${T.itemPriceHtml(i)}</span>
+          <span class="row-sub">${i.available === false ? 'غير متوفر' : 'متوفر'}${!isRest && typeof i.stock === 'number' ? ` • المخزون ${fmtNum(i.stock)}` : ''}</span>
         </span>
-        <span class="row-end"><b class="num">${fmt(i.price)}</b></span>
         <span class="row-actions">
           <button class="mini-act" type="button" data-item-edit="${esc(i.id)}">${icon('edit')}تعديل</button>
           <button class="mini-act danger" type="button" data-item-del="${esc(i.id)}">${icon('trash')}حذف</button>
@@ -1389,13 +1389,19 @@
       { key: 'name', label: 'اسم الصنف', required: true },
       { key: 'category', label: 'القسم', placeholder: 'مثال: مشويات، مقبلات، حلويات' },
       { key: 'description', label: 'وصف', type: 'textarea' },
-      { key: 'price', label: 'السعر (د.ع)', type: 'number', required: true, min: 0, step: 250 },
+      { key: 'price', label: 'السعر قبل الخصم (د.ع)', type: 'number', required: true, min: 0, step: 250 },
+      { key: 'discountType', label: 'خصم على الصنف (اختياري)', type: 'select',
+        options: [['', 'بدون خصم'], ['percent', 'نسبة مئوية %'], ['amount', 'مبلغ ثابت (د.ع)']] },
+      { key: 'discountValue', label: 'قيمة الخصم', type: 'number', min: 0, step: 'any', placeholder: 'مثال: 20 أو 2000' },
       { key: 'imageUrl', label: 'الصورة من الاستوديو', type: 'image', span: true },
       { key: 'available', label: 'متوفر للطلب الآن', type: 'checkbox' },
     ] : [
       { key: 'name', label: 'اسم المنتج', required: true },
       { key: 'category', label: 'القسم', placeholder: 'مثال: ألبان، خضار، منظفات' },
-      { key: 'price', label: 'السعر (د.ع)', type: 'number', required: true, min: 0, step: 250 },
+      { key: 'price', label: 'السعر قبل الخصم (د.ع)', type: 'number', required: true, min: 0, step: 250 },
+      { key: 'discountType', label: 'خصم على الصنف (اختياري)', type: 'select',
+        options: [['', 'بدون خصم'], ['percent', 'نسبة مئوية %'], ['amount', 'مبلغ ثابت (د.ع)']] },
+      { key: 'discountValue', label: 'قيمة الخصم', type: 'number', min: 0, step: 'any', placeholder: 'مثال: 20 أو 2000' },
       { key: 'unit', label: 'الوحدة', placeholder: 'مثال: كغم، علبة، لتر' },
       { key: 'stock', label: 'المخزون المتوفر', type: 'number', min: 0, step: 1 },
       { key: 'imageUrl', label: 'الصورة من الاستوديو', type: 'image', span: true },
@@ -1406,11 +1412,12 @@
       sub: entity ? `في ${entity.name || ''}` : (isRest ? 'اختر المطعم ثم أدخل بيانات الطبق' : 'اختر المتجر ثم أدخل بيانات المنتج'),
       saveLabel: edit ? 'حفظ التعديلات' : (isRest ? 'إضافة الطبق' : 'إضافة المنتج'),
       fields,
-      values: edit ? { ...item, available: item.available !== false }
+      values: edit ? { ...item, price: item.originalPrice != null ? item.originalPrice : item.price, available: item.available !== false }
         : { available: true, sourceId: sources[0] && sources[0].id },
       onSave: async (v) => {
         const target = entity || sources.find((x) => x.id === v.sourceId) || sources[0];
         delete v.sourceId;
+        if (!v.discountType) { v.discountType = null; v.discountValue = 0; }
         const base = isRest
           ? `/api/admin/restaurants/${encodeURIComponent(target.id)}/menu`
           : `/api/admin/stores/${encodeURIComponent(target.id)}/products`;

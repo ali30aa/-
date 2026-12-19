@@ -1917,7 +1917,7 @@
         : [r.sourceName, r.category, r.address].filter(Boolean).join(' • ')
           || (r.isOpen === false ? 'مغلق الآن' : '');
     const price = (r.type === 'product' || r.type === 'dish')
-      ? `<span class="hsr-price">${fmt(r.price)}${r.unit ? ` <span class="muted small">/ ${esc(r.unit)}</span>` : ''}</span>` : '';
+      ? `<span class="hsr-price">${T.itemPriceHtml(r)}${r.unit ? ` <span class="muted small">/ ${esc(r.unit)}</span>` : ''}</span>` : '';
     const addBtn = (r.type === 'product' || r.type === 'dish')
       ? (r.isOpen === false
         ? '<span class="hsr-closed">مغلق الآن</span>'
@@ -2418,7 +2418,7 @@
           ? `<div class="mi-desc">${[i.halal === true ? 'حلال' : '', i.vegetarian === true ? 'نباتي' : '',
             typeof i.calories === 'number' ? `${fmtNum(i.calories)} سعرة` : '',
             (i.allergens || []).length ? `يحتوي: ${i.allergens.join('، ')}` : ''].filter(Boolean).join(' • ')}</div>` : ''}
-        <div class="mi-price">${fmt(i.price)}${i.unit ? ` <span class="muted small">/ ${esc(i.unit)}</span>` : ''}${stockNote}${S.source.priceIncludesDelivery ? ' <span class="muted small">شامل التوصيل</span>' : ''}</div>
+        <div class="mi-price">${T.itemPriceHtml(i)}${i.unit ? ` <span class="muted small">/ ${esc(i.unit)}</span>` : ''}${stockNote}${S.source.priceIncludesDelivery ? ' <span class="muted small">شامل التوصيل</span>' : ''}</div>
         ${avail ? '' : `<div class="mi-desc" style="color:var(--danger);font-weight:700">${typeof i.stock === 'number' && i.stock <= 0 ? 'نفدت الكمية' : 'غير متوفر حالياً'}</div>`}
       </div>
       ${!avail ? '' : qty > 0 ? `
@@ -2467,7 +2467,10 @@
     else {
       const prev = S.cart.items.get(item.id);
       S.cart.items.set(item.id, {
-        item: { id: item.id, name: item.name, price: item.price, unit: item.unit },
+        item: { id: item.id, name: item.name, price: item.price, unit: item.unit,
+          originalPrice: item.originalPrice, finalPrice: item.finalPrice,
+          discountType: item.discountType, discountValue: item.discountValue,
+          discountAmount: item.discountAmount, discountPercent: item.discountPercent },
         qty: q, note: prev ? prev.note : '',
         unavailable: Boolean(prev && prev.unavailable) || !itemAvailable(item),
       });
@@ -2541,7 +2544,7 @@
       <div class="cart-line ${l.unavailable ? 'unavailable-line' : ''}">
         <div class="mi-main">
           <div class="mi-name">${esc(l.item.name)}</div>
-          <div class="mi-desc">${fmt(l.item.price)}${l.item.unit ? ' / ' + esc(l.item.unit) : ''}</div>
+          <div class="mi-desc">${T.itemPriceHtml(l.item)}${l.item.unit ? ' / ' + esc(l.item.unit) : ''}</div>
           ${l.unavailable ? `<div class="unavail-note">هذا الصنف أصبح غير متوفر — احذفه للمتابعة
             <button class="mini-act danger" type="button" data-cremove="${esc(l.item.id)}">${icon('trash')}حذف من السلة</button></div>` : ''}
           <input class="input cart-note" type="text" maxlength="200" data-note="${esc(l.item.id)}"
@@ -2596,6 +2599,9 @@
       + (S.user && S.user.walletReserved
         ? ` (محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير جارية)` : '');
     const subtotal = cartSubtotal();
+    const cartBeforeDiscount = [...cart.items.values()]
+      .reduce((sum, l) => sum + T.itemPricing(l.item).originalPrice * l.qty, 0);
+    const cartItemDiscounts = Math.max(0, cartBeforeDiscount - subtotal);
     const { fee, estimated, included, pickup } = deliveryFeeEstimate();
     const hasUnavailable = [...cart.items.values()].some((l) => l.unavailable);
     const total = fee != null ? subtotal + fee : null;
@@ -2603,6 +2609,8 @@
     const belowMin = min && subtotal < min;
     const open = T.isOpenNow(src);
     $('orderTotals').innerHTML = [
+      cartItemDiscounts ? ['الأصناف قبل الخصم', fmt(cartBeforeDiscount)] : null,
+      cartItemDiscounts ? ['خصومات الأصناف', '<span class="disc">−' + fmt(cartItemDiscounts) + '</span>'] : null,
       ['مجموع الأصناف', fmt(subtotal)],
       [pickup ? 'الاستلام الذاتي' : included ? 'رسم التوصيل (مشمول في أسعار المتجر)' : 'رسم التوصيل' + (estimated && fee != null ? ' (تقديري)' : ''),
         pickup ? 'بلا أجرة توصيل — رمز استلام عند الجاهزية' : included ? 'مشمول — 0 د.ع إضافية' : fee != null ? fmt(fee) : 'جارٍ حسابه…'],
@@ -2894,9 +2902,13 @@
         ${o.sourceAddress ? `<span class="note">${esc(o.sourceAddress)}</span>` : ''}</span>
         <span class="status-pill st-${esc(o.status)}"><i></i>${T.orderStatusLabel(o.status)}</span></div>
       ${items.map((i) => `<div class="oi"><span>${fmtNum(i.qty || 1)} × ${esc(i.name)}
+        ${T.itemPricing(i).hasDiscount ? `<span class="note">${T.itemPriceHtml(i)}</span>` : ''}
         ${i.note ? `<span class="note">${esc(i.note)}</span>` : ''}</span>
         <b>${fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('')}
+      ${o.itemsDiscount ? `<div class="oi"><span>الأصناف قبل الخصم</span><b>${fmt(o.subtotalBeforeDiscount)}</b></div>
+      <div class="oi"><span>خصومات الأصناف</span><b>−${fmt(o.itemsDiscount)}</b></div>` : ''}
       <div class="oi"><span>مجموع الأصناف</span><b>${fmt(o.subtotal)}</b></div>
+      ${o.discount ? `<div class="oi"><span>خصم أول طلب/كوبون</span><b>−${fmt(o.discount)}</b></div>` : ''}
       <div class="oi"><span>${o.fulfillment === 'pickup' ? 'الاستلام الذاتي' : 'رسم التوصيل'}</span><b>${o.fulfillment === 'pickup' ? 'بلا أجرة توصيل' : o.priceIncludesDelivery ? 'مشمول في الأسعار' : fmt(o.deliveryFee)}</b></div>
       ${o.fulfillment === 'pickup' && o.pickupCode ? `<div class="oi"><span><b>رمز الاستلام</b> — اعرضه عند المطعم/المتجر</span><b class="num" style="font-size:22px">${esc(o.pickupCode)}</b></div>` : ''}
       <div class="oi"><span><b>المجموع</b> • ${o.payment === 'superqi' ? 'سوبر كي' : o.payment === 'wallet' ? 'المحفظة' : o.payment === 'family' ? 'المحفظة العائلية' : 'نقداً عند الاستلام'}</span><b>${fmt(o.total)}</b></div>
@@ -3692,18 +3704,26 @@
   function invoiceLines(inv) {
     const lines = [];
     const items = inv.items || inv.lines || [];
-    items.forEach((i) => lines.push([
-      `${fmtNum(i.qty || 1)} × ${i.name || i.label || 'صنف'}`,
-      fmt(i.amount ?? ((i.price || 0) * (i.qty || 1))),
-    ]));
+    items.forEach((i) => {
+      const d = T.itemPricing(i);
+      lines.push([
+        `${fmtNum(i.qty || 1)} × ${i.name || i.label || 'صنف'}`
+          + (d.hasDiscount ? ` (خصم ${fmtNum(d.discountPercent)}%: ${fmt(d.originalPrice)} ← ${fmt(d.finalPrice)})` : ''),
+        fmt(i.amount ?? ((i.price || 0) * (i.qty || 1))),
+      ]);
+    });
     if (inv.from || inv.to) {
       lines.push(['من', (inv.from && inv.from.name) || '—']);
       lines.push(['إلى', (inv.to && inv.to.name) || '—']);
     }
     if (inv.sourceName) lines.push(['المصدر', inv.sourceName]);
+    if (inv.itemsDiscount) {
+      lines.push(['الأصناف قبل الخصم', fmt(inv.subtotalBeforeDiscount)]);
+      lines.push(['خصومات الأصناف', '−' + fmt(inv.itemsDiscount)]);
+    }
     if (inv.subtotal != null) lines.push(['مجموع الأصناف', fmt(inv.subtotal)]);
     if (inv.deliveryFee != null) lines.push(['رسم التوصيل', fmt(inv.deliveryFee)]);
-    if (inv.discount) lines.push(['الخصم', '−' + fmt(inv.discount)]);
+    if (inv.discount) lines.push(['خصم أول طلب/كوبون', '−' + fmt(inv.discount)]);
     if (inv.payment) lines.push(['طريقة الدفع', T.paymentLabel(inv.payment)]);
     lines.push(['المجموع', fmt(inv.total)]);
     return lines;
@@ -3825,6 +3845,11 @@
       if (fresh && fresh.price !== line.item.price) {
         changes.push({ name: line.item.name, oldPrice: line.item.price, newPrice: fresh.price });
         line.item.price = fresh.price;
+      }
+      if (fresh) {
+        line.item.originalPrice = fresh.originalPrice; line.item.finalPrice = fresh.finalPrice;
+        line.item.discountType = fresh.discountType; line.item.discountValue = fresh.discountValue;
+        line.item.discountAmount = fresh.discountAmount; line.item.discountPercent = fresh.discountPercent;
       }
     }
     if (changes.length) {
