@@ -2447,14 +2447,42 @@ app.get('/api/app-version', (req, res) => {
     versionName: r.versionName, downloadUrl,
     notes: 'تحديث وصلني — يثبت فوق النسخة الحالية دون حذف ودون فقدان تسجيل الدخول' });
 });
+/* v65 استضافة APK ذاتية مستدامة: الملفات مضمّنة نصياً (gzip+base64)
+   في updates-data/ لأن نشر GitHub النصي لا يقبل ثنائيات، والخادم
+   يفكّها ويقدّمها APK حقيقياً فيثبت التحديث فوق القديم دون حذف.
+   التجديد: python3 tools/embed-apks.py عند كل إصدار APK جديد.
+   APP_UPDATE_URL_<APP> في Render يتقدّم إن ضُبط رابط خارجي. */
+const APK_CACHE = {};
+function hostedApk(appKey) {
+  if (APK_CACHE[appKey]) return APK_CACHE[appKey];
+  try {
+    const b64 = fs.readFileSync(path.join(__dirname, 'updates-data', `${appKey}.b64`), 'utf8');
+    const buf = require('zlib').gunzipSync(Buffer.from(b64, 'base64'));
+    if (buf[0] !== 0x50 || buf[1] !== 0x4b) return null; // توقيع ZIP/APK
+    const sha256 = require('crypto').createHash('sha256').update(buf).digest('hex');
+    APK_CACHE[appKey] = { buf, sha256 };
+    return APK_CACHE[appKey];
+  } catch { return null; }
+}
 app.get('/updates/:file', (req, res) => {
   const m = /^wassalni-(customer|driver|merchant|admin)\.apk$/.exec(req.params.file || '');
   if (!m) return res.status(404).json({ ok: false, error: 'not_found' });
   const envUrl = process.env['APP_UPDATE_URL_' + m[1].toUpperCase()];
   if (envUrl) return res.redirect(302, envUrl);
-  const file = require('path').join(__dirname, 'updates', req.params.file);
-  if (require('fs').existsSync(file)) return res.download(file);
-  return res.status(404).json({ ok: false, error: 'update_not_hosted' });
+  const file = path.join(__dirname, 'updates', req.params.file);
+  if (fs.existsSync(file)) return res.download(file);
+  const hosted = hostedApk(m[1]);
+  if (!hosted) return res.status(404).json({ ok: false, error: 'update_not_hosted' });
+  res.set({
+    'Content-Type': 'application/vnd.android.package-archive',
+    'Content-Disposition': `attachment; filename="wassalni-${m[1]}.apk"`,
+    'Content-Length': hosted.buf.length,
+    ETag: `"${hosted.sha256}"`,
+    'X-Apk-Sha256': hosted.sha256,
+    'Cache-Control': 'public, max-age=3600',
+  });
+  if (req.headers['if-none-match'] === `"${hosted.sha256}"`) return res.status(304).end();
+  return res.end(req.method === 'HEAD' ? undefined : hosted.buf);
 });
 app.get('/api/public-settings', (_req, res) => res.json({ ok: true, settings: publicSettingsView() }));
 

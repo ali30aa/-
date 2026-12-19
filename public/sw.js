@@ -1,6 +1,6 @@
 'use strict';
 /* وصلني — عامل خدمة v58: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
-const CACHE = 'taxi-iraq-v64';
+const CACHE = 'taxi-iraq-v65';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
@@ -32,6 +32,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin === location.origin
     && ((url.pathname.startsWith('/socket.io/') && url.pathname !== '/socket.io/socket.io.js')
       || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')
+      || url.pathname.startsWith('/updates/')
       || url.pathname.startsWith('/.well-known/') || url.pathname === '/healthz')) return;
   /* v51 كاش أولاً مع تحديث خلفي (stale-while-revalidate): الهيكل يظهر فوراً
      من الجهاز دون انتظار شبكة أو نوم الخادم، والنسخة الجديدة تُجلب خلفياً.

@@ -64,3 +64,14 @@ services:
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_BASE64
         sync: false
+      # تحديث APK داخل التطبيق: الملفات مستضافة ذاتياً من /updates/
+      # (مضمّنة في updates-data/) فلا حاجة لهذه المتغيرات؛ تُضبط فقط
+      # إن أردت رابط تنزيل خارجياً يتقدّم على الاستضافة الذاتية.
+      - key: APP_UPDATE_URL_CUSTOMER
+        sync: false
+      - key: APP_UPDATE_URL_DRIVER
+        sync: false
+      - key: APP_UPDATE_URL_MERCHANT
+        sync: false
+      - key: APP_UPDATE_URL_ADMIN
+        sync: false
