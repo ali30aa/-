@@ -3250,3 +3250,58 @@ html[data-theme="dark"] .customer-app .home-chip.chip-veg{background:#12351f;col
 html[data-theme="dark"] .customer-app .home-chip.chip-veg .ic{color:#86efac}
 html[data-theme="dark"] .customer-app .home-chip.chip-tuktuk{background:#2a1b4d;color:#c4b5fd;border-color:#4c2d8f}
 html[data-theme="dark"] .customer-app .home-chip.chip-tuktuk .ic{color:#c4b5fd}
+
+/* v89: بطاقات الخدمات تحت بألوان شرائحها الخفيفة فوق نفسها.
+   تصحيح علي: الألوان الخفيفة في كلمات الشريط الأفقي العلوي
+   (تكسي/مطاعم/…) هي الأصل، والأيقونات/البطاقات تحت تأخذ نفس
+   الدرجات الخفيفة بدل ألوانها القوية. كل بطاقة: خلفية خفيفة نفس
+   خلفية شريحتها، كتابة وزر بلون كتابة الشريحة، حدّ ملوّن خفيف،
+   والصورة كاملة فوق الزر كما هي. ليلاً نفس خلفيات الشرائح
+   الداكنة الملوّنة وكتابتها الفاتحة. محصور بتطبيق الزبون. */
+.customer-app #homeScreen .service-grid-lux .service-card{
+  border:1.5px solid;box-shadow:0 10px 24px rgba(23,32,42,.10)}
+.customer-app #homeScreen .service-grid-lux .service-card::before{background:rgba(255,255,255,.45)}
+.customer-app #homeScreen .service-grid-lux .svc-label{text-shadow:none}
+.customer-app #homeScreen .service-grid-lux .svc-art{
+  background:linear-gradient(165deg,#ffffff,#ffffff);
+  box-shadow:inset 0 0 0 1px rgba(23,32,42,.06),0 6px 14px rgba(23,32,42,.10)}
+.customer-app #homeScreen .service-grid-lux .svc-cta{
+  background:#fff;border:1.5px solid;box-shadow:0 5px 12px rgba(23,32,42,.10)}
+.customer-app #homeScreen .service-grid-lux .svc-taxi{background:#ffedd5;border-color:#fed7aa}
+.customer-app #homeScreen .service-grid-lux .svc-taxi .svc-label{color:#c2410c}
+.customer-app #homeScreen .service-grid-lux .svc-taxi .svc-cta{color:#c2410c;border-color:#fed7aa}
+.customer-app #homeScreen .service-grid-lux .svc-food{background:#ccfbf1;border-color:#99f6e4}
+.customer-app #homeScreen .service-grid-lux .svc-food .svc-label{color:#0f766e}
+.customer-app #homeScreen .service-grid-lux .svc-food .svc-cta{color:#0f766e;border-color:#99f6e4}
+.customer-app #homeScreen .service-grid-lux .svc-market{background:#dbeafe;border-color:#bfdbfe}
+.customer-app #homeScreen .service-grid-lux .svc-market .svc-label{color:#1d4ed8}
+.customer-app #homeScreen .service-grid-lux .svc-market .svc-cta{color:#1d4ed8;border-color:#bfdbfe}
+.customer-app #homeScreen .service-grid-lux .svc-sweets{background:#fce7f3;border-color:#fbcfe8}
+.customer-app #homeScreen .service-grid-lux .svc-sweets .svc-label{color:#be185d}
+.customer-app #homeScreen .service-grid-lux .svc-sweets .svc-cta{color:#be185d;border-color:#fbcfe8}
+.customer-app #homeScreen .service-grid-lux .svc-veg{background:#dcfce7;border-color:#bbf7d0}
+.customer-app #homeScreen .service-grid-lux .svc-veg .svc-label{color:#15803d}
+.customer-app #homeScreen .service-grid-lux .svc-veg .svc-cta{color:#15803d;border-color:#bbf7d0}
+.customer-app #homeScreen .service-grid-lux .svc-tuktuk{background:#ede9fe;border-color:#ddd6fe}
+.customer-app #homeScreen .service-grid-lux .svc-tuktuk .svc-label{color:#6d28d9}
+.customer-app #homeScreen .service-grid-lux .svc-tuktuk .svc-cta{color:#6d28d9;border-color:#ddd6fe}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .service-card::before{background:rgba(255,255,255,.06)}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-cta{background:rgba(255,255,255,.08)}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi{background:#3a2110;border-color:#7c3a10}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi .svc-label{color:#fdba74}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi .svc-cta{color:#fdba74;border-color:#7c3a10}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-food{background:#123a36;border-color:#155e56}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-food .svc-label{color:#5eead4}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-food .svc-cta{color:#5eead4;border-color:#155e56}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-market{background:#16294d;border-color:#274b8f}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-market .svc-label{color:#93c5fd}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-market .svc-cta{color:#93c5fd;border-color:#274b8f}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-sweets{background:#3b1128;border-color:#701a45}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-sweets .svc-label{color:#f9a8d4}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-sweets .svc-cta{color:#f9a8d4;border-color:#701a45}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-veg{background:#12351f;border-color:#1d5c35}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-veg .svc-label{color:#86efac}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-veg .svc-cta{color:#86efac;border-color:#1d5c35}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-tuktuk{background:#2a1b4d;border-color:#4c2d8f}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-tuktuk .svc-label{color:#c4b5fd}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-tuktuk .svc-cta{color:#c4b5fd;border-color:#4c2d8f}
