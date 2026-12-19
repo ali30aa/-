@@ -33,7 +33,7 @@
     'نقل أثاث':'Furniture moving','بيك أب مع عمال تحميل':'Pickup with loading helpers',
     'رحلة جماعية':'Shared ride','شارك المشوار وادفع أقل':'Share the ride and pay less',
     'حلويات':'Sweets','خضروات':'Vegetables','أقرب المطاعم إليك':'Nearest restaurants to you',
-    'مقاضيك لباب البيت':'Groceries to your door','أقرب محلات الحلويات':'Nearest sweet shops',
+    'أقرب محلات الحلويات':'Nearest sweet shops',
     'خضار طازجة قريبة منك':'Fresh vegetables near you','أقرب المحلات إليك على الخريطة':'Nearest shops to you on the map',
     'موقعي':'My location','خريطة أقرب المحلات المتعاقد معها':'Map of nearest contracted shops',
     'عروض الإدارة':'Offers','أماكني المفضلة':'My favourite places','وجهات سابقة':'Previous destinations',

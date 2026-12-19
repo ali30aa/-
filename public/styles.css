@@ -2284,6 +2284,14 @@ body.picking .center-pin{z-index:760}
   #homeScreen .service-grid-lux .svc-art{height:46px}
   #homeScreen .service-grid-lux .svc-cta{inset-inline-start:14px;bottom:14px;padding:4px 8px}
 }
+/* v68: أزرار بطاقات الخدمات الست بحجم واحد تماماً — بلا التفاف نص */
+#homeScreen .service-grid-lux .svc-cta{width:min(82px,calc(100% - 34px));height:30px;
+  padding:0 8px;justify-content:center;white-space:nowrap;line-height:1;box-sizing:border-box}
+#homeScreen .service-grid-lux .svc-cta .ic{width:13px;height:13px;flex:none}
+@media (max-width:380px){
+  #homeScreen .service-grid-lux .svc-cta{width:min(76px,calc(100% - 28px));height:28px;
+    padding:0 6px;font-size:11px}
+}
 /* خريطة أقسام المحلات: أسماء المحلات المتعاقد معها فقط */
 .sources-map-wrap{margin:12px 0 4px}
 .sources-map-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
