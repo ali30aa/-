@@ -1316,8 +1316,8 @@
     { key: 'deliveryFee', label: 'رسم توصيل خاص (اختياري — فارغ = تسعيرة التوصيل العامة)', type: 'number', min: 0, step: 250 },
     { key: 'instagram', label: 'إنستغرام (@المعرّف أو رابط الصفحة)', placeholder: '@my.restaurant', ltr: true },
     ...(kind === 'restaurant' ? [] : [{ key: 'shopKind', label: 'قسم المحل عند الزبون', type: 'select',
-      options: [['', 'سوبر ماركت'], ['حلويات', 'حلويات'], ['خضروات', 'خضروات'],
-        ...((entity && entity.shopKind && !['حلويات', 'خضروات', 'خضار'].includes(entity.shopKind))
+      options: [['', 'سوبر ماركت'], ['حلويات', 'حلويات'], ['خضروات', 'خضروات'], ['صيدلية', 'صيدلية'],
+        ...((entity && entity.shopKind && !['حلويات', 'خضروات', 'خضار', 'صيدلية'].includes(entity.shopKind))
           ? [[entity.shopKind, entity.shopKind]] : [])] }]),
     { key: 'priceIncludesDelivery', label: 'الأسعار تشمل التوصيل (لا رسم إضافي على الزبون)', type: 'checkbox' },
     { key: 'isOpen', label: 'مفتوح الآن لاستقبال الطلبات', type: 'checkbox' },

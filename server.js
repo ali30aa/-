@@ -4257,15 +4257,16 @@ app.post('/api/driver/documents', requireAuth(['driver']), (req, res) => {
   res.json({ ok: true, driver: driverView(d) });
 });
 
-/* ---------- تصفح المطاعم والسوبر ماركت والحلويات والخضروات (عام) ---------- */
+/* ---------- تصفح المطاعم والسوبر ماركت والحلويات والخضروات والصيدلية (عام) ---------- */
 /* أقسام المحلات عند الزبون: المتجر الواحد في db.stores ويُصنَّف بـshopKind.
    حلويات وخضروات قسمان حقيقيان يديرهما التاجر/الإدارة، وطلباتهما طلبات
    متجر عادية (type=market داخلياً) حتى لا تنكسر السجلات والتاجر والدلفري. */
-const SHOP_KIND_BY_SECTION = { sweets: 'حلويات', vegetables: 'خضروات' };
+const SHOP_KIND_BY_SECTION = { sweets: 'حلويات', vegetables: 'خضروات', pharmacy: 'صيدلية' };
 function storeSection(src) {
   const kind = String((src && src.shopKind) || '').trim();
   if (kind === 'حلويات' || kind === 'حلوى' || kind.toLowerCase() === 'sweets') return 'sweets';
   if (kind === 'خضروات' || kind === 'خضار' || kind === 'خضروات وفواكه' || kind.toLowerCase() === 'vegetables') return 'vegetables';
+  if (kind === 'صيدلية' || kind === 'صيدليه' || kind.toLowerCase() === 'pharmacy') return 'pharmacy';
   return 'market';
 }
 // مصدر أنشأه تاجر لا يظهر للزبائن إلا بعد موافقة الإدارة
@@ -4423,7 +4424,7 @@ app.get('/api/search', (req, res) => {
    * الظاهرين للزبون في هذا القسم فقط، بلا محلات خارجية أو وهمية. */
   const section = String(req.query.section || '');
   const itemsOnly = req.query.itemsOnly === '1';
-  if (section && !['restaurant', 'market', 'sweets', 'vegetables'].includes(section)) {
+  if (section && !['restaurant', 'market', 'sweets', 'vegetables', 'pharmacy'].includes(section)) {
     return res.status(400).json({ error: 'قسم البحث غير معروف' });
   }
   if (!query) return res.json({ ok: true, query: rawQuery, section: section || null, results: [] });
@@ -4560,10 +4561,10 @@ app.post('/api/payments/:id/cancel', requireAuth(['passenger']), async (req, res
 app.post('/api/delivery-fee/quote', async (req, res) => {
   const b = req.body || {};
   let type = b.type;
-  if (!['restaurant', 'market', 'sweets', 'vegetables'].includes(type)) {
-    return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت أو حلويات أو خضروات' });
+  if (!['restaurant', 'market', 'sweets', 'vegetables', 'pharmacy'].includes(type)) {
+    return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت أو حلويات أو خضروات أو صيدلية' });
   }
-  if (type === 'sweets' || type === 'vegetables') type = 'market';
+  if (['sweets', 'vegetables', 'pharmacy'].includes(type)) type = 'market';
   const source = type === 'restaurant'
     ? db.restaurants.find((x) => x.id === b.sourceId)
     : db.stores.find((x) => x.id === b.sourceId);
@@ -4591,11 +4592,11 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
   if (fraudSuspended(passenger)) {
     return res.status(403).json({ error: fraudSuspendMsg(passenger), fraudSuspendedUntil: passenger.fraudSuspendedUntil });
   }
-  if (!['restaurant', 'market', 'sweets', 'vegetables'].includes(b.type)) {
-    return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت أو حلويات أو خضروات' });
+  if (!['restaurant', 'market', 'sweets', 'vegetables', 'pharmacy'].includes(b.type)) {
+    return res.status(400).json({ error: 'حدّد نوع الطلب: مطعم أو سوبر ماركت أو حلويات أو خضروات أو صيدلية' });
   }
   const orderSection = b.type; // قسم الزبون كما طلبه
-  if (b.type === 'sweets' || b.type === 'vegetables') b.type = 'market';
+  if (['sweets', 'vegetables', 'pharmacy'].includes(b.type)) b.type = 'market';
   const source = b.type === 'restaurant'
     ? db.restaurants.find((x) => x.id === b.sourceId)
     : db.stores.find((x) => x.id === b.sourceId);
@@ -4847,8 +4848,8 @@ app.put('/api/merchant/sources/:type/:id/open', requireAuth(['merchant']), (req,
 app.post('/api/merchant/sources', requireAuth(['merchant']), (req, res) => {
   const b = req.body || {};
   const rawType = String(b.type || '');
-  if (!['restaurant', 'market', 'sweets', 'vegetables', 'other'].includes(rawType)) {
-    return res.status(400).json({ error: 'حدّد نوع المتجر: مطعم أو سوبر ماركت أو حلويات أو خضروات أو غيره' });
+  if (!['restaurant', 'market', 'sweets', 'vegetables', 'pharmacy', 'other'].includes(rawType)) {
+    return res.status(400).json({ error: 'حدّد نوع المتجر: مطعم أو سوبر ماركت أو حلويات أو خضروات أو صيدلية أو غيره' });
   }
   const type = rawType === 'restaurant' ? 'restaurant' : 'market';
   if ((req.account.sourceRefs || []).length >= 5) {
@@ -5281,7 +5282,7 @@ app.delete('/api/me/table-reservations/:id', requireAuth(['passenger']), (req, r
   res.json({ ok: true, reservation: reservationView(x) });
 });
 /* عروض ذكية بموافقة وسقف تكرار */
-const SMART_INTERESTS = ['taxi', 'restaurant', 'market', 'sweets', 'vegetables'];
+const SMART_INTERESTS = ['taxi', 'restaurant', 'market', 'sweets', 'vegetables', 'pharmacy', 'intercity'];
 function smartPrefs(user) {
   if (!user.smartOfferPrefs) user.smartOfferPrefs = { optIn: false, interests: [], maxPerWeek: 2, lat: null, lng: null };
   return user.smartOfferPrefs;

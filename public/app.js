@@ -819,7 +819,7 @@
         refreshOpenSource();
       } else if (currentStage === 'stageSources'
         && (S.sourcesType === payload.type
-          || (payload.type === 'market' && ['market', 'sweets', 'vegetables'].includes(S.sourcesType)))) {
+          || (payload.type === 'market' && ['market', 'sweets', 'vegetables', 'pharmacy'].includes(S.sourcesType)))) {
         refreshSourcesList();
       }
     });
@@ -1213,7 +1213,8 @@
     const isTuktuk = S.service === 'tuktuk';
     if (isTuktuk) S.category = 'tuktuk';
     else if (!T.TAXI_CATEGORIES.includes(S.category)) S.category = 'economy';
-    $('optTitle').textContent = isTuktuk ? 'تك تك' : 'اختر فئة الرحلة';
+    $('optTitle').textContent = isTuktuk ? 'تك تك'
+      : S.service === 'intercity' ? 'بين المحافظات — اختر فئة الرحلة' : 'اختر فئة الرحلة';
     const autoIntercity = !isTuktuk && r.distanceKm > 60;
     if (autoIntercity && !S.flags.intercity) {
       S.flags.intercity = true;
@@ -1221,9 +1222,11 @@
       const qEl = $('quickIntercity');
       if (qEl) qEl.classList.add('on');
     }
-    $('optSub').textContent = autoIntercity
-      ? 'مسافة طويلة — سعر ثابت تعرفه قبل التأكيد'
-      : 'السعر ثابت — تدفع ما تراه هنا';
+    $('optSub').textContent = S.service === 'intercity'
+      ? 'تسعيرة بين المحافظات — سعر ثابت تعرفه قبل التأكيد'
+      : autoIntercity
+        ? 'مسافة طويلة — سعر ثابت تعرفه قبل التأكيد'
+        : 'السعر ثابت — تدفع ما تراه هنا';
     $('flagRow').classList.toggle('hidden', isTuktuk);
     $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
     $('optRouteSummary').querySelectorAll('[data-edit-pin]').forEach((el) => el.addEventListener('click', () => startPicking(el.dataset.editPin, 'stageOptions', true)));
@@ -1982,16 +1985,16 @@
     lastSelectService = { svc, at: now };
     document.querySelectorAll('[data-service]').forEach((el) =>
       el.classList.toggle('on', el.dataset.service === svc));
-    if (['restaurant', 'market', 'sweets', 'vegetables'].includes(svc)) {
+    if (['restaurant', 'market', 'sweets', 'vegetables', 'pharmacy'].includes(svc)) {
       S.service = svc;
       openSources(svc);
       return;
     }
-    /* تكسي / تك تك: الخريطة والدبوس مباشرة مثل التكسي تماماً */
-    S.service = svc === 'tuktuk' ? 'tuktuk' : 'taxi';
+    /* تكسي / تك تك / بين المحافظات: الخريطة والدبوس مباشرة مثل التكسي تماماً */
+    S.service = svc === 'tuktuk' ? 'tuktuk' : svc === 'intercity' ? 'intercity' : 'taxi';
     S.category = svc === 'tuktuk' ? 'tuktuk'
       : T.TAXI_CATEGORIES.includes(S.category) ? S.category : 'economy';
-    setFlag('intercity', false);
+    setFlag('intercity', svc === 'intercity');
     setFlag('shared', false);
     // الدبوس المركزي يظهر فوراً: حرّك الخريطة تحته لتحديد الانطلاق ثم المقصد
     startPicking('from', 'stageOptions', true); // فوراً بلا تأخير: الدبوس أول ما يراه الزبون
@@ -2006,6 +2009,8 @@
       sub: '', listPath: '/api/stores?kind=sweets', searchPlaceholder: 'ابحث عن منتج عند تجار الحلويات…' },
     vegetables: { title: 'الخضروات', one: 'محل خضروات', empty: 'لا محلات خضروات مسجلة بعد', icon: 'leaf', items: 'المنتجات',
       sub: '', listPath: '/api/stores?kind=vegetables', searchPlaceholder: 'ابحث عن منتج عند تجار الخضروات…' },
+    pharmacy: { title: 'الصيدلية', one: 'صيدلية', empty: 'لا صيدليات مسجلة بعد', icon: 'pharmacy', items: 'المنتجات',
+      sub: '', listPath: '/api/stores?kind=pharmacy', searchPlaceholder: 'ابحث عن منتج عند صيدليات وصلني…' },
   };
   const sourceApiPath = (type, id) => (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/')
     + encodeURIComponent(id);
@@ -2048,6 +2053,14 @@
       { label: 'ورقيات', icon: 'herbs', keys: ['ورقيات', 'خس', 'بقدونس', 'نعناع', 'ريحان', 'سبانخ'] },
       { label: 'جذريات', icon: 'carrot', keys: ['جذريات', 'جزر', 'بطاطا', 'بصل', 'ثوم'] },
       { label: 'أعشاب', icon: 'leaf', keys: ['أعشاب', 'اعشاب', 'زعتر', 'أكليل'] },
+    ],
+    pharmacy: [
+      { label: 'أدوية', icon: 'pill', keys: ['أدوية', 'ادوية', 'دواء', 'مسكن', 'مضاد', 'شراب', 'حبوب', 'كبسول'] },
+      { label: 'فيتامينات', icon: 'vitamin', keys: ['فيتامين', 'مكمل', 'vitamin'] },
+      { label: 'عناية بالبشرة', icon: 'skin', keys: ['بشرة', 'عناية', 'كريم', 'مرطب', 'غسول', 'واقي شمس'] },
+      { label: 'أطفال', icon: 'baby', keys: ['أطفال', 'اطفال', 'رضع', 'حليب أطفال', 'حفاض'] },
+      { label: 'أجهزة طبية', icon: 'device', keys: ['أجهزة', 'اجهزة', 'جهاز', 'قياس', 'ضغط', 'سكر', 'حرارة'] },
+      { label: 'إسعافات', icon: 'aid', keys: ['إسعافات', 'اسعافات', 'ضماد', 'شاش', 'معقم', 'لاصق'] },
     ],
   };
   const normAr = (v) => String(v ?? '').toLowerCase()
@@ -2822,9 +2835,9 @@
     }[step] || null;
   }
   function orderSourceWord(o) {
-    // التسمية حسب قسم الطلب نفسه: حلويات/خضروات = المتجر، لا السوبر ماركت
+    // التسمية حسب قسم الطلب نفسه: حلويات/خضروات/صيدلية = المتجر، لا السوبر ماركت
     const section = o.section || o.type;
-    if (section === 'sweets' || section === 'vegetables') return 'المتجر';
+    if (section === 'sweets' || section === 'vegetables' || section === 'pharmacy') return 'المتجر';
     if (section === 'market' || o.type === 'market') return 'السوبر ماركت';
     return 'المطعم';
   }
@@ -3744,7 +3757,7 @@
       if (addBtn) addBtn.addEventListener('click', async () => {
         addBtn.disabled = true;
         try {
-          const type = ['market', 'sweets', 'vegetables'].includes(data.section || data.type) ? (data.section || data.type) : (data.type === 'market' ? 'market' : 'restaurant');
+          const type = ['market', 'sweets', 'vegetables', 'pharmacy'].includes(data.section || data.type) ? (data.section || data.type) : (data.type === 'market' ? 'market' : 'restaurant');
           const srcData = await api(sourceApiPath(type, data.sourceId), { token: S.token });
           const entity = srcData.restaurant || srcData.store || srcData;
           const menu = entity.menu || entity.products || [];

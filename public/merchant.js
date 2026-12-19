@@ -624,6 +624,7 @@
     const v = src || { isOpen: true, priceIncludesDelivery: false };
     const typeVal = edit ? (src.type === 'restaurant' ? 'restaurant'
       : src.shopKind === 'حلويات' ? 'sweets' : (src.shopKind === 'خضروات' || src.shopKind === 'خضار') ? 'vegetables'
+      : src.shopKind === 'صيدلية' ? 'pharmacy'
       : (src.shopKind ? 'other' : 'market')) : 'restaurant';
     $('merchantSourceFields').innerHTML = `
       ${edit ? '' : `<div class="field"><label>نوع المتجر *</label>
@@ -632,16 +633,18 @@
           <option value="market" ${typeVal === 'market' ? 'selected' : ''}>سوبر ماركت</option>
           <option value="sweets" ${typeVal === 'sweets' ? 'selected' : ''}>حلويات</option>
           <option value="vegetables" ${typeVal === 'vegetables' ? 'selected' : ''}>خضروات</option>
-          <option value="other" ${typeVal === 'other' ? 'selected' : ''}>غيره (صيدلية…)</option>
+          <option value="pharmacy" ${typeVal === 'pharmacy' ? 'selected' : ''}>صيدلية</option>
+          <option value="other" ${typeVal === 'other' ? 'selected' : ''}>غيره</option>
         </select></div>
       <div class="field"><label>نوع النشاط إن اخترت «غيره»</label>
-        <input class="input" data-sf="shopKind" value="${esc(v.shopKind || '')}" placeholder="مثال: صيدلية"></div>`}
+        <input class="input" data-sf="shopKind" value="${esc(v.shopKind || '')}" placeholder="مثال: مكتبة"></div>`}
       ${edit && src.type !== 'restaurant' ? `<div class="field"><label>قسم المحل عند الزبون</label>
         <select class="input" data-sf="shopKind">
           <option value="" ${!v.shopKind ? 'selected' : ''}>سوبر ماركت</option>
           <option value="حلويات" ${v.shopKind === 'حلويات' ? 'selected' : ''}>حلويات</option>
           <option value="خضروات" ${(v.shopKind === 'خضروات' || v.shopKind === 'خضار') ? 'selected' : ''}>خضروات</option>
-          ${v.shopKind && !['حلويات', 'خضروات', 'خضار'].includes(v.shopKind)
+          <option value="صيدلية" ${v.shopKind === 'صيدلية' ? 'selected' : ''}>صيدلية</option>
+          ${v.shopKind && !['حلويات', 'خضروات', 'خضار', 'صيدلية'].includes(v.shopKind)
             ? `<option value="${esc(v.shopKind)}" selected>${esc(v.shopKind)}</option>` : ''}
         </select></div>` : ''}
       <div class="field"><label>اسم المتجر / المطعم *</label>

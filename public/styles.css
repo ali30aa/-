@@ -3331,3 +3331,27 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi::b
 html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi .svc-label{color:#fff}
 html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi .svc-cta{
   background:#fff;color:#c2410c;border-color:transparent}
+
+/* v93: قسما صيدلية وبين المحافظات — بطاقتان وشريحتان بالألوان
+   الخفيفة نفسها مثل بقية الخدمات (التكسي وحده برتقالي قوي)،
+   الرسم كامل فوق الزر واسم الخدمة فقط. محصور بتطبيق الزبون. */
+.customer-app .home-chip.chip-pharmacy{background:#e0f2fe;color:#0369a1;border-color:#bae6fd}
+.customer-app .home-chip.chip-pharmacy .ic{color:#0369a1}
+.customer-app .home-chip.chip-intercity{background:#fef3c7;color:#92400e;border-color:#fde68a}
+.customer-app .home-chip.chip-intercity .ic{color:#92400e}
+html[data-theme="dark"] .customer-app .home-chip.chip-pharmacy{background:#0c2a3d;color:#7dd3fc;border-color:#155e7a}
+html[data-theme="dark"] .customer-app .home-chip.chip-pharmacy .ic{color:#7dd3fc}
+html[data-theme="dark"] .customer-app .home-chip.chip-intercity{background:#33240a;color:#fcd34d;border-color:#7a5a12}
+html[data-theme="dark"] .customer-app .home-chip.chip-intercity .ic{color:#fcd34d}
+.customer-app #homeScreen .service-grid-lux .svc-pharmacy{background:#e0f2fe;border-color:#bae6fd}
+.customer-app #homeScreen .service-grid-lux .svc-pharmacy .svc-label{color:#0369a1}
+.customer-app #homeScreen .service-grid-lux .svc-pharmacy .svc-cta{color:#0369a1;border-color:#bae6fd}
+.customer-app #homeScreen .service-grid-lux .svc-intercity{background:#fef3c7;border-color:#fde68a}
+.customer-app #homeScreen .service-grid-lux .svc-intercity .svc-label{color:#92400e}
+.customer-app #homeScreen .service-grid-lux .svc-intercity .svc-cta{color:#92400e;border-color:#fde68a}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-pharmacy{background:#0c2a3d;border-color:#155e7a}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-pharmacy .svc-label{color:#7dd3fc}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-pharmacy .svc-cta{color:#7dd3fc;border-color:#155e7a}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-intercity{background:#33240a;border-color:#7a5a12}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-intercity .svc-label{color:#fcd34d}
+html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-intercity .svc-cta{color:#fcd34d;border-color:#7a5a12}

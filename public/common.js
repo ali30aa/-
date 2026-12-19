@@ -138,6 +138,13 @@ window.Taxi = (() => {
     apple: '<path d="M12 8c-1.5-2.5-5-2.8-7-.5C3.2 9.8 4.5 15 7 18.5c1.2 1.7 3 2 5 .8 2 1.2 3.8.9 5-.8 2.5-3.5 3.8-8.7 2-11-2-2.3-5.5-2-7 .5z"/><path d="M12 8c0-2.2 1.2-4 3.2-4.8"/>',
     carrot: '<path d="M14.5 9.5c2.5 2.5 1 7-3 10.5L5 21l1-6.5c3.5-4 6-7.5 8.5-5z"/><path d="M14.5 9.5c.5-2.5 2.5-4.5 5-5-.3 2.7-2 4.8-5 5zM10 13.5l2.5 2.5M8 16.5l2 2"/>',
     herbs: '<path d="M12 21V11"/><path d="M12 11C12 7 9.5 4.5 5.5 4c.3 4.2 2.5 6.8 6.5 7z"/><path d="M12 13c0-4 2.5-6.5 6.5-7-.3 4.2-2.5 6.8-6.5 7z"/>',
+    pill: '<rect x="3.5" y="8.5" width="17" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="M8.5 8.5l7 7"/>',
+    pharmacy: '<path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9.5"/>',
+    vitamin: '<path d="M9 3.5h6M10 3.5v3.2L7.8 9v10a1.8 1.8 0 0 0 1.8 1.8h4.8A1.8 1.8 0 0 0 16.2 19V9L14 6.7V3.5"/><path d="M7.8 13.5h8.4"/><circle cx="12" cy="17" r="1.6"/>',
+    skin: '<path d="M12 20.5S5 16 5 10.6A4 4 0 0 1 12 8a4 4 0 0 1 7 2.6c0 5.4-7 9.9-7 9.9z"/><path d="M12 3.5v2M5.8 5.2l1.4 1.4M18.2 5.2l-1.4 1.4"/>',
+    baby: '<circle cx="12" cy="9" r="5.5"/><path d="M12 3.5c.8-1.6 2.6-2 4-1.2M6.5 21c.8-3.4 2.8-5 5.5-5s4.7 1.6 5.5 5"/><circle cx="10" cy="9" r=".9" fill="currentColor" stroke="none"/><circle cx="14" cy="9" r=".9" fill="currentColor" stroke="none"/><path d="M10.2 12c1.1.9 2.5.9 3.6 0"/>',
+    device: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M9.5 12h2l1.2-2.6 1.8 4.4 1-1.8h1"/><path d="M10.5 6.5h3"/>',
+    aid: '<rect x="3.5" y="7" width="17" height="13" rx="2.5"/><path d="M9 7V5.2A1.7 1.7 0 0 1 10.7 3.5h2.6A1.7 1.7 0 0 1 15 5.2V7"/><path d="M12 10.5v6M9 13.5h6"/>',
   };
   const icon = (name, cls = '') =>
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.dot}</svg>`;
@@ -395,6 +402,36 @@ window.Taxi = (() => {
       ${sparkles([[194, 24, 6], [24, 30, 5]])}
       </svg>`;
     }
+    if (kind === 'pharmacy') {
+      /* صيدلية كاملة: واجهة وهلال أخضر وعلب أدوية وحبة كبيرة */
+      return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
+      ${defs(lin('phWall', [[0, '#ffffff'], [1, '#e0f2fe']], 0, 1)
+        + lin('phAwning', [[0, '#22c55e'], [1, '#15803d']])
+        + lin('phPill', [[0, '#38bdf8'], [1, '#0369a1']]))}
+      <ellipse cx="104" cy="104" rx="88" ry="7" fill="#075985" opacity=".18"/>
+      <rect x="30" y="34" width="122" height="66" rx="8" fill="url(#${u}phWall)"/>
+      <rect x="42" y="54" width="44" height="46" rx="5" fill="#bae6fd"/>
+      <path d="M46 96 L70 58 L78 58 L58 96 Z" fill="#ffffff" opacity=".55"/>
+      <rect x="96" y="54" width="44" height="32" rx="5" fill="#f0fdf4"/>
+      <g><rect x="100" y="60" width="9" height="13" rx="2" fill="#0ea5e9"/><rect x="112" y="57" width="9" height="16" rx="2" fill="#22c55e"/>
+      <rect x="124" y="61" width="9" height="12" rx="2" fill="#f59e0b"/>
+      <rect x="100" y="76" width="9" height="8" rx="2" fill="#ec4899"/><rect x="112" y="75" width="9" height="9" rx="2" fill="#38bdf8"/>
+      <rect x="124" y="77" width="9" height="7" rx="2" fill="#a855f7"/></g>
+      <path d="M22 42 L34 18 H148 L160 42 Z" fill="url(#${u}phAwning)"/>
+      <g fill="#ffffff" opacity=".92"><path d="M50 18 L56 42 H68 L64 18 Z"/><path d="M86 18 L88 42 H100 L98 18 Z"/>
+      <path d="M122 18 L120 42 H132 L136 18 Z"/></g>
+      <path d="M22 42 a11.5 9 0 0 0 23 0 a11.5 9 0 0 0 23 0 a11.5 9 0 0 0 23 0 a11.5 9 0 0 0 23 0 a11.5 9 0 0 0 23 0 a11.5 9 0 0 0 23 0 Z" fill="#166534"/>
+      <circle cx="91" cy="12" r="11" fill="#ffffff" stroke="#16a34a" stroke-width="2.6"/>
+      <path d="M91 5.5 a7.5 7.5 0 1 0 6 12.6 A8.6 8.6 0 0 1 91 5.5 Z" fill="#16a34a"/>
+      <g transform="rotate(-32 178 76)">
+        <rect x="148" y="64" width="60" height="24" rx="12" fill="url(#${u}phPill)"/>
+        <path d="M148 76 a12 12 0 0 1 12-12 h18 v24 h-18 a12 12 0 0 1-12-12 Z" fill="#ffffff"/>
+        <path d="M156 70 h14" stroke="#bae6fd" stroke-width="3.4" stroke-linecap="round"/>
+      </g>
+      <circle cx="176" cy="38" r="9" fill="#f59e0b"/><path d="M176 32v12M170 38h12" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round"/>
+      ${sparkles([[204, 16, 5], [16, 64, 4]])}
+      </svg>`;
+    }
     if (kind === 'tuktuk') {
       /* تك تك كامل من الجانب: مظلة ومقعد وسائق وثلاث عجلات ظاهرة كلها */
       return `<svg class="svc-art-svg" viewBox="0 0 220 118" aria-hidden="true">
@@ -493,7 +530,7 @@ window.Taxi = (() => {
   const orderStatusLabel = (s) => ORDER_STATUS[s] || STATUS[s] || s || '—';
   const ORDER_ACTIVE = ['awaiting_payment', 'pending_merchant', 'accepted', 'new', 'preparing', 'ready', 'assigned', 'at_source', 'picked_up', 'on_the_way', 'at_customer'];
   const paymentLabel = (p) => ({ cash: 'نقداً', wallet: 'المحفظة', superqi: 'سوبر كي', family: 'المحفظة العائلية' }[p] || p || 'نقداً');
-  const orderTypeLabel = (t) => ({ market: 'سوبر ماركت', sweets: 'حلويات', vegetables: 'خضروات' }[t] || 'مطعم');
+  const orderTypeLabel = (t) => ({ market: 'سوبر ماركت', sweets: 'حلويات', vegetables: 'خضروات', pharmacy: 'صيدلية' }[t] || 'مطعم');
   const ratingText = (r) => (r === null || r === undefined || Number(r) === 0)
     ? '<span class="badge badge-new">جديد</span>'
     : `<span class="rating">${starIcon(true, 'ic-star')}${Number(r).toLocaleString('ar-IQ-u-nu-latn', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>`;
@@ -761,7 +798,7 @@ window.Taxi = (() => {
   }
   const sourceMapIcon = (type) => L.divIcon({
     className: 'pin-wrap',
-    html: `<div class="pin-source">${icon({ market: 'store', sweets: 'cake', vegetables: 'leaf' }[type] || 'food')}</div>`,
+    html: `<div class="pin-source">${icon({ market: 'store', sweets: 'cake', vegetables: 'leaf', pharmacy: 'pharmacy' }[type] || 'food')}</div>`,
     iconSize: [40, 40], iconAnchor: [20, 20],
   });
   const homeMapIcon = () => L.divIcon({
