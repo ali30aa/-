@@ -2010,45 +2010,140 @@
      حقيقي (بغداد وغيرها). السيارات رحلات سائقين حقيقيين أعلنوها بأنفسهم:
      مجسم سيارة صالون مرسوم متحرك وكراسي مرقمة 1-4، الأحمر محجوز (يعلّمه
      السائق أو زبون قبلك) والأخضر فارغ. لا سيارات وهمية أبداً. */
-  const IC = { from: null, to: null, trips: [], selected: {}, timers: {}, payment: 'cash' };
+  const IC = { from: null, to: null, trips: [], selected: {}, timers: {}, payment: 'cash', carSeq: 0 };
+  /* مجسم سيارة صالون مكشوفة السقف v94: منظر علوي واقعي بتدرجات وظلال
+     وإضاءة يعطي إحساساً ثلاثي الأبعاد، يغطي المساحة تحت المبدأ/المقصد.
+     الكراسي أزرار حقيقية فوق المجسم: أخضر فارغ، أحمر محجوز، ذهبي اختيارك.
+     عند غياب سيارات معلنة يُعرض المجسم نفسه بكراسٍ خضراء معطّلة بلا حجز
+     وبلا أي سائق أو سيارة وهمية. */
   function icCarSvg(trip) {
+    const uid = trip ? String(trip.id).replace(/[^a-zA-Z0-9]/g, '') : 'hero' + (++IC.carSeq);
     const seatBtn = (n, x, y) => {
+      if (!trip) {
+        return `<button type="button" class="ic-seat ic-seat-free ic-seat-idle" style="left:${x}%;top:${y}%"
+          disabled aria-label="كرسي ${n}">${n}</button>`;
+      }
       const st = trip.seats.find((x2) => x2.seat === n) || { state: 'free' };
       const sel = (IC.selected[trip.id] || []).includes(n);
       const cls = st.state === 'booked' ? 'ic-seat-booked' : sel ? 'ic-seat-sel' : 'ic-seat-free';
-      return `<button type="button" class="ic-seat ${cls}" style="inset-inline-start:${x}%;top:${y}%"
+      return `<button type="button" class="ic-seat ${cls}" style="left:${x}%;top:${y}%"
         data-ic-seat="${n}" data-ic-trip="${esc(trip.id)}" ${st.state === 'booked' ? 'disabled' : ''}
         aria-label="كرسي ${n} ${st.state === 'booked' ? 'محجوز' : 'فارغ'}">${n}</button>`;
     };
-    return `<div class="ic-car" aria-label="مجسم سيارة ${esc(trip.driver ? trip.driver.car : '')}">
-      <div class="ic-road"><span></span><span></span><span></span><span></span></div>
-      <svg class="ic-car-svg" viewBox="0 0 320 170" role="img" aria-hidden="true">
+    return `<div class="ic-car${trip ? '' : ' ic-car-hero'}" aria-label="مجسم سيارة صالون مكشوفة السقف${trip && trip.driver ? ' ' + esc(trip.driver.car || '') : ''}">
+      <div class="ic-car-inner">
+      <svg class="ic-car-svg" viewBox="0 0 360 600" role="img" aria-hidden="true">
         <defs>
-          <linearGradient id="icBody${esc(trip.id)}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#2b3a55"/><stop offset=".45" stop-color="#16233a"/>
-            <stop offset="1" stop-color="#0b1526"/></linearGradient>
-          <linearGradient id="icGlass${esc(trip.id)}" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#bfe6f2"/><stop offset="1" stop-color="#5d93ad"/></linearGradient>
+          <linearGradient id="icRoad${uid}" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#232a33"/><stop offset=".5" stop-color="#39424e"/>
+            <stop offset="1" stop-color="#20262f"/></linearGradient>
+          <linearGradient id="icBody${uid}" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#0a1424"/><stop offset=".18" stop-color="#274264"/>
+            <stop offset=".38" stop-color="#4d739e"/><stop offset=".52" stop-color="#22395c"/>
+            <stop offset=".78" stop-color="#16283f"/><stop offset="1" stop-color="#081120"/></linearGradient>
+          <linearGradient id="icHood${uid}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#5d84ad"/><stop offset=".55" stop-color="#2c4a6e"/>
+            <stop offset="1" stop-color="#1a2f4a"/></linearGradient>
+          <linearGradient id="icGlass${uid}" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#d9f2fb"/><stop offset=".45" stop-color="#7fb6cc"/>
+            <stop offset="1" stop-color="#33566e"/></linearGradient>
+          <linearGradient id="icCabin${uid}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#3a2c20"/><stop offset=".5" stop-color="#241a12"/>
+            <stop offset="1" stop-color="#171008"/></linearGradient>
+          <linearGradient id="icDash${uid}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#4a3a2a"/><stop offset="1" stop-color="#20160e"/></linearGradient>
+          <radialGradient id="icGlow${uid}" cx=".5" cy=".5" r=".5">
+            <stop offset="0" stop-color="#ffe9a8" stop-opacity=".85"/>
+            <stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient>
+          <linearGradient id="icChrome${uid}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#f4f7fa"/><stop offset=".5" stop-color="#9fb2c4"/>
+            <stop offset="1" stop-color="#e6edf3"/></linearGradient>
         </defs>
-        <ellipse cx="160" cy="152" rx="132" ry="10" fill="rgba(6,24,40,.28)"/>
-        <rect x="34" y="26" width="30" height="118" rx="14" fill="#0a0f18"/>
-        <rect x="256" y="26" width="30" height="118" rx="14" fill="#0a0f18"/>
-        <path d="M52 138 Q46 84 62 52 Q74 28 112 20 L208 20 Q246 28 258 52 Q274 84 268 138
-                 Q266 152 248 152 L72 152 Q54 152 52 138 Z" fill="url(#icBody${esc(trip.id)})"
-              stroke="#d9a441" stroke-width="2.5"/>
-        <path d="M84 58 Q96 34 126 30 L194 30 Q224 34 236 58 L228 74 L92 74 Z"
-              fill="url(#icGlass${esc(trip.id)})" opacity=".92"/>
-        <rect x="86" y="80" width="148" height="46" rx="12" fill="#1d2c46"/>
-        <path d="M92 132 L228 132 L220 146 Q160 152 100 146 Z" fill="url(#icGlass${esc(trip.id)})" opacity=".75"/>
-        <circle cx="118" cy="96" r="11" fill="none" stroke="#d9a441" stroke-width="3.5"/>
-        <path d="M107 96 L129 96 M118 96 L118 107" stroke="#d9a441" stroke-width="3"/>
-        <rect x="70" y="140" width="34" height="7" rx="3.5" fill="#ff6b5e"/>
-        <rect x="216" y="140" width="34" height="7" rx="3.5" fill="#ff6b5e"/>
-        <rect x="70" y="23" width="34" height="7" rx="3.5" fill="#ffd94d"/>
-        <rect x="216" y="23" width="34" height="7" rx="3.5" fill="#ffd94d"/>
+        <!-- الطريق تحت السيارة -->
+        <rect x="8" y="4" width="344" height="592" rx="34" fill="url(#icRoad${uid})"/>
+        <rect x="24" y="4" width="5" height="592" fill="#e8c766" opacity=".75"/>
+        <rect x="331" y="4" width="5" height="592" fill="#e8c766" opacity=".75"/>
+        <line class="ic-lane" x1="180" y1="0" x2="180" y2="600" stroke="#f5f2e4" stroke-width="6"
+              stroke-dasharray="34 30" opacity=".28"/>
+        <ellipse cx="180" cy="306" rx="128" ry="282" fill="rgba(0,0,0,.45)"/>
+        <!-- العجلات -->
+        <g fill="#0b0e13">
+          <rect x="38" y="96" width="34" height="86" rx="15"/><rect x="288" y="96" width="34" height="86" rx="15"/>
+          <rect x="38" y="428" width="34" height="86" rx="15"/><rect x="288" y="428" width="34" height="86" rx="15"/>
+        </g>
+        <g fill="#39424e" stroke="#6d7f92" stroke-width="1.6">
+          <circle cx="55" cy="139" r="13"/><circle cx="305" cy="139" r="13"/>
+          <circle cx="55" cy="471" r="13"/><circle cx="305" cy="471" r="13"/>
+        </g>
+        <g stroke="#9db2c6" stroke-width="2" opacity=".65">
+          <path d="M55 128v22M44 139h22M305 128v22M294 139h22M55 460v22M44 471h22M305 460v22M294 471h22"/>
+        </g>
+        <!-- هيكل السيارة -->
+        <path d="M180 22 C232 22 268 40 284 82 C296 114 300 168 300 250 L300 420
+                 C300 500 292 548 262 568 C238 584 122 584 98 568 C68 548 60 500 60 420
+                 L60 250 C60 168 64 114 76 82 C92 40 128 22 180 22 Z"
+              fill="url(#icBody${uid})" stroke="#d9a441" stroke-width="2.5"/>
+        <!-- غطاء المحرك -->
+        <path d="M92 118 C104 66 138 40 180 40 C222 40 256 66 268 118 L262 168 L98 168 Z"
+              fill="url(#icHood${uid})" opacity=".95"/>
+        <path d="M118 158 C128 104 150 66 176 52" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="7" stroke-linecap="round"/>
+        <path d="M242 158 C232 104 210 66 186 52" fill="none" stroke="rgba(0,0,0,.28)" stroke-width="7" stroke-linecap="round"/>
+        <!-- شبك أمامي ومصابيح -->
+        <rect x="138" y="34" width="84" height="17" rx="8" fill="#0d1622" stroke="url(#icChrome${uid})" stroke-width="2"/>
+        <path d="M146 42h68" stroke="#7e93a9" stroke-width="3" stroke-linecap="round"/>
+        <ellipse cx="96" cy="52" rx="34" ry="20" fill="url(#icGlow${uid})"/>
+        <ellipse cx="264" cy="52" rx="34" ry="20" fill="url(#icGlow${uid})"/>
+        <path d="M74 62 Q82 40 112 38 Q124 50 116 64 Q94 72 74 62 Z" fill="#ffe9a8" stroke="#c9a13b" stroke-width="2"/>
+        <path d="M286 62 Q278 40 248 38 Q236 50 244 64 Q266 72 286 62 Z" fill="#ffe9a8" stroke="#c9a13b" stroke-width="2"/>
+        <!-- مرايا جانبية -->
+        <path d="M62 196 Q38 190 34 206 Q36 224 62 222 Z" fill="#16283f" stroke="#d9a441" stroke-width="2"/>
+        <path d="M298 196 Q322 190 326 206 Q324 224 298 222 Z" fill="#16283f" stroke="#d9a441" stroke-width="2"/>
+        <!-- زجاج أمامي -->
+        <path d="M98 168 L262 168 L282 214 L78 214 Z" fill="url(#icGlass${uid})" opacity=".94"/>
+        <path d="M118 172 L168 172 L132 210 L96 210 Z" fill="rgba(255,255,255,.4)"/>
+        <!-- المقصورة مكشوفة السقف -->
+        <rect x="72" y="212" width="216" height="282" rx="34" fill="url(#icCabin${uid})"
+              stroke="rgba(217,164,65,.55)" stroke-width="2"/>
+        <rect x="72" y="212" width="216" height="282" rx="34" fill="none"
+              stroke="rgba(0,0,0,.5)" stroke-width="7" opacity=".35"/>
+        <!-- لوحة القيادة -->
+        <path d="M80 220 L280 220 L272 262 Q180 248 88 262 Z" fill="url(#icDash${uid})"/>
+        <rect x="158" y="228" width="44" height="24" rx="5" fill="#0e2233" stroke="#d9a441" stroke-width="1.6"/>
+        <path d="M164 246 L178 234 L188 242 L196 236" fill="none" stroke="#37d0c4" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="112" cy="238" r="7" fill="#120d08" stroke="#8a6a3b" stroke-width="2"/>
+        <circle cx="248" cy="238" r="7" fill="#120d08" stroke="#8a6a3b" stroke-width="2"/>
+        <!-- مقود السائق -->
+        <circle cx="128" cy="256" r="18" fill="none" stroke="#10151d" stroke-width="6.5"/>
+        <circle cx="128" cy="256" r="18" fill="none" stroke="#d9a441" stroke-width="1.6" opacity=".8"/>
+        <path d="M110 256h36M128 256l-11 14M128 256l11 14" stroke="#10151d" stroke-width="5.5" stroke-linecap="round"/>
+        <circle cx="128" cy="256" r="6" fill="#d9a441"/>
+        <!-- كونسول وسطي -->
+        <rect x="166" y="262" width="28" height="128" rx="13" fill="#2c2016" stroke="rgba(217,164,65,.4)" stroke-width="1.6"/>
+        <circle cx="180" cy="292" r="8" fill="#10151d" stroke="#c8d6e4" stroke-width="2"/>
+        <rect x="172" y="316" width="16" height="34" rx="7" fill="#17100a"/>
+        <!-- أرضية وفواصل خلفية -->
+        <rect x="84" y="398" width="192" height="10" rx="5" fill="rgba(0,0,0,.45)"/>
+        <rect x="84" y="462" width="192" height="16" rx="8" fill="#1d140d"/>
+        <!-- زجاج خلفي وصندوق -->
+        <path d="M84 494 L276 494 L264 528 L96 528 Z" fill="url(#icGlass${uid})" opacity=".8"/>
+        <path d="M96 528 L264 528 L256 562 Q180 576 104 562 Z" fill="url(#icHood${uid})"/>
+        <path d="M120 556 Q180 566 240 556" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="6" stroke-linecap="round"/>
+        <!-- مصابيح خلفية وعادم -->
+        <rect x="76" y="552" width="52" height="13" rx="6.5" fill="#e23b32" stroke="#8f1712" stroke-width="1.6"/>
+        <rect x="232" y="552" width="52" height="13" rx="6.5" fill="#e23b32" stroke="#8f1712" stroke-width="1.6"/>
+        <rect x="96" y="572" width="26" height="9" rx="4.5" fill="url(#icChrome${uid})"/>
+        <rect x="238" y="572" width="26" height="9" rx="4.5" fill="url(#icChrome${uid})"/>
+        <!-- خطوط أبواب ومقابض ولمعة جانبية -->
+        <path d="M66 250 L66 486 M294 250 L294 486" stroke="rgba(217,164,65,.5)" stroke-width="2"/>
+        <rect x="60" y="300" width="9" height="26" rx="4.5" fill="#d9a441"/>
+        <rect x="291" y="300" width="9" height="26" rx="4.5" fill="#d9a441"/>
+        <rect x="60" y="404" width="9" height="26" rx="4.5" fill="#d9a441"/>
+        <rect x="291" y="404" width="9" height="26" rx="4.5" fill="#d9a441"/>
+        <path d="M84 120 C74 240 74 420 88 540" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="9" stroke-linecap="round"/>
       </svg>
-      ${seatBtn(1, 60, 53)}${seatBtn(2, 27, 71)}${seatBtn(3, 47, 71)}${seatBtn(4, 67, 71)}
-      <span class="ic-driver-seat" title="كرسي السائق"></span>
+      <span class="ic-seat ic-driver-seat" style="left:35.6%;top:53.5%" title="كرسي السائق" aria-label="كرسي السائق"></span>
+      ${seatBtn(1, 64.4, 53.5)}${seatBtn(2, 29.2, 73)}${seatBtn(3, 50, 73)}${seatBtn(4, 70.8, 73)}
+      </div>
     </div>`;
   }
   function icTripHtml(trip) {
@@ -2078,16 +2173,13 @@
   function renderIcTrips() {
     const box = $('icTrips'); if (!box) return;
     if (!IC.from || !IC.to) {
-      box.innerHTML = `<div class="empty"><div class="empty-ic">${icon('road')}</div>
-        <p class="empty-t">حدّد المبدأ والمقصد</p>
-        <p class="empty-s">اكتب المقصد مثلاً «بغداد» واختره من البحث، فتظهر السيارات الحقيقية المتاحة على هذا الخط بكراسيها.</p></div>`;
+      box.innerHTML = `${icCarSvg(null)}
+        <p class="ic-empty-strip"><b>حدّد المبدأ والمقصد</b> — اكتب المقصد مثلاً «بغداد» واختره من البحث، فتظهر السيارات الحقيقية المتاحة على هذا الخط بكراسيها.</p>`;
       return;
     }
     if (!IC.trips.length) {
-      box.innerHTML = `<div class="empty"><div class="empty-ic">${icon('car')}</div>
-        <p class="empty-t">لا سيارات على هذا الخط الآن</p>
-        <p class="empty-s">ما من سائق أعلن رحلة من ${esc(IC.from.name)} إلى ${esc(IC.to.name)} بعد.
-        جرّب وقتاً آخر أو غيّر المقصد — لا نعرض سيارات وهمية.</p></div>`;
+      box.innerHTML = `${icCarSvg(null)}
+        <p class="ic-empty-strip"><b>لا سيارات على هذا الخط الآن</b> — ما من سائق أعلن رحلة من ${esc(IC.from.name)} إلى ${esc(IC.to.name)} بعد. جرّب وقتاً آخر أو غيّر المقصد؛ لا نعرض سيارات وهمية.</p>`;
       return;
     }
     box.innerHTML = IC.trips.map(icTripHtml).join('');

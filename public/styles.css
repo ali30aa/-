@@ -3380,25 +3380,37 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-interci
 .ic-driver-initial{display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,#16233a,#2b3a55);color:#ffd94d;font-weight:900;font-size:21px}
 .ic-route{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:11px 0 4px;font-size:14.5px}
 .ic-route-arrow{color:#b97a00;font-weight:900}
-.ic-car{position:relative;max-width:340px;margin:2px auto 0}
-.ic-car-svg{width:100%;height:auto;display:block;animation:icBob 2.6s ease-in-out infinite}
-@keyframes icBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
-.ic-road{position:absolute;inset-inline:6%;bottom:2%;height:10px;overflow:hidden;opacity:.5}
-.ic-road span{position:absolute;top:3px;width:34px;height:4px;border-radius:3px;background:#b97a00;animation:icRoad 1.1s linear infinite}
-.ic-road span:nth-child(1){inset-inline-start:-40px}.ic-road span:nth-child(2){inset-inline-start:60px;animation-delay:.28s}
-.ic-road span:nth-child(3){inset-inline-start:160px;animation-delay:.55s}.ic-road span:nth-child(4){inset-inline-start:260px;animation-delay:.83s}
-@keyframes icRoad{from{transform:translateX(0)}to{transform:translateX(-100px)}}
-[dir="ltr"] .ic-road span{animation-name:icRoadLtr}
-@keyframes icRoadLtr{from{transform:translateX(0)}to{transform:translateX(100px)}}
-.ic-seat{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:13px 13px 16px 16px;border:2.5px solid rgba(255,255,255,.85);
-  color:#fff;font:inherit;font-weight:900;font-size:17px;cursor:pointer;box-shadow:0 5px 14px rgba(0,0,0,.35);transition:transform .15s}
-.ic-seat:active{transform:scale(.93)}
-.ic-seat-free{background:linear-gradient(150deg,#2bd47e,#0c9a52)}
-.ic-seat-booked{background:linear-gradient(150deg,#f0524a,#c81e1e);cursor:not-allowed;opacity:.92}
-.ic-seat-sel{background:linear-gradient(150deg,#ffc61a,#f08c00);color:#433200;box-shadow:0 0 0 3px #ffd94d,0 6px 16px rgba(240,140,0,.5)}
-.ic-driver-seat{position:absolute;inset-inline-start:33%;top:53%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:13px 13px 16px 16px;
-  background:linear-gradient(150deg,#3d4f6e,#22334f);border:2.5px solid rgba(217,164,65,.8)}
-.ic-driver-seat::after{content:"";position:absolute;inset:11px;border-radius:50%;border:3px solid #d9a441}
+.ic-car{position:relative;width:100%;max-width:430px;margin:4px auto 0}
+.ic-car-hero{max-width:460px}
+.ic-car-inner{position:relative;animation:icBob 3.2s ease-in-out infinite;filter:drop-shadow(0 18px 26px rgba(10,25,45,.28))}
+.ic-car-svg{width:100%;height:auto;display:block;border-radius:34px}
+@keyframes icBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.ic-lane{animation:icLane 1.15s linear infinite}
+@keyframes icLane{to{stroke-dashoffset:-64}}
+.ic-seat{position:absolute;width:19%;aspect-ratio:.8;transform:translate(-50%,-50%);
+  border-radius:26% 26% 20% 20%/20% 20% 16% 16%;border:2.5px solid rgba(255,255,255,.9);
+  color:#fff;font:inherit;font-weight:900;font-size:clamp(17px,5.4vw,24px);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;padding-top:16%;
+  text-shadow:0 2px 5px rgba(0,0,0,.45);
+  box-shadow:inset 0 -12px 18px rgba(0,0,0,.32),inset 0 8px 12px rgba(255,255,255,.28),0 8px 18px rgba(0,0,0,.42);
+  transition:transform .15s}
+.ic-seat::before{content:"";position:absolute;top:5%;left:24%;right:24%;height:21%;
+  border-radius:9px 9px 6px 6px;background:rgba(0,0,0,.34);
+  box-shadow:inset 0 3px 5px rgba(255,255,255,.3),0 2px 4px rgba(0,0,0,.3)}
+.ic-seat::after{content:"";position:absolute;left:14%;right:14%;top:44%;height:38%;
+  border-radius:10px;border:2px dashed rgba(255,255,255,.5);pointer-events:none}
+.ic-seat:active{transform:translate(-50%,-50%) scale(.93)}
+.ic-seat-free{background:linear-gradient(155deg,#3fe08c,#0c9a52 58%,#07753d)}
+.ic-seat-booked{background:linear-gradient(155deg,#ff6a5e,#c81e1e 58%,#8f1212);cursor:not-allowed;opacity:.95}
+.ic-seat-sel{background:linear-gradient(155deg,#ffd94d,#f08c00 60%,#c46a00);color:#433200;
+  box-shadow:inset 0 -12px 18px rgba(0,0,0,.25),inset 0 8px 12px rgba(255,255,255,.4),0 0 0 3.5px #ffd94d,0 8px 20px rgba(240,140,0,.55)}
+.ic-seat-idle{cursor:default}
+.ic-driver-seat{background:linear-gradient(155deg,#54677f,#22334f 60%,#141f31);cursor:default;
+  border-color:rgba(217,164,65,.9)}
+.ic-driver-seat::after{border-color:rgba(217,164,65,.55)}
+.ic-empty-strip{margin:12px auto 4px;max-width:460px;text-align:center;background:#fff8ea;
+  border:1.5px solid #f0d9a8;border-radius:16px;padding:11px 14px;font-size:14px;line-height:1.75;color:#5b4a22;
+  box-shadow:0 6px 18px rgba(146,96,0,.10)}
 .ic-trip-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;flex-wrap:wrap}
 .ic-book{min-width:170px}
-@media(prefers-reduced-motion:reduce){.ic-car-svg,.ic-road span{animation:none}}
+@media(prefers-reduced-motion:reduce){.ic-car-inner,.ic-lane{animation:none}}
