@@ -2021,13 +2021,13 @@
 
   const sourceNouns = {
     restaurant: { title: 'المطاعم', one: 'مطعم', empty: 'لا مطاعم مسجلة بعد', icon: 'food', items: 'القائمة',
-      sub: '', listPath: '/api/restaurants' },
+      sub: '', listPath: '/api/restaurants', searchPlaceholder: 'ابحث عن طبق عند مطاعم وصلني…' },
     market: { title: 'السوبر ماركت', one: 'متجر', empty: 'لا متاجر مسجلة بعد', icon: 'store', items: 'المنتجات',
-      sub: '', listPath: '/api/stores?kind=market' },
+      sub: '', listPath: '/api/stores?kind=market', searchPlaceholder: 'ابحث عن منتج عند تجار السوبر ماركت…' },
     sweets: { title: 'الحلويات', one: 'محل حلويات', empty: 'لا محلات حلويات مسجلة بعد', icon: 'cake', items: 'المنتجات',
-      sub: '', listPath: '/api/stores?kind=sweets' },
+      sub: '', listPath: '/api/stores?kind=sweets', searchPlaceholder: 'ابحث عن منتج عند تجار الحلويات…' },
     vegetables: { title: 'الخضروات', one: 'محل خضروات', empty: 'لا محلات خضروات مسجلة بعد', icon: 'leaf', items: 'المنتجات',
-      sub: '', listPath: '/api/stores?kind=vegetables' },
+      sub: '', listPath: '/api/stores?kind=vegetables', searchPlaceholder: 'ابحث عن منتج عند تجار الخضروات…' },
   };
   const sourceApiPath = (type, id) => (type === 'restaurant' ? '/api/restaurants/' : '/api/stores/')
     + encodeURIComponent(id);
@@ -2107,6 +2107,8 @@
   }
 
   let sourcesSeq = 0;
+  let sectionSearchSeq = 0;
+  let sectionSearchTimer = null;
   async function openSources(type, opts = {}) {
     const seq = ++sourcesSeq;
     S.sourcesType = type;
@@ -2115,7 +2117,11 @@
     S.sourcesCat = opts.category || '';
     $('sourcesTitle').textContent = sourceNouns[type].title;
     $('sourcesSub').textContent = '';
+    sectionSearchSeq++;
+    clearTimeout(sectionSearchTimer);
     $('sourcesSearch').value = '';
+    $('sourcesSearch').placeholder = sourceNouns[type].searchPlaceholder;
+    $('btnSourcesSearchClear').classList.add('hidden');
     showStage('stageSources');
     renderSourcesCartBtn();
     $('sourcesCats').innerHTML = '';
@@ -2153,27 +2159,95 @@
       renderSources();
     } catch { /* التحديث الحي اختياري */ }
   }
+  /* v73: بحث القسم صغير ومدمج، ونتائجه منتجات/أطباق تجار وصلني
+   * المعتمدين الظاهرين للزبون في هذا القسم فقط — لا محلات خارجية. */
+  function sectionSearchRow(r) {
+    const avail = r.available !== false;
+    const availText = avail ? 'متوفر'
+      : (typeof r.stock === 'number' && r.stock <= 0 ? 'نفدت الكمية' : 'غير متوفر');
+    const sub = [r.sourceName, r.category].filter(Boolean).join(' • ');
+    return `<button class="section-item-result ${avail ? '' : 'unavailable'}" type="button"
+        data-section-item="${esc(r.itemId)}" data-section-source="${esc(r.sourceId)}"
+        data-section-category="${esc(r.category || '')}">
+      ${T.thumbHtml(r.imageUrl, sourceNouns[S.sourcesType].icon, 'thumb-sm')}
+      <span class="section-item-main">
+        <span class="section-item-name">${esc(r.name || 'صنف')}</span>
+        ${sub ? `<span class="section-item-sub">${esc(sub)}</span>` : ''}
+        <span class="section-item-price">${T.itemPriceHtml(r)}${r.unit ? ` <span class="muted small">/ ${esc(r.unit)}</span>` : ''}${r.priceIncludesDelivery ? ' <span class="muted small">شامل التوصيل</span>' : ''}</span>
+      </span>
+      <span class="section-item-state">
+        <span class="avail-badge ${avail ? 'on' : 'off'}">${availText}</span>
+        <span class="section-item-open">${r.isOpen === false ? 'مغلق الآن' : 'مفتوح الآن'}</span>
+      </span>
+    </button>`;
+  }
+  async function runSectionSearch(type, rawQ, seq) {
+    try {
+      const data = await api('/api/search?q=' + encodeURIComponent(rawQ)
+        + '&section=' + encodeURIComponent(type) + '&itemsOnly=1&limit=30', { token: S.token });
+      if (seq !== sectionSearchSeq || S.sourcesType !== type || currentStage !== 'stageSources'
+        || $('sourcesSearch').value.trim() !== rawQ) return;
+      const results = (data.results || []).filter((r) => r.sourceType === type
+        && (r.type === 'product' || r.type === 'dish'));
+      if (!results.length) {
+        $('sourcesList').innerHTML = T.emptyState('search', 'لا منتجات مطابقة عند تجار هذا القسم',
+          'جرّب اسم منتج آخر — تظهر هنا فقط منتجات التجار المسجلين في وصلني.');
+        return;
+      }
+      $('sourcesList').innerHTML = results.map(sectionSearchRow).join('');
+      $('sourcesList').querySelectorAll('[data-section-item]').forEach((el) =>
+        el.addEventListener('click', () => openSource(el.dataset.sectionSource, {
+          type, category: el.dataset.sectionCategory || '',
+          highlightItemId: el.dataset.sectionItem,
+        })));
+    } catch (e) {
+      if (seq !== sectionSearchSeq || S.sourcesType !== type) return;
+      $('sourcesList').innerHTML = `${T.emptyState('alert', 'تعذّر البحث الآن', e.message)}
+        <button class="btn btn-ghost section-search-retry" type="button" data-retry-section-search>${icon('refresh')} حاول مجدداً</button>`;
+      const b = $('sourcesList').querySelector('[data-retry-section-search]');
+      if (b) b.addEventListener('click', () => renderSources());
+    }
+  }
   function renderSources() {
     if (!S.sourcesLoaded) return;
     const type = S.sourcesType;
     const nouns = sourceNouns[type];
-    const q = normAr($('sourcesSearch').value.trim());
+    const rawQ = $('sourcesSearch').value.trim();
+    const q = normAr(rawQ);
+    $('btnSourcesSearchClear').classList.toggle('hidden', !rawQ);
     const subs = SECTION_SUBS[type] || [];
-    const activeSub = subs.find((x) => x.label === S.sourcesCat) || null;
+    const activeSub = q ? null : (subs.find((x) => x.label === S.sourcesCat) || null);
     $('sourcesCats').innerHTML = [
-      `<button class="subcat ${!S.sourcesCat ? 'on' : ''}" type="button" data-src-cat="">${icon(nouns.icon)}<span>الكل</span></button>`,
-      ...subs.map((x) => `<button class="subcat ${S.sourcesCat === x.label ? 'on' : ''}" type="button" data-src-cat="${esc(x.label)}">${icon(x.icon)}<span>${esc(x.label)}</span></button>`),
+      `<button class="subcat ${q || !S.sourcesCat ? 'on' : ''}" type="button" data-src-cat="">${icon(nouns.icon)}<span>الكل</span></button>`,
+      ...subs.map((x) => `<button class="subcat ${!q && S.sourcesCat === x.label ? 'on' : ''}" type="button" data-src-cat="${esc(x.label)}">${icon(x.icon)}<span>${esc(x.label)}</span></button>`),
     ].join('');
     $('sourcesCats').querySelectorAll('[data-src-cat]').forEach((el) =>
-      el.addEventListener('click', () => { S.sourcesCat = el.dataset.srcCat; renderSources(); }));
+      el.addEventListener('click', () => {
+        sectionSearchSeq++;
+        clearTimeout(sectionSearchTimer);
+        $('sourcesSearch').value = '';
+        S.sourcesCat = el.dataset.srcCat;
+        renderSources();
+      }));
+    if (q) {
+      const seq = ++sectionSearchSeq;
+      clearTimeout(sectionSearchTimer);
+      if (rawQ.length < 2) {
+        $('sourcesList').innerHTML = T.emptyState('search', 'اكتب حرفين على الأقل',
+          'سنبحث في منتجات تجار هذا القسم المسجلين في وصلني فقط.');
+        return;
+      }
+      $('sourcesList').innerHTML = '<div class="searching-note section-search-note"><span class="spinner"></span>جارٍ البحث عند تجار هذا القسم…</div>';
+      sectionSearchTimer = setTimeout(() => runSectionSearch(type, rawQ, seq), 220);
+      return;
+    }
+    sectionSearchSeq++;
+    clearTimeout(sectionSearchTimer);
     const me = customerPoint();
     const list = S.sources.filter((e) => {
       if (activeSub && !sourceMatchesSub(e, activeSub)) return false;
       if (!activeSub && S.sourcesCat && e.category !== S.sourcesCat) return false;
-      if (!q) return true;
-      const itemNames = (e.menu || e.products || e.items || []).map((i) => i && i.name);
-      return [e.name, e.description, e.category, e.address, ...itemNames]
-        .some((v) => v && normAr(v).includes(q));
+      return true;
     });
     if (me) {
       const dist = (e) => (typeof e.lat === 'number' && typeof e.lng === 'number'
@@ -2185,7 +2259,7 @@
       return;
     }
     if (!list.length) {
-      $('sourcesList').innerHTML = T.emptyState('search', 'لا نتائج مطابقة', 'جرّب اسماً آخر أو غيّر التصنيف.');
+      $('sourcesList').innerHTML = T.emptyState('search', 'لا نتائج مطابقة', 'جرّب تصنيفاً آخر.');
       return;
     }
     $('sourcesList').innerHTML = list.map((e) => `
@@ -4804,7 +4878,15 @@
     });
     /* مطاعم / سوبر ماركت / سلة / طلب */
     $('btnSourcesBack').addEventListener('click', showHome);
-    $('sourcesSearch').addEventListener('input', renderSources);
+    $('sourcesSearch').addEventListener('input', () => {
+      if ($('sourcesSearch').value.trim()) S.sourcesCat = '';
+      renderSources();
+    });
+    $('btnSourcesSearchClear').addEventListener('click', () => {
+      $('sourcesSearch').value = '';
+      renderSources();
+      $('sourcesSearch').focus();
+    });
     $('btnSourcesCart').addEventListener('click', openCheckout);
     $('btnSourceBack').addEventListener('click', () => openSources(S.sourcesType));
     $('sourceSearch').addEventListener('input', renderSourceItems);

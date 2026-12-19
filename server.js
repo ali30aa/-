@@ -3829,8 +3829,8 @@ function sourceVisibility(src, item) {
   if (approvalStatus === 'pending') message = 'حُفظ المنتج، لكنه لن يظهر للزبون بعد: متجرك بانتظار موافقة الإدارة. بعد اعتماد المتجر سيظهر فوراً في قسمه والبحث.';
   else if (approvalStatus === 'rejected') message = 'حُفظ المنتج، لكنه لن يظهر للزبون لأن المتجر مرفوض من الإدارة. عدّل بيانات المتجر ليُعاد للمراجعة.';
   else if (!active) message = 'حُفظ المنتج، لكنه لن يظهر للزبون لأن المتجر غير مفعّل من الإدارة.';
-  else if (item && item.available === false) message = 'حُفظ المنتج ويظهر للزبون «غير متوفر» ولا يظهر في البحث حتى تفعّل توفره.';
-  else if (item && typeof item.stock === 'number' && item.stock <= 0) message = 'حُفظ المنتج، لكن مخزونه صفر فلن يظهر في البحث حتى تزيد المخزون.';
+  else if (item && item.available === false) message = 'حُفظ المنتج ويظهر للزبون «غير متوفر» في محلك وبحث القسم، ولا يمكن طلبه حتى تفعّل توفره.';
+  else if (item && typeof item.stock === 'number' && item.stock <= 0) message = 'حُفظ المنتج، لكن مخزونه صفر فيظهر «نفدت الكمية» في بحث القسم ولا يمكن طلبه حتى تزيد المخزون.';
   else message = 'حُفظ المنتج وصار يظهر فوراً للزبون والضيف في قسمه والبحث.';
   return { visible, approvalStatus, active, message };
 }
@@ -3967,7 +3967,14 @@ app.get('/api/search', (req, res) => {
   const rawQuery = String(req.query.q || '').slice(0, 80);
   const query = normalizeArabic(rawQuery);
   const limit = Math.min(40, Math.max(1, Number(req.query.limit) || 24));
-  if (!query) return res.json({ ok: true, query: rawQuery, results: [] });
+  /* v73: بحث داخل قسم محلات واحد — منتجات/أطباق تجار وصلني المعتمدين
+   * الظاهرين للزبون في هذا القسم فقط، بلا محلات خارجية أو وهمية. */
+  const section = String(req.query.section || '');
+  const itemsOnly = req.query.itemsOnly === '1';
+  if (section && !['restaurant', 'market', 'sweets', 'vegetables'].includes(section)) {
+    return res.status(400).json({ error: 'قسم البحث غير معروف' });
+  }
+  if (!query) return res.json({ ok: true, query: rawQuery, section: section || null, results: [] });
   const results = [];
   const push = (result, score) => { if (score > 0) results.push({ ...result, _score: score }); };
 
@@ -3976,11 +3983,11 @@ app.get('/api/search', (req, res) => {
       .map((r) => ({ entity: r, sourceType: 'restaurant', items: r.menu || [] })),
     ...db.stores.filter(sourceVisibleToCustomers)
       .map((s) => ({ entity: s, sourceType: storeSection(s), items: s.products || [] })),
-  ];
+  ].filter(({ sourceType }) => !section || sourceType === section);
   const sourceCategories = new Map(); // type|category -> عدد المصادر
   for (const { entity: e, sourceType, items } of sources) {
     const isRest = sourceType === 'restaurant';
-    push({
+    if (!itemsOnly) push({
       type: isRest ? 'restaurant' : 'store',
       id: e.id, sourceId: e.id, sourceType,
       name: e.name || '', category: e.category || '',
@@ -4000,7 +4007,9 @@ app.get('/api/search', (req, res) => {
     for (const item of items) {
       const available = item.available !== false
         && !(typeof item.stock === 'number' && item.stock <= 0);
-      if (!available) continue;
+      /* البحث الشامل يعرض القابل للطلب فقط؛ بحث القسم يعرض الصنف مع
+       * حالة توفره الصريحة حتى يعرف الزبون أنه عند تاجر وصلني لكنه غير متوفر. */
+      if (!available && !itemsOnly) continue;
       if (healthFilter.halal && item.halal !== true) continue;
       if (healthFilter.vegetarian && item.vegetarian !== true) continue;
       if (healthFilter.maxCalories != null && !(typeof item.calories === 'number' && item.calories <= healthFilter.maxCalories)) continue;
@@ -4014,16 +4023,19 @@ app.get('/api/search', (req, res) => {
         ...(() => { const d = itemDiscount(item); return { price: d.finalPrice, finalPrice: d.finalPrice,
           originalPrice: d.originalPrice, discountType: d.discountType, discountValue: d.discountValue,
           discountAmount: d.discountAmount, discountPercent: d.discountPercent }; })(),
-        unit: item.unit || '',
+        unit: item.unit || '', available,
+        stock: typeof item.stock === 'number' ? item.stock : null,
         priceIncludesDelivery: Boolean(e.priceIncludesDelivery),
         halal: item.halal === true ? true : item.halal === false ? false : null,
         vegetarian: item.vegetarian === true ? true : item.vegetarian === false ? false : null,
         allergens: Array.isArray(item.allergens) ? item.allergens : [],
         calories: typeof item.calories === 'number' ? item.calories : null,
         imageUrl: item.imageUrl || '', isOpen: sourceOpenNow(e),
-      }, searchScore(query, [[item.name, 14], [item.category, 3], [e.name, 2], [item.description, 0]]));
+      }, searchScore(query, itemsOnly
+        ? [[item.name, 14], [item.category, 3], [item.description, 0]]
+        : [[item.name, 14], [item.category, 3], [e.name, 2], [item.description, 0]]));
     }
-    for (const [category, count] of itemCategories) {
+    for (const [category, count] of itemsOnly ? [] : itemCategories) {
       push({
         type: 'category', scope: 'items',
         id: 'cat-' + e.id + '-' + category, sourceId: e.id, sourceType,
@@ -4031,7 +4043,7 @@ app.get('/api/search', (req, res) => {
       }, searchScore(query, [[category, 6]]));
     }
   }
-  for (const [key, count] of sourceCategories) {
+  for (const [key, count] of itemsOnly ? [] : sourceCategories) {
     const [sourceType, category] = key.split('|');
     push({
       type: 'category', scope: 'sources',
@@ -4041,11 +4053,12 @@ app.get('/api/search', (req, res) => {
   }
 
   const typeRank = { product: 0, dish: 0, restaurant: 1, store: 1, category: 2 };
-  results.sort((a, b) => (b._score - a._score)
+  results.sort((a, b) => (itemsOnly ? Number(b.available !== false) - Number(a.available !== false) : 0)
+    || (b._score - a._score)
     || (typeRank[a.type] - typeRank[b.type])
     || String(a.name).localeCompare(String(b.name), 'ar'));
   res.json({
-    ok: true, query: rawQuery,
+    ok: true, query: rawQuery, section: section || null,
     results: results.slice(0, limit).map(({ _score, ...r }) => r),
   });
 });

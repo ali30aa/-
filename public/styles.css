@@ -2308,7 +2308,11 @@ body.picking .center-pin{z-index:760}
 .merchant-item-price{font-weight:800;color:var(--brand-dark);font-variant-numeric:tabular-nums;margin-top:2px}
 .merchant-item-avail{display:block;margin-top:1px}
 .merchant-item-avail .avail-switch{padding:4px 2px}
-.merchant-item-actions{flex:none;padding-top:2px}
+/* v72: أزرار بطاقة المنتج على اليسار عمودياً — «تعديل والصورة» أعلى «حذف» */
+.merchant-item-actions{flex:none;padding-top:2px;flex-direction:column;flex-wrap:nowrap;
+  align-items:stretch;margin-inline-start:auto}
+.merchant-item-actions .mini-act{justify-content:center;white-space:nowrap}
+.admin-sec .list-row .merchant-item-actions{width:auto;margin-top:0}
 .price-old{color:var(--muted);font-weight:600;font-size:.92em}
 .discount-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;
   background:#ffe9e9;color:#b42318;border:1px solid #f5c6c0;font-size:12px;font-weight:800;white-space:nowrap}
@@ -2355,3 +2359,31 @@ html[data-theme="dark"] .chip-market .ic{color:#5eead4}
 html[data-theme="dark"] .subcat{background:#1a2420}
 html[data-theme="dark"] .src-rating{background:#3a2f10;color:#ffd34d;border-color:#6b5518}
 @media (max-width:340px){.sources-grid{grid-template-columns:1fr}}
+
+/* v73: بحث قسم المحلات صغير مدمج ونتائجه منتجات تجار وصلني فقط */
+.src-search-small{margin:0 0 8px}
+.src-search-small .input{height:38px;min-height:38px;font-size:13.5px;border-radius:12px;padding-inline-end:76px}
+.src-search-small>.ic{width:18px;height:18px}
+.src-search-small .voice-in-field{width:30px;height:30px;inset-inline-end:4px}
+.src-search-small .voice-in-field .ic{width:16px;height:16px}
+.src-search-clear{position:absolute;inset-inline-end:38px;top:50%;transform:translateY(-50%);
+  width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--muted);background:transparent}
+.src-search-clear .ic{width:15px;height:15px}
+.section-search-note,.section-search-retry{grid-column:1/-1}
+.section-item-result{grid-column:1/-1;display:flex;align-items:center;gap:10px;width:100%;text-align:start;
+  background:#fff;border:1.5px solid var(--line);border-radius:15px;padding:9px 11px;color:var(--ink)}
+.section-item-result:active{transform:scale(.995)}
+.section-item-result.unavailable{opacity:.72}
+.section-item-result .thumb-sm{width:46px;height:46px;border-radius:12px}
+.section-item-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.section-item-name{font-weight:800;font-size:14.5px;line-height:1.35}
+.section-item-sub{color:var(--muted);font-size:12px;line-height:1.4}
+.section-item-price{font-size:13px;font-weight:800;color:var(--brand-dark)}
+.section-item-state{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+.avail-badge{border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.avail-badge.on{background:#e5f6ee;color:#087443}
+.avail-badge.off{background:#fdecec;color:#b42318}
+.section-item-open{color:var(--muted);font-size:11px;font-weight:700;white-space:nowrap}
+html[data-theme="dark"] .section-item-result{background:#1a2420}
+html[data-theme="dark"] .avail-badge.on{background:#123528;color:#6ee7b7}
+html[data-theme="dark"] .avail-badge.off{background:#3a1717;color:#fca5a5}

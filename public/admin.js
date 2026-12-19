@@ -1335,7 +1335,7 @@
     const listEl = $(isRest ? 'menuList' : 'productsList');
     const emptyEl = $(isRest ? 'menuEmpty' : 'productsEmpty');
     listEl.innerHTML = items.map((i) => `
-      <div class="list-row" style="cursor:default">
+      <div class="list-row merchant-item-row" style="cursor:default">
         ${T.thumbHtml(i.imageUrl, isRest ? 'food' : 'box', 'thumb-sm')}
         <span class="row-main merchant-item-main">
           <span class="row-title">${esc(i.name || 'صنف')}</span>
@@ -1344,7 +1344,7 @@
           <span class="merchant-item-price">${T.itemPriceHtml(i)}</span>
           <span class="row-sub">${i.available === false ? 'غير متوفر' : 'متوفر'}${!isRest && typeof i.stock === 'number' ? ` • المخزون ${fmtNum(i.stock)}` : ''}</span>
         </span>
-        <span class="row-actions">
+        <span class="row-actions merchant-item-actions">
           <button class="mini-act" type="button" data-item-edit="${esc(i.id)}">${icon('edit')}تعديل</button>
           <button class="mini-act danger" type="button" data-item-del="${esc(i.id)}">${icon('trash')}حذف</button>
         </span>
