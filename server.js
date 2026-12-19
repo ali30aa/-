@@ -258,13 +258,123 @@ async function resolvePricingZone(from, filterFn) {
     return best;
   } catch { return null; }
 }
+/* ---------- عمولة محافظة ثابتة عدا قضاء مستثنى (v91) ----------
+ * بطلب صاحب المنصة: عمولة التكسي والتك تك والدلفري/التوصيل مثبتة
+ * 15٪ لكل أقضية ذي قار عدا قضاء الناصرية، الذي يبقى على العمولة
+ * العامة/الخاصة بمنطقته إن ضُبطت. القاعدة منفصلة عن مناطق الأسعار
+ * فلا تغيّر أي سعر (مثل أسعار الرفاعي)، وتظهر في إدارة التسعير
+ * قابلة للتعديل/الإيقاف. عمولة منطقة صريحة يضبطها الأدمن لقضاء
+ * بعينه تغلّب القاعدة، لأنها قرار أخصّ. تُحدَّد منطقة الانطلاق/
+ * المحل من reverse geocode (محافظة + قضاء)، وعند فشله من اسم
+ * القضاء في العنوان أو أقرب مركز قضاء معروف — والناصرية مستثناة
+ * بالاسم وبقرب مركزها في البديل الجغرافي. */
+const DHI_QAR_COMMISSION_RULE_ID = 'dhi-qar-except-nasiriyah';
+const DHI_QAR_LOCALITIES = [
+  { name: 'الشطرة', lat: 31.402, lng: 46.175, radiusKm: 22 },
+  { name: 'الرفاعي', lat: 31.720, lng: 46.107, radiusKm: 24 },
+  { name: 'قلعة سكر', lat: 31.552, lng: 46.421, radiusKm: 18 },
+  { name: 'الغراف', lat: 31.216, lng: 46.201, radiusKm: 14 },
+  { name: 'الدواية', lat: 31.265, lng: 46.466, radiusKm: 18 },
+  { name: 'النصر', lat: 31.591, lng: 46.000, radiusKm: 16 },
+  { name: 'الفجر', lat: 32.170, lng: 46.360, radiusKm: 16 },
+  { name: 'سوق الشيوخ', lat: 30.900, lng: 46.470, radiusKm: 18 },
+  { name: 'الجبايش', lat: 30.950, lng: 47.020, radiusKm: 20 },
+  { name: 'الفهود', lat: 30.990, lng: 46.830, radiusKm: 14 },
+  { name: 'الإصلاح', lat: 31.170, lng: 46.580, radiusKm: 14 },
+  { name: 'سيد دخيل', lat: 31.140, lng: 46.520, radiusKm: 12 },
+  { name: 'البطحاء', lat: 30.990, lng: 46.030, radiusKm: 16 },
+  { name: 'كرمة بني سعيد', lat: 30.940, lng: 46.620, radiusKm: 14 },
+  { name: 'العكيكة', lat: 30.780, lng: 46.420, radiusKm: 12 },
+  { name: 'الفضلية', lat: 30.850, lng: 46.550, radiusKm: 12 },
+  { name: 'المنار', lat: 30.850, lng: 46.850, radiusKm: 14 },
+];
+const NASIRIYAH_CENTER = { name: 'الناصرية', lat: 31.050, lng: 46.260, radiusKm: 15 };
+function defaultCommissionRules() {
+  return [{
+    id: DHI_QAR_COMMISSION_RULE_ID,
+    name: 'عمولة ذي قار — كل الأقضية عدا الناصرية',
+    governorate: 'ذي قار', excludedDistricts: ['الناصرية'],
+    commissionPercent: 15, enabled: true,
+    services: ['taxi', 'tuktuk', 'delivery'],
+  }];
+}
+function cleanCommissionRule(v, existing) {
+  const src = { ...(existing || {}), ...(v || {}) };
+  const name = String(src.name || '').trim().slice(0, 100);
+  const governorate = String(src.governorate || '').trim().slice(0, 80);
+  if (!name || !governorate) return { error: 'أدخل اسم قاعدة العمولة والمحافظة' };
+  const commissionPercent = Number(src.commissionPercent);
+  if (!Number.isFinite(commissionPercent) || commissionPercent < 0 || commissionPercent > 90) {
+    return { error: 'نسبة عمولة القاعدة يجب أن تكون بين 0 و90' };
+  }
+  const excludedDistricts = (Array.isArray(src.excludedDistricts) ? src.excludedDistricts : [])
+    .map((x) => String(x || '').trim().slice(0, 80)).filter(Boolean).slice(0, 20);
+  const services = (Array.isArray(src.services) ? src.services : ['taxi', 'tuktuk', 'delivery'])
+    .filter((x) => ['taxi', 'tuktuk', 'delivery'].includes(x));
+  return { name, governorate, excludedDistricts, commissionPercent,
+    enabled: src.enabled !== false, services: services.length ? services : ['taxi', 'tuktuk', 'delivery'] };
+}
+function commissionTextMatches(text, names) {
+  const t = normalizePlaceName(text);
+  if (!t) return null;
+  return (names || []).find((n) => {
+    const x = normalizePlaceName(n);
+    return x.length >= 3 && (t === x || t.includes(x));
+  }) || null;
+}
+async function resolveCommissionRule(point, addressText = '') {
+  try {
+    const rule = (db.commissionRules || []).find((r) => r && r.enabled !== false
+      && placeNamesMatch(r.governorate, 'ذي قار'));
+    if (!rule) return null;
+    const text = String(addressText || (point && point.name) || '');
+    if (commissionTextMatches(text, rule.excludedDistricts)) return null;
+    const hasPoint = point && typeof point.lat === 'number' && typeof point.lng === 'number'
+      && Number.isFinite(point.lat) && Number.isFinite(point.lng);
+    if (hasPoint) {
+      /* صندوق ذي قار التقريبي: خارجه لا قاعدة ولا طلب geocode إضافي */
+      const inBox = point.lat >= 30.35 && point.lat <= 32.35
+        && point.lng >= 45.55 && point.lng <= 47.30;
+      if (!inBox) return null;
+      const area = await reverseGeocodeArea(point.lat, point.lng);
+      if (area && area.governorate) {
+        if (!placeNamesMatch(area.governorate, rule.governorate)) return null;
+        if ((area.districts || []).some((d) => (rule.excludedDistricts || [])
+          .some((x) => placeNamesMatch(x, d)))) return null;
+        const detected = (area.districts || []).map((d) => String(d)
+          .replace(/^(قضاء|ناحية|مدينة|مركز)\s+/, '').trim()).find(Boolean) || '';
+        return { ...rule, detectedDistrict: detected, basis: 'geocode' };
+      }
+      /* فشل geocode: مركز الناصرية مستثنى، ثم أقرب مركز قضاء معروف */
+      if (haversineKm(NASIRIYAH_CENTER, point) <= NASIRIYAH_CENTER.radiusKm) return null;
+      let best = null; let bestKm = Infinity;
+      for (const loc of DHI_QAR_LOCALITIES) {
+        const km = haversineKm(loc, point);
+        if (km <= loc.radiusKm && km < bestKm) { best = loc; bestKm = km; }
+      }
+      if (best) return { ...rule, detectedDistrict: best.name, basis: 'locality-pin' };
+    }
+    const byName = commissionTextMatches(text, DHI_QAR_LOCALITIES.map((x) => x.name));
+    if (byName) return { ...rule, detectedDistrict: byName, basis: 'address' };
+    if (commissionTextMatches(text, [rule.governorate])) {
+      return { ...rule, detectedDistrict: '', basis: 'address' };
+    }
+    return null;
+  } catch { return null; }
+}
 /* لقطة المنطقة في الرحلة: الاسم ونسبة عمولتها عند الإنشاء، فلا تتأثر
-   رحلة جارية بتعديل لاحق في الإدارة. النسبة داخلية لا تصل الزبون. */
-function pricingZoneSnapshot(zone) {
-  if (!zone) return null;
-  return { id: zone.id, name: zone.name, governorate: zone.governorate || '',
-    district: zone.district || '',
-    commissionPercent: zone.commissionPercent == null ? null : Number(zone.commissionPercent) };
+   رحلة جارية بتعديل لاحق في الإدارة. النسبة داخلية لا تصل الزبون.
+   عمولة منطقة صريحة تغلّب قاعدة المحافظة، والقاعدة تغلّب العامة. */
+function pricingZoneSnapshot(zone, commissionRule = null) {
+  if (!zone && !commissionRule) return null;
+  const explicit = zone && zone.commissionPercent != null ? Number(zone.commissionPercent) : null;
+  return { id: (zone && zone.id) || commissionRule.id,
+    name: (zone && zone.name) || commissionRule.name,
+    governorate: (zone && zone.governorate) || (commissionRule && commissionRule.governorate) || '',
+    district: (zone && zone.district) || (commissionRule && commissionRule.detectedDistrict) || '',
+    commissionPercent: explicit != null && Number.isFinite(explicit) ? explicit
+      : commissionRule ? Number(commissionRule.commissionPercent) : null,
+    commissionRuleId: explicit == null && commissionRule ? commissionRule.id : null };
 }
 /* ---------- تسعيرة التوصيل حسب قضاء المحل وقضاء الزبون (v83) ----------
  * كل منطقة (قضاء/محافظة) قد تحمل delivery: { insideFee, outsideFee }:
@@ -317,14 +427,19 @@ function sameDeliveryDistrict(zone, otherZone, otherPoint, otherAddress) {
   return zoneAddressMatch(zone, otherAddress);
 }
 function deliveryZoneSnapshot(quote) {
-  if (!quote || !quote.zone) return null;
-  return { id: quote.zone.id, name: quote.zone.name,
-    governorate: quote.zone.governorate || '', district: quote.zone.district || '',
+  if (!quote || (!quote.zone && !quote.commissionRule)) return null;
+  const zone = quote.zone; const rule = quote.commissionRule;
+  const explicit = zone && zone.commissionPercent != null ? Number(zone.commissionPercent) : null;
+  return { id: (zone && zone.id) || rule.id, name: (zone && zone.name) || rule.name,
+    governorate: (zone && zone.governorate) || (rule && rule.governorate) || '',
+    district: (zone && zone.district) || (rule && rule.detectedDistrict) || '',
     basis: quote.basis, sameDistrict: Boolean(quote.sameDistrict),
-    fromDistrict: quote.fromZone ? (quote.fromZone.district || quote.fromZone.name) : null,
+    fromDistrict: quote.fromZone ? (quote.fromZone.district || quote.fromZone.name)
+      : (rule && rule.detectedDistrict) || null,
     toDistrict: quote.toZone ? (quote.toZone.district || quote.toZone.name) : null,
-    commissionPercent: quote.zone.commissionPercent == null
-      ? null : Number(quote.zone.commissionPercent) };
+    commissionPercent: explicit != null && Number.isFinite(explicit) ? explicit
+      : rule ? Number(rule.commissionPercent) : null,
+    commissionRuleId: explicit == null && rule ? rule.id : null };
 }
 function orderDeliveryCommissionRate(o) {
   const pct = o && o.deliveryZone ? Number(o.deliveryZone.commissionPercent) : NaN;
@@ -343,14 +458,21 @@ async function deliveryFeeQuote({ source, deliveryLat = null, deliveryLng = null
   const done = (feeBase, basis, extra = {}) => ({
     feeBase, fee: priceIncludesDelivery ? 0 : feeBase, priceIncludesDelivery,
     basis, zone: null, fromZone: null, toZone: null, sameDistrict: false,
-    commissionRate: db.pricing.delivery.commission, ...extra,
+    commissionRule: null, commissionRate: db.pricing.delivery.commission, ...extra,
   });
   if (fulfillment === 'pickup') return done(0, 'pickup');
-  if (source && source.deliveryFee != null) return done(source.deliveryFee, 'shop');
   const fromPoint = source && source.lat != null && source.lng != null
     ? { lat: Number(source.lat), lng: Number(source.lng) } : null;
   const toPoint = deliveryLat != null && deliveryLng != null
     ? { lat: Number(deliveryLat), lng: Number(deliveryLng) } : null;
+  /* قاعدة عمولة المحافظة من قضاء المحل (المنطلق)، حتى مع سعر محل خاص */
+  const commissionRule = await resolveCommissionRule(fromPoint, source && source.address);
+  const ruleRate = commissionRule
+    ? Math.min(90, Math.max(0, Number(commissionRule.commissionPercent))) / 100 : null;
+  if (source && source.deliveryFee != null) {
+    return done(source.deliveryFee, 'shop', { commissionRule,
+      commissionRate: ruleRate != null ? ruleRate : db.pricing.delivery.commission });
+  }
   const [fromZone, toZone] = await Promise.all([
     resolveDeliveryZone(fromPoint, source && source.address),
     resolveDeliveryZone(toPoint, deliveryAddress),
@@ -364,9 +486,10 @@ async function deliveryFeeQuote({ source, deliveryLat = null, deliveryLng = null
     if (fee != null) {
       const pct = Number(zone.commissionPercent);
       return done(fee, sameDistrict ? 'zone-inside' : 'zone-outside', {
-        zone, fromZone, toZone, sameDistrict,
+        zone, fromZone, toZone, sameDistrict, commissionRule,
         commissionRate: zone.commissionPercent != null && Number.isFinite(pct)
-          ? Math.min(90, Math.max(0, pct)) / 100 : db.pricing.delivery.commission,
+          ? Math.min(90, Math.max(0, pct)) / 100
+          : ruleRate != null ? ruleRate : db.pricing.delivery.commission,
       });
     }
   }
@@ -374,7 +497,8 @@ async function deliveryFeeQuote({ source, deliveryLat = null, deliveryLng = null
   let roadKm = 0;
   if (fromPoint && toPoint) roadKm = haversineKm(fromPoint, toPoint) * 1.35;
   return done(Math.round(Math.max(d.minFee, d.baseFee + d.perKm * roadKm)), 'distance',
-    { fromZone, toZone });
+    { fromZone, toZone, commissionRule,
+      commissionRate: ruleRate != null ? ruleRate : db.pricing.delivery.commission });
 }
 function cleanFareSpec(v) {
   if (!v || typeof v !== 'object') return null;
@@ -518,6 +642,7 @@ function emptyDb() {
     ratings: [], recurringRides: [], loyaltyLedger: [], referrals: [],
     familyLinks: [], tableReservations: [], smartOffers: [], smartOfferDeliveries: [],
     expansionSettings: defaultExpansionSettings(), pricingZones: [],
+    commissionRules: defaultCommissionRules(), commissionRulesSeededV91: true,
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -609,6 +734,20 @@ function normalizeDb(db) {
   db.pricingZones = (Array.isArray(db.pricingZones) ? db.pricingZones : [])
     .map((z) => { const c = z && cleanPricingZone(z, null); return c && !c.error ? { id: z.id || id('zone'), ...c } : null; })
     .filter(Boolean);
+  /* v91: تثبيت عمولة ذي قار 15٪ عدا الناصرية مرة واحدة في البيانات
+     الموجودة، دون لمس أسعار المناطق (الرفاعي وغيرها). إن عدّلها
+     الأدمن أو أوقفها بعد ذلك لا تُعاد ولا تُفرض من جديد. */
+  db.commissionRules = (Array.isArray(db.commissionRules) ? db.commissionRules : [])
+    .map((r) => { const c = r && cleanCommissionRule(r, null);
+      return c && !c.error ? { id: r.id || id('commission-rule'), ...c } : null; })
+    .filter(Boolean);
+  if (!db.commissionRulesSeededV91) {
+    if (!db.commissionRules.some((r) => r.id === DHI_QAR_COMMISSION_RULE_ID
+      || placeNamesMatch(r.governorate, 'ذي قار'))) {
+      db.commissionRules.push(...defaultCommissionRules());
+    }
+    db.commissionRulesSeededV91 = true;
+  }
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
   // جلسات قديمة بلا انتهاء: تُمنح عمراً طويلاً من إنشائها بدل إخراج أصحابها فجأة
   for (const [t, sess] of Object.entries(db.sessions)) {
@@ -3751,6 +3890,7 @@ async function createRecurringRide(item, passenger) {
     && [...ACTIVE_STATUSES, 'awaiting_payment', 'scheduled'].includes(r.status))) return null;
   const { distanceKm, durationMin } = validatedRouteMetrics(item.from, item.to, 0, 0);
   const zone = await resolvePricingZone(item.from);
+  const commissionRule = await resolveCommissionRule(item.from);
   const fare = calculateFare(db.pricing, { distanceKm, durationMin, category: item.category,
     zoneSpec: zone && zone.taxi });
   if (item.payment === 'wallet' && walletAvailable(passenger) < fare.total) {
@@ -3762,7 +3902,7 @@ async function createRecurringRide(item, passenger) {
     passengerFor: item.passengerFor || null, recurringId: item.id,
     driverId: null, driverName: null, driver: null, from: item.from, to: item.to,
     category: item.category, payment: item.payment, intercity: fare.intercity, coupon: null,
-    pricingZone: pricingZoneSnapshot(zone),
+    pricingZone: pricingZoneSnapshot(zone, commissionRule),
     discount: 0, firstOrderDiscount: false,
     distanceKm: fare.distanceKm, durationMin: fare.durationMin, total: fare.total, fare,
     commission: 0, status: 'searching', paymentId: null, paymentStatus: null,
@@ -4827,6 +4967,7 @@ async function expansionQuote(b) {
   if (!to) return { error: 'حدّد الوجهة على الخريطة' };
   const metrics = validatedRouteMetrics(from, to, b.distanceKm, b.durationMin);
   const category = CATEGORIES.includes(b.category) ? b.category : 'economy';
+  const commissionRule = await resolveCommissionRule(from);
   if (serviceType === 'parcel') {
     const size = ['small', 'medium', 'large'].includes(b.size) ? b.size : 'small';
     const weightKg = Math.min(500, Math.max(0.1, Number(b.weightKg) || 1));
@@ -4835,6 +4976,7 @@ async function expansionQuote(b) {
       : size === 'large' ? ['car', 'truck'] : ['car'];
     return { serviceType, from, to, category, total, distanceKm: Math.round(metrics.distanceKm * 10) / 10,
       durationMin: Math.round(metrics.durationMin), vehicleTypes, size, weightKg,
+      pricingZone: pricingZoneSnapshot(null, commissionRule),
       breakdown: { base: cfg.parcel.base, distance: Math.round(cfg.parcel.perKm * metrics.distanceKm), weight: Math.round(cfg.parcel.perKg * weightKg) } };
   }
   if (serviceType === 'hourly') {
@@ -4843,6 +4985,7 @@ async function expansionQuote(b) {
     const rate = cfg.hourly[category] || cfg.hourly.economy;
     return { serviceType, from, to, category, total: round250(rate * hours), hours, hourlyRate: rate,
       distanceKm: Math.round(metrics.distanceKm * 10) / 10, durationMin: Math.round(hours * 60),
+      pricingZone: pricingZoneSnapshot(null, commissionRule),
       vehicleTypes: ['car'], breakdown: { hourlyRate: rate, hours } };
   }
   if (serviceType === 'moving') {
@@ -4854,6 +4997,7 @@ async function expansionQuote(b) {
       + helpers * cfg.moving.perHelper + floorCharge);
     return { serviceType, from, to, category: 'moving', total, helpers, floors, elevator,
       distanceKm: Math.round(metrics.distanceKm * 10) / 10, durationMin: Math.round(metrics.durationMin),
+      pricingZone: pricingZoneSnapshot(null, commissionRule),
       vehicleTypes: ['truck'],
       breakdown: { base: cfg.moving.base, distance: Math.round(cfg.moving.perKm * metrics.distanceKm),
         helpers: helpers * cfg.moving.perHelper, floors: floorCharge } };
@@ -4863,7 +5007,7 @@ async function expansionQuote(b) {
     const fare = tuktukFare(cfg, metrics, zone && zone.tuktuk);
     if (zone) fare.zoneName = zone.name;
     return { serviceType, from, to, category: 'tuktuk', total: fare.total, fare,
-      pricingZone: pricingZoneSnapshot(zone),
+      pricingZone: pricingZoneSnapshot(zone, commissionRule),
       distanceKm: fare.distanceKm, durationMin: fare.durationMin, vehicleTypes: ['tuktuk'],
       breakdown: fare.breakdown };
   }
@@ -4874,7 +5018,7 @@ async function expansionQuote(b) {
     if (zone) fare.zoneName = zone.name;
     const discountPercent = cfg.shared.discountPercent;
     return { serviceType: 'shared', from, to, category, total: fare.total,
-      pricingZone: pricingZoneSnapshot(zone),
+      pricingZone: pricingZoneSnapshot(zone, commissionRule),
       sharedTotal: round250(fare.total * (1 - discountPercent / 100)), sharedDiscountPercent: discountPercent,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin, vehicleTypes: ['car'], fare,
       breakdown: fare.breakdown };
@@ -4883,7 +5027,7 @@ async function expansionQuote(b) {
 }
 app.post('/api/expansions/quote', async (req, res) => {
   const q = await expansionQuote(req.body || {});
-  if (q.pricingZone) { const { commissionPercent, ...pub } = q.pricingZone; q.pricingZone = pub; }
+  if (q.pricingZone) { const { commissionPercent, commissionRuleId, ...pub } = q.pricingZone; q.pricingZone = pub; }
   if (q.error) return res.status(400).json({ error: q.error });
   res.json({ ok: true, ...q });
 });
@@ -5398,9 +5542,20 @@ app.put('/api/admin/expansions/settings', requireAuth(['admin']), (req, res) => 
   db.expansionSettings = next; saveDb(); broadcastAdmin();
   res.json({ ok: true, settings: next });
 });
-/* أسعار المناطق: قضاء/محافظة بسعر تك تك وتكسي وعمولة اختيارية (v46) */
+/* أسعار المناطق: قضاء/محافظة بسعر تك تك وتكسي وعمولة اختيارية (v46)
+   + قاعدة عمولة ذي قار 15٪ عدا الناصرية (v91) تظهر وتُعدَّل هنا */
 app.get('/api/admin/pricing-zones', requireAuth(['admin']), (_req, res) => {
-  res.json({ ok: true, zones: db.pricingZones || [] });
+  res.json({ ok: true, zones: db.pricingZones || [],
+    commissionRules: db.commissionRules || [] });
+});
+app.put('/api/admin/commission-rules/:id', requireAuth(['admin']), (req, res) => {
+  const rule = (db.commissionRules || []).find((r) => r.id === req.params.id);
+  if (!rule) return res.status(404).json({ error: 'قاعدة العمولة غير موجودة' });
+  const clean = cleanCommissionRule(req.body || {}, rule);
+  if (clean.error) return res.status(400).json({ error: clean.error });
+  Object.assign(rule, clean, { updatedAt: Date.now() });
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, rule, commissionRules: db.commissionRules });
 });
 app.post('/api/admin/pricing-zones', requireAuth(['admin']), (req, res) => {
   const clean = cleanPricingZone(req.body || {}, null);
@@ -6853,7 +7008,7 @@ function broadcastNearby() {
 function publicRide(r, viewer = { role: 'admin' }) {
   const { triedDrivers, triedAt, offeredTo, pushStage, shareToken, shareExpiresAt, ...rest } = r;
   if (rest.pricingZone && viewer.role !== 'admin') {
-    const { commissionPercent, ...pubZone } = rest.pricingZone;
+    const { commissionPercent, commissionRuleId, ...pubZone } = rest.pricingZone;
     rest.pricingZone = pubZone; // عمولة المنطقة داخلية لا تصل الزبون/السائق
   }
   rest.hasShareLink = Boolean(shareToken && shareExpiresAt && shareExpiresAt > Date.now());
@@ -7022,7 +7177,7 @@ function setOrderStatus(o, status, note) {
 function publicOrder(o, viewer = { role: 'admin' }) {
   const { triedDrivers, triedAt, offeredTo, stockRestored, pushStage, pushNotifiedMerchant, ...rest } = o;
   if (rest.deliveryZone && viewer.role !== 'admin') {
-    const { commissionPercent, ...pubZone } = rest.deliveryZone;
+    const { commissionPercent, commissionRuleId, ...pubZone } = rest.deliveryZone;
     rest.deliveryZone = pubZone; // عمولة المنطقة داخلية لا تصل الزبون/الدلفري/التاجر
   }
   if (!(viewer.role === 'driver' && offeredTo === viewer.id)) {
@@ -7865,6 +8020,7 @@ io.on('connection', (socket) => {
     const isTuktuk = p.category === 'tuktuk' || p.serviceType === 'tuktuk';
     const category = isTuktuk ? 'tuktuk' : CATEGORIES.includes(p.category) ? p.category : 'economy';
     const zone = await resolvePricingZone(p.from);
+    const commissionRule = await resolveCommissionRule(p.from);
     const fare = isTuktuk
       ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 },
         zone && zone.tuktuk)
@@ -7925,7 +8081,7 @@ io.on('connection', (socket) => {
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
-      pricingZone: pricingZoneSnapshot(zone),
+      pricingZone: pricingZoneSnapshot(zone, commissionRule),
       discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
       distanceKm: fare.distanceKm, durationMin: fare.durationMin,
       total: fare.total, fare, commission: 0,

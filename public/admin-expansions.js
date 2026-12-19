@@ -330,6 +330,7 @@
 
     /* ---------- أسعار المناطق: قضاء/محافظة (v46) داخل قسم التسعير ---------- */
     let pzMap = null; let pzEditingId = null; let pzZones = []; let pzMoveTimer = null;
+    let pzCommissionRules = [];
     const pzSpecText = (spec, label) => !spec ? `${label}: السعر العام`
       : spec.mode === 'fixed' ? `${label}: ثابت ${fmt(spec.fixedFare)}`
       : `${label}: محسوب (أساس ${fmt(spec.base)} + ${fmt(spec.perKm)}/كم + ${fmt(spec.perMin)}/دقيقة، حد أدنى ${fmt(spec.minFare)})`;
@@ -375,6 +376,74 @@
     const pzDeliveryText = (d) => !d ? 'التوصيل: التسعيرة العامة'
       : `التوصيل: داخل القضاء ${d.insideFee == null ? 'بالعامة' : fmt(d.insideFee)}`
         + ` • إلى قضاء آخر ${d.outsideFee == null ? 'بالعامة' : fmt(d.outsideFee)}`;
+    /* v91: قاعدة عمولة ذي قار عدا الناصرية — العمولة الفعلية للمنطقة */
+    const pzCommissionRule = () => pzCommissionRules.find((r) => r && r.enabled !== false
+      && String(r.governorate || '').includes('ذي قار')) || null;
+    const pzNormPlace = (v) => String(v || '').replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه')
+      .replace(/^(محافظة|قضاء|ناحية)\s+/, '').replace(/^ال/, '').trim();
+    function pzEffectiveCommissionText(z) {
+      if (z.commissionPercent != null) return `${esc(z.commissionPercent)}٪ (خاصة بالمنطقة)`;
+      const rule = pzCommissionRule();
+      if (!rule) return 'العامة';
+      const place = pzNormPlace(z.district || z.name);
+      const gov = pzNormPlace(z.governorate);
+      const excluded = (rule.excludedDistricts || []).some((x) => pzNormPlace(x) === place);
+      const inDhiQar = gov.includes('ذي قار') || ['شطره', 'رفاعي', 'قلعه سكر', 'غراف', 'دوايه',
+        'نصر', 'فجر', 'سوق الشيوخ', 'جبايش', 'فهود', 'اصلاح', 'سيد دخيل', 'بطحاء',
+        'كرمه بني سعيد', 'عكيكه', 'فضليه', 'منار'].includes(place);
+      return inDhiQar && !excluded
+        ? `${esc(rule.commissionPercent)}٪ (قاعدة ذي قار عدا الناصرية)` : 'العامة';
+    }
+    function pzRenderCommissionRule(card) {
+      const box = card.querySelector('[data-commission-rule]');
+      if (!box) return;
+      const rule = pzCommissionRules.find((r) => r && String(r.governorate || '').includes('ذي قار'));
+      if (!rule) {
+        box.innerHTML = '<div class="ax-empty">لا قاعدة عمولة محافظة محفوظة بعد.</div>';
+        return;
+      }
+      box.innerHTML = `
+        <div class="ax-head"><span class="ax-ic">${icon('wallet')}</span><b>${esc(rule.name)}</b>
+          <span class="ax-badge${rule.enabled === false ? ' bad' : ' ok'}">${rule.enabled === false ? 'موقوفة' : 'مفعّلة'}</span></div>
+        <p class="ax-sub">عمولة التكسي والتك تك والدلفري/التوصيل مثبتة
+          <b>${esc(rule.commissionPercent)}٪</b> لكل أقضية ${esc(rule.governorate)}
+          عدا ${(rule.excludedDistricts || []).map(esc).join('، ') || '—'}،
+          والمستثنى يبقى على العمولة العامة. لا تغيّر القاعدة أسعار المناطق
+          (مثل الرفاعي)، وعمولة منطقة صريحة تضبطها لقضاء بعينه تغلّبها.</p>
+        <div class="ax-grid">
+          <div class="ax-field"><label>نسبة عمولة القاعدة ٪</label>
+            <input class="ax-input" type="number" min="0" max="90" step="any" inputmode="decimal"
+              data-cr="commissionPercent" value="${esc(rule.commissionPercent)}"></div>
+          <div class="ax-field"><label>الحالة</label>
+            <select class="ax-input" data-cr="enabled">
+              <option value="true"${rule.enabled === false ? '' : ' selected'}>مفعّلة — تُطبق على الطلبات المنطلقة من أقضية ذي قار عدا الناصرية</option>
+              <option value="false"${rule.enabled === false ? ' selected' : ''}>موقوفة — يُستخدم العام/الخاص بالمنطقة</option>
+            </select></div>
+        </div>
+        <div data-cr-msg></div>
+        <div class="ax-actions">
+          <button type="button" class="ax-btn ax-primary" data-cr-save>${icon('check')}حفظ قاعدة العمولة</button>
+        </div>`;
+      box.querySelector('[data-cr-save]').addEventListener('click', async (ev) => {
+        const msg = box.querySelector('[data-cr-msg]');
+        ev.currentTarget.disabled = true;
+        try {
+          const data = await api(`/api/admin/commission-rules/${encodeURIComponent(rule.id)}`, {
+            method: 'PUT', token: token(),
+            body: { commissionPercent: num(box.querySelector('[data-cr="commissionPercent"]').value),
+              enabled: box.querySelector('[data-cr="enabled"]').value === 'true' },
+          });
+          pzCommissionRules = data.commissionRules || pzCommissionRules;
+          pzRenderCommissionRule(card); pzRenderList(card);
+          const done = card.querySelector('[data-cr-msg]');
+          if (done) done.innerHTML = '<div class="ax-ok">حُفظت قاعدة العمولة وبدأ تطبيقها على الطلبات الجديدة المنطلقة من أقضية ذي قار عدا الناصرية.</div>';
+          toast('حُفظت قاعدة العمولة');
+        } catch (e) {
+          msg.innerHTML = `<div class="ax-err">${esc(e.message || 'تعذّر الحفظ')}</div>`;
+          ev.currentTarget.disabled = false;
+        }
+      });
+    }
     function pzFillDelivery(root, delivery) {
       pzEl(root, 'deliveryOn').checked = Boolean(delivery);
       pzEl(root, 'deliveryInsideFee').value = delivery ? (delivery.insideFee ?? '') : '';
@@ -406,7 +475,7 @@
           <div class="ax-kv"><span>المحافظة / القضاء</span><b>${esc(z.governorate || '—')} / ${esc(z.district || '—')}</b></div>
           <div class="ax-kv"><span>الدبوس ونصف القطر</span><b>${z.lat != null ? `${esc(z.radiusKm)} كم حول الدبوس` : 'بالاسم فقط'}</b></div>
           <div class="ax-kv"><span>الأسعار</span><b>${esc(pzSpecText(z.tuktuk, 'تك تك'))}<br>${esc(pzSpecText(z.taxi, 'تكسي'))}<br>${esc(pzDeliveryText(z.delivery))}</b></div>
-          <div class="ax-kv"><span>عمولة المنطقة</span><b>${z.commissionPercent == null ? 'العامة' : esc(z.commissionPercent) + '٪'}</b></div>
+          <div class="ax-kv"><span>عمولة المنطقة الفعلية</span><b>${pzEffectiveCommissionText(z)}</b></div>
           <div class="ax-actions">
             <button type="button" class="ax-btn ax-outline" data-pz-edit>تعديل</button>
             <button type="button" class="ax-btn ax-danger" data-pz-del>حذف</button>
@@ -451,11 +520,13 @@
       try {
         const data = await api('/api/admin/pricing-zones', { token: token() });
         pzZones = Array.isArray(data.zones) ? data.zones : [];
+        pzCommissionRules = Array.isArray(data.commissionRules) ? data.commissionRules : [];
       } catch (e) {
         card.querySelector('[data-pz-list]').innerHTML =
           `<div class="ax-err">${esc(e.message || 'تعذّر تحميل المناطق')}</div>`;
         return;
       }
+      pzRenderCommissionRule(card);
       pzRenderList(card);
     }
     function injectPricingZones() {
@@ -472,6 +543,9 @@
           وسعر التوصيل هنا لقضاء المحل: داخل نفس القضاء بسعر، وإلى قضاء آخر بسعر مختلف
           (مثال: مطعم بالرفاعي توصيله داخل الرفاعي 1000، وإلى قلعة سكر بسعر آخر) —
           وسعر المحل الخاص إن وُجد يبقى هو المطبق.</p>
+        <div class="ax-item" data-commission-rule style="margin-bottom:16px">
+          <div class="ax-empty">جارٍ تحميل قاعدة عمولة ذي قار…</div>
+        </div>
         <h4 data-pz-title style="margin:0 0 12px;font-size:15px;font-weight:900;color:#0d211b">إضافة منطقة جديدة</h4>
         <div class="ax-grid">
           <div class="ax-field"><label>ابحث عن القضاء/المحافظة بالاسم</label>
