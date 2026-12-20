@@ -510,6 +510,8 @@ window.Taxi = (() => {
   const driverClassOf = (d) => (d && DRIVER_CLASSES[d.driverClass]) ? d.driverClass
     : (d && d.vehicleType === 'tuktuk') ? 'tuktuk' : (d && d.vehicleType === 'motorbike') ? 'delivery' : 'local';
   const driverClassLabel = (d) => DRIVER_CLASSES[driverClassOf(d)];
+  /* v103: سيارات الصالون الشغالة بالعراق لصنف المحافظات + أخرى حرة */
+  const SALOON_CAR_TYPES = ['جارجر','أوباما / كرايسلر','سوناتا','إلنترا','أفانتي','أزيرا / غرانديور','كامري','كورولا','كراون','أوبتيما / K5','سيراتو / فورتي','كادينزا','أكسنت','ريو','بيكانتو / مورنينغ','آي تن','صني','ألتيما','ماليبو','فيوجن','دورنكو','سورنتو','توسان','سبورتاج','كريتا','سيلتوس','أوكتافيا','جيتا / باسات','بيجو','رينو سامسونغ','لكزس','مرسيدس','بي إم دبليو','أخرى'];
   const STATUS = {
     searching: 'جارٍ البحث عن سائق', pending_confirmation: 'بانتظار تأكيد الإدارة', no_driver: 'تعذّر العثور على سائق', scheduled: 'رحلة مجدولة',
     awaiting_payment: 'بانتظار إتمام الدفع',
@@ -2667,7 +2669,7 @@ window.Taxi = (() => {
 
   return {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime, itemPricing, itemPriceHtml,
-    icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel, DRIVER_CLASSES, driverClassOf, driverClassLabel,
+    icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel, DRIVER_CLASSES, driverClassOf, driverClassLabel, SALOON_CAR_TYPES,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
     haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, shareText,

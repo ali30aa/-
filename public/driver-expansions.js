@@ -338,10 +338,47 @@
         </div>`;
       }).join('');
     }
+    function icCarTypeFieldHtml() {
+      const sess = session.get('driver'); const d = (sess && sess.driver) || {};
+      const current = icState.carType || d.carType || d.car || '';
+      const types = T.SALOON_CAR_TYPES || ['أخرى'];
+      const known = types.includes(current);
+      return `<div class="field" style="margin:10px 0">
+        <label for="dxIcCarType">نوع السيارة</label>
+        <select id="dxIcCarType" class="dx-ic-input" data-dx-ic-car-type>
+          ${types.map((x) => `<option value="${esc(x)}"${(known ? current : 'أخرى') === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}
+        </select>
+        <input class="dx-ic-input${known ? ' hidden' : ''}" data-dx-ic-car-type-other type="text"
+          placeholder="اكتب نوع سيارتك" value="${known ? '' : esc(current)}">
+      </div>`;
+    }
     function icSectionHtml(myTrips) {
+      const current = (myTrips || [])[0];
+      /* v103: رحلة جارية واحدة فقط — الشاشة تبقى فيها رحلته الجارية
+         وحدها، ولا نموذج إعلان رحلة ثانية حتى يغلقها/يلغيها */
+      if (current) {
+        const t = current;
+        return `<h3 class="dx-sec-t">رحلتي الجارية</h3>
+        <div class="dx-ic-route-box">
+          <div class="dx-ic-field"><span class="dx-ic-dot dx-ic-dot-from"></span><b>${esc(t.from.name)}</b></div>
+          <div class="dx-ic-field"><span class="dx-ic-dot dx-ic-dot-to"></span><b>${esc(t.to.name)}</b></div>
+          <p class="dx-ic-legend"><span class="dx-ic-key dx-ic-key-free"></span>كرسي فارغ
+            <span class="dx-ic-key dx-ic-key-booked"></span>كرسي محجوز</p>
+        </div>
+        <div class="dx-item">
+          <div class="dx-item-head"><span class="dx-ic">${icon('road')}</span>
+            <b>${esc(t.from.name)} ← ${esc(t.to.name)}</b>
+            <span class="dx-badge">${t.freeSeats ? 'باقي ' + esc(t.freeSeats) + ' كرسي فارغ' : 'اكتملت الكراسي'}</span></div>
+          <div class="dx-kv"><span>نوع السيارة</span><b>${esc(t.carType || (t.driver && t.driver.carType) || (t.driver && t.driver.car) || '—')}</b></div>
+          ${icCarHtml(t.seats, t.id)}
+          ${icPriceInputsHtml(t.seatPrices, t.id)}
+          <div class="dx-actions"><button type="button" class="dx-btn dx-outline" data-dx-ic-save-prices="${esc(t.id)}">حفظ كروة الكراسي</button></div>
+          <h3 class="dx-sec-t">حجوزات الزبائن على هذه الرحلة</h3>
+          ${icBookingsHtml(t)}
+          <div class="dx-actions"><button type="button" class="dx-btn dx-danger" data-dx-ic-cancel="${esc(t.id)}">إغلاق / إلغاء الرحلة الجارية</button></div>
+        </div>`;
+      }
       const draftSeats = [1, 2, 3, 4].map((n) => ({ seat: n, state: icState.booked.has(n) ? 'booked' : 'free' }));
-      /* v99: شاشة سائق المحافظات مثل تصميم الزبون — هو يحدّد خطه الثابت
-         من كراج إلى كراج عندما يأتي دوره، ولا ينتظر طلبات قريبة منه */
       return `<div class="dx-ic-route-box">
         <div class="dx-ic-field">
           <span class="dx-ic-dot dx-ic-dot-from"></span>
@@ -358,22 +395,12 @@
           <span class="dx-ic-key dx-ic-key-booked"></span>كرسي محجوز</p>
       </div>
       <div class="dx-item">
+        ${icCarTypeFieldHtml()}
         <div data-dx-ic-draft>${icCarHtml(draftSeats, null)}</div>
         ${icPriceInputsHtml(icState.prices, null)}
         <div class="dx-actions"><button type="button" class="dx-btn dx-primary" data-dx-ic-create>إعلان الرحلة — جاهز للانطلاق</button></div>
         <div data-dx-ic-msg></div>
-      </div>
-      ${(myTrips || []).length ? '<h3 class="dx-sec-t">رحلاتي المعلنة</h3>' : ''}
-      ${(myTrips || []).map((t) => `<div class="dx-item">
-        <div class="dx-item-head"><span class="dx-ic">${icon('road')}</span><b>${esc(t.from.name)} ← ${esc(t.to.name)}</b>
-          <span class="dx-badge">${t.freeSeats ? 'باقي ' + esc(t.freeSeats) + ' كرسي فارغ' : 'اكتملت الكراسي'}</span></div>
-        ${icCarHtml(t.seats, t.id)}
-        ${icPriceInputsHtml(t.seatPrices, t.id)}
-        <div class="dx-actions"><button type="button" class="dx-btn dx-outline" data-dx-ic-save-prices="${esc(t.id)}">حفظ كروة الكراسي</button></div>
-        <h3 class="dx-sec-t">حجوزات الزبائن على هذه الرحلة</h3>
-        ${icBookingsHtml(t)}
-        <div class="dx-actions"><button type="button" class="dx-btn dx-danger" data-dx-ic-cancel="${esc(t.id)}">إلغاء هذه الرحلة</button></div>
-      </div>`).join('')}`;
+      </div>`;
     }
     function icBindPlace(body, inputSel, resultsSel, key) {
       const input = body.querySelector(inputSel); const box = body.querySelector(resultsSel);
@@ -467,7 +494,7 @@
         try {
           await api('/api/intercity/trips/' + encodeURIComponent(btn.dataset.dxIcCancel) + '/cancel',
             { method: 'POST', token: token(), body: {} });
-          toast('أُلغيت الرحلة'); reload();
+          toast('أُغلقت الرحلة — تكدر تعلن رحلة جديدة الآن'); reload();
         } catch (e) { toast(e.message || 'تعذّر الإلغاء'); btn.disabled = false; }
       }));
       body.querySelectorAll('[data-dx-ic-price]:not([data-dx-ic-price-trip])').forEach((input) => {
@@ -486,6 +513,17 @@
           reload();
         } catch (e) { toast(e.message || 'تعذّر حفظ الأسعار'); btn.disabled = false; }
       }));
+      const carTypeSel = body.querySelector('[data-dx-ic-car-type]');
+      if (carTypeSel) {
+        const other = body.querySelector('[data-dx-ic-car-type-other]');
+        const syncCarType = () => {
+          if (other) other.classList.toggle('hidden', carTypeSel.value !== 'أخرى');
+          icState.carType = carTypeSel.value === 'أخرى' ? (other ? other.value.trim() : '') : carTypeSel.value;
+        };
+        carTypeSel.addEventListener('change', syncCarType);
+        if (other) other.addEventListener('input', syncCarType);
+        syncCarType();
+      }
       const create = body.querySelector('[data-dx-ic-create]');
       if (create) create.addEventListener('click', async () => {
         const msg = body.querySelector('[data-dx-ic-msg]');
@@ -500,7 +538,7 @@
         create.disabled = true;
         try {
           await api('/api/intercity/trips', { method: 'POST', token: token(), body: {
-            from: icState.from, to: icState.to,
+            from: icState.from, to: icState.to, carType: icState.carType || '',
             seatPrices,
             bookedSeats: [...icState.booked],
           } });

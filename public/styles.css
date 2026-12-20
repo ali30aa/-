@@ -3436,3 +3436,41 @@ html[data-theme="dark"] .ic-confirm{background:linear-gradient(165deg,#2b2110,#1
 html[data-theme="dark"] .ic-confirm-head b{color:#f5ead2}
 html[data-theme="dark"] .ic-confirm-field{color:#d8c9a3}
 @media(prefers-reduced-motion:reduce){.ic-seat-sel{animation:none}}
+
+/* ===== v103: نموذج 5 للتك تك ونموذج 8 للدلفري (اختيار علي) ===== */
+.brand-copy{display:flex;flex-direction:column;line-height:1.15}
+.brand-sub{font-size:11px;font-weight:800;opacity:.85}
+.vehicle-art{width:100%;height:100%;object-fit:cover;display:block}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .topbar{
+  background:linear-gradient(135deg,#06b6c9,#0e7490);padding:calc(12px + env(safe-area-inset-top)) 16px 22px;
+  border-radius:0 0 28px 28px;box-shadow:0 12px 30px rgba(6,182,201,.35)}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .brand-pill{background:transparent;box-shadow:none;color:#fff;padding:0}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .brand-mark{background:rgba(255,255,255,.2);color:#fff}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .status-pill{background:rgba(255,255,255,.18);color:#fff}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .icon-btn{background:rgba(255,255,255,.18);color:#fff}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] #sheetD{
+  background:#fff;border-radius:28px;margin:0 14px calc(14px + env(safe-area-inset-bottom));
+  box-shadow:0 18px 44px rgba(15,23,42,.22);padding:18px}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .vehicle-strip{flex-direction:column;text-align:center;gap:10px}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .vc-ic{width:min(280px,78vw);height:150px;border-radius:20px;overflow:hidden;background:#ecfeff}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .vehicle-strip-main{align-items:center}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .driver-today-strip{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:transparent;box-shadow:none;padding:0}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .driver-today-strip .today-main,
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .driver-today-strip .today-jobs{background:#ecfeff;border-radius:16px;padding:12px;text-align:center}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .today-chev{display:none}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .online-switch{background:linear-gradient(135deg,#06b6c9,#0891b2);color:#fff;border-radius:18px;box-shadow:0 12px 26px rgba(6,182,201,.4)}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .topbar{background:transparent;box-shadow:none}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .brand-pill{background:#ecfeff;color:#155e75}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] #sheetD{
+  background:#fff;border-radius:26px;margin:0 12px calc(12px + env(safe-area-inset-bottom));
+  box-shadow:0 16px 40px rgba(15,23,42,.2);padding:16px}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .vehicle-strip{gap:12px}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .vc-ic{width:82px;height:82px;border-radius:50%;overflow:hidden;background:#ecfeff;border:3px solid #a5f3fc;flex:0 0 auto}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .driver-today-strip{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;background:transparent;box-shadow:none;padding:0}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .driver-today-strip .today-main,
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .driver-today-strip .today-jobs,
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-tile{background:#f0fdfa;border:1px solid #ccfbf1;border-radius:15px;padding:10px 6px;text-align:center;display:flex;flex-direction:column;gap:2px}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-tile span{font-size:11px;color:#64748b;font-weight:700}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-tile b{color:#0f766e}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-chev{display:none}
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .online-switch{background:linear-gradient(135deg,#f97316,#ea580c);color:#fff;border-radius:999px;box-shadow:0 14px 30px rgba(249,115,22,.42)}

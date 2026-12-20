@@ -2066,7 +2066,7 @@
         <div class="ic-confirm-head"><b>تثبيت الحجز</b>
           <span class="ic-confirm-seats">كرسي ${sel.join('، ')}</span></div>
         <p class="ic-confirm-route">${esc(trip.from.name)} ← ${esc(trip.to.name)}
-          • ${esc(d.name || 'سائق وصلني')}${d.car ? ' • ' + esc(d.car) : ''}
+          • ${esc(d.name || 'سائق وصلني')} • نوع السيارة: ${esc(trip.carType || d.carType || d.car || 'صالون')}${d.car && d.car !== (trip.carType || d.carType) ? ' • ' + esc(d.car) : ''}
           • ${sel.map((n) => 'كرسي ' + n + ' كروته ' + esc(fmt(seatPriceOf(n)))).join('، ')}</p>
         <div class="ic-confirm-grid">
           <label class="ic-confirm-field">اسمك
@@ -2087,7 +2087,7 @@
         ${d.photoUrl ? `<img class="ic-driver-photo" src="${esc(d.photoUrl)}" alt="">`
           : `<span class="ic-driver-photo ic-driver-initial">${esc(String(d.name || 'س').trim().charAt(0))}</span>`}
         <div class="grow"><b>${esc(d.name || 'سائق وصلني')}</b>
-          <div class="small muted">${esc(d.car || 'سيارة صالون')}${d.color ? ' • ' + esc(d.color) : ''}
+          <div class="small muted">نوع السيارة: ${esc(trip.carType || d.carType || d.car || 'صالون')}${d.car && d.car !== (trip.carType || d.carType) ? ' • ' + esc(d.car) : ''}${d.color ? ' • ' + esc(d.color) : ''}
           ${d.rating != null ? ' • ★ ' + esc(d.rating) : ' • جديد'}${d.online ? ' • متصل الآن' : ''}</div></div>
         ${T.plateHtml ? T.plateHtml(d.plate, 'car') : esc(d.plate || '')}
       </div>

@@ -69,6 +69,12 @@ const DEFAULT_PRICING = {
 };
 /* v98 أصناف السائقين: كل سائق صنف واحد يأخذ طلباته فقط */
 const DRIVER_CLASSES = ['local', 'intercity', 'tuktuk', 'delivery'];
+/* v103: سيارات الصالون الشغالة بالعراق لصنف المحافظات */
+const SALOON_CAR_TYPES = ['جارجر','أوباما / كرايسلر','سوناتا','إلنترا','أفانتي','أزيرا / غرانديور','كامري','كورولا','كراون','أوبتيما / K5','سيراتو / فورتي','كادينزا','أكسنت','ريو','بيكانتو / مورنينغ','آي تن','صني','ألتيما','ماليبو','فيوجن','دورنكو','سورنتو','توسان','سبورتاج','كريتا','سيلتوس','أوكتافيا','جيتا / باسات','بيجو','رينو سامسونغ','لكزس','مرسيدس','بي إم دبليو','أخرى'];
+function cleanCarType(v) {
+  const t = String(v || '').trim().slice(0, 60);
+  return t.length >= 2 ? t : '';
+}
 const DRIVER_CLASS_LABELS = { local: 'تكسي داخلي', intercity: 'تكسي محافظات', tuktuk: 'تك تك', delivery: 'دلفري' };
 const DRIVER_CLASS_VEHICLE = { local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' };
 const round250 = (n) => Math.max(0, Math.round(n / 250) * 250);
@@ -1546,7 +1552,7 @@ function driverView(d) {
   const e = driverEarnings(d.id);
   const readiness = driverReadiness(d);
   return {
-    id: d.id, name: d.name, phone: d.phone, car: d.car, plate: d.plate, plateParts: parseIraqiPlate(d.plate), photoUrl: d.photoUrl || null, category: d.category,
+    id: d.id, name: d.name, phone: d.phone, car: d.car, carType: d.carType || '', plate: d.plate, plateParts: parseIraqiPlate(d.plate), photoUrl: d.photoUrl || null, category: d.category,
     vehicleType: d.vehicleType || 'car', driverClass: driverClassOf(d),
     driverClassLabel: DRIVER_CLASS_LABELS[driverClassOf(d)],
     /* v99: المحافظات خط ثابت لا نطاق — لا يُعرض له «ضمن كم» */
@@ -3355,6 +3361,7 @@ app.post('/api/auth/register', async (req, res) => {
     if (phoneVerifiedAt) account.phoneVerifiedAt = phoneVerifiedAt;
     if (role === 'driver') {
       if (b.car) account.car = String(b.car).slice(0, 60);
+      if (cleanCarType(b.carType)) { account.carType = cleanCarType(b.carType); if (!account.car) account.car = account.carType; }
       account.plate = driverPlate.plate; account.photoUrl = driverPhotoUrl;
       if (CATEGORIES.includes(b.category) || ['moving', 'tuktuk'].includes(b.category)) account.category = b.category;
       if (VEHICLE_TYPES.includes(b.vehicleType)) account.vehicleType = b.vehicleType;
@@ -3376,7 +3383,7 @@ app.post('/api/auth/register', async (req, res) => {
       ? 'truck' : DRIVER_CLASS_VEHICLE[regDriverClass];
     account = {
       id: id('d'), name, phone, salt, passHash, phoneVerifiedAt,
-      car: String(b.car || '').slice(0, 60), plate: driverPlate.plate, photoUrl: driverPhotoUrl,
+      car: String(b.car || cleanCarType(b.carType) || '').slice(0, 60), carType: cleanCarType(b.carType), plate: driverPlate.plate, photoUrl: driverPhotoUrl,
       color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
       vehicleType, driverClass: regDriverClass, createdByAdmin: false,
       category: vehicleType === 'truck' ? 'moving' : regDriverClass === 'delivery' ? 'delivery' : regDriverClass === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
@@ -4692,7 +4699,7 @@ function intercityTripView(t, viewer) {
   const d = db.drivers.find((x) => x.id === t.driverId);
   const price = intercitySeatPrices(t);
   return {
-    id: t.id, from: t.from, to: t.to, status: t.status,
+    id: t.id, from: t.from, to: t.to, status: t.status, carType: t.carType || (d && (d.carType || d.car)) || '',
     seatPrices: price.prices,
     seats: [1, 2, 3, 4].map((n) => {
       const b = (t.bookings || []).find((x) => x.seat === n && x.status !== 'cancelled');
@@ -4714,7 +4721,7 @@ function intercityTripView(t, viewer) {
       }).sort((a, b) => a.seat - b.seat)
       : undefined,
     seatPrice: price.prices[1], carTotal: price.carTotal, distanceKm: price.distanceKm,
-    driver: d ? { id: d.id, name: d.name, photoUrl: d.photoUrl || null, car: d.car || '',
+    driver: d ? { id: d.id, name: d.name, photoUrl: d.photoUrl || null, car: d.car || '', carType: t.carType || d.carType || d.car || '',
       color: d.color || '', plate: d.plate || '', rating: d.rating != null ? d.rating : null,
       online: d.status === 'online' } : null,
     createdAt: t.createdAt,
@@ -4741,6 +4748,14 @@ function cleanIntercityPoint(p) {
     || Math.abs(p.lat) > 90 || Math.abs(p.lng) > 180) return null;
   return { name: String(p.name || '').slice(0, 80), lat: p.lat, lng: p.lng };
 }
+app.post('/api/driver/car-type', requireAuth(['driver']), (req, res) => {
+  const carType = cleanCarType(req.body && req.body.carType);
+  if (!carType) return res.status(400).json({ error: 'اختر نوع السيارة أو اكتبه' });
+  req.account.carType = carType;
+  if (!req.account.car) req.account.car = carType;
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, driver: driverView(req.account) });
+});
 app.post('/api/intercity/trips', requireAuth(['driver']), (req, res) => {
   const d = req.account;
   if (driverClassOf(d) !== 'intercity' || (d.vehicleType || 'car') !== 'car') {
@@ -4763,10 +4778,21 @@ app.post('/api/intercity/trips', requireAuth(['driver']), (req, res) => {
   if (seatPrices === 'invalid') {
     return res.status(400).json({ error: 'كروة كل كرسي يجب أن تكون مبلغاً صحيحاً لا يقل عن 250 ديناراً' });
   }
+  /* v103: رحلة جارية واحدة فقط — لا رحلة ثانية حتى إغلاق/إلغاء الجارية */
+  const currentTrip = (db.intercityTrips || [])
+    .filter((x) => x.driverId === d.id && x.status === 'open')
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (currentTrip) {
+    return res.status(409).json({ error: 'عندك رحلة جارية — أكملها أو أغلقها/ألغها أولاً قبل إعلان رحلة جديدة',
+      trip: intercityTripView(currentTrip, { role: 'driver', id: d.id }) });
+  }
+  const carType = cleanCarType(req.body && req.body.carType) || cleanCarType(d.carType) || cleanCarType(d.car);
+  if (!carType) return res.status(400).json({ error: 'اختر نوع سيارتك قبل إعلان الرحلة' });
+  d.carType = carType; if (!d.car) d.car = carType;
   const driverBooked = Array.isArray(req.body.bookedSeats)
     ? [...new Set(req.body.bookedSeats.map(Number).filter((n) => [1, 2, 3, 4].includes(n)))] : [];
   const t = {
-    id: id('ict'), driverId: d.id, from, to, seatPrices: seatPrices || {}, status: 'open',
+    id: id('ict'), driverId: d.id, from, to, carType, seatPrices: seatPrices || {}, status: 'open',
     bookings: driverBooked.map((seat) => ({ seat, by: 'driver', passengerId: null, rideId: null,
       status: 'booked', at: Date.now() })),
     createdAt: Date.now(), updatedAt: Date.now(),
@@ -6389,7 +6415,7 @@ function parseDriverBody(b, existing) {
     if (!/^\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)$/.test(String(b.photoUrl || ''))) return { error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' };
     out.photoUrl = b.photoUrl;
   } else if (isNew) return { error: 'الصورة الشخصية إلزامية — اختر صورة واضحة من الاستوديو' };
-  for (const [field, max] of [['car', 60], ['color', 30], ['city', 40], ['governorate', 60], ['district', 60],
+  for (const [field, max] of [['car', 60], ['carType', 60], ['color', 30], ['city', 40], ['governorate', 60], ['district', 60],
     ['licenseNumber', 30], ['registrationNumber', 30]]) {
     if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
   }
@@ -6421,7 +6447,7 @@ app.post('/api/admin/drivers', (req, res) => {
     ? 'truck' : DRIVER_CLASS_VEHICLE[driverClass];
   const d = {
     id: id('d'), name: f.name, phone: f.phone, salt, passHash,
-    car: f.car || '', color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '', workArea: f.workArea || null,
+    car: f.car || f.carType || '', carType: cleanCarType(f.carType), color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '', workArea: f.workArea || null,
     vehicleType, driverClass, createdByAdmin: true,
     category: vehicleType === 'truck' ? 'moving' : driverClass === 'delivery' ? 'delivery' : driverClass === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(f.category) ? f.category : 'economy'),
     rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
@@ -6445,7 +6471,7 @@ app.put('/api/admin/drivers/:id', (req, res) => {
   const parsed = parseDriverBody(req.body || {}, d);
   if (parsed.error) return res.status(parsed.status || 400).json({ error: parsed.error });
   const f = parsed.fields;
-  for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'color', 'plate', 'photoUrl', 'city', 'workArea']) {
+  for (const field of ['name', 'phone', 'vehicleType', 'category', 'car', 'carType', 'color', 'plate', 'photoUrl', 'city', 'workArea']) {
     if (f[field] !== undefined) d[field] = f[field];
   }
   /* v98 تغيير الصنف من الإدارة يزامن نوع المركبة والفئة معه */

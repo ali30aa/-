@@ -447,7 +447,7 @@
           <br>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}
           <br>${T.plateHtml(d.plate, d.vehicleType) || '<span class="cell-sub" style="color:var(--danger,#c0392b)">لوحة ناقصة</span>'}</td>
         <td><span class="vehicle-badge">${esc(T.driverClassLabel ? T.driverClassLabel(d) : (d.driverClassLabel || '—'))}</span>
-          <br><span class="cell-sub">${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}${d.driverClass === 'intercity' ? ' • خط ثابت كراج ← كراج' : d.classRadiusKm ? ` • ضمن ${d.classRadiusKm} كم` : ''}</span></td>
+          <br><span class="cell-sub">${T.CATEGORIES[d.category]?.name || esc(d.category || '—')}${d.driverClass === 'intercity' ? ' • خط ثابت كراج ← كراج' : ''}</span></td>
         <td>${T.ratingText(d.rating)}</td>
         <td>${pill(docStatus)}
           <br><span class="cell-sub num">إجازة: ${esc(docs.licenseNumber || d.licenseNumber || 'لم تُرسل')}${docs.licenseExpiry ? ` • تنتهي ${esc(docs.licenseExpiry)}` : ''}</span>
@@ -1182,7 +1182,7 @@
         { key: 'password', label: edit ? 'كلمة سر جديدة (اختيارية)' : 'كلمة السر', type: 'password', required: !edit, placeholder: '٦ أحرف على الأقل' },
         {
           key: 'driverClass', label: 'صنف السائق', type: 'select', required: true,
-          options: [['local', 'تكسي داخلي — رحلات قريبة ضمن ٥ كم'], ['intercity', 'تكسي محافظات — خط ثابت من كراج إلى كراج'], ['tuktuk', 'تك تك — ضمن ٥ كم'], ['delivery', 'دلفري — توصيل ضمن ٢٠ كم']],
+          options: [['local', 'تكسي داخلي — رحلات قريبة'], ['intercity', 'تكسي محافظات — خط ثابت من كراج إلى كراج'], ['tuktuk', 'تك تك'], ['delivery', 'دلفري — توصيل']],
         },
         {
           key: 'vehicleType', label: 'نوع المركبة', type: 'select',
@@ -1192,6 +1192,7 @@
           key: 'category', label: 'الفئة', type: 'select',
           options: [['economy', 'اقتصادية'], ['super', 'سوبر'], ['plus', 'بلس VIP'], ['delivery', 'دلفري (دراجة)']],
         },
+        { key: 'carType', label: 'نوع السيارة (للمحافظات)', type: 'select', options: (T.SALOON_CAR_TYPES || ['أخرى']).map((x) => [x, x]) },
         { key: 'car', label: 'المركبة (الموديل)', required: true, placeholder: 'مثال: هيونداي إلنترا / هوندا CG' },
         { key: 'color', label: 'اللون', placeholder: 'مثال: أبيض' },
         { key: 'photoUrl', label: 'الصورة الشخصية للسائق', type: 'image', required: true },

@@ -315,18 +315,27 @@
     $('dDrawerAvatar').outerHTML = T.driverAvatarHtml(driver).replace('class="avatar', 'id="dDrawerAvatar" class="avatar');
     $('dDrawerCar').innerHTML = `${esc([T.vehicleLabel(driver), driver.car, driver.color].filter(Boolean).join(' • '))} ${T.plateHtml(driver.plate, driver.vehicleType)}`;
     const bike = driver.vehicleType === 'motorbike';
-    /* v98/v99 واجهة السائق بصنفه: اسم ونطاقه (المحافظات خط ثابت) وأدوات صنفه فقط */
+    /* v98/v99/v103 واجهة السائق بصنفه وأدوات صنفه فقط، بلا عبارة نطاق */
     const dClass = T.driverClassOf ? T.driverClassOf(driver) : 'local';
     document.body.dataset.driverClass = dClass;
     document.body.classList.toggle('driver-intercity-primary',
       dClass === 'intercity' && driverStage === 'stageHomeD');
     window.dispatchEvent(new CustomEvent('wassalni:driver-account', { detail: { driverClass: dClass } }));
     $('jobsTodayLabel').textContent = dClass === 'delivery' ? 'طلبات اليوم' : 'رحلات اليوم';
+    const brandSub = $('driverBrandSub');
+    if (brandSub) brandSub.textContent = dClass === 'tuktuk' ? 'تك تك جاهز للعمل' : dClass === 'delivery' ? 'دلفري جاهز للعمل' : '';
+    const classTile = $('classTileD');
+    if (classTile) {
+      classTile.classList.toggle('hidden', dClass !== 'delivery');
+      $('classTileValueD').textContent = 'دلفري';
+    }
+    const vehicleArt = dClass === 'tuktuk' ? window.WASSALNI_TUKTUK_ART
+      : dClass === 'delivery' ? window.WASSALNI_DELIVERY_ART : '';
     $('vehicleCard').innerHTML = `<div class="vehicle-strip">
-      <span class="vc-ic">${icon(bike ? 'bike' : 'car')}</span>
+      <span class="vc-ic">${vehicleArt ? `<img class="vehicle-art" src="${vehicleArt}" alt="">` : icon(bike ? 'bike' : 'car')}</span>
       <span class="vehicle-strip-main"><b>${esc([driver.car, driver.color].filter(Boolean).join(' • ') || 'مركبتك')}</b>
       <span>${T.plateHtml(driver.plate, driver.vehicleType)}</span></span>
-      <span class="vehicle-badge">${esc(T.driverClassLabel ? T.driverClassLabel(driver) : '')}${dClass === 'intercity' ? ' • خط ثابت كراج ← كراج' : driver.classRadiusKm ? ` • ضمن ${driver.classRadiusKm} كم` : ''}</span>
+      <span class="vehicle-badge">${esc(T.driverClassLabel ? T.driverClassLabel(driver) : '')}${dClass === 'intercity' ? ' • خط ثابت كراج ← كراج' : ''}</span>
     </div>`;
     renderDocsBanner();
     renderReadiness();
@@ -486,6 +495,16 @@
       updateOtpUi();
     } catch { /* عند فشل الإعدادات يبقى التسجيل الحالي، والخادم يفرض OTP إن فُعّل */ }
   }
+  function selectedRegCarType() {
+    const sel = $('dRegCarType');
+    if (!sel) return '';
+    return sel.value === 'أخرى' ? $('dRegCarTypeOther').value.trim() : sel.value;
+  }
+  function syncRegCarType() {
+    const inter = $('dRegDriverClass').value === 'intercity';
+    $('dRegCarTypeField').classList.toggle('hidden', !inter);
+    $('dRegCarTypeOther').classList.toggle('hidden', !inter || $('dRegCarType').value !== 'أخرى');
+  }
   async function authSubmit(kind, ev) {
     ev.preventDefault();
     const isLogin = kind === 'login';
@@ -525,7 +544,9 @@
           role: 'driver', name: $('dRegName').value.trim(), phone, password,
           driverClass: $('dRegDriverClass').value,
           vehicleType: ({ local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' })[$('dRegDriverClass').value] || $('dRegVehicleType').value,
-          car: $('dRegCar').value.trim(), color: $('dRegColor').value.trim(),
+          car: $('dRegCar').value.trim() || ($('dRegDriverClass').value === 'intercity' ? selectedRegCarType() : ''),
+          carType: $('dRegDriverClass').value === 'intercity' ? selectedRegCarType() : '',
+          color: $('dRegColor').value.trim(),
           city: $('dRegCity').value.trim(), ...regPlate, ...regPhoto,
           category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegVehicleType').value === 'truck' ? 'moving' : $('dRegVehicleType').value === 'tuktuk' ? 'tuktuk' : $('dRegCategory').value,
           ...(regOtp.hasCodeFor(phone) ? regOtp.payload() : {}),
@@ -1541,6 +1562,12 @@
         </div>
         <div class="fare-line"><span>نوع المركبة</span><span class="vehicle-badge">${icon(d.vehicleType === 'motorbike' ? 'bike' : 'car')}${T.vehicleLabel(d)}</span></div>
         <div class="fare-line"><span>المركبة</span><b>${esc([d.car, d.color].filter(Boolean).join(' • ') || '—')}</b></div>
+        ${T.driverClassOf && T.driverClassOf(d) === 'intercity' ? `<div class="field" style="margin:12px 0">
+          <label for="accountCarType">نوع السيارة</label>
+          <select id="accountCarType" class="input">${(T.SALOON_CAR_TYPES || ['أخرى']).map((x) => `<option value="${esc(x)}"${(d.carType || d.car) === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>
+          <input id="accountCarTypeOther" class="input hidden" type="text" placeholder="اكتب نوع سيارتك" style="margin-top:8px">
+          <button class="btn btn-primary btn-sm" type="button" data-car-type-save style="margin-top:8px">حفظ نوع السيارة</button>
+        </div>` : ''}
         <div class="fare-line"><span>رقم اللوحة</span>${T.plateHtml(d.plate, d.vehicleType) || '<b>—</b>'}</div>
         ${d.city ? `<div class="fare-line"><span>المدينة</span><b>${esc(d.city)}</b></div>` : ''}
         <div class="fare-line"><span>الفئة</span><b>${T.CATEGORIES[d.category]?.name || d.category || '—'}</b></div>
@@ -1551,6 +1578,20 @@
       <div data-support-slot></div>
       ${T.changePasswordHtml()}
       <button class="btn btn-danger" type="button" data-act="logout">${icon('logout')} تسجيل الخروج</button>`;
+      const carTypeSel = body.querySelector('#accountCarType');
+      if (carTypeSel) {
+        const other = body.querySelector('#accountCarTypeOther');
+        const syncOther = () => other.classList.toggle('hidden', carTypeSel.value !== 'أخرى');
+        carTypeSel.addEventListener('change', syncOther); syncOther();
+        body.querySelector('[data-car-type-save]').addEventListener('click', async () => {
+          const carType = carTypeSel.value === 'أخرى' ? other.value.trim() : carTypeSel.value;
+          if (!carType) { toast('اكتب نوع سيارتك'); return; }
+          try {
+            const data = await api('/api/driver/car-type', { method: 'POST', token: S.token, body: { carType } });
+            applyDriver(data.driver); saveSession(); toast('حُفظ نوع السيارة');
+          } catch (e) { toast(e.message); }
+        });
+      }
       T.mountSupportContact(body.querySelector('[data-support-slot]'));
       T.bindChangePassword(body, () => S.token);
       body.querySelector('[data-act="logout"]').addEventListener('click', () => { closePanel(); logout(); });
@@ -1572,6 +1613,11 @@
     $('dRegPhotoSlot').innerHTML = T.driverPhotoFieldHtml('');
     $('dRegPlateSlot').innerHTML = T.plateFieldsHtml('register', '');
     T.bindDriverPhotoField($('formRegisterD')); T.bindPlateFields($('formRegisterD'));
+    $('dRegCarType').innerHTML = (T.SALOON_CAR_TYPES || ['أخرى'])
+      .map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+    $('dRegDriverClass').addEventListener('change', syncRegCarType);
+    $('dRegCarType').addEventListener('change', syncRegCarType);
+    syncRegCarType();
     $('formRegisterD').addEventListener('submit', (e) => authSubmit('register', e));
     $('btnForgotD').addEventListener('click', openReset);
     $('btnDResetBack').addEventListener('click', () => switchTab(true));
