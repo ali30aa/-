@@ -171,27 +171,81 @@
       .dx-booking-detail{background:#fff;border:1.5px solid #f0d9a8;border-top:none;
         border-radius:0 0 15px 15px;padding:12px 13px;margin-top:-8px}
       .dx-booking-detail .dx-actions{margin-top:10px}
-      /* v104 نموذج 2 للسائق: فاتح نظيف أبيض هادئ */
-      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #sheetD{background:#f2f6f8}
-      .dx-ic-primary-title b{color:#0b2a3a}
-      .dx-ic-route-box{background:#fff;border:1.5px solid #dce8e1;border-radius:22px;
-        box-shadow:0 10px 28px rgba(11,42,58,.07)}
+      /* v105: شاشة سائق بين المحافظات نفس نموذج 3 لزبون بين المحافظات
+         بالكامل — نفس الألوان الزمردية الفاتحة ونفس التصميم وترتيب
+         العناصر والبطاقات: صندوق مبدأ/مقصد، رقائق، بطاقة رئيسية فيها
+         المعلومات بجانب السيارة، بلاطات كروة، وزر زمردي عريض */
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #sheetD{
+        background:linear-gradient(180deg,#f2fbf6,#fbfefd)}
+      .dx-ic-primary-title b{color:#0b2e24}
+      .dx-ic-primary-title span{color:#63766e}
+      .dx-ic-mini{border:1.5px solid #bfe8d2;background:#e9f9f1;color:#047857;
+        box-shadow:0 4px 14px rgba(4,120,87,.12)}
+      .dx-ic-mini.dx-ic-logout{border-color:#f3c2c2;background:#fdf0f0;color:#b42318;
+        box-shadow:0 4px 14px rgba(180,35,24,.12)}
+      .dx-ic-route-box{background:#fff;border:1.5px solid #cdeede;border-radius:22px;
+        box-shadow:0 10px 28px rgba(4,120,87,.08)}
+      .dx-ic-input{min-height:54px;border:1.5px solid #e3ece6;border-radius:15px;background:#fbfdfc;padding:12px 15px}
+      .dx-ic-input:focus{border-color:#0aa87e;background:#fff;box-shadow:0 0 0 4px rgba(0,168,126,.14);outline:none}
       .dx-ic-pin{border-color:#bfe8d2;color:#047857;background:#e9f9f1}
-      .dx-item{border-radius:22px}
-      .dx-car{width:min(64%,248px)}
-      .dx-ic-price{background:#e9f9f1;border:1.5px solid #bfe8d2;border-radius:14px;padding:8px 4px;
-        align-items:center;color:#065f46}
-      .dx-ic-price.booked{background:#fdf0f0;border-color:#f3c2c2;color:#b42318}
-      .dx-ic-price input{border:none;background:transparent;padding:2px;font-size:15px;color:inherit}
-      [data-dx-ic-create]{background:linear-gradient(135deg,#0e7c86,#0a5c66);color:#fff;min-height:58px;font-size:16.5px}
-      .dx-usual{margin-bottom:12px}
+      .dx-ic-results{border:1.5px solid #e3ece6;border-radius:14px}
+      .dx-usual{margin:2px 0 10px}
       .dx-usual-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
-      .dx-usual-head b{font-size:15.5px;font-weight:900;color:#0b2a3a}
+      .dx-usual-head b{font-size:16px;font-weight:900;color:#0b2e24}
       .dx-usual-chips{display:flex;gap:8px;flex-wrap:wrap}
-      .dx-usual-chip{min-height:42px;padding:9px 16px;border-radius:999px;border:1.5px solid #7fc8bc;
-        background:#e6f4f1;color:#0a5c66;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
-      .dx-usual-chip:active{transform:scale(.96)}
+      .dx-usual-chip{min-height:40px;padding:8px 18px;border-radius:999px;border:1.5px solid #cdeede;
+        background:#fff;color:#14532d;font:inherit;font-size:14px;font-weight:800;cursor:pointer;
+        transition:transform .12s,background .15s}
+      .dx-usual-chip:active{transform:scale(.96);background:#079669;border-color:#079669;color:#fff;
+        box-shadow:0 8px 20px rgba(7,150,105,.35)}
       .dx-usual-note{margin:7px 0 0;font-size:12.5px;color:#63766e;line-height:1.65}
+      #dxIcPrimary .dx-item{background:#fff;border:1.5px solid #d9efe3;border-radius:24px;
+        box-shadow:0 12px 32px rgba(4,120,87,.09)}
+      .dx-ic-trip-main{display:grid;grid-template-columns:1fr 1.05fr;gap:12px;align-items:center;margin-top:6px}
+      .dx-ic-trip-info{min-width:0}
+      .dx-ic-trip-car .dx-car{width:100%}
+      #dxIcPrimary .dx-ic{background:linear-gradient(140deg,#047857,#079669);color:#fff;border-radius:50%}
+      #dxIcPrimary .dx-badge{background:#e9f9f1;color:#065f46;border:1.5px solid #bfe8d2}
+      #dxIcPrimary .dx-sec-t{color:#0b2e24}
+      #dxIcPrimary .dx-kv b{color:#0b2e24}
+      .dx-ic-price{background:#e9f9f1;border:1.5px solid #bfe8d2;border-radius:14px;padding:9px 4px;
+        align-items:center;color:#065f46;font-size:12.5px}
+      .dx-ic-price.booked{background:#fdf0f0;border-color:#f3c2c2;color:#b42318}
+      .dx-ic-price input{border:none;background:transparent;padding:2px;font-size:14.5px;font-weight:900;color:inherit}
+      @media(max-width:380px){.dx-ic-trip-main{grid-template-columns:1fr 1fr;gap:8px}
+        #dxIcPrimary .dx-ic-prices{grid-template-columns:repeat(4,1fr)}
+        .dx-ic-price{font-size:11px;padding:8px 2px}}
+      [data-dx-ic-create]{background:linear-gradient(135deg,#079669,#047857);color:#fff;border:none;
+        width:100%;min-height:52px;font-size:16px;font-weight:900;border-radius:16px}
+      #dxIcPrimary .dx-primary{background:linear-gradient(135deg,#079669,#047857);color:#fff;border:none}
+      #dxIcPrimary .dx-outline{background:#e9f9f1;border:1.5px solid #bfe8d2;color:#047857}
+      #dxIcPrimary .dx-danger{background:#fdf0f0;border:1.5px solid #f3c2c2;color:#b42318}
+      #dxIcPrimary .dx-ic-bookings-card{background:#e9f9f1;border:1.5px solid #bfe8d2;border-radius:18px;
+        box-shadow:none}
+      #dxIcPrimary .dx-ic-bookings-card .dx-sec-t{color:#065f46}
+      #dxIcPrimary .dx-ic-bookings-card .dx-empty{color:#3f6b58}
+      #dxIcPrimary .dx-booking{background:#e9f9f1;border:1.5px solid #bfe8d2}
+      #dxIcPrimary .dx-ic-bookings-card .dx-booking{background:#fff}
+      #dxIcPrimary .dx-booking b{color:#0b2e24}
+      #dxIcPrimary .dx-booking-status{background:#fff;color:#065f46;border:1.5px solid #bfe8d2}
+      #dxIcPrimary .dx-booking-tap{color:#047857}
+      #dxIcPrimary .dx-booking-detail{border:1.5px solid #bfe8d2}
+      #dxIcPrimary .dx-note{background:#e9f9f1;border:1.5px solid #bfe8d2;color:#065f46}
+      #dxIcPrimary .dx-err{background:#fdf0f0;border:1.5px solid #f3c2c2;color:#b42318}
+      #dxIcPrimary>[data-dx-ic-refresh]{width:100%;margin-top:12px}
+      .dx-ic-card{background:linear-gradient(135deg,#079669,#047857);
+        box-shadow:0 14px 32px rgba(4,120,87,.35),inset 0 1px 0 rgba(255,255,255,.35)}
+      .dx-ic-card-ic{background:rgba(255,255,255,.18);border:1.5px solid rgba(255,255,255,.5);color:#fff}
+      .dx-head-ic{background:linear-gradient(150deg,#047857,#079669)}
+      html[data-theme="dark"] body.driver-intercity-primary[data-driver-stage="stageHomeD"] #sheetD{
+        background:linear-gradient(180deg,#0c1f18,#101613)}
+      html[data-theme="dark"] #dxIcPrimary .dx-item,
+      html[data-theme="dark"] .dx-ic-route-box{background:#16241d;border-color:#1f4d3a}
+      html[data-theme="dark"] .dx-ic-primary-title b,
+      html[data-theme="dark"] .dx-usual-head b,
+      html[data-theme="dark"] #dxIcPrimary .dx-sec-t{color:#d1fae5}
+      html[data-theme="dark"] .dx-usual-chip{background:#16241d;border-color:#1f4d3a;color:#a7f3d0}
+      html[data-theme="dark"] #dxIcPrimary .dx-ic-bookings-card{background:#12291f;border-color:#1f4d3a}
       `;
     document.head.appendChild(style);
 
@@ -407,12 +461,18 @@
           <p class="dx-ic-legend"><span class="dx-ic-key dx-ic-key-free"></span>كرسي فارغ
             <span class="dx-ic-key dx-ic-key-booked"></span>كرسي محجوز</p>
         </div>
-        <div class="dx-item">
-          <div class="dx-item-head"><span class="dx-ic">${icon('road')}</span>
-            <b>${esc(t.from.name)} ← ${esc(t.to.name)}</b>
-            <span class="dx-badge">${t.freeSeats ? 'باقي ' + esc(t.freeSeats) + ' كرسي فارغ' : 'اكتملت الكراسي'}</span></div>
-          <div class="dx-kv"><span>نوع السيارة</span><b>${esc(t.carType || (t.driver && t.driver.carType) || (t.driver && t.driver.car) || '—')}</b></div>
-          ${icCarHtml(t.seats, t.id)}
+        <div class="dx-item dx-ic-trip">
+          <div class="dx-ic-trip-main">
+            <div class="dx-ic-trip-info">
+              <div class="dx-item-head"><span class="dx-ic">${icon('road')}</span>
+                <b>${esc(t.from.name)} ← ${esc(t.to.name)}</b></div>
+              <span class="dx-badge">${t.freeSeats ? 'باقي ' + esc(t.freeSeats) + ' كرسي فارغ' : 'اكتملت الكراسي'}</span>
+              <div class="dx-kv" style="margin-top:10px"><span>نوع السيارة</span><b>${esc(t.carType || (t.driver && t.driver.carType) || (t.driver && t.driver.car) || '—')}</b></div>
+              <p class="dx-ic-legend"><span class="dx-ic-key dx-ic-key-free"></span>كرسي فارغ
+                <span class="dx-ic-key dx-ic-key-booked"></span>كرسي محجوز</p>
+            </div>
+            <div class="dx-ic-trip-car">${icCarHtml(t.seats, t.id)}</div>
+          </div>
           ${icPriceInputsHtml(t.seatPrices, t.id, t.seats)}
           <div class="dx-actions"><button type="button" class="dx-btn dx-outline" data-dx-ic-save-prices="${esc(t.id)}">حفظ كروة الكراسي</button></div>
           <h3 class="dx-sec-t">حجوزات الزبائن على هذه الرحلة</h3>
@@ -421,7 +481,9 @@
         </div>`;
       }
       const draftSeats = [1, 2, 3, 4].map((n) => ({ seat: n, state: icState.booked.has(n) ? 'booked' : 'free' }));
-      return `${icUsualHtml()}<div class="dx-ic-route-box">
+      /* v105: نفس ترتيب نموذج الزبون — صندوق المبدأ/المقصد أولاً،
+         ثم رقائق «خطوطي المعتادة»، ثم البطاقة الرئيسية */
+      return `<div class="dx-ic-route-box">
         <div class="dx-ic-field">
           <span class="dx-ic-dot dx-ic-dot-from"></span>
           <input class="dx-ic-input" data-dx-ic-from type="search" placeholder="المبدأ — كراج الانطلاق، مثلاً: كراج الرفاعي" autocomplete="off" value="${esc(icState.from ? icState.from.name : '')}">
@@ -436,14 +498,21 @@
         <p class="dx-ic-legend"><span class="dx-ic-key dx-ic-key-free"></span>كرسي فارغ
           <span class="dx-ic-key dx-ic-key-booked"></span>كرسي محجوز</p>
       </div>
-      <div class="dx-item">
-        ${icCarTypeFieldHtml()}
-        <div data-dx-ic-draft>${icCarHtml(draftSeats, null)}</div>
+      ${icUsualHtml()}
+      <div class="dx-item dx-ic-trip">
+        <div class="dx-ic-trip-main">
+          <div class="dx-ic-trip-info">
+            ${icCarTypeFieldHtml()}
+            <p class="dx-ic-legend"><span class="dx-ic-key dx-ic-key-free"></span>كرسي فارغ
+              <span class="dx-ic-key dx-ic-key-booked"></span>كرسي محجوز</p>
+          </div>
+          <div class="dx-ic-trip-car" data-dx-ic-draft>${icCarHtml(draftSeats, null)}</div>
+        </div>
         ${icPriceInputsHtml(icState.prices, null, draftSeats)}
         <div class="dx-actions"><button type="button" class="dx-btn dx-primary" data-dx-ic-create>إعلان الرحلة — جاهز للانطلاق</button></div>
         <div data-dx-ic-msg></div>
       </div>
-      <div class="dx-item"><h3 class="dx-sec-t" style="margin-top:0">حجوزات الزبائن</h3>
+      <div class="dx-item dx-ic-bookings-card"><h3 class="dx-sec-t" style="margin-top:0">حجوزات الزبائن</h3>
         <div class="dx-empty" style="padding:10px 6px">لا حجوزات بعد — تظهر هنا بالاسم والرقم والكرسي بعد إعلان رحلتك.</div></div>`;
     }
     function icBindPlace(body, inputSel, resultsSel, key) {
@@ -714,6 +783,7 @@
           <div class="dx-ic-primary-title"><b>بين المحافظات — رحلتي</b>
             <span>المبدأ والمقصد وكروة كل كرسي — أحمر محجوز، أخضر غير محجوز</span></div>
           <button type="button" class="dx-ic-mini" data-dx-ic-bell>${icon('bell')} إشعارات</button>
+          <button type="button" class="dx-ic-mini dx-ic-logout" data-dx-ic-logout aria-label="تسجيل الخروج">${icon('logout')} خروج</button>
         </div><div data-dx-ic-primary-body></div>`;
       home.prepend(icPrimary);
       icPrimaryBody = icPrimary.querySelector('[data-dx-ic-primary-body]');
@@ -722,6 +792,15 @@
       });
       icPrimary.querySelector('[data-dx-ic-bell]').addEventListener('click', () => {
         const b = document.getElementById('btnBellD'); if (b) b.click();
+      });
+      /* v105: زر خروج واضح لسائق المحافظات في شاشته، بتأكيد قبل
+         الخروج، وينفّذ نفس تسجيل خروج بقية الأصناف (btnLogoutD) */
+      icPrimary.querySelector('[data-dx-ic-logout]').addEventListener('click', async () => {
+        const ok = T.confirmDialog
+          ? await T.confirmDialog('تسجيل الخروج من حسابك؟', { confirmText: 'خروج', danger: true })
+          : true;
+        if (!ok) return;
+        const b = document.getElementById('btnLogoutD'); if (b) b.click();
       });
       return icPrimary;
     }
