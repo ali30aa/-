@@ -286,6 +286,17 @@
       if (s === 'completed') return 'اكتمل';
       return 'محجوز';
     };
+    /* v102: الدالتان التاليتان كانتا مستدعاتين وغير معرّفتين، فكان رسم
+       الشاشة ينهار بعد نجاح الجلب وتبقى عالقة على «جارٍ التحميل…» */
+    const money = (n) => Math.round(Number(n) || 0).toLocaleString('en');
+    function icPriceInputsHtml(prices, tripId) {
+      return `<div class="dx-ic-prices" aria-label="كروة كل كرسي">${[1, 2, 3, 4].map((n) => {
+        const v = prices ? (prices[n] ?? prices[String(n)]) : '';
+        return `<label class="dx-ic-price">كروة كرسي ${n}<input type="number" inputmode="numeric"
+          min="250" step="250" placeholder="تلقائي" data-dx-ic-price="${n}"${tripId ? ` data-dx-ic-price-trip="${esc(tripId)}"` : ''}
+          value="${v ? esc(v) : ''}" aria-label="كروة كرسي ${n} بالدينار"></label>`;
+      }).join('')}</div>`;
+    }
     function icBookingsHtml(trip) {
       const rows = (trip && trip.bookings) || [];
       if (!rows.length) return '<div class="dx-empty">لا حجوزات على رحلتك بعد. أعلن الخط من كراج إلى كراج وستصلك حجوزات الكراسي هنا.</div>';
@@ -503,23 +514,82 @@
       });
     }
 
-    /* v97: قسم بين المحافظات المستقل في تطبيق السائق */
+    /* v97: قسم بين المحافظات المستقل في تطبيق السائق.
+       v102: المبدأ والمقصد ومجسم السيارة وكروة الكراسي تُرسم فوراً قبل
+       أي طلب شبكة — لا تعلق الشاشة على «جارٍ التحميل…» أبداً، حتى لو
+       تأخرت الشبكة أو انقطعت أو غاب GPS. رحلاته تُجلب خلفياً بمهلة،
+       وعند الفشل تبقى الشاشة عاملة مع تنبيه صادق وزر إعادة محاولة. */
+    let icLastTrips = [];
+    let icLoadSeq = 0;
+    function icRender(body, trips, noticeHtml) {
+      /* حفظ ما كتبه السائق قبل إعادة الرسم حتى لا يضيع أثناء التحديث */
+      const typed = {};
+      body.querySelectorAll('[data-dx-ic-from], [data-dx-ic-to]').forEach((el) => {
+        typed[el.hasAttribute('data-dx-ic-from') ? 'from' : 'to'] = el.value;
+      });
+      const typedPrices = {};
+      body.querySelectorAll('[data-dx-ic-price]').forEach((el) => {
+        typedPrices[(el.dataset.dxIcPriceTrip || 'draft') + ':' + el.dataset.dxIcPrice] = el.value;
+      });
+      body.innerHTML = (noticeHtml || '') + icSectionHtml(trips)
+        + (trips.length ? '' : '<div class="dx-empty">لا رحلات معلنة الآن</div>')
+        + `<button type="button" class="dx-btn dx-outline" data-dx-ic-refresh>${icon('refresh')}تحديث الرحلات والحجوزات</button>`;
+      if (!icState.from && typed.from) {
+        const el = body.querySelector('[data-dx-ic-from]'); if (el) el.value = typed.from;
+      }
+      if (!icState.to && typed.to) {
+        const el = body.querySelector('[data-dx-ic-to]'); if (el) el.value = typed.to;
+      }
+      body.querySelectorAll('[data-dx-ic-price]').forEach((el) => {
+        const k = (el.dataset.dxIcPriceTrip || 'draft') + ':' + el.dataset.dxIcPrice;
+        if (typedPrices[k] !== undefined && typedPrices[k] !== '') el.value = typedPrices[k];
+      });
+      body.querySelector('[data-dx-ic-refresh]').addEventListener('click', () => loadIntercity(body));
+      const retry = body.querySelector('[data-dx-ic-retry]');
+      if (retry) retry.addEventListener('click', () => loadIntercity(body));
+      icWire(body, () => loadIntercity(body));
+    }
+    function icRenderFallback(body, message) {
+      body.innerHTML = `<div class="dx-err">${esc(message || 'تعذّر عرض الشاشة الآن')}</div>
+        <button type="button" class="dx-btn dx-outline" data-dx-ic-retry>حاول مجدداً</button>`;
+      const retry = body.querySelector('[data-dx-ic-retry]');
+      if (retry) retry.addEventListener('click', () => loadIntercity(body));
+    }
     async function loadIntercity(body) {
-      body.innerHTML = '<div class="dx-empty">جارٍ التحميل…</div>';
-      let myTrips = [];
-      try { const ic = await api('/api/intercity/my-trips', { token: token() }); myTrips = ic.trips || []; }
-      catch (e) {
-        body.innerHTML = `<div class="dx-err">${esc(e.message || 'تعذّر التحميل')}</div>
-          <button type="button" class="dx-btn dx-outline" data-dx-ic-retry>حاول مجدداً</button>`;
-        body.querySelector('[data-dx-ic-retry]').addEventListener('click', () => loadIntercity(body));
+      const seq = ++icLoadSeq;
+      try {
+        icRender(body, icLastTrips,
+          '<div class="dx-note" data-dx-ic-loading>جارٍ تحديث رحلاتك وحجوزاتك…</div>');
+      } catch (e) {
+        icRenderFallback(body, e && e.message);
         return;
       }
-      updateIcCard(myTrips);
-      body.innerHTML = icSectionHtml(myTrips)
-        + (myTrips.length ? '' : '<div class="dx-empty">لا رحلات معلنة الآن</div>')
-        + `<button type="button" class="dx-btn dx-outline" data-dx-ic-refresh>${icon('refresh')}تحديث الرحلات والحجوزات</button>`;
-      body.querySelector('[data-dx-ic-refresh]').addEventListener('click', () => loadIntercity(body));
-      icWire(body, () => loadIntercity(body));
+      let timer = null;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const e = new Error('تأخر رد الخادم — تحقق من الإنترنت وحاول مجدداً');
+          e.transient = true;
+          reject(e);
+        }, 15000);
+      });
+      try {
+        const ic = await Promise.race([api('/api/intercity/my-trips', { token: token() }), timeout]);
+        if (seq !== icLoadSeq) return;
+        icLastTrips = (ic && ic.trips) || [];
+        updateIcCard(icLastTrips);
+        icRender(body, icLastTrips, '');
+      } catch (e) {
+        if (seq !== icLoadSeq) return;
+        try {
+          icRender(body, icLastTrips,
+            `<div class="dx-err">${esc((e && e.message) || 'تعذّر تحديث رحلاتك الآن')} — تكدر تحدد المبدأ والمقصد والكروة، ثم أعد المحاولة.
+              <button type="button" class="dx-btn dx-outline" data-dx-ic-retry style="margin-top:10px">حاول مجدداً</button></div>`);
+        } catch (e2) {
+          icRenderFallback(body, e2 && e2.message);
+        }
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     }
     function openIntercity() {
       const home = document.getElementById('stageHomeD');
