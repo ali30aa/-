@@ -156,11 +156,12 @@
         overflow-y:auto;transform:none!important;background:#eef4f1;box-shadow:none}
       body.driver-intercity-primary[data-driver-stage="stageHomeD"] #stageHomeD>*:not(#dxIcPrimary):not(#docsBanner){display:none!important}
       .dx-ic-primary{padding-top:calc(12px + env(safe-area-inset-top,0px))}
-      .dx-ic-primary-bar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
-      .dx-ic-primary-title{flex:1;min-width:0}
-      .dx-ic-primary-title b{display:block;font-size:20px;font-weight:900;color:#043f34;line-height:1.35}
-      .dx-ic-primary-title span{display:block;font-size:12.5px;color:#63766e;line-height:1.6}
-      .dx-ic-mini{flex:none;min-height:42px;padding:8px 13px;border:1.5px solid #c9dcd2;border-radius:999px;
+      .dx-ic-primary-bar{display:block;margin-bottom:12px}
+      .dx-ic-primary-actions{display:flex;align-items:stretch;gap:8px}
+      .dx-ic-primary-title{width:auto;min-width:0;margin-top:12px}
+      .dx-ic-primary-title b{display:block;font-size:clamp(19px,5.4vw,22px);font-weight:900;color:#043f34;line-height:1.35;white-space:nowrap;overflow-wrap:normal;word-break:normal}
+      .dx-ic-primary-title span{display:block;max-width:34em;margin-top:2px;font-size:12.5px;color:#63766e;line-height:1.6;overflow-wrap:normal;word-break:normal}
+      .dx-ic-mini{flex:1 1 0;min-width:0;justify-content:center;white-space:nowrap;min-height:42px;padding:8px 6px;border:1.5px solid #c9dcd2;border-radius:999px;
         background:#fff;color:#043f34;font:inherit;font-size:13px;font-weight:900;cursor:pointer;
         display:inline-flex;align-items:center;gap:6px}
       .dx-ic-mini:active{transform:scale(.97)}
@@ -201,8 +202,14 @@
       .dx-usual-note{margin:7px 0 0;font-size:12.5px;color:#63766e;line-height:1.65}
       #dxIcPrimary .dx-item{background:#fff;border:1.5px solid #d9efe3;border-radius:24px;
         box-shadow:0 12px 32px rgba(4,120,87,.09)}
-      .dx-ic-trip-main{display:grid;grid-template-columns:1fr 1.05fr;gap:12px;align-items:center;margin-top:6px}
-      .dx-ic-trip-info{min-width:0}
+      .dx-ic-trip-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:12px;align-items:center;margin-top:6px}
+      .dx-ic-trip-info,.dx-ic-trip-car{min-width:0}
+      #dxIcPrimary .dx-item-head b{flex:1;min-width:0;line-height:1.55;overflow-wrap:anywhere}
+      #dxIcPrimary .dx-badge{flex:none;white-space:nowrap}
+      #dxIcPrimary .dx-kv span{flex:none}
+      #dxIcPrimary .dx-kv b{min-width:0;overflow-wrap:anywhere}
+      #dxIcPrimary .dx-booking-main{flex:1;min-width:0}
+      #dxIcPrimary .dx-booking-status{white-space:nowrap}
       .dx-ic-trip-car .dx-car{width:100%}
       #dxIcPrimary .dx-ic{background:linear-gradient(140deg,#047857,#079669);color:#fff;border-radius:50%}
       #dxIcPrimary .dx-badge{background:#e9f9f1;color:#065f46;border:1.5px solid #bfe8d2}
@@ -246,6 +253,98 @@
       html[data-theme="dark"] #dxIcPrimary .dx-sec-t{color:#d1fae5}
       html[data-theme="dark"] .dx-usual-chip{background:#16241d;border-color:#1f4d3a;color:#a7f3d0}
       html[data-theme="dark"] #dxIcPrimary .dx-ic-bookings-card{background:#12291f;border-color:#1f4d3a}
+
+      /* v106: رأس سليم بلا تكديس + الشاشة كلها بصفحة واحدة بلا تمرير —
+         الأزرار بصف، والعنوان والوصف تحته بعرض الشاشة، وكل الأقسام
+         مضغوطة داخل ارتفاع الهاتف: مبدأ/مقصد، خطوطي المعتادة، نوع
+         السيارة، السيارة وكراسيها، الكروة، الإعلان/الإغلاق، الحجوزات */
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #sheetD{
+        overflow:hidden;padding:0 12px calc(8px + env(safe-area-inset-bottom,0px))}
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #stageHomeD{height:100%}
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #docsBanner{
+        position:fixed;top:calc(8px + env(safe-area-inset-top,0px));inset-inline:12px;z-index:60}
+      #dxIcPrimary{display:flex;flex-direction:column;height:100%;min-height:0;
+        padding-top:calc(8px + env(safe-area-inset-top,0px));box-sizing:border-box}
+      #dxIcPrimary .dx-ic-primary-bar{flex:none;margin-bottom:7px}
+      #dxIcPrimary .dx-ic-mini{min-height:38px;font-size:12.5px}
+      #dxIcPrimary .dx-ic-primary-title{margin-top:7px}
+      #dxIcPrimary .dx-ic-primary-title b{font-size:20px;line-height:1.25}
+      #dxIcPrimary .dx-ic-primary-title span{font-size:11.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      #dxIcPrimary [data-dx-ic-primary-body]{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;position:relative}
+      #dxIcPrimary [data-dx-ic-primary-body]>.dx-sec-t{display:none}
+      #dxIcPrimary [data-dx-ic-primary-body]>.dx-note,
+      #dxIcPrimary [data-dx-ic-primary-body]>.dx-err{
+        position:absolute;top:0;inset-inline:0;z-index:50;margin:0;padding:8px 11px;font-size:12.5px;line-height:1.5;
+        box-shadow:0 12px 30px rgba(4,63,52,.22)}
+      #dxIcPrimary .dx-ic-route-box{flex:none;padding:9px 11px;margin:0;border-radius:18px;position:relative}
+      #dxIcPrimary .dx-ic-field{margin-bottom:6px;min-height:24px}
+      #dxIcPrimary .dx-ic-field>b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+      #dxIcPrimary .dx-ic-input{min-height:42px;padding:8px 12px;font-size:13.5px}
+      #dxIcPrimary .dx-ic-pin{width:42px;height:42px;border-radius:13px}
+      #dxIcPrimary .dx-ic-legend{font-size:11.5px;line-height:1.35;margin:0}
+      #dxIcPrimary .dx-ic-results{position:absolute;inset-inline:10px;z-index:40;margin:2px 0 0;
+        max-height:38dvh;overflow-y:auto;box-shadow:0 16px 36px rgba(4,63,52,.24)}
+      #dxIcPrimary .dx-usual{flex:none;margin:0}
+      #dxIcPrimary .dx-usual-head{margin-bottom:4px}
+      #dxIcPrimary .dx-usual-head b{font-size:14.5px;line-height:1.3}
+      #dxIcPrimary .dx-usual-chips{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+      #dxIcPrimary .dx-usual-suggested .dx-usual-chips{grid-template-columns:repeat(3,1fr)}
+      #dxIcPrimary .dx-usual-chip{min-height:36px;padding:5px 8px;font-size:11.5px;line-height:1.35;overflow-wrap:anywhere}
+      #dxIcPrimary .dx-usual-note{display:none}
+      #dxIcPrimary .dx-item{margin:0;padding:10px 12px;border-radius:20px}
+      #dxIcPrimary .dx-ic-trip{flex:1;min-height:0;display:flex;flex-direction:column}
+      #dxIcPrimary .dx-ic-trip-main{flex:1;min-height:112px;grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr);gap:8px;margin:0}
+      #dxIcPrimary .dx-ic-trip-car{display:flex;align-items:center;justify-content:center;min-height:0}
+      #dxIcPrimary .dx-ic-trip-car .dx-car{width:clamp(68px,15dvh,94px)}
+      #dxIcPrimary .dx-seat-num{width:18px;height:18px;font-size:10px}
+      #dxIcPrimary .dx-ic-trip-info .dx-ic-legend{display:none}
+      #dxIcPrimary .dx-ic-trip-info .field{margin:0!important}
+      #dxIcPrimary .dx-ic-trip-info .field label{font-size:12.5px;margin-bottom:4px}
+      #dxIcPrimary .dx-item-head{margin-bottom:5px;gap:7px}
+      #dxIcPrimary .dx-item-head .dx-ic{width:34px;height:34px;border-radius:11px}
+      #dxIcPrimary .dx-badge{font-size:11px;padding:3px 9px}
+      #dxIcPrimary .dx-kv{font-size:12.5px;padding:2px 0;line-height:1.45}
+      #dxIcPrimary .dx-ic-prices{flex:none;grid-template-columns:repeat(4,1fr);gap:5px;margin:6px 0 0}
+      #dxIcPrimary .dx-ic-price{font-size:10.5px;gap:2px;padding:5px 2px;border-radius:11px}
+      #dxIcPrimary .dx-ic-price input{height:28px;padding:1px;font-size:13.5px}
+      #dxIcPrimary .dx-actions{flex:none;gap:7px;margin-top:7px}
+      #dxIcPrimary .dx-btn{min-width:0;min-height:42px;padding:7px 10px;font-size:14px;border-radius:14px}
+      #dxIcPrimary [data-dx-ic-create]{min-height:44px;font-size:15px}
+      #dxIcPrimary [data-dx-ic-msg]:not(:empty){position:absolute;inset-inline:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:55}
+      #dxIcPrimary [data-dx-ic-msg] .dx-err{margin:0;box-shadow:0 14px 34px rgba(140,29,21,.28)}
+      #dxIcPrimary .dx-ic-bookings-card{flex:none;padding:8px 12px}
+      #dxIcPrimary .dx-ic-bookings-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      #dxIcPrimary .dx-ic-bookings-head .dx-sec-t{margin:0;font-size:14.5px;line-height:1.3}
+      .dx-ic-refresh-mini{display:none}
+      #dxIcPrimary .dx-ic-refresh-mini{display:inline-flex;align-items:center;min-height:30px;padding:4px 12px;
+        border:1.5px solid #bfe8d2;border-radius:999px;background:#fff;color:#047857;
+        font:inherit;font-size:12px;font-weight:900;cursor:pointer}
+      #dxIcPrimary .dx-ic-bookings-card .dx-empty{padding:3px 0 1px!important;font-size:12px;line-height:1.45;text-align:start}
+      #dxIcPrimary .dx-ic-bookings-list{display:grid;gap:6px;margin-top:6px}
+      #dxIcPrimary .dx-ic-bookings-list:has(>.dx-booking-card:nth-child(2)){grid-template-columns:1fr 1fr}
+      #dxIcPrimary .dx-booking-card{margin:0;min-width:0}
+      #dxIcPrimary .dx-booking{gap:8px;padding:7px 9px;margin:0;border-radius:13px}
+      #dxIcPrimary .dx-booking-seat{width:32px;height:32px;border-radius:10px;font-size:14px}
+      #dxIcPrimary .dx-booking b{font-size:13.5px;line-height:1.35}
+      #dxIcPrimary .dx-booking .dx-booking-sub{font-size:11.5px;line-height:1.4;overflow-wrap:anywhere}
+      #dxIcPrimary .dx-booking-tap{margin-top:2px;font-size:11px;line-height:1.35}
+      #dxIcPrimary .dx-booking-status{font-size:11px;padding:3px 8px}
+      #dxIcPrimary .dx-booking-detail{position:fixed;inset-inline:12px;z-index:70;
+        bottom:calc(10px + env(safe-area-inset-bottom,0px));margin:0;padding:11px 13px;
+        border-radius:18px;box-shadow:0 22px 54px rgba(4,63,52,.34)}
+      @media(max-height:650px){
+        #dxIcPrimary .dx-ic-mini{min-height:34px}
+        #dxIcPrimary .dx-ic-primary-title{margin-top:5px}
+        #dxIcPrimary .dx-ic-primary-title b{font-size:18px}
+        #dxIcPrimary .dx-ic-primary-title span{font-size:11px}
+        #dxIcPrimary .dx-ic-input{min-height:38px}
+        #dxIcPrimary .dx-ic-pin{width:38px;height:38px}
+        #dxIcPrimary .dx-usual-chip{min-height:32px}
+        #dxIcPrimary .dx-ic-trip-main{min-height:96px}
+        #dxIcPrimary .dx-ic-trip-car .dx-car{width:clamp(62px,14dvh,82px)}
+        #dxIcPrimary .dx-btn{min-height:38px}
+        #dxIcPrimary [data-dx-ic-create]{min-height:40px}
+      }
       `;
     document.head.appendChild(style);
 
@@ -392,7 +491,7 @@
         const phone = b.phone ? `<a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : '—';
         const amount = b.total != null ? money(b.total) + ' د.ع' : 'حسب كروة الكرسي';
         const inner = `<span class="dx-booking-seat">${esc(seats.join('،'))}</span>
-            <span><b>${esc(b.name || 'زبون')}</b>
+            <span class="dx-booking-main"><b>${esc(b.name || 'زبون')}</b>
               <span class="dx-booking-sub" style="display:block">كرسي ${esc(seats.join(' و'))} · ${esc(amount)} · ${esc(b.phone || '—')}</span>
               ${pending ? '<span class="dx-booking-tap">اضغط الحجز لقبوله أو رفضه</span>' : ''}</span>
             <span class="dx-booking-status">${esc(status)}</span>`;
@@ -436,14 +535,14 @@
       { name: 'كراج بغداد', lat: 33.315, lng: 44.366 },
     ];
     function icUsualHtml() {
-      const lines = icState.usualLines || [];
+      const lines = (icState.usualLines || []).slice(0, 2);
       if (lines.length) {
         return `<div class="dx-usual"><div class="dx-usual-head"><b>خطوطي المعتادة</b></div>
           <div class="dx-usual-chips">${lines.map((l, i) =>
             `<button type="button" class="dx-usual-chip" data-dx-ic-usual="${i}">${esc(l.from.name)} ← ${esc(l.to.name)}</button>`).join('')}</div>
           <p class="dx-usual-note">اضغط خطاً فيتعبّى المبدأ والمقصد مباشرة.</p></div>`;
       }
-      return `<div class="dx-usual"><div class="dx-usual-head"><b>خطوط مقترحة</b></div>
+      return `<div class="dx-usual dx-usual-suggested"><div class="dx-usual-head"><b>خطوط مقترحة</b></div>
         <div class="dx-usual-chips">${IC_SUGGESTED.map((c, i) =>
           `<button type="button" class="dx-usual-chip" data-dx-ic-suggest="${i}">إلى ${esc(c.name.replace(/^كراج\s*/, ''))}</button>`).join('')}</div>
         <p class="dx-usual-note">ما عندك خطوط سابقة بعد — اختر مقصداً مقترحاً أو ابحث بنفسك، وخطوطك الجاية تصير «خطوطي المعتادة».</p></div>`;
@@ -475,8 +574,8 @@
           </div>
           ${icPriceInputsHtml(t.seatPrices, t.id, t.seats)}
           <div class="dx-actions"><button type="button" class="dx-btn dx-outline" data-dx-ic-save-prices="${esc(t.id)}">حفظ كروة الكراسي</button></div>
-          <h3 class="dx-sec-t">حجوزات الزبائن على هذه الرحلة</h3>
-          ${icBookingsHtml(t)}
+          <div class="dx-ic-bookings-head"><h3 class="dx-sec-t">حجوزات الزبائن على هذه الرحلة</h3><button type="button" class="dx-ic-refresh-mini" data-dx-ic-refresh aria-label="تحديث الرحلات والحجوزات">تحديث</button></div>
+          <div class="dx-ic-bookings-list">${icBookingsHtml(t)}</div>
           <div class="dx-actions"><button type="button" class="dx-btn dx-danger" data-dx-ic-cancel="${esc(t.id)}">إغلاق / إلغاء الرحلة الجارية</button></div>
         </div>`;
       }
@@ -512,7 +611,7 @@
         <div class="dx-actions"><button type="button" class="dx-btn dx-primary" data-dx-ic-create>إعلان الرحلة — جاهز للانطلاق</button></div>
         <div data-dx-ic-msg></div>
       </div>
-      <div class="dx-item dx-ic-bookings-card"><h3 class="dx-sec-t" style="margin-top:0">حجوزات الزبائن</h3>
+      <div class="dx-item dx-ic-bookings-card"><div class="dx-ic-bookings-head"><h3 class="dx-sec-t" style="margin-top:0">حجوزات الزبائن</h3><button type="button" class="dx-ic-refresh-mini" data-dx-ic-refresh aria-label="تحديث الرحلات والحجوزات">تحديث</button></div>
         <div class="dx-empty" style="padding:10px 6px">لا حجوزات بعد — تظهر هنا بالاسم والرقم والكرسي بعد إعلان رحلتك.</div></div>`;
     }
     function icBindPlace(body, inputSel, resultsSel, key) {
@@ -697,9 +796,10 @@
       body.querySelectorAll('[data-dx-ic-price]').forEach((el) => {
         typedPrices[(el.dataset.dxIcPriceTrip || 'draft') + ':' + el.dataset.dxIcPrice] = el.value;
       });
+      const primaryScreen = Boolean(body.closest && body.closest('#dxIcPrimary'));
       body.innerHTML = (noticeHtml || '') + icSectionHtml(trips)
-        + (trips.length ? '' : '<div class="dx-empty">لا رحلات معلنة الآن</div>')
-        + `<button type="button" class="dx-btn dx-outline" data-dx-ic-refresh>${icon('refresh')}تحديث الرحلات والحجوزات</button>`;
+        + (primaryScreen || trips.length ? '' : '<div class="dx-empty">لا رحلات معلنة الآن</div>')
+        + (primaryScreen ? '' : `<button type="button" class="dx-btn dx-outline" data-dx-ic-refresh>${icon('refresh')}تحديث الرحلات والحجوزات</button>`);
       if (!icState.from && typed.from) {
         const el = body.querySelector('[data-dx-ic-from]'); if (el) el.value = typed.from;
       }
@@ -710,7 +810,7 @@
         const k = (el.dataset.dxIcPriceTrip || 'draft') + ':' + el.dataset.dxIcPrice;
         if (typedPrices[k] !== undefined && typedPrices[k] !== '') el.value = typedPrices[k];
       });
-      body.querySelector('[data-dx-ic-refresh]').addEventListener('click', () => loadIntercity(body));
+      body.querySelectorAll('[data-dx-ic-refresh]').forEach((b) => b.addEventListener('click', () => loadIntercity(body)));
       const retry = body.querySelector('[data-dx-ic-retry]');
       if (retry) retry.addEventListener('click', () => loadIntercity(body));
       icWire(body, () => loadIntercity(body));
@@ -779,11 +879,13 @@
       icPrimary.id = 'dxIcPrimary';
       icPrimary.className = 'dx-ic-primary';
       icPrimary.innerHTML = `<div class="dx-ic-primary-bar">
-          <button type="button" class="dx-ic-mini" data-dx-ic-menu>${icon('menu')} القائمة</button>
+          <div class="dx-ic-primary-actions">
+            <button type="button" class="dx-ic-mini" data-dx-ic-menu>${icon('menu')} القائمة</button>
+            <button type="button" class="dx-ic-mini" data-dx-ic-bell>${icon('bell')} إشعارات</button>
+            <button type="button" class="dx-ic-mini dx-ic-logout" data-dx-ic-logout aria-label="تسجيل الخروج">${icon('logout')} خروج</button>
+          </div>
           <div class="dx-ic-primary-title"><b>بين المحافظات — رحلتي</b>
             <span>المبدأ والمقصد وكروة كل كرسي — أحمر محجوز، أخضر غير محجوز</span></div>
-          <button type="button" class="dx-ic-mini" data-dx-ic-bell>${icon('bell')} إشعارات</button>
-          <button type="button" class="dx-ic-mini dx-ic-logout" data-dx-ic-logout aria-label="تسجيل الخروج">${icon('logout')} خروج</button>
         </div><div data-dx-ic-primary-body></div>`;
       home.prepend(icPrimary);
       icPrimaryBody = icPrimary.querySelector('[data-dx-ic-primary-body]');
