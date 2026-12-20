@@ -963,6 +963,38 @@ window.Taxi = (() => {
     if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]);
   }
 
+  /* هورن سيارة هادئ قصير عبر WebAudio (v107) — يصدر فقط بضغطة المستخدم،
+     بلا ملف صوت خارجي، والضغط المتكرر يعيده دون تراكم */
+  let hornNodes = null;
+  let hornLastAt = 0;
+  function horn() {
+    try {
+      const nowMs = Date.now();
+      if (nowMs - hornLastAt < 180) return; /* ضغطات أسرع من الهورن نفسه لا تتراكم */
+      hornLastAt = nowMs;
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (hornNodes) hornNodes.forEach((n) => { try { n.stop(); } catch { /* انتهى أصلاً */ } });
+      const t0 = audioCtx.currentTime;
+      const dur = 0.38;
+      const master = audioCtx.createGain();
+      master.gain.setValueAtTime(0.0001, t0);
+      master.gain.exponentialRampToValueAtTime(0.07, t0 + 0.03);
+      master.gain.linearRampToValueAtTime(0.07, t0 + dur - 0.09);
+      master.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass'; filter.frequency.value = 900; filter.Q.value = 0.7;
+      filter.connect(master).connect(audioCtx.destination);
+      hornNodes = [370, 466].map((f) => {
+        const o = audioCtx.createOscillator();
+        o.type = 'sawtooth'; o.frequency.value = f;
+        o.connect(filter);
+        o.start(t0); o.stop(t0 + dur + 0.02);
+        return o;
+      });
+    } catch { /* الصوت اختياري */ }
+  }
+
   async function shareText(title, text) {
     if (navigator.share) {
       try { await navigator.share({ title, text }); return 'shared'; } catch { return 'cancelled'; }
@@ -2672,7 +2704,7 @@ window.Taxi = (() => {
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel, DRIVER_CLASSES, driverClassOf, driverClassLabel, SALOON_CAR_TYPES,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
-    haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, shareText,
+    haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, horn, shareText,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,

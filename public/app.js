@@ -5402,6 +5402,16 @@
     $('couponInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(); } });
     $('btnConfirmRide').addEventListener('click', confirmRide);
     $('btnCancelSearch').addEventListener('click', cancelRide);
+    /* v107: الضغط على أيقونة السيارة أو بجانبها في المساحة البيضاء أثناء
+       البحث عن سائق (تكسي/تك تك — الشاشة نفسها) يصدر هورن سيارة هادئاً.
+       الأزرار والملخص مستثناة حتى لا يتأثر إلغاء الطلب أو أي زر آخر. */
+    const searchingStage = $('stageSearching');
+    if (searchingStage) searchingStage.addEventListener('click', (e) => {
+      if (e.target.closest('button, a, input, select, textarea, .ride-mini')) return;
+      T.horn();
+      const core = searchingStage.querySelector('.radar-core');
+      if (core) { core.classList.remove('horn-tap'); void core.offsetWidth; core.classList.add('horn-tap'); }
+    });
     $('btnCancelRide').addEventListener('click', cancelRide);
     $('btnCancelScheduled').addEventListener('click', cancelRide);
     $('btnSchedDone').addEventListener('click', () => showHome());
