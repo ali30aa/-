@@ -19,6 +19,14 @@
 html,body{margin:0;padding:0}
 body{font-family:var(--font);color:var(--ink);background:var(--bg);font-size:15.5px;line-height:1.55;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+/* v108: النص غير قابل للتحديد/النسخ في التطبيقات جميعها (زبون، سائق، تاجر، إدارة)
+   — الضغط المطول لا يحدد نصاً ولا تظهر مقابض تحديد ولا قائمة نسخ.
+   حقول الإدخال وحدها تبقى قابلة للكتابة والتحديد داخلها طبيعياً. */
+body{-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none;
+  -webkit-touch-callout:none}
+img{-webkit-touch-callout:none;-webkit-user-drag:none}
+input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;-moz-user-select:text;
+  -ms-user-select:text;user-select:text;-webkit-touch-callout:default}
 button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
 input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 a{color:var(--brand);text-decoration:none}
@@ -328,7 +336,7 @@ select.input{appearance:none}
 .radar-core{width:64px;height:64px;border-radius:50%;background:var(--grad);color:#fff;
   display:grid;place-items:center;box-shadow:0 12px 28px rgba(0,121,95,.4);z-index:1}
 .radar-core .ic{width:32px;height:32px}
-#stageSearching .center-stage{cursor:pointer;-webkit-tap-highlight-color:transparent}
+#stageSearching .center-stage{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #stageSearching .center-stage button{cursor:pointer}
 .radar-core.horn-tap{animation:hornTap .38s ease-out}
 @keyframes hornTap{0%{transform:scale(1)}35%{transform:scale(.9)}100%{transform:scale(1)}}

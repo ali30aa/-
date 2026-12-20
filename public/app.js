@@ -5402,16 +5402,46 @@
     $('couponInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(); } });
     $('btnConfirmRide').addEventListener('click', confirmRide);
     $('btnCancelSearch').addEventListener('click', cancelRide);
-    /* v107: الضغط على أيقونة السيارة أو بجانبها في المساحة البيضاء أثناء
-       البحث عن سائق (تكسي/تك تك — الشاشة نفسها) يصدر هورن سيارة هادئاً.
+    /* v107/v108: الضغط على أيقونة السيارة أو بجانبها في المساحة البيضاء
+       أثناء البحث عن سائق (تكسي/تك تك — الشاشة نفسها) يصدر هورن سيارة
+       هادئاً يبدأ مع بدء الضغط، ويستمر ما دام الإصبع ضاغطاً (ضغطة
+       مطولة)، ويتوقف عند رفع الإصبع — وبحد أدنى قصير للضغطة الخفيفة.
        الأزرار والملخص مستثناة حتى لا يتأثر إلغاء الطلب أو أي زر آخر. */
     const searchingStage = $('stageSearching');
-    if (searchingStage) searchingStage.addEventListener('click', (e) => {
-      if (e.target.closest('button, a, input, select, textarea, .ride-mini')) return;
-      T.horn();
-      const core = searchingStage.querySelector('.radar-core');
-      if (core) { core.classList.remove('horn-tap'); void core.offsetWidth; core.classList.add('horn-tap'); }
-    });
+    if (searchingStage) {
+      let hornPointerId = null;
+      let hornDownAt = 0;
+      let hornStopTimer = null;
+      const hornRelease = (e) => {
+        if (hornPointerId === null) return;
+        if (e && e.pointerId !== undefined && e.pointerId !== hornPointerId) return;
+        hornPointerId = null;
+        const heldMs = Date.now() - hornDownAt;
+        clearTimeout(hornStopTimer);
+        if (heldMs >= 380) T.hornStop();
+        else hornStopTimer = setTimeout(() => T.hornStop(), 380 - heldMs);
+      };
+      searchingStage.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button, a, input, select, textarea, .ride-mini')) return;
+        if (hornPointerId !== null) return; /* إصبع واحد يقود الهورن */
+        hornPointerId = e.pointerId;
+        hornDownAt = Date.now();
+        clearTimeout(hornStopTimer);
+        T.hornStart();
+        const core = searchingStage.querySelector('.radar-core');
+        if (core) { core.classList.remove('horn-tap'); void core.offsetWidth; core.classList.add('horn-tap'); }
+      });
+      searchingStage.addEventListener('pointerup', hornRelease);
+      searchingStage.addEventListener('pointercancel', hornRelease);
+      searchingStage.addEventListener('pointerleave', hornRelease);
+      searchingStage.addEventListener('contextmenu', (e) => e.preventDefault());
+      window.addEventListener('pointerup', hornRelease);
+      window.addEventListener('pointercancel', hornRelease);
+      window.addEventListener('blur', () => hornRelease());
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) hornRelease();
+      });
+    }
     $('btnCancelRide').addEventListener('click', cancelRide);
     $('btnCancelScheduled').addEventListener('click', cancelRide);
     $('btnSchedDone').addEventListener('click', () => showHome());

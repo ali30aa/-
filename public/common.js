@@ -37,6 +37,22 @@ window.Taxi = (() => {
   }
   const fmtDateTime = (t) => t ? fmtDate(t) + ' • ' + fmtTime(t) : '—';
 
+  /* v108: النص غير قابل للتحديد/النسخ في التطبيقات جميعها — الضغط المطول
+     لا يحدد نصاً ولا تظهر مقابض تحديد ولا قائمة نسخ (مع user-select:none
+     في styles.css). حقول الإدخال وحدها تبقى قابلة للكتابة والتحديد
+     داخلها طبيعياً حتى لا تنكسر النماذج. */
+  const isEditableTarget = (t) => !!(t && t.closest
+    && t.closest('input,textarea,select,[contenteditable="true"]'));
+  document.addEventListener('selectstart', (e) => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+  document.addEventListener('contextmenu', (e) => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+  document.addEventListener('dragstart', (e) => {
+    if (!isEditableTarget(e.target)) e.preventDefault();
+  });
+
   /* ---------- أيقونات SVG مرسومة (خطوط نظيفة، بلا إيموجي) ---------- */
   const P = {
     menu: '<path d="M4 7h16M4 12h16M4 17h10"/>',
@@ -963,36 +979,64 @@ window.Taxi = (() => {
     if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]);
   }
 
-  /* هورن سيارة هادئ قصير عبر WebAudio (v107) — يصدر فقط بضغطة المستخدم،
-     بلا ملف صوت خارجي، والضغط المتكرر يعيده دون تراكم */
+  /* هورن سيارة هادئ عبر WebAudio (v107، والضغط المطول v108) — يصدر فقط
+     بضغطة المستخدم، بلا ملف صوت خارجي. hornStart يبدأ الصوت مع بدء
+     الضغط ويستمر بهدوء ما دام الإصبع ضاغطاً، وhornStop يوقفه عند رفع
+     الإصبع، وhorn ضغطة قصيرة واحدة. لا تراكم عند التكرار. */
   let hornNodes = null;
+  let hornGain = null;
+  let hornHolding = false;
+  let hornSafetyTimer = null;
   let hornLastAt = 0;
-  function horn() {
+  function hornStart() {
+    if (hornHolding) return; /* ضغط مستمر أصلاً — لا هورن ثانٍ فوقه */
     try {
-      const nowMs = Date.now();
-      if (nowMs - hornLastAt < 180) return; /* ضغطات أسرع من الهورن نفسه لا تتراكم */
-      hornLastAt = nowMs;
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === 'suspended') audioCtx.resume();
-      if (hornNodes) hornNodes.forEach((n) => { try { n.stop(); } catch { /* انتهى أصلاً */ } });
       const t0 = audioCtx.currentTime;
-      const dur = 0.38;
       const master = audioCtx.createGain();
       master.gain.setValueAtTime(0.0001, t0);
       master.gain.exponentialRampToValueAtTime(0.07, t0 + 0.03);
-      master.gain.linearRampToValueAtTime(0.07, t0 + dur - 0.09);
-      master.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       const filter = audioCtx.createBiquadFilter();
       filter.type = 'lowpass'; filter.frequency.value = 900; filter.Q.value = 0.7;
       filter.connect(master).connect(audioCtx.destination);
+      hornGain = master;
       hornNodes = [370, 466].map((f) => {
         const o = audioCtx.createOscillator();
         o.type = 'sawtooth'; o.frequency.value = f;
         o.connect(filter);
-        o.start(t0); o.stop(t0 + dur + 0.02);
+        o.start(t0);
         return o;
       });
+      hornHolding = true;
+      /* أمان: إن ضاع حدث رفع الإصبع لا يبقى الصوت عالقاً */
+      clearTimeout(hornSafetyTimer);
+      hornSafetyTimer = setTimeout(hornStop, 15000);
     } catch { /* الصوت اختياري */ }
+  }
+  function hornStop() {
+    clearTimeout(hornSafetyTimer);
+    hornSafetyTimer = null;
+    if (!hornHolding && !hornNodes) return;
+    hornHolding = false;
+    try {
+      const t0 = audioCtx ? audioCtx.currentTime : 0;
+      if (hornGain && audioCtx) {
+        hornGain.gain.cancelScheduledValues(t0);
+        hornGain.gain.setValueAtTime(Math.max(hornGain.gain.value, 0.0001), t0);
+        hornGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
+      }
+      if (hornNodes) hornNodes.forEach((n) => { try { n.stop(t0 + 0.12); } catch { /* انتهى أصلاً */ } });
+    } catch { /* الصوت اختياري */ }
+    hornNodes = null;
+    hornGain = null;
+  }
+  function horn() {
+    const nowMs = Date.now();
+    if (nowMs - hornLastAt < 180) return; /* ضغطات أسرع من الهورن نفسه لا تتراكم */
+    hornLastAt = nowMs;
+    hornStart();
+    setTimeout(hornStop, 380); /* ضغطة قصيرة واحدة */
   }
 
   async function shareText(title, text) {
@@ -2704,7 +2748,7 @@ window.Taxi = (() => {
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel, DRIVER_CLASSES, driverClassOf, driverClassLabel, SALOON_CAR_TYPES,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
     toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
-    haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, horn, shareText,
+    haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, horn, shareText, hornStart, hornStop,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
