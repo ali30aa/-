@@ -36,6 +36,7 @@ const ADMIN_PASS_INSECURE = !process.env.ADMIN_PASS || process.env.ADMIN_PASS ==
 const ADMIN_LOGIN_BLOCKED = IS_PRODUCTION && ADMIN_PASS_INSECURE;
 const OFFER_TIMEOUT_MS = Number(process.env.OFFER_TIMEOUT_MS) || 20000; // عرض على سائق التطبيق مفتوح عنده
 const OFFER_TIMEOUT_CLOSED_MS = Number(process.env.OFFER_TIMEOUT_CLOSED_MS) || 45000; // عرض على سائق أغلق التطبيق ويصله إشعار دفع
+const INTERCITY_BOOKING_OFFER_MS = Number(process.env.INTERCITY_BOOKING_OFFER_MS) || 10 * 60000; // v101 حجز كرسي خط ثابت: مهلة كافية ليفتح السائق الحجز ويقبله من قائمته
 const SEARCH_TIMEOUT_MS = Number(process.env.SEARCH_TIMEOUT_MS) || 180000; // مهلة البحث عن سائق
 const REOFFER_COOLDOWN_MS = Number(process.env.REOFFER_COOLDOWN_MS) || 12000; // إعادة العرض على نفس السائق بعد فوات المهلة
 const REJECT_COOLDOWN_MS = Number(process.env.REJECT_COOLDOWN_MS) || 45000; // إعادة العرض بعد رفض صريح
@@ -4704,7 +4705,11 @@ function intercityTripView(t, viewer) {
     bookings: (viewer && viewer.role === 'driver' && viewer.id === t.driverId)
       ? (t.bookings || []).filter((b) => b.by === 'passenger' && b.status !== 'cancelled').map((b) => {
         const r = b.rideId ? db.rides.find((x) => x.id === b.rideId) : null;
-        return { seat: b.seat, name: b.name || (r && r.passengerName) || '', phone: b.phone || (r && r.phone) || '',
+        return { seat: b.seat, rideId: b.rideId || null,
+          seats: r && r.serviceDetails && Array.isArray(r.serviceDetails.seats) ? r.serviceDetails.seats : [b.seat],
+          name: b.name || (r && r.passengerName) || '', phone: b.phone || (r && r.phone) || '',
+          total: r ? r.total : null, payment: r ? r.payment : null,
+          offerExpiresAt: r ? r.offerExpiresAt || null : null,
           status: b.status, rideStatus: r ? r.status : null, at: b.at };
       }).sort((a, b) => a.seat - b.seat)
       : undefined,
@@ -4952,7 +4957,10 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
   t.updatedAt = Date.now();
   db.rides.push(r); saveDb();
   broadcastIntercityTrip(t);
-  const timeoutMs = stampOffer(r, d);
+  /* v101: حجز الكرسي ليس عرض تكسي عابراً من 20 ثانية؛ يبقى بانتظار
+     قبول سائق الرحلة مهلة كافية، ويكدر يقبله من قائمة حجوزاته أيضاً */
+  const timeoutMs = INTERCITY_BOOKING_OFFER_MS;
+  r.offeredTo = d.id; r.offerTimeoutMs = timeoutMs; r.offerExpiresAt = Date.now() + timeoutMs;
   saveDb(); pushRide(r);
   notifyPush('driver', d.id, {
     title: 'حجز كرسي بين المحافظات',
@@ -4973,9 +4981,28 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
       emitTo('passenger', r.passengerId, 'ride:no_driver',
         { ride: publicRide(r, { role: 'passenger', id: r.passengerId }) });
     }
-  }, Math.max(timeoutMs, 120000)));
+  }, timeoutMs));
   res.json({ ok: true, ride: publicRide(r, { role: 'passenger', id: passenger.id }),
     trip: intercityTripView(t, { role: 'passenger', id: passenger.id }) });
+});
+
+/* v101: قبول/رفض حجز الكرسي من قائمة حجوزات السائق نفسها، لا من بطاقة
+   الرنين فقط — الضغط على الحجز «بانتظار قبولك» يفتح القبول والرفض */
+app.post('/api/intercity/bookings/:rideId/accept', requireAuth(['driver']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.rideId);
+  const out = decideIntercityBooking(r, req.account, 'accept');
+  if (out.error) return res.status(out.status || 400).json({ error: out.error });
+  const t = (db.intercityTrips || []).find((x) => x.id === r.serviceDetails.intercityTripId);
+  res.json({ ok: true, ride: publicRide(r, { role: 'driver', id: req.account.id }),
+    trip: t ? intercityTripView(t, { role: 'driver', id: req.account.id }) : null });
+});
+app.post('/api/intercity/bookings/:rideId/reject', requireAuth(['driver']), (req, res) => {
+  const r = db.rides.find((x) => x.id === req.params.rideId);
+  const out = decideIntercityBooking(r, req.account, 'reject');
+  if (out.error) return res.status(out.status || 400).json({ error: out.error });
+  const t = (db.intercityTrips || []).find((x) => x.id === r.serviceDetails.intercityTripId);
+  res.json({ ok: true, ride: publicRide(r, { role: 'driver', id: req.account.id }),
+    trip: t ? intercityTripView(t, { role: 'driver', id: req.account.id }) : null });
 });
 
 app.post('/api/delivery-fee/quote', async (req, res) => {
@@ -7860,6 +7887,38 @@ function driverReachable(d) {
 }
 /* مهلة العرض: 20 ثانية والتطبيق مفتوح (سوكت حي)، و45 ثانية إن كان
    مغلقاً ويعتمد على إشعار الدفع حتى يفتح من الإشعار ويجد العرض حياً. */
+/* v101 قرار سائق الرحلة في حجز كرسيه: يعمل من بطاقة الطلب ومن قائمة
+   الحجوزات، ولو انتهت مهلة البطاقة أو أُعيد تشغيل الخادم ما دام الحجز
+   بانتظار قبوله؛ الكرسي يبقى أحمر عند القبول ويرجع أخضر عند الرفض */
+function decideIntercityBooking(r, d, decision) {
+  if (!r || !d || !r.serviceDetails || !r.serviceDetails.intercityTripId) {
+    return { error: 'حجز الكرسي غير موجود', status: 404 };
+  }
+  const t = (db.intercityTrips || []).find((x) => x.id === r.serviceDetails.intercityTripId);
+  if (!t || t.driverId !== d.id || driverClassOf(d) !== 'intercity') {
+    return { error: 'هذا الحجز ليس على رحلتك', status: 403 };
+  }
+  if (d.banned) return { error: BAN_MSG, status: 403 };
+  if (r.status !== 'searching') return { error: 'هذا الحجز لم يعد بانتظار قبولك', status: 409 };
+  clearTimer(offerTimers, r.id);
+  clearTimer(deadlineTimers, r.id);
+  clearOffer(r);
+  if (decision === 'reject') {
+    r.cancelledBy = 'driver'; r.cancelReason = 'رفض السائق حجز الكرسي';
+    setStatus(r, 'cancelled'); refundEntityPayment('ride', r, 'رفض السائق الحجز');
+    saveDb();
+    return { ok: true };
+  }
+  r.driverId = d.id; r.driverName = d.name;
+  r.driver = {
+    id: d.id, name: d.name, rating: d.rating != null ? d.rating : null,
+    car: d.car, color: d.color || '', plate: d.plate, photoUrl: d.photoUrl || null, phone: d.phone,
+    vehicleType: d.vehicleType || 'car', lat: d.lat, lng: d.lng,
+  };
+  setStatus(r, 'accepted');
+  saveDb();
+  return { ok: true };
+}
 function offerTimeoutFor(d) {
   return socketsOf('driver', d.id).length > 0 ? OFFER_TIMEOUT_MS : OFFER_TIMEOUT_CLOSED_MS;
 }
@@ -8357,13 +8416,26 @@ io.on('connection', (socket) => {
     if (session.kind === 'driver') {
       const active = db.rides.find((r) => r.driverId === session.id && ACTIVE_STATUSES.includes(r.status));
       if (active) socket.emit('ride:update', { ride: publicRide(active, { role: 'driver', id: session.id }) });
-      const offer = db.rides.find((r) => r.status === 'searching' && r.offeredTo === session.id);
-      if (offer && account && account.lat != null) {
+      /* v101: حجز كرسي بانتظار قبول سائق رحلته يُعاد عرضه عند فتح
+         التطبيق حتى بلا موقع GPS، ولا يضيع خلف شاشة المبدأ والمقصد */
+      const offer = db.rides.find((r) => r.status === 'searching'
+        && (r.offeredTo === session.id
+          || (r.serviceDetails && r.serviceDetails.intercityTripId
+            && (db.intercityTrips || []).some((t) => t.id === r.serviceDetails.intercityTripId
+              && t.driverId === session.id))));
+      if (offer && account) {
+        if (offer.serviceDetails && offer.serviceDetails.intercityTripId && offer.offeredTo !== session.id) {
+          offer.offeredTo = session.id;
+          offer.offerTimeoutMs = INTERCITY_BOOKING_OFFER_MS;
+          offer.offerExpiresAt = Date.now() + INTERCITY_BOOKING_OFFER_MS;
+          saveDb();
+        }
         socket.emit('ride:offer', {
           ride: {
             ...publicRide(offer, { role: 'driver', id: session.id }),
-            pickupDistanceKm: Math.round(haversineKm(account, offer.from) * 10) / 10,
-            etaMin: etaMinutes(account, offer.from),
+            pickupDistanceKm: account.lat != null
+              ? Math.round(haversineKm(account, offer.from) * 10) / 10 : null,
+            etaMin: account.lat != null ? etaMinutes(account, offer.from) : null,
           },
         });
       }
@@ -8592,6 +8664,11 @@ io.on('connection', (socket) => {
     const s = me();
     const r = db.rides.find((x) => x.id === p.rideId);
     const d = s && s.role === 'driver' ? db.drivers.find((x) => x.id === s.id) : null;
+    if (r && d && r.serviceDetails && r.serviceDetails.intercityTripId) {
+      const out = decideIntercityBooking(r, d, 'accept');
+      if (out.error) return reply({ ok: false, error: out.error, status: out.status });
+      return reply({ ok: true, ride: publicRide(r, { role: 'driver', id: d.id }) });
+    }
     if (!r || !d || r.status !== 'searching' || r.offeredTo !== d.id) {
       return reply({ ok: false, error: 'الرحلة لم تعد متاحة' });
     }
@@ -8615,15 +8692,16 @@ io.on('connection', (socket) => {
     const reply = replyOf(ack);
     const s = me();
     const r = db.rides.find((x) => x.id === p.rideId);
+    const d = s && s.role === 'driver' ? db.drivers.find((x) => x.id === s.id) : null;
+    if (r && d && r.serviceDetails && r.serviceDetails.intercityTripId) {
+      const out = decideIntercityBooking(r, d, 'reject');
+      if (out.error) return reply({ ok: false, error: out.error, status: out.status });
+      return reply({ ok: true, ride: publicRide(r, { role: 'driver', id: d.id }) });
+    }
     if (!r || !s || s.role !== 'driver' || r.status !== 'searching' || r.offeredTo !== s.id) {
       return reply({ ok: false, error: 'الرحلة لم تعد متاحة' });
     }
     clearTimer(offerTimers, r.id);
-    if (r.serviceDetails && r.serviceDetails.intercityTripId) {
-      clearOffer(r); r.cancelledBy = 'driver'; r.cancelReason = 'رفض السائق حجز الكرسي';
-      setStatus(r, 'cancelled'); refundEntityPayment('ride', r, 'رفض السائق الحجز');
-      return reply({ ok: true });
-    }
     markTried(r, s.id, REJECT_COOLDOWN_MS);
     clearOffer(r);
     saveDb();

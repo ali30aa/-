@@ -42,6 +42,7 @@
         display:inline-flex;align-items:center;justify-content:center;font-size:13px}
       .dx-drawer-count{background:#ffc61a;color:#433200;border-radius:999px;min-width:22px;height:22px;padding:0 6px;
         display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;margin-inline-start:8px}
+      .offer-wrap{z-index:1500!important} /* v101 بطاقة قبول الحجز فوق شاشة المبدأ/المقصد دائماً */
       .dx-overlay{position:fixed;inset:0;z-index:1200;background:rgba(3,46,38,.55);display:flex;align-items:flex-end;justify-content:center}
       .dx-overlay.hidden{display:none!important}
       .dx-sheet{background:#eef4f1;width:100%;max-width:640px;max-height:94dvh;overflow-y:auto;border-radius:26px 26px 0 0;
@@ -142,10 +143,39 @@
       .dx-booking .dx-booking-sub{font-size:12.5px;color:#63766e;line-height:1.6}
       .dx-booking-status{margin-inline-start:auto;flex:none;font-size:12px;font-weight:800;padding:4px 10px;
         border-radius:999px;background:#fff6db;color:#6b4e00;border:1px solid #f3d67b}
+      /* v101: واجهة سائق المحافظات الأولى نفسها — مبدأ/مقصد وسيارة،
+         بلا خريطة ولا إيقاف اتصال ولا بطاقات الواجهة العادية */
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #mapD,
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] .topbar,
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #btnGpsD,
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #sheetDragHandleD,
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #sheetPeekD{display:none!important}
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #sheetD{
+        inset:0;width:100%;max-width:680px;margin:0 auto;height:100dvh;max-height:100dvh;
+        border-radius:0;padding:0 14px calc(24px + env(safe-area-inset-bottom,0px));
+        overflow-y:auto;transform:none!important;background:#eef4f1;box-shadow:none}
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #stageHomeD>*:not(#dxIcPrimary):not(#docsBanner){display:none!important}
+      .dx-ic-primary{padding-top:calc(12px + env(safe-area-inset-top,0px))}
+      .dx-ic-primary-bar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+      .dx-ic-primary-title{flex:1;min-width:0}
+      .dx-ic-primary-title b{display:block;font-size:20px;font-weight:900;color:#043f34;line-height:1.35}
+      .dx-ic-primary-title span{display:block;font-size:12.5px;color:#63766e;line-height:1.6}
+      .dx-ic-mini{flex:none;min-height:42px;padding:8px 13px;border:1.5px solid #c9dcd2;border-radius:999px;
+        background:#fff;color:#043f34;font:inherit;font-size:13px;font-weight:900;cursor:pointer;
+        display:inline-flex;align-items:center;gap:6px}
+      .dx-ic-mini:active{transform:scale(.97)}
+      .dx-booking-card{margin-top:9px}
+      .dx-booking-open{width:100%;box-sizing:border-box;text-align:start;font:inherit;cursor:pointer}
+      .dx-booking-open:active{transform:scale(.99)}
+      .dx-booking-tap{display:block;margin-top:7px;font-size:12.5px;font-weight:900;color:#b97a00}
+      .dx-booking-detail{background:#fff;border:1.5px solid #f0d9a8;border-top:none;
+        border-radius:0 0 15px 15px;padding:12px 13px;margin-top:-8px}
+      .dx-booking-detail .dx-actions{margin-top:10px}
       `;
     document.head.appendChild(style);
 
     let overlay = null; let fab = null;
+    let icPrimary = null; let icPrimaryBody = null; let icPrimaryKey = '';
     function ensureOverlay() {
       if (overlay && document.body.contains(overlay)) return overlay;
       overlay = document.createElement('div');
@@ -256,25 +286,46 @@
       if (s === 'completed') return 'اكتمل';
       return 'محجوز';
     };
-    function icBookingsHtml(t) {
-      const list = Array.isArray(t.bookings) ? t.bookings : [];
-      if (!list.length) return '';
-      return `<h3 class="dx-sec-t" style="margin-top:14px">حجوزات الزبائن على هذه الرحلة</h3>` + list.map((b) => `
-        <div class="dx-booking">
-          <span class="dx-booking-seat">${esc(b.seat)}</span>
-          <div><b>${esc(b.name || 'زبون وصلني')}</b>
-            <div class="dx-booking-sub">كرسي ${esc(b.seat)}${b.phone ? ' • <span dir="ltr">' + esc(b.phone) + '</span>' : ''}</div></div>
-          <span class="dx-booking-status">${esc(bookingStatusText(b))}</span>
-        </div>`).join('')
-        + '<p class="small" style="color:#63766e;line-height:1.7;margin:9px 0 0">القبول أو الرفض من بطاقة طلب الحجز التي تصلك برنين وإشعار، وكرسي الزبون يبقى أحمر حتى يردّ أو يُلغى.</p>';
-    }
-    /* v100: السائق يحدّد كروة كل كرسي بنفسه — كرسي 1 كذا و2 و3 و4 كذا */
-    function icPriceInputsHtml(values, tripId) {
-      return `<div class="dx-ic-prices">${[1, 2, 3, 4].map((n) => `
-        <label class="dx-ic-price">كروة كرسي ${n}
-          <input type="number" inputmode="numeric" min="250" step="250" placeholder="د.ع"
-            data-dx-ic-price="${n}" ${tripId ? `data-dx-ic-price-trip="${esc(tripId)}"` : ''}
-            value="${values && values[n] ? esc(values[n]) : ''}"></label>`).join('')}</div>`;
+    function icBookingsHtml(trip) {
+      const rows = (trip && trip.bookings) || [];
+      if (!rows.length) return '<div class="dx-empty">لا حجوزات على رحلتك بعد. أعلن الخط من كراج إلى كراج وستصلك حجوزات الكراسي هنا.</div>';
+      const groups = new Map();
+      for (const b of rows) {
+        const key = b.rideId || ('seat-' + b.seat + '-' + b.at);
+        if (!groups.has(key)) groups.set(key, { ...b, seats: [] });
+        const g = groups.get(key);
+        if (!g.seats.includes(b.seat)) g.seats.push(b.seat);
+      }
+      return [...groups.values()].map((b) => {
+        const seats = (Array.isArray(b.seats) && b.seats.length ? b.seats : [b.seat]).slice().sort((a, c) => a - c);
+        const pending = b.rideStatus === 'searching' || b.status === 'pending';
+        const status = pending ? 'بانتظار قبولك'
+          : b.rideStatus === 'accepted' ? 'مؤكد — قبلته'
+          : b.rideStatus === 'cancelled' ? 'ملغي' : 'محجوز';
+        const phone = b.phone ? `<a href="tel:${esc(b.phone)}" dir="ltr">${esc(b.phone)}</a>` : '—';
+        const amount = b.total != null ? money(b.total) + ' د.ع' : 'حسب كروة الكرسي';
+        const inner = `<span class="dx-booking-seat">${esc(seats.join('،'))}</span>
+            <span><b>${esc(b.name || 'زبون')}</b>
+              <span class="dx-booking-sub" style="display:block">كرسي ${esc(seats.join(' و'))} · ${esc(amount)} · ${esc(b.phone || '—')}</span>
+              ${pending ? '<span class="dx-booking-tap">اضغط الحجز لقبوله أو رفضه</span>' : ''}</span>
+            <span class="dx-booking-status">${esc(status)}</span>`;
+        if (!pending || !b.rideId) return `<div class="dx-booking-card"><div class="dx-booking">${inner}</div></div>`;
+        return `<div class="dx-booking-card">
+          <button type="button" class="dx-booking dx-booking-open" data-dx-ic-booking-open="${esc(b.rideId)}"
+            aria-expanded="false" aria-label="فتح طلب حجز ${esc(b.name || 'الزبون')} للقبول أو الرفض">${inner}</button>
+          <div class="dx-booking-detail hidden" data-dx-ic-booking-detail="${esc(b.rideId)}">
+            <div class="dx-kv"><span>الزبون</span><b>${esc(b.name || 'زبون')}</b></div>
+            <div class="dx-kv"><span>رقم الزبون</span><b>${phone}</b></div>
+            <div class="dx-kv"><span>الكرسي</span><b>${esc(seats.join(' و'))}</b></div>
+            <div class="dx-kv"><span>المبلغ</span><b>${esc(amount)}</b></div>
+            <div class="dx-kv"><span>الخط</span><b>${esc(trip.fromName)} ← ${esc(trip.toName)}</b></div>
+            <div class="dx-actions">
+              <button type="button" class="dx-btn dx-primary" data-dx-ic-booking-accept="${esc(b.rideId)}">${icon('check')} اقبل الرحلة</button>
+              <button type="button" class="dx-btn dx-danger" data-dx-ic-booking-reject="${esc(b.rideId)}">${icon('x')} رفض</button>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
     }
     function icSectionHtml(myTrips) {
       const draftSeats = [1, 2, 3, 4].map((n) => ({ seat: n, state: icState.booked.has(n) ? 'booked' : 'free' }));
@@ -283,13 +334,13 @@
       return `<div class="dx-ic-route-box">
         <div class="dx-ic-field">
           <span class="dx-ic-dot dx-ic-dot-from"></span>
-          <input class="dx-ic-input" data-dx-ic-from type="search" placeholder="المبدأ — كراج الانطلاق، مثلاً: كراج الرفاعي" autocomplete="off">
+          <input class="dx-ic-input" data-dx-ic-from type="search" placeholder="المبدأ — كراج الانطلاق، مثلاً: كراج الرفاعي" autocomplete="off" value="${esc(icState.from ? icState.from.name : '')}">
           <button class="dx-ic-pin" type="button" data-dx-ic-gps aria-label="تحديد موقعي الحالي" title="موقعي الحالي">${icon('pin')}</button>
         </div>
         <div class="dx-ic-results" data-dx-ic-from-results style="display:none"></div>
         <div class="dx-ic-field">
           <span class="dx-ic-dot dx-ic-dot-to"></span>
-          <input class="dx-ic-input" data-dx-ic-to type="search" placeholder="المقصد — كراج الوصول، مثلاً: كراج كربلاء" autocomplete="off">
+          <input class="dx-ic-input" data-dx-ic-to type="search" placeholder="المقصد — كراج الوصول، مثلاً: كراج كربلاء" autocomplete="off" value="${esc(icState.to ? icState.to.name : '')}">
         </div>
         <div class="dx-ic-results" data-dx-ic-to-results style="display:none"></div>
         <p class="dx-ic-legend"><span class="dx-ic-key dx-ic-key-free"></span>كرسي فارغ
@@ -308,6 +359,7 @@
         ${icCarHtml(t.seats, t.id)}
         ${icPriceInputsHtml(t.seatPrices, t.id)}
         <div class="dx-actions"><button type="button" class="dx-btn dx-outline" data-dx-ic-save-prices="${esc(t.id)}">حفظ كروة الكراسي</button></div>
+        <h3 class="dx-sec-t">حجوزات الزبائن على هذه الرحلة</h3>
         ${icBookingsHtml(t)}
         <div class="dx-actions"><button type="button" class="dx-btn dx-danger" data-dx-ic-cancel="${esc(t.id)}">إلغاء هذه الرحلة</button></div>
       </div>`).join('')}`;
@@ -337,6 +389,35 @@
       });
     }
     function icWire(body, reload) {
+      body.querySelectorAll('[data-dx-ic-booking-open]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const detail = body.querySelector(`[data-dx-ic-booking-detail="${btn.dataset.dxIcBookingOpen}"]`);
+          if (!detail) return;
+          const open = detail.classList.toggle('hidden') === false;
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          if (open) detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      });
+      const decideBooking = async (btn, rideId, decision) => {
+        btn.disabled = true;
+        try {
+          await api('/api/intercity/bookings/' + encodeURIComponent(rideId) + '/' + decision,
+            { method: 'POST', token: token(), body: {} });
+          toast(decision === 'accept'
+            ? 'تم قبول الحجز — الكرسي مؤكد وأحمر عند الزبون'
+            : 'تم رفض الحجز — رجع الكرسي أخضر');
+          reload();
+        } catch (e) {
+          btn.disabled = false;
+          toast(e.message || 'تعذّر تنفيذ القرار، حاول مرة أخرى');
+        }
+      };
+      body.querySelectorAll('[data-dx-ic-booking-accept]').forEach((btn) => {
+        btn.addEventListener('click', () => decideBooking(btn, btn.dataset.dxIcBookingAccept, 'accept'));
+      });
+      body.querySelectorAll('[data-dx-ic-booking-reject]').forEach((btn) => {
+        btn.addEventListener('click', () => decideBooking(btn, btn.dataset.dxIcBookingReject, 'reject'));
+      });
       icBindPlace(body, '[data-dx-ic-from]', '[data-dx-ic-from-results]', 'from');
       /* v99: دبوس صغير بجانب المبدأ يحدّد موقع السائق الحالي مثل الزبون */
       const gpsBtn = body.querySelector('[data-dx-ic-gps]');
@@ -441,8 +522,52 @@
       icWire(body, () => loadIntercity(body));
     }
     function openIntercity() {
+      const home = document.getElementById('stageHomeD');
+      if (isSaloon() && home && home.classList.contains('on')) {
+        syncIntercityPrimary(true);
+        const sheet = document.getElementById('sheetD');
+        if (sheet) sheet.scrollTop = 0;
+        return;
+      }
       const body = openPanel('', { title: 'بين المحافظات', sub: '', icon: 'road', headClass: 'dx-head-ic' });
       loadIntercity(body);
+    }
+    /* v101: شاشة المبدأ/المقصد هي الواجهة الأساسية نفسها لسائق
+       المحافظات عند الفتح، لا طبقة فوق الخريطة تُغلق فتظهر الخريطة */
+    function ensureIntercityPrimary() {
+      const home = document.getElementById('stageHomeD');
+      if (!home) return null;
+      if (icPrimary && document.body.contains(icPrimary)) return icPrimary;
+      icPrimary = document.createElement('section');
+      icPrimary.id = 'dxIcPrimary';
+      icPrimary.className = 'dx-ic-primary';
+      icPrimary.innerHTML = `<div class="dx-ic-primary-bar">
+          <button type="button" class="dx-ic-mini" data-dx-ic-menu>${icon('menu')} القائمة</button>
+          <div class="dx-ic-primary-title"><b>بين المحافظات — رحلتي</b>
+            <span>المبدأ والمقصد وكروة كل كرسي — أحمر محجوز، أخضر غير محجوز</span></div>
+          <button type="button" class="dx-ic-mini" data-dx-ic-bell>${icon('bell')} إشعارات</button>
+        </div><div data-dx-ic-primary-body></div>`;
+      home.prepend(icPrimary);
+      icPrimaryBody = icPrimary.querySelector('[data-dx-ic-primary-body]');
+      icPrimary.querySelector('[data-dx-ic-menu]').addEventListener('click', () => {
+        const b = document.getElementById('btnMenuD'); if (b) b.click();
+      });
+      icPrimary.querySelector('[data-dx-ic-bell]').addEventListener('click', () => {
+        const b = document.getElementById('btnBellD'); if (b) b.click();
+      });
+      return icPrimary;
+    }
+    function syncIntercityPrimary(forceLoad) {
+      const home = document.getElementById('stageHomeD');
+      const active = Boolean(token() && isSaloon() && home && home.classList.contains('on'));
+      document.body.classList.toggle('driver-intercity-primary', active);
+      if (!active) return;
+      ensureIntercityPrimary();
+      const key = token() + '|' + (document.body.dataset.driverClass || '');
+      if (forceLoad || icPrimaryKey !== key) {
+        icPrimaryKey = key;
+        loadIntercity(icPrimaryBody);
+      }
     }
     let icCard = null; let icDrawerBtn = null;
     function updateIcCard(trips) {
@@ -612,23 +737,21 @@
         }
       }
     }
-    /* v100: سائق تكسي محافظات من يفتح التطبيق تطلع له مباشرة شاشة
-       المبدأ والمقصد ومجسم السيارة — هي واجهته الأولى، مرة واحدة عند
-       الفتح، ولا تغطي رحلة جارية؛ إن أغلقها لا تعود حتى يفتح التطبيق مجدداً */
-    let icAutoOpened = false;
-    function maybeAutoOpenIntercity() {
-      if (icAutoOpened || !token() || !isSaloon()) return;
-      const home = document.getElementById('stageHomeD');
-      if (!home || !home.classList.contains('on')) return;
-      icAutoOpened = true;
-      openIntercity();
-    }
     function init() {
       injectFab();
-      maybeAutoOpenIntercity();
+      syncIntercityPrimary(false);
+      window.addEventListener('wassalni:driver-stage', () => syncIntercityPrimary(false));
+      window.addEventListener('wassalni:driver-account', () => syncIntercityPrimary(false));
+      const refreshPrimary = () => {
+        const home = document.getElementById('stageHomeD');
+        if (isSaloon() && home && home.classList.contains('on')) syncIntercityPrimary(true);
+      };
+      window.addEventListener('wassalni:driver-ride-offer', refreshPrimary);
+      window.addEventListener('wassalni:driver-ride-update', refreshPrimary);
+      window.addEventListener('wassalni:intercity-trip', refreshPrimary);
       let tries = 0;
       const iv = setInterval(() => {
-        tries += 1; injectFab(); maybeAutoOpenIntercity();
+        tries += 1; injectFab(); syncIntercityPrimary(false);
         if (tries >= 90) clearInterval(iv);
       }, 2000);
     }

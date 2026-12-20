@@ -130,6 +130,11 @@
     STAGES.forEach((s) => $(s).classList.toggle('on', s === id));
     $('sheetD').classList.toggle('driver-home-sheet', id === 'stageHomeD');
     document.body.classList.toggle('driver-home-open', id === 'stageHomeD');
+    /* v101: واجهة سائق المحافظات الأولى هي المبدأ/المقصد والسيارة،
+       لا خريطة ولا إيقاف اتصال ولا بطاقات الواجهة العادية */
+    document.body.classList.toggle('driver-intercity-primary',
+      document.body.dataset.driverClass === 'intercity' && id === 'stageHomeD');
+    window.dispatchEvent(new CustomEvent('wassalni:driver-stage', { detail: { stage: id } }));
     requestAnimationFrame(() => {
       updateSheetHeight();
       if (S.map) S.map.invalidateSize();
@@ -313,6 +318,9 @@
     /* v98/v99 واجهة السائق بصنفه: اسم ونطاقه (المحافظات خط ثابت) وأدوات صنفه فقط */
     const dClass = T.driverClassOf ? T.driverClassOf(driver) : 'local';
     document.body.dataset.driverClass = dClass;
+    document.body.classList.toggle('driver-intercity-primary',
+      dClass === 'intercity' && driverStage === 'stageHomeD');
+    window.dispatchEvent(new CustomEvent('wassalni:driver-account', { detail: { driverClass: dClass } }));
     $('jobsTodayLabel').textContent = dClass === 'delivery' ? 'طلبات اليوم' : 'رحلات اليوم';
     $('vehicleCard').innerHTML = `<div class="vehicle-strip">
       <span class="vc-ic">${icon(bike ? 'bike' : 'car')}</span>
@@ -388,6 +396,8 @@
         <br><button class="btn btn-danger btn-sm" type="button" data-profile-open>إضافة الصورة وتصحيح اللوحة</button></div></div>`;
       const pb = box.querySelector('[data-profile-open]');
       if (pb) pb.addEventListener('click', () => openPanel('مستنداتي', PANELS.documents));
+    } else if ((T.driverClassOf ? T.driverClassOf(S.driver) : S.driver.driverClass) === 'intercity') {
+      box.innerHTML = ''; // v101 خط ثابت: لا اتصال/موقع قريب في وجه سائق المحافظات
     } else if (S.online && blockers.length && !busy) {
       box.innerHTML = `<div class="banner banner-danger">${icon('alert')}<div>
         <b>لن تصلك طلبات الآن</b> ${esc(blockers.join(' • '))}</div></div>`;
@@ -792,8 +802,9 @@
     S.socket.on('driver:account', (p) => {
       if (p && p.driver) { applyDriver({ ...S.driver, ...p.driver }); renderDocsBanner(); renderReadiness(); }
     });
-    S.socket.on('ride:offer', ({ ride }) => { if (ride) showOffer(ride); });
+    S.socket.on('ride:offer', ({ ride }) => { if (ride) { showOffer(ride); window.dispatchEvent(new CustomEvent('wassalni:driver-ride-offer', { detail: { ride } })); } });
     S.socket.on('ride:update', ({ ride }) => { if (ride) onRideUpdate(ride); });
+    S.socket.on('intercity:trip', () => window.dispatchEvent(new Event('wassalni:intercity-trip')));
     S.socket.on('order:offer', (payload) => {
       const order = payload && (payload.order || payload);
       if (order && order.id) showOrderOffer(order);
@@ -829,7 +840,10 @@
     });
   }
   function busyNow() {
-    return (S.ride && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(S.ride.status))
+    const intercitySeat = S.ride && S.ride.serviceType === 'intercity'
+      && S.ride.serviceDetails && S.ride.serviceDetails.intercityTripId
+      && S.ride.status === 'accepted';
+    return (!intercitySeat && S.ride && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(S.ride.status))
       || (S.order && T.ORDER_ACTIVE.includes(S.order.status));
   }
   function startOfferCountdown(offer) {
@@ -877,7 +891,8 @@
       : 'طلب مشوار تكسي جديد';
     $('offerFromLabel').textContent = 'نقطة انطلاق الراكب';
     $('offerToLabel').textContent = 'الوجهة';
-    $('btnAcceptOffer').textContent = 'قبول الرحلة';
+    $('btnAcceptOffer').textContent = ride.serviceType === 'intercity' ? 'اقبل الرحلة' : 'قبول الرحلة';
+    $('btnRejectOffer').textContent = 'رفض';
     $('offerFrom').textContent = ride.from.name;
     $('offerTo').textContent = ride.to.name;
     $('offerFare').textContent = fmt(ride.total);
@@ -912,6 +927,7 @@
     $('offerFromLabel').textContent = 'الاستلام من';
     $('offerToLabel').textContent = 'التسليم إلى الزبون';
     $('btnAcceptOffer').textContent = 'قبول التوصيل';
+    $('btnRejectOffer').textContent = 'رفض';
     $('offerFrom').textContent = [order.sourceName, order.sourceAddress].filter(Boolean).join(' — ');
     $('offerTo').textContent = 'عنوان الزبون الدقيق يظهر بعد قبولك الطلب';
     const earning = order.driverEarning != null ? order.driverEarning : order.deliveryFee;
@@ -955,28 +971,31 @@
     if (kind === 'order') {
       S.socket.emit('order:accept', { orderId: id }, (ack) => {
         $('btnAcceptOffer').disabled = false;
-        hideOffer();
         if (!ack || ack.ok === false) { toast((ack && ack.error) || 'طلب التوصيل لم يعد متاحاً'); return; }
+        hideOffer();
         onOrderUpdate(ack.order || { ...offerSnapshot, status: 'assigned' });
       });
       return;
     }
     S.socket.emit('ride:accept', { rideId: id }, (ack) => {
       $('btnAcceptOffer').disabled = false;
-      hideOffer();
       if (!ack || ack.ok === false) { toast((ack && ack.error) || 'الرحلة لم تعد متاحة'); return; }
+      hideOffer();
       onRideUpdate(ack.ride);
     });
   }
   function rejectOffer() {
-    if (S.offer) {
-      if (S.offerKind === 'order') {
-        S.socket.emit('order:reject', { orderId: S.offer.id }, () => {});
-      } else {
-        S.socket.emit('ride:reject', { rideId: S.offer.id });
-      }
-    }
-    hideOffer();
+    if (!S.offer) { hideOffer(); return; }
+    const id = S.offer.id; const kind = S.offerKind;
+    $('btnRejectOffer').disabled = true;
+    const done = (ack) => {
+      $('btnRejectOffer').disabled = false;
+      if (ack && ack.ok === false) { toast(ack.error || 'تعذّر رفض الطلب'); return; }
+      hideOffer();
+      if (ack && ack.ride) onRideUpdate(ack.ride);
+    };
+    if (kind === 'order') S.socket.emit('order:reject', { orderId: id }, done);
+    else S.socket.emit('ride:reject', { rideId: id }, done);
   }
 
   const NEXT_ACTION = {
@@ -986,6 +1005,17 @@
     in_progress: ['completed', 'إنهاء الرحلة عند الوجهة'],
   };
   function onRideUpdate(ride) {
+    window.dispatchEvent(new CustomEvent('wassalni:driver-ride-update', { detail: { ride } }));
+    /* v101: قبول حجز كرسي محافظات يؤكّد الحجز ويبقى السائق على شاشة
+       المبدأ/المقصد ليقبل بقية الكراسي، لا ينقله لخريطة رحلة عادية */
+    if (ride.serviceType === 'intercity' && ride.serviceDetails
+      && ride.serviceDetails.intercityTripId
+      && ['searching', 'accepted', 'cancelled', 'no_driver'].includes(ride.status)) {
+      if (ride.status === 'accepted') toast('تم قبول الحجز — الكرسي مؤكد وأحمر عند الزبون');
+      if (S.ride && S.ride.id === ride.id && ride.status !== 'accepted') S.ride = null;
+      if (driverStage !== 'stageHomeD' && !S.order) showStage('stageHomeD');
+      return;
+    }
     const prev = S.ride && S.ride.id === ride.id ? S.ride.status : null;
     S.ride = ride;
     if (['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
