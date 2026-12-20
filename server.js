@@ -4651,24 +4651,51 @@ app.post('/api/payments/:id/cancel', requireAuth(['passenger']), async (req, res
 /* ---------- طلبات التوصيل ---------- */
 /* سعر التوصيل الدقيق قبل التأكيد: قضاء المحل وقضاء الزبون (v83) */
 
-/* ---------- بين المحافظات v93: رحلات سائقين حقيقيين بكراسي 1-4 ----------
-   السائق يعلن رحلته (مبدأ/مقصد/وقت انطلاق) ويعلّم كراسيه المحجوزة بالأحمر،
-   والزبون يبحث بمبدأ ومقصد فيرى السيارات الحقيقية بمجسم وكراسي: أحمر محجوز
-   وأخضر فارغ، ويحجز كرسياً أو أكثر فيصله السائق كطلب قبول/رفض. لا سيارات وهمية. */
+/* ---------- بين المحافظات v93/v100: رحلات سائقين حقيقيين بكراسي 1-4 ----------
+   السائق يعلن خطه (مبدأ/مقصد، بلا وقت انطلاق) ويعلّم كراسيه المحجوزة
+   بالأحمر ويحدّد كروة كل كرسي بنفسه، والزبون يبحث بمبدأ ومقصد فيرى
+   السيارات الحقيقية بمجسم وكراسي وأسعارها: أحمر محجوز وأخضر فارغ،
+   ويحجز كرسياً أو أكثر فيصله السائق كطلب قبول/رفض. لا سيارات وهمية. */
 function intercitySeatPrice(trip) {
   const { distanceKm, durationMin } = validatedRouteMetrics(trip.from, trip.to, null, null);
   const fare = calculateFare(db.pricing, { distanceKm, durationMin, category: 'economy', intercity: true });
   const seat = Math.max(250, Math.round((fare.total / 4) / 250) * 250);
   return { seatPrice: seat, carTotal: fare.total, distanceKm: fare.distanceKm, durationMin: fare.durationMin };
 }
+/* v100: السائق هو الذي يحدّد كروة كل كرسي (1 أمامي و2-4 خلفية، ولكل
+   كرسي سعره). ما لم يحدّده يأخذ الافتراضي من معادلة الإدارة حتى لا
+   ينكسر شيء، ويكدر يعدّل الأسعار بعد الإعلان. */
+function cleanSeatPrices(input) {
+  if (!input || typeof input !== 'object') return null;
+  const out = {};
+  for (const n of [1, 2, 3, 4]) {
+    const v = input[n] ?? input[String(n)];
+    if (v === undefined || v === null || v === '') continue;
+    const num = Math.round(Number(String(v).replace(/[^0-9.]/g, '')));
+    if (!Number.isFinite(num) || num < 250 || num > 1000000) return 'invalid';
+    out[n] = num;
+  }
+  return Object.keys(out).length ? out : null;
+}
+function intercitySeatPrices(trip) {
+  const def = intercitySeatPrice(trip);
+  const own = (trip && trip.seatPrices) || {};
+  const prices = {};
+  for (const n of [1, 2, 3, 4]) {
+    const v = Math.round(Number(own[n] ?? own[String(n)]));
+    prices[n] = Number.isFinite(v) && v >= 250 ? v : def.seatPrice;
+  }
+  return { prices, ...def };
+}
 function intercityTripView(t, viewer) {
   const d = db.drivers.find((x) => x.id === t.driverId);
-  const price = intercitySeatPrice(t);
+  const price = intercitySeatPrices(t);
   return {
-    id: t.id, from: t.from, to: t.to, departAt: t.departAt, status: t.status,
+    id: t.id, from: t.from, to: t.to, status: t.status,
+    seatPrices: price.prices,
     seats: [1, 2, 3, 4].map((n) => {
       const b = (t.bookings || []).find((x) => x.seat === n && x.status !== 'cancelled');
-      return { seat: n, state: b ? 'booked' : 'free',
+      return { seat: n, price: price.prices[n], state: b ? 'booked' : 'free',
         by: b ? b.by : null,
         mine: Boolean(b && viewer && viewer.role === 'passenger' && b.passengerId === viewer.id) };
     }),
@@ -4681,7 +4708,7 @@ function intercityTripView(t, viewer) {
           status: b.status, rideStatus: r ? r.status : null, at: b.at };
       }).sort((a, b) => a.seat - b.seat)
       : undefined,
-    seatPrice: price.seatPrice, carTotal: price.carTotal, distanceKm: price.distanceKm,
+    seatPrice: price.prices[1], carTotal: price.carTotal, distanceKm: price.distanceKm,
     driver: d ? { id: d.id, name: d.name, photoUrl: d.photoUrl || null, car: d.car || '',
       color: d.color || '', plate: d.plate || '', rating: d.rating != null ? d.rating : null,
       online: d.status === 'online' } : null,
@@ -4725,14 +4752,16 @@ app.post('/api/intercity/trips', requireAuth(['driver']), (req, res) => {
   if (haversineKm(from, to) < 25) {
     return res.status(400).json({ error: 'المبدأ والمقصد متقاربان جداً لرحلة بين محافظات' });
   }
-  const departAt = req.body.departAt ? new Date(req.body.departAt).getTime() : Date.now() + 3600000;
-  if (!departAt || departAt < Date.now() - 3600000) {
-    return res.status(400).json({ error: 'وقت الانطلاق غير صالح' });
+  /* v100: بلا وقت انطلاق نهائياً — لا يوم ولا ساعة؛ الرحلة مفتوحة
+     حتى يلغيها السائق، والزبون يتابع الكراسي الباقية ويحجز. */
+  const seatPrices = cleanSeatPrices(req.body && req.body.seatPrices);
+  if (seatPrices === 'invalid') {
+    return res.status(400).json({ error: 'كروة كل كرسي يجب أن تكون مبلغاً صحيحاً لا يقل عن 250 ديناراً' });
   }
   const driverBooked = Array.isArray(req.body.bookedSeats)
     ? [...new Set(req.body.bookedSeats.map(Number).filter((n) => [1, 2, 3, 4].includes(n)))] : [];
   const t = {
-    id: id('ict'), driverId: d.id, from, to, departAt, status: 'open',
+    id: id('ict'), driverId: d.id, from, to, seatPrices: seatPrices || {}, status: 'open',
     bookings: driverBooked.map((seat) => ({ seat, by: 'driver', passengerId: null, rideId: null,
       status: 'booked', at: Date.now() })),
     createdAt: Date.now(), updatedAt: Date.now(),
@@ -4742,9 +4771,8 @@ app.post('/api/intercity/trips', requireAuth(['driver']), (req, res) => {
 });
 app.get('/api/intercity/my-trips', requireAuth(['driver']), (req, res) => {
   const trips = (db.intercityTrips || [])
-    .filter((t) => t.driverId === req.account.id && t.status === 'open'
-      && t.departAt > Date.now() - 6 * 3600000)
-    .sort((a, b) => a.departAt - b.departAt)
+    .filter((t) => t.driverId === req.account.id && t.status === 'open')
+    .sort((a, b) => b.createdAt - a.createdAt)
     .map((t) => intercityTripView(t, { role: 'driver', id: req.account.id }));
   res.json({ ok: true, trips });
 });
@@ -4766,6 +4794,18 @@ app.post('/api/intercity/trips/:id/seats', requireAuth(['driver']), (req, res) =
     }
     if (existing) existing.status = 'cancelled';
   }
+  t.updatedAt = Date.now(); saveDb(); broadcastIntercityTrip(t);
+  res.json({ ok: true, trip: intercityTripView(t, { role: 'driver', id: req.account.id }) });
+});
+/* v100: السائق يعدّل كروة كراسيه بعد الإعلان */
+app.post('/api/intercity/trips/:id/prices', requireAuth(['driver']), (req, res) => {
+  const t = (db.intercityTrips || []).find((x) => x.id === req.params.id && x.driverId === req.account.id);
+  if (!t || t.status !== 'open') return res.status(404).json({ error: 'الرحلة غير موجودة' });
+  const seatPrices = cleanSeatPrices(req.body && req.body.seatPrices);
+  if (!seatPrices || seatPrices === 'invalid') {
+    return res.status(400).json({ error: 'كروة كل كرسي يجب أن تكون مبلغاً صحيحاً لا يقل عن 250 ديناراً' });
+  }
+  t.seatPrices = { ...(t.seatPrices || {}), ...seatPrices };
   t.updatedAt = Date.now(); saveDb(); broadcastIntercityTrip(t);
   res.json({ ok: true, trip: intercityTripView(t, { role: 'driver', id: req.account.id }) });
 });
@@ -4821,7 +4861,7 @@ app.get('/api/intercity/trips', requireAuth(['passenger']), (req, res) => {
   const fromName = String(req.query.fromName || '').slice(0, 80);
   const toName = String(req.query.toName || '').slice(0, 80);
   const trips = (db.intercityTrips || [])
-    .filter((t) => t.status === 'open' && t.departAt > Date.now() - 2 * 3600000)
+    .filter((t) => t.status === 'open')
     .filter((t) => {
       const d = db.drivers.find((x) => x.id === t.driverId);
       return d && !d.banned && !d.suspended && driverClassOf(d) === 'intercity'
@@ -4830,7 +4870,7 @@ app.get('/api/intercity/trips', requireAuth(['passenger']), (req, res) => {
     })
     .filter((t) => icEndpointMatch(t.from, fromPoint, fromName)
       && icEndpointMatch(t.to, toPoint, toName))
-    .sort((a, b) => a.departAt - b.departAt)
+    .sort((a, b) => b.createdAt - a.createdAt)
     .map((t) => intercityTripView(t, { role: 'passenger', id: req.account.id }));
   res.json({ ok: true, trips });
 });
@@ -4872,8 +4912,8 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
   if (req.body.payment === 'superqi' && !superQiEnabled()) {
     return res.status(400).json({ error: 'الدفع بسوبر كي غير مفعّل حالياً' });
   }
-  const price = intercitySeatPrice(t);
-  const total = price.seatPrice * seats.length;
+  const price = intercitySeatPrices(t);
+  const total = seats.reduce((sum, n) => sum + price.prices[n], 0);
   let payerId = null;
   if (payment === 'wallet' && walletAvailable(passenger) < total) {
     return res.status(400).json({ error: 'رصيد المحفظة المتاح لا يكفي، اختر الدفع النقدي' });
@@ -4885,13 +4925,13 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
   }
   const commissionRule = await resolveCommissionRule(t.from);
   const fare = { total, base: price.carTotal, distanceKm: price.distanceKm,
-    durationMin: price.durationMin, intercity: true, seatPrice: price.seatPrice, seats: seats.slice() };
+    durationMin: price.durationMin, intercity: true, seatPrices: price.prices, seats: seats.slice() };
   const r = {
     id: id('r'), passengerId: passenger.id, passengerName: contactName, phone: contactPhone,
     passengerFor: null, payerId, coPassenger: null,
     serviceType: 'intercity', vehicleTypes: ['car'], sharedRequested: false, sharedStatus: null,
-    serviceDetails: { intercityTripId: t.id, seats: seats.slice(), seatPrice: price.seatPrice,
-      departAt: t.departAt, contactName, contactPhone },
+    serviceDetails: { intercityTripId: t.id, seats: seats.slice(), seatPrices: price.prices,
+      contactName, contactPhone },
     driverId: null, driverName: null, driver: null,
     from: { ...t.from }, to: { ...t.to }, category: 'economy', payment,
     intercity: true, coupon: null,
@@ -4900,7 +4940,7 @@ app.post('/api/intercity/trips/:id/book', requireAuth(['passenger']), async (req
     distanceKm: price.distanceKm, durationMin: price.durationMin,
     total, fare, commission: 0, status: 'searching',
     paymentId: null, paymentStatus: null,
-    scheduledAt: t.departAt > Date.now() + 60000 ? t.departAt : null,
+    scheduledAt: null, /* v100: بلا وقت انطلاق */
     searchStartedAt: Date.now(), etaMin: null, rating: null, comment: '', messages: [],
     triedDrivers: [], triedAt: {}, offeredTo: null,
     createdAt: Date.now(), updatedAt: Date.now(),

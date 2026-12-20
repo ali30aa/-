@@ -2039,12 +2039,13 @@
           disabled aria-label="كرسي ${n}"><span class="ic-seat-num">${n}</span></button>`;
       }
       const st = trip.seats.find((x2) => x2.seat === n) || { state: 'free' };
+      const price = (trip.seatPrices && trip.seatPrices[n]) || st.price || trip.seatPrice;
       const sel = (IC.selected[trip.id] || []).includes(n);
       const cls = st.state === 'booked' ? 'ic-seat-booked' : sel ? 'ic-seat-sel' : 'ic-seat-free';
       return `<button type="button" class="ic-seat ${cls}" style="left:${x}%;top:${y}%"
         data-ic-seat="${n}" data-ic-trip="${esc(trip.id)}" ${st.state === 'booked' ? 'disabled' : ''}
         aria-pressed="${sel ? 'true' : 'false'}"
-        aria-label="كرسي ${n} ${st.state === 'booked' ? 'محجوز' : sel ? 'اخترته — أحمر، اضغط للإلغاء' : 'فارغ'}"><span class="ic-seat-num">${n}</span></button>`;
+        aria-label="كرسي ${n} كروته ${esc(fmt(price))} ${st.state === 'booked' ? 'محجوز' : sel ? 'اخترته — أحمر، اضغط للإلغاء' : 'فارغ'}"><span class="ic-seat-num">${n}</span></button>`;
     };
     return `<div class="ic-car${trip ? '' : ' ic-car-hero'}" aria-label="سيارة صالون مكشوفة السقف بكراسي بيضاء${trip && trip.driver ? ' ' + esc(trip.driver.car || '') : ''}">
       <div class="ic-car-inner">
@@ -2057,15 +2058,16 @@
   function icTripHtml(trip) {
     const d = trip.driver || {};
     const sel = IC.selected[trip.id] || [];
-    const total = trip.seatPrice * sel.length;
+    const seatPriceOf = (n) => (trip.seatPrices && trip.seatPrices[n]) || trip.seatPrice;
+    const total = sel.reduce((sum, n) => sum + seatPriceOf(n), 0);
     const contact = icContact();
     const confirmHtml = sel.length ? `
       <div class="ic-confirm" data-ic-confirm="${esc(trip.id)}">
         <div class="ic-confirm-head"><b>تثبيت الحجز</b>
           <span class="ic-confirm-seats">كرسي ${sel.join('، ')}</span></div>
         <p class="ic-confirm-route">${esc(trip.from.name)} ← ${esc(trip.to.name)}
-          • الانطلاق ${esc(fmtDateTime(trip.departAt))} • ${esc(d.name || 'سائق وصلني')}
-          ${d.car ? '• ' + esc(d.car) : ''}</p>
+          • ${esc(d.name || 'سائق وصلني')}${d.car ? ' • ' + esc(d.car) : ''}
+          • ${sel.map((n) => 'كرسي ' + n + ' كروته ' + esc(fmt(seatPriceOf(n)))).join('، ')}</p>
         <div class="ic-confirm-grid">
           <label class="ic-confirm-field">اسمك
             <input class="input" type="text" data-ic-name autocomplete="name"
@@ -2090,11 +2092,15 @@
         ${T.plateHtml ? T.plateHtml(d.plate, 'car') : esc(d.plate || '')}
       </div>
       <div class="ic-route"><b>${esc(trip.from.name)}</b><span class="ic-route-arrow">←</span><b>${esc(trip.to.name)}</b>
-        <span class="muted small">الانطلاق ${esc(fmtDateTime(trip.departAt))} • ${esc(fmtKm(trip.distanceKm))}</span></div>
+        <span class="muted small">${esc(fmtKm(trip.distanceKm))}</span></div>
       ${icCarSvg(trip)}
+      <div class="ic-seat-prices">${[1, 2, 3, 4].map((n) => {
+        const st = trip.seats.find((x) => x.seat === n) || {};
+        return `<span class="ic-seat-price${st.state === 'booked' ? ' booked' : ''}">كرسي ${n}: <b>${esc(fmt(seatPriceOf(n)))}</b></span>`;
+      }).join('')}</div>
       <div class="ic-trip-foot">
-        <div><b>${esc(fmt(trip.seatPrice))}</b> <span class="muted small">للكرسي الواحد</span>
-          <div class="small muted">${trip.freeSeats ? trip.freeSeats + ' كراسي فارغة خضراء' : 'كل الكراسي محجوزة'}</div></div>
+        <div><b>${trip.freeSeats ? 'باقي لها ' + trip.freeSeats + ' كرسي فارغ حتى تطلع' : 'اكتملت الكراسي — جاهزة تطلع'}</b>
+          <div class="small muted">تابع الكراسي واحجز واتجه إلى السيارة في ${esc(trip.from.name)}</div></div>
         ${sel.length
           ? `<span class="small muted">كرسيك صار <b>أحمر</b> — أكمل اسمك ورقمك بالأسفل ثم اضغط «تثبيت الحجز»</span>`
           : `<button type="button" class="btn btn-primary ic-book" disabled>اختر كرسياً أخضر</button>`}

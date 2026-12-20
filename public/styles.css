@@ -3380,12 +3380,16 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-interci
 .ic-driver-initial{display:flex;align-items:center;justify-content:center;background:linear-gradient(140deg,#16233a,#2b3a55);color:#ffd94d;font-weight:900;font-size:21px}
 .ic-route{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:11px 0 4px;font-size:14.5px}
 .ic-route-arrow{color:#b97a00;font-weight:900}
-.ic-car{position:relative;width:min(84%,340px);margin:6px auto 0}
-.ic-car-hero{width:min(88%,360px)}
-.ic-car-inner{position:relative;animation:icBob 3.4s ease-in-out infinite}
+/* v100: السيارة مرفوعة لفوق وأصغر وثابتة لا تتحرك صاعدة نازلة */
+.ic-car{position:relative;width:min(76%,300px);margin:0 auto}
+.ic-car-hero{width:min(80%,320px)}
+.ic-car-inner{position:relative}
+.ic-seat-prices{display:flex;gap:7px;flex-wrap:wrap;justify-content:center;margin:10px 0 2px}
+.ic-seat-price{background:#f2fbf6;border:1.5px solid #bfe8d2;color:#0b6b3a;border-radius:999px;
+  padding:5px 11px;font-size:12.5px;font-weight:700}
+.ic-seat-price.booked{background:#fdf0f0;border-color:#f3c2c2;color:#b42318}
 .ic-car-img{width:100%;height:auto;display:block;border-radius:26px;
   filter:drop-shadow(0 16px 24px rgba(10,25,60,.20))}
-@keyframes icBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 .ic-seat{position:absolute;width:22%;aspect-ratio:.72;transform:translate(-50%,-50%);
   border-radius:24% 24% 18% 18%/16% 16% 13% 13%;border:2.5px solid rgba(255,255,255,.95);
   cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;
@@ -3431,4 +3435,4 @@ html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-interci
 html[data-theme="dark"] .ic-confirm{background:linear-gradient(165deg,#2b2110,#1c1a14 55%);border-color:#7a5a12}
 html[data-theme="dark"] .ic-confirm-head b{color:#f5ead2}
 html[data-theme="dark"] .ic-confirm-field{color:#d8c9a3}
-@media(prefers-reduced-motion:reduce){.ic-car-inner,.ic-seat-sel{animation:none}}
+@media(prefers-reduced-motion:reduce){.ic-seat-sel{animation:none}}
