@@ -656,6 +656,7 @@ function emptyDb() {
     marketingRewards: [], docAlerts: [], cancelLog: [],
     ratings: [], recurringRides: [], loyaltyLedger: [], referrals: [],
     familyLinks: [], tableReservations: [], smartOffers: [], smartOfferDeliveries: [], intercityTrips: [],
+    intercitySeatAlerts: [],
     expansionSettings: defaultExpansionSettings(), pricingZones: [],
     commissionRules: defaultCommissionRules(), commissionRulesSeededV91: true,
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
@@ -742,7 +743,7 @@ function normalizeDb(db) {
     'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications',
     'backups', 'fraudEvents', 'incidents', 'settlements', 'payoutRequests', 'marketingRewards', 'docAlerts', 'cancelLog',
     'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
-    'tableReservations', 'smartOffers', 'smartOfferDeliveries', 'intercityTrips']) {
+    'tableReservations', 'smartOffers', 'smartOfferDeliveries', 'intercityTrips', 'intercitySeatAlerts']) {
     if (!Array.isArray(db[k])) db[k] = [];
   }
   db.settings = { ...defaultGeneralSettings(),
@@ -4731,6 +4732,46 @@ function broadcastIntercityTrip(t) {
   const view = intercityTripView(t, null);
   io.emit('intercity:trip', { trip: view });
   emitTo('driver', t.driverId, 'intercity:trip', { trip: view });
+  try { checkIntercitySeatAlerts(t); } catch { /* التنبيه لا يكسر الرحلة */ }
+}
+/* v104: «نبّهني إذا صار كرسي فارغ» — اشتراك الزبون على خط/مقصد،
+   ويصله إشعار داخل التطبيق وPush عندما يفضى كرسي في سيارة على خطه
+   (كرسي حرّره السائق أو أُلغي حجزه، أو رحلة جديدة بكراسٍ فارغة).
+   لا إشعار مكرر لنفس الحالة: يُحفظ آخر عدد فارغ أُشعر به لكل رحلة،
+   وامتلاء السيارة يصفّر العداد فيُشعر من جديد عند أول فضو. */
+function icTripFreeSeats(t) {
+  return [1, 2, 3, 4].filter((n) => !(t.bookings || [])
+    .some((x) => x.seat === n && x.status !== 'cancelled')).length;
+}
+function icSeatAlertMatches(sub, t) {
+  return icEndpointMatch(t.from, sub.fromPoint, sub.fromName)
+    && icEndpointMatch(t.to, sub.toPoint, sub.toName);
+}
+function checkIntercitySeatAlerts(t) {
+  if (!t || t.status !== 'open') return;
+  const free = icTripFreeSeats(t);
+  let changed = false;
+  for (const sub of db.intercitySeatAlerts || []) {
+    if (!sub.active || !icSeatAlertMatches(sub, t)) continue;
+    if (!sub.notified || typeof sub.notified !== 'object') sub.notified = {};
+    const last = Number(sub.notified[t.id]) || 0;
+    if (free === 0) {
+      if (last !== 0) { sub.notified[t.id] = 0; changed = true; }
+      continue;
+    }
+    if (free <= last) continue;
+    sub.notified[t.id] = free; changed = true;
+    const passenger = db.users.find((u) => u.id === sub.passengerId);
+    if (!passenger || passenger.banned) continue;
+    if ((t.bookings || []).some((b) => b.passengerId === sub.passengerId && b.status !== 'cancelled')) continue;
+    notifyPush('passenger', sub.passengerId, {
+      title: 'صار كرسي فارغ بين المحافظات',
+      body: 'على خط ' + t.from.name + ' ← ' + t.to.name + ' باقي ' + free
+        + ' كرسي فارغ — افتح بين المحافظات واحجز كرسيك قبل ما يمتلي',
+      url: '/', tag: 'intercity-seat-' + t.id,
+    });
+  }
+  if (changed) saveDb();
 }
 function releaseIntercitySeats(ride) {
   const tripId = ride && ride.serviceDetails && ride.serviceDetails.intercityTripId;
@@ -4805,7 +4846,19 @@ app.get('/api/intercity/my-trips', requireAuth(['driver']), (req, res) => {
     .filter((t) => t.driverId === req.account.id && t.status === 'open')
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((t) => intercityTripView(t, { role: 'driver', id: req.account.id }));
-  res.json({ ok: true, trips });
+  /* v104: «خطوطي المعتادة» من خطوطه الحقيقية السابقة وحدها — بلا خطوط
+     وهمية؛ بلا سابق تبقى القائمة فارغة والواجهة تقترح مدناً حقيقية */
+  const byLine = new Map();
+  for (const t of db.intercityTrips || []) {
+    if (t.driverId !== req.account.id || !t.from || !t.to) continue;
+    const key = t.from.name + '|' + t.to.name;
+    const cur = byLine.get(key) || { from: t.from, to: t.to, count: 0, lastAt: 0 };
+    cur.count += 1; cur.lastAt = Math.max(cur.lastAt, t.createdAt || 0);
+    byLine.set(key, cur);
+  }
+  const usualLines = [...byLine.values()]
+    .sort((a, b) => b.count - a.count || b.lastAt - a.lastAt).slice(0, 6);
+  res.json({ ok: true, trips, usualLines });
 });
 app.post('/api/intercity/trips/:id/seats', requireAuth(['driver']), (req, res) => {
   const t = (db.intercityTrips || []).find((x) => x.id === req.params.id && x.driverId === req.account.id);
@@ -4882,6 +4935,52 @@ function icEndpointMatch(tripPoint, searchPoint, searchName) {
   }
   return false;
 }
+/* v104: اشتراك «نبّهني إذا صار كرسي فارغ» على خط/مقصد */
+function icSeatAlertView(sub) {
+  return { id: sub.id, fromName: sub.fromName || '', toName: sub.toName || '',
+    fromPoint: sub.fromPoint || null, toPoint: sub.toPoint || null,
+    active: Boolean(sub.active), createdAt: sub.createdAt };
+}
+app.get('/api/intercity/seat-alerts', requireAuth(['passenger']), (req, res) => {
+  const alerts = (db.intercitySeatAlerts || [])
+    .filter((x) => x.passengerId === req.account.id && x.active)
+    .map(icSeatAlertView);
+  res.json({ ok: true, alerts });
+});
+app.post('/api/intercity/seat-alerts', requireAuth(['passenger']), (req, res) => {
+  const from = req.body && req.body.from ? cleanIntercityPoint(req.body.from) : null;
+  const to = req.body && req.body.to ? cleanIntercityPoint(req.body.to) : null;
+  const fromName = String((req.body && (req.body.fromName || (req.body.from && req.body.from.name))) || '').slice(0, 80).trim();
+  const toName = String((req.body && (req.body.toName || (req.body.to && req.body.to.name))) || '').slice(0, 80).trim();
+  if (!toName && !to) {
+    return res.status(400).json({ error: 'اختر المقصد أولاً حتى ننبّهك إذا صار كرسي فارغ على خطك' });
+  }
+  const sameLine = (x) => x.passengerId === req.account.id && x.active
+    && icPlaceTokens(x.toName).join(' ') === icPlaceTokens(toName).join(' ')
+    && icPlaceTokens(x.fromName).join(' ') === icPlaceTokens(fromName).join(' ');
+  let sub = (db.intercitySeatAlerts || []).find(sameLine);
+  if (!sub) {
+    sub = { id: id('icsa'), passengerId: req.account.id, fromName, toName,
+      fromPoint: from, toPoint: to, active: true, notified: {}, createdAt: Date.now() };
+    db.intercitySeatAlerts.push(sub);
+  } else {
+    sub.fromPoint = from || sub.fromPoint; sub.toPoint = to || sub.toPoint;
+  }
+  /* لقطة الحالة الحالية: لا إشعار فوري عن كراسٍ فارغة أصلاً، التنبيه
+     لما يفضى بعد الاشتراك أو لرحلة جديدة على الخط */
+  for (const t of db.intercityTrips || []) {
+    if (t.status === 'open' && icSeatAlertMatches(sub, t)) sub.notified[t.id] = icTripFreeSeats(t);
+  }
+  saveDb();
+  res.json({ ok: true, alert: icSeatAlertView(sub) });
+});
+app.delete('/api/intercity/seat-alerts/:id', requireAuth(['passenger']), (req, res) => {
+  const sub = (db.intercitySeatAlerts || [])
+    .find((x) => x.id === req.params.id && x.passengerId === req.account.id);
+  if (!sub) return res.status(404).json({ error: 'الاشتراك غير موجود' });
+  sub.active = false; saveDb();
+  res.json({ ok: true });
+});
 app.get('/api/intercity/trips', requireAuth(['passenger']), (req, res) => {
   const fromLat = Number(req.query.fromLat); const fromLng = Number(req.query.fromLng);
   const toLat = Number(req.query.toLat); const toLng = Number(req.query.toLng);

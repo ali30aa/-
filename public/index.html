@@ -391,7 +391,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   <!-- اختيار الوجهة -->
   <section id="stageSearch" class="stage">
     <div class="stage-head">
-      <button id="btnSearchBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <button id="btnSearchBack" class="icon-btn back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
       <div class="grow"><h2>خطّط مشوارك</h2><p class="sub">نقطة الانطلاق والوجهة</p></div>
     </div>
     <div class="route-fields">
@@ -425,7 +425,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   <!-- الفئة والسعر -->
   <section id="stageOptions" class="stage">
     <div class="stage-head">
-      <button id="btnOptBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <button id="btnOptBack" class="icon-btn back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
       <div class="grow"><h2 id="optTitle">اختر فئة الرحلة</h2><p class="sub" id="optSub">السعر ثابت — تدفع ما تراه هنا</p></div>
     </div>
     <div id="optRouteSummary" class="route-summary"></div>
@@ -574,8 +574,8 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   <!-- بين المحافظات v93: مبدأ ومقصد أعلى الشاشة وسيارات حقيقية بكراسي -->
   <section id="stageIntercity" class="stage">
     <div class="stage-head">
-      <button id="btnIntercityBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
-      <div class="grow"><h2>بين المحافظات</h2><p class="sub">اختر كرسيك في سيارة حقيقية مسجلة</p></div>
+      <button id="btnIntercityBack" class="icon-btn back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
+      <div class="grow"><h2>بين المحافظات</h2><p class="sub">كراسي حقيقية على خطوط ثابتة</p></div>
     </div>
     <div class="ic-search-box">
       <div class="ic-field">
@@ -593,12 +593,23 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
         <span class="ic-key ic-key-booked"></span>كرسي محجوز
         <span class="ic-key ic-key-sel"></span>اختيارك يصير أحمر</p>
     </div>
+    <!-- v104 نموذج 3 للزبون: رقائق «وين رايح؟» ومفتاح تنبيه الكرسي الفارغ -->
+    <div class="ic-dest-filter">
+      <div class="ic-dest-head"><b>وين رايح؟</b></div>
+      <div class="ic-dest-chips" id="icDestChips" role="group" aria-label="تصفية حسب المقصد"></div>
+    </div>
+    <div class="ic-seat-alert" id="icSeatAlert">
+      <span class="ic-seat-alert-tx"><b>نبّهني إذا صار كرسي فارغ</b>
+        <span id="icSeatAlertSub">على خطك المختار، يصلك إشعار أول ما يفضى كرسي</span></span>
+      <button type="button" class="ic-switch" id="icSeatAlertToggle" role="switch" aria-checked="false"
+        aria-label="نبّهني إذا صار كرسي فارغ"><span class="ic-switch-knob"></span></button>
+    </div>
     <div id="icTrips" class="ic-trips"></div>
   </section>
 
   <section id="stageSources" class="stage">
     <div class="stage-head">
-      <button id="btnSourcesBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <button id="btnSourcesBack" class="icon-btn back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
       <div class="grow"><h2 id="sourcesTitle">المطاعم</h2><p class="sub" id="sourcesSub"></p></div>
       <button id="btnSourcesCart" class="icon-btn hidden" aria-label="السلة"><span data-icon="basket"></span></button>
     </div>
@@ -614,7 +625,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   <!-- صفحة مطعم / متجر -->
   <section id="stageSource" class="stage">
     <div class="stage-head">
-      <button id="btnSourceBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <button id="btnSourceBack" class="icon-btn back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
       <div class="grow"><h2 id="sourceName">—</h2><p class="sub" id="sourceSub"></p></div>
     </div>
     <div id="sourceHero"></div>
@@ -636,7 +647,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   <!-- السلة وتأكيد الطلب -->
   <section id="stageCheckout" class="stage">
     <div class="stage-head">
-      <button id="btnCheckoutBack" class="icon-btn" aria-label="رجوع"><span data-icon="back"></span></button>
+      <button id="btnCheckoutBack" class="icon-btn back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
       <div class="grow"><h2>سلة الطلب</h2><p class="sub" id="checkoutSub"></p></div>
     </div>
     <div id="cartChangeNote"></div>
@@ -691,7 +702,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
   <!-- تتبع طلب التوصيل -->
   <section id="stageOrder" class="stage track-stage">
     <div class="order-track-head">
-      <button id="btnOrderBack" class="icon-btn order-back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span></button>
+      <button id="btnOrderBack" class="icon-btn back-btn order-back-btn" type="button" aria-label="رجوع"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
       <div>
         <h2 id="orderStatusTitle">طلبك قيد المعالجة</h2>
         <p class="sub" id="orderStatusSub"></p>

@@ -171,6 +171,27 @@
       .dx-booking-detail{background:#fff;border:1.5px solid #f0d9a8;border-top:none;
         border-radius:0 0 15px 15px;padding:12px 13px;margin-top:-8px}
       .dx-booking-detail .dx-actions{margin-top:10px}
+      /* v104 نموذج 2 للسائق: فاتح نظيف أبيض هادئ */
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #sheetD{background:#f2f6f8}
+      .dx-ic-primary-title b{color:#0b2a3a}
+      .dx-ic-route-box{background:#fff;border:1.5px solid #dce8e1;border-radius:22px;
+        box-shadow:0 10px 28px rgba(11,42,58,.07)}
+      .dx-ic-pin{border-color:#bfe8d2;color:#047857;background:#e9f9f1}
+      .dx-item{border-radius:22px}
+      .dx-car{width:min(64%,248px)}
+      .dx-ic-price{background:#e9f9f1;border:1.5px solid #bfe8d2;border-radius:14px;padding:8px 4px;
+        align-items:center;color:#065f46}
+      .dx-ic-price.booked{background:#fdf0f0;border-color:#f3c2c2;color:#b42318}
+      .dx-ic-price input{border:none;background:transparent;padding:2px;font-size:15px;color:inherit}
+      [data-dx-ic-create]{background:linear-gradient(135deg,#0e7c86,#0a5c66);color:#fff;min-height:58px;font-size:16.5px}
+      .dx-usual{margin-bottom:12px}
+      .dx-usual-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+      .dx-usual-head b{font-size:15.5px;font-weight:900;color:#0b2a3a}
+      .dx-usual-chips{display:flex;gap:8px;flex-wrap:wrap}
+      .dx-usual-chip{min-height:42px;padding:9px 16px;border-radius:999px;border:1.5px solid #7fc8bc;
+        background:#e6f4f1;color:#0a5c66;font:inherit;font-size:13.5px;font-weight:800;cursor:pointer}
+      .dx-usual-chip:active{transform:scale(.96)}
+      .dx-usual-note{margin:7px 0 0;font-size:12.5px;color:#63766e;line-height:1.65}
       `;
     document.head.appendChild(style);
 
@@ -256,7 +277,7 @@
 
     /* بين المحافظات v93: السائق يعلن رحلته ويعلّم كراسيه المحجوزة بالأحمر،
        والفارغة خضراء، وتنعكس فوراً عند الزبون. سيارات الصالون 4 كراسي 1-4. */
-    const icState = { from: null, to: null, booked: new Set(), timers: {}, prices: {} };
+    const icState = { from: null, to: null, booked: new Set(), timers: {}, prices: {}, usualLines: [] };
     const myVehicleType = () => { const s = session.get('driver'); return (s && s.driver && s.driver.vehicleType) || 'car'; };
     const isSaloon = () => { const s = session.get('driver'); const d = s && s.driver; return Boolean(d && d.driverClass === 'intercity' && myVehicleType() === 'car'); }; // v98 صنف محافظات فقط
     /* v97: مجسم السيارة الكحلية مكشوفة السقف بكراسيها البيضاء — نفس صورة
@@ -289,10 +310,11 @@
     /* v102: الدالتان التاليتان كانتا مستدعاتين وغير معرّفتين، فكان رسم
        الشاشة ينهار بعد نجاح الجلب وتبقى عالقة على «جارٍ التحميل…» */
     const money = (n) => Math.round(Number(n) || 0).toLocaleString('en');
-    function icPriceInputsHtml(prices, tripId) {
+    function icPriceInputsHtml(prices, tripId, seats) {
       return `<div class="dx-ic-prices" aria-label="كروة كل كرسي">${[1, 2, 3, 4].map((n) => {
         const v = prices ? (prices[n] ?? prices[String(n)]) : '';
-        return `<label class="dx-ic-price">كروة كرسي ${n}<input type="number" inputmode="numeric"
+        const st = (seats || []).find((x) => x.seat === n);
+        return `<label class="dx-ic-price${st && st.state === 'booked' ? ' booked' : ''}">كروة كرسي ${n}<input type="number" inputmode="numeric"
           min="250" step="250" placeholder="تلقائي" data-dx-ic-price="${n}"${tripId ? ` data-dx-ic-price-trip="${esc(tripId)}"` : ''}
           value="${v ? esc(v) : ''}" aria-label="كروة كرسي ${n} بالدينار"></label>`;
       }).join('')}</div>`;
@@ -352,6 +374,26 @@
           placeholder="اكتب نوع سيارتك" value="${known ? '' : esc(current)}">
       </div>`;
     }
+    /* v104: «خطوطي المعتادة» من خطوطه الحقيقية السابقة بضغطة تعبّي
+       المبدأ والمقصد؛ بلا سابق اقتراحات مدن حقيقية للمقصد فقط */
+    const IC_SUGGESTED = [
+      { name: 'كراج كربلاء', lat: 32.616, lng: 44.024 },
+      { name: 'كراج النجف', lat: 32.0, lng: 44.333 },
+      { name: 'كراج بغداد', lat: 33.315, lng: 44.366 },
+    ];
+    function icUsualHtml() {
+      const lines = icState.usualLines || [];
+      if (lines.length) {
+        return `<div class="dx-usual"><div class="dx-usual-head"><b>خطوطي المعتادة</b></div>
+          <div class="dx-usual-chips">${lines.map((l, i) =>
+            `<button type="button" class="dx-usual-chip" data-dx-ic-usual="${i}">${esc(l.from.name)} ← ${esc(l.to.name)}</button>`).join('')}</div>
+          <p class="dx-usual-note">اضغط خطاً فيتعبّى المبدأ والمقصد مباشرة.</p></div>`;
+      }
+      return `<div class="dx-usual"><div class="dx-usual-head"><b>خطوط مقترحة</b></div>
+        <div class="dx-usual-chips">${IC_SUGGESTED.map((c, i) =>
+          `<button type="button" class="dx-usual-chip" data-dx-ic-suggest="${i}">إلى ${esc(c.name.replace(/^كراج\s*/, ''))}</button>`).join('')}</div>
+        <p class="dx-usual-note">ما عندك خطوط سابقة بعد — اختر مقصداً مقترحاً أو ابحث بنفسك، وخطوطك الجاية تصير «خطوطي المعتادة».</p></div>`;
+    }
     function icSectionHtml(myTrips) {
       const current = (myTrips || [])[0];
       /* v103: رحلة جارية واحدة فقط — الشاشة تبقى فيها رحلته الجارية
@@ -371,7 +413,7 @@
             <span class="dx-badge">${t.freeSeats ? 'باقي ' + esc(t.freeSeats) + ' كرسي فارغ' : 'اكتملت الكراسي'}</span></div>
           <div class="dx-kv"><span>نوع السيارة</span><b>${esc(t.carType || (t.driver && t.driver.carType) || (t.driver && t.driver.car) || '—')}</b></div>
           ${icCarHtml(t.seats, t.id)}
-          ${icPriceInputsHtml(t.seatPrices, t.id)}
+          ${icPriceInputsHtml(t.seatPrices, t.id, t.seats)}
           <div class="dx-actions"><button type="button" class="dx-btn dx-outline" data-dx-ic-save-prices="${esc(t.id)}">حفظ كروة الكراسي</button></div>
           <h3 class="dx-sec-t">حجوزات الزبائن على هذه الرحلة</h3>
           ${icBookingsHtml(t)}
@@ -379,7 +421,7 @@
         </div>`;
       }
       const draftSeats = [1, 2, 3, 4].map((n) => ({ seat: n, state: icState.booked.has(n) ? 'booked' : 'free' }));
-      return `<div class="dx-ic-route-box">
+      return `${icUsualHtml()}<div class="dx-ic-route-box">
         <div class="dx-ic-field">
           <span class="dx-ic-dot dx-ic-dot-from"></span>
           <input class="dx-ic-input" data-dx-ic-from type="search" placeholder="المبدأ — كراج الانطلاق، مثلاً: كراج الرفاعي" autocomplete="off" value="${esc(icState.from ? icState.from.name : '')}">
@@ -397,10 +439,12 @@
       <div class="dx-item">
         ${icCarTypeFieldHtml()}
         <div data-dx-ic-draft>${icCarHtml(draftSeats, null)}</div>
-        ${icPriceInputsHtml(icState.prices, null)}
+        ${icPriceInputsHtml(icState.prices, null, draftSeats)}
         <div class="dx-actions"><button type="button" class="dx-btn dx-primary" data-dx-ic-create>إعلان الرحلة — جاهز للانطلاق</button></div>
         <div data-dx-ic-msg></div>
-      </div>`;
+      </div>
+      <div class="dx-item"><h3 class="dx-sec-t" style="margin-top:0">حجوزات الزبائن</h3>
+        <div class="dx-empty" style="padding:10px 6px">لا حجوزات بعد — تظهر هنا بالاسم والرقم والكرسي بعد إعلان رحلتك.</div></div>`;
     }
     function icBindPlace(body, inputSel, resultsSel, key) {
       const input = body.querySelector(inputSel); const box = body.querySelector(resultsSel);
@@ -456,6 +500,21 @@
       body.querySelectorAll('[data-dx-ic-booking-reject]').forEach((btn) => {
         btn.addEventListener('click', () => decideBooking(btn, btn.dataset.dxIcBookingReject, 'reject'));
       });
+      body.querySelectorAll('[data-dx-ic-usual]').forEach((btn) => btn.addEventListener('click', () => {
+        const line = (icState.usualLines || [])[Number(btn.dataset.dxIcUsual)];
+        if (!line) return;
+        icState.from = { ...line.from }; icState.to = { ...line.to };
+        const fi = body.querySelector('[data-dx-ic-from]'); if (fi) fi.value = line.from.name;
+        const ti = body.querySelector('[data-dx-ic-to]'); if (ti) ti.value = line.to.name;
+        toast('تعبّى خطك المعتاد: ' + line.from.name + ' ← ' + line.to.name);
+      }));
+      body.querySelectorAll('[data-dx-ic-suggest]').forEach((btn) => btn.addEventListener('click', () => {
+        const city = IC_SUGGESTED[Number(btn.dataset.dxIcSuggest)];
+        if (!city) return;
+        icState.to = { ...city };
+        const ti = body.querySelector('[data-dx-ic-to]'); if (ti) ti.value = city.name;
+        toast('اختير المقصد ' + city.name + ' — حدّد المبدأ ثم أعلن رحلتك');
+      }));
       icBindPlace(body, '[data-dx-ic-from]', '[data-dx-ic-from-results]', 'from');
       /* v99: دبوس صغير بجانب المبدأ يحدّد موقع السائق الحالي مثل الزبون */
       const gpsBtn = body.querySelector('[data-dx-ic-gps]');
@@ -614,6 +673,7 @@
         const ic = await Promise.race([api('/api/intercity/my-trips', { token: token() }), timeout]);
         if (seq !== icLoadSeq) return;
         icLastTrips = (ic && ic.trips) || [];
+        icState.usualLines = (ic && ic.usualLines) || [];
         updateIcCard(icLastTrips);
         icRender(body, icLastTrips, '');
       } catch (e) {

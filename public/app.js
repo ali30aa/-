@@ -2010,7 +2010,10 @@
      حقيقي (بغداد وغيرها). السيارات رحلات سائقين حقيقيين أعلنوها بأنفسهم:
      مجسم سيارة صالون مرسوم متحرك وكراسي مرقمة 1-4، الأحمر محجوز (يعلّمه
      السائق أو زبون قبلك) والأخضر فارغ. لا سيارات وهمية أبداً. */
-  const IC = { from: null, to: null, trips: [], selected: {}, timers: {}, payment: 'cash', carSeq: 0, contact: null };
+  const IC = { from: null, to: null, trips: [], selected: {}, timers: {}, payment: 'cash', carSeq: 0, contact: null,
+    destFilter: '', alerts: [] };
+  /* v104 نموذج 3 للزبون: رقائق «وين رايح؟» تصفّي الخطوط الحقيقية حسب المقصد */
+  const IC_DESTS = ['', 'كربلاء', 'النجف', 'بغداد', 'البصرة'];
   /* مجسم سيارة بين المحافظات v95: صورة السيارة الكحلية مكشوفة السقف
      بكراسي بيضاء التي اختارها صاحب المنصة بنفسه، مضمّنة base64 في
      ic-car-art.js، وفوق كراسيها البيضاء طبقة تفاعلية شفافة بمحاذاة
@@ -2083,24 +2086,32 @@
           ويبقى كرسيك أحمر عند الجميع حتى يرد السائق.</p>
       </div>` : '';
     return `<article class="ic-trip" data-ic-card="${esc(trip.id)}">
-      <div class="ic-trip-head">
-        ${d.photoUrl ? `<img class="ic-driver-photo" src="${esc(d.photoUrl)}" alt="">`
-          : `<span class="ic-driver-photo ic-driver-initial">${esc(String(d.name || 'س').trim().charAt(0))}</span>`}
-        <div class="grow"><b>${esc(d.name || 'سائق وصلني')}</b>
-          <div class="small muted">نوع السيارة: ${esc(trip.carType || d.carType || d.car || 'صالون')}${d.car && d.car !== (trip.carType || d.carType) ? ' • ' + esc(d.car) : ''}${d.color ? ' • ' + esc(d.color) : ''}
-          ${d.rating != null ? ' • ★ ' + esc(d.rating) : ' • جديد'}${d.online ? ' • متصل الآن' : ''}</div></div>
-        ${T.plateHtml ? T.plateHtml(d.plate, 'car') : esc(d.plate || '')}
-      </div>
       <div class="ic-route"><b>${esc(trip.from.name)}</b><span class="ic-route-arrow">←</span><b>${esc(trip.to.name)}</b>
         <span class="muted small">${esc(fmtKm(trip.distanceKm))}</span></div>
-      ${icCarSvg(trip)}
+      <div class="ic-trip-main">
+        <div class="ic-trip-info">
+          <div class="ic-trip-head">
+            ${d.photoUrl ? `<img class="ic-driver-photo" src="${esc(d.photoUrl)}" alt="">`
+              : `<span class="ic-driver-photo ic-driver-initial">${esc(String(d.name || 'س').trim().charAt(0))}</span>`}
+            <div class="grow"><b>${esc(d.name || 'سائق وصلني')}</b>
+              <div class="small muted">${d.rating != null ? '★ تقييمه ' + esc(d.rating) : 'سائق جديد'}${d.online ? ' • متصل الآن' : ''}</div></div>
+          </div>
+          <div class="ic-car-type">نوع السيارة: ${esc(trip.carType || d.carType || d.car || 'صالون')}${d.car && d.car !== (trip.carType || d.carType) ? ' • ' + esc(d.car) : ''}${d.color ? ' • ' + esc(d.color) : ''}</div>
+          <div class="ic-plate-row">${T.plateHtml ? T.plateHtml(d.plate, 'car') : esc(d.plate || '')}</div>
+          <p class="ic-free-note"><b>${trip.freeSeats ? 'باقي لها ' + trip.freeSeats + ' كرسي فارغ حتى تطلع' : 'اكتملت الكراسي — جاهزة تطلع'}</b>
+            <span>تابع الكراسي واحجز واتجه إلى السيارة في ${esc(trip.from.name)}</span></p>
+          <p class="ic-legend"><span class="ic-key ic-key-free"></span>فارغ
+            <span class="ic-key ic-key-booked"></span>محجوز
+            <span class="ic-key ic-key-sel"></span>اختيارك</p>
+        </div>
+        <div class="ic-trip-car">${icCarSvg(trip)}</div>
+      </div>
       <div class="ic-seat-prices">${[1, 2, 3, 4].map((n) => {
         const st = trip.seats.find((x) => x.seat === n) || {};
-        return `<span class="ic-seat-price${st.state === 'booked' ? ' booked' : ''}">كرسي ${n}: <b>${esc(fmt(seatPriceOf(n)))}</b></span>`;
+        const isSel = sel.includes(n);
+        return `<span class="ic-seat-price${st.state === 'booked' ? ' booked' : ''}${isSel ? ' sel' : ''}">كرسي ${n}<b>${esc(fmt(seatPriceOf(n)))}</b></span>`;
       }).join('')}</div>
       <div class="ic-trip-foot">
-        <div><b>${trip.freeSeats ? 'باقي لها ' + trip.freeSeats + ' كرسي فارغ حتى تطلع' : 'اكتملت الكراسي — جاهزة تطلع'}</b>
-          <div class="small muted">تابع الكراسي واحجز واتجه إلى السيارة في ${esc(trip.from.name)}</div></div>
         ${sel.length
           ? `<span class="small muted">كرسيك صار <b>أحمر</b> — أكمل اسمك ورقمك بالأسفل ثم اضغط «تثبيت الحجز»</span>`
           : `<button type="button" class="btn btn-primary ic-book" disabled>اختر كرسياً أخضر</button>`}
@@ -2110,14 +2121,16 @@
   }
   function renderIcTrips() {
     const box = $('icTrips'); if (!box) return;
-    if (!IC.from || !IC.to) {
+    if (!IC.from && !IC.to && !IC.destFilter) {
       box.innerHTML = `${icCarSvg(null)}
-        <p class="ic-empty-strip"><b>حدّد المبدأ والمقصد</b> — اكتب المقصد مثلاً «بغداد» واختره من البحث، فتظهر السيارات الحقيقية المتاحة على هذا الخط بكراسيها.</p>`;
+        <p class="ic-empty-strip"><b>حدّد المبدأ والمقصد</b> — اكتب المقصد مثلاً «بغداد» واختره من البحث، أو اضغط رقاقة «وين رايح؟»، فتظهر السيارات الحقيقية المتاحة على هذا الخط بكراسيها.</p>`;
       return;
     }
     if (!IC.trips.length) {
+      const line = (IC.from ? 'من ' + esc(IC.from.name) + ' ' : '')
+        + 'إلى ' + esc(IC.to ? IC.to.name : IC.destFilter);
       box.innerHTML = `${icCarSvg(null)}
-        <p class="ic-empty-strip"><b>لا سيارات على هذا الخط الآن</b> — ما من سائق أعلن رحلة من ${esc(IC.from.name)} إلى ${esc(IC.to.name)} بعد. جرّب وقتاً آخر أو غيّر المقصد؛ لا نعرض سيارات وهمية.</p>`;
+        <p class="ic-empty-strip"><b>لا سيارات على هذا الخط الآن</b> — ما من سائق أعلن رحلة ${line} بعد. فعّل «نبّهني إذا صار كرسي فارغ» بالأعلى ويصلك إشعار أول ما تظهر سيارة أو يفضى كرسي؛ لا نعرض سيارات وهمية.</p>`;
       return;
     }
     box.innerHTML = IC.trips.map(icTripHtml).join('');
@@ -2136,9 +2149,11 @@
     box.querySelectorAll('[data-ic-book]').forEach((btn) => btn.addEventListener('click', () => icBook(btn.dataset.icBook, btn)));
   }
   async function loadIcTrips() {
-    if (!IC.from || !IC.to) { renderIcTrips(); return; }
-    const q = new URLSearchParams({ fromLat: IC.from.lat, fromLng: IC.from.lng, toLat: IC.to.lat, toLng: IC.to.lng,
-      fromName: IC.from.name || '', toName: IC.to.name || '' });
+    if (!IC.from && !IC.to && !IC.destFilter) { renderIcTrips(); return; }
+    const q = new URLSearchParams();
+    if (IC.from) { q.set('fromLat', IC.from.lat); q.set('fromLng', IC.from.lng); q.set('fromName', IC.from.name || ''); }
+    if (IC.to) { q.set('toLat', IC.to.lat); q.set('toLng', IC.to.lng); q.set('toName', IC.to.name || ''); }
+    else if (IC.destFilter) q.set('toName', IC.destFilter);
     try {
       const data = await api('/api/intercity/trips?' + q, { token: S.token });
       IC.trips = data.trips || [];
@@ -2202,12 +2217,80 @@
           box.querySelectorAll('[data-ic-i]').forEach((btn) => btn.addEventListener('click', () => {
             const p = places[Number(btn.dataset.icI)];
             IC[key] = { name: p.name, lat: p.lat, lng: p.lng };
+            if (key === 'to') { IC.destFilter = IC_DESTS.find((x) => x && p.name.includes(x)) || ''; renderIcDestChips(); syncIcSeatAlertToggle(); }
             input.value = p.name;
             box.classList.add('hidden'); box.innerHTML = '';
             loadIcTrips();
           }));
         } catch { box.innerHTML = '<p class="ic-no-result">تعذّر البحث الآن، حاول مجدداً</p>'; box.classList.remove('hidden'); }
       }, 350);
+    });
+  }
+  /* v104: رقائق «وين رايح؟» — تصفية حقيقية حسب المقصد */
+  function renderIcDestChips() {
+    const box = $('icDestChips'); if (!box) return;
+    box.innerHTML = IC_DESTS.map((d) =>
+      `<button type="button" class="ic-dest-chip${IC.destFilter === d ? ' on' : ''}" data-ic-dest="${esc(d)}"
+        aria-pressed="${IC.destFilter === d ? 'true' : 'false'}">${d || 'الكل'}</button>`).join('');
+    box.querySelectorAll('[data-ic-dest]').forEach((btn) => btn.addEventListener('click', () => {
+      IC.destFilter = btn.dataset.icDest || '';
+      IC.to = null;
+      const toInput = $('icTo'); if (toInput) toInput.value = IC.destFilter;
+      renderIcDestChips(); syncIcSeatAlertToggle();
+      if (IC.from || IC.destFilter) loadIcTrips(); else renderIcTrips();
+    }));
+  }
+  /* v104: مفتاح «نبّهني إذا صار كرسي فارغ» — اشتراك حقيقي على الخط */
+  function icAlertDestName() { return (IC.to && IC.to.name) || IC.destFilter || ''; }
+  function icCurrentAlert() {
+    const dest = icAlertDestName();
+    if (!dest) return null;
+    return (IC.alerts || []).find((a) => a.active !== false
+      && (a.toName.includes(dest) || dest.includes(a.toName.replace(/^كراج\s*/, '')))) || null;
+  }
+  function syncIcSeatAlertToggle() {
+    const btn = $('icSeatAlertToggle'); if (!btn) return;
+    const on = Boolean(icCurrentAlert());
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    const sub = $('icSeatAlertSub');
+    if (sub) sub.textContent = on
+      ? 'مفعّل على خطك إلى ' + icAlertDestName() + ' — يصلك إشعار أول ما يفضى كرسي'
+      : 'على خطك المختار، يصلك إشعار أول ما يفضى كرسي';
+  }
+  async function loadIcSeatAlerts() {
+    try {
+      const data = await api('/api/intercity/seat-alerts', { token: S.token });
+      IC.alerts = data.alerts || [];
+    } catch { IC.alerts = IC.alerts || []; }
+    syncIcSeatAlertToggle();
+  }
+  function bindIcSeatAlertToggle() {
+    const btn = $('icSeatAlertToggle');
+    if (!btn || btn.dataset.icBound) return;
+    btn.dataset.icBound = '1';
+    btn.addEventListener('click', async () => {
+      const current = icCurrentAlert();
+      btn.disabled = true;
+      try {
+        if (current) {
+          await api('/api/intercity/seat-alerts/' + encodeURIComponent(current.id),
+            { method: 'DELETE', token: S.token });
+          IC.alerts = IC.alerts.filter((a) => a.id !== current.id);
+          toast('أُلغي تنبيه الكرسي الفارغ على هذا الخط');
+        } else {
+          const dest = icAlertDestName();
+          if (!dest) { toast('اختر المقصد أولاً — من البحث أو رقائق «وين رايح؟»'); btn.disabled = false; return; }
+          const data = await api('/api/intercity/seat-alerts', { method: 'POST', token: S.token, body: {
+            from: IC.from || null, to: IC.to || null,
+            fromName: IC.from ? IC.from.name : '', toName: dest,
+          } });
+          if (data.alert) IC.alerts = [...IC.alerts.filter((a) => a.id !== data.alert.id), data.alert];
+          toast('تمام — ننبّهك إذا صار كرسي فارغ على خطك إلى ' + dest);
+        }
+      } catch (e) { toast(e.message || 'تعذّر تغيير التنبيه، حاول مجدداً'); }
+      btn.disabled = false;
+      syncIcSeatAlertToggle();
     });
   }
   function openIntercity() {
@@ -2232,11 +2315,14 @@
         gps.disabled = false;
       });
     }
+    renderIcDestChips();
+    bindIcSeatAlertToggle();
+    loadIcSeatAlerts();
     renderIcTrips();
-    if (IC.from && IC.to) loadIcTrips();
+    if (IC.from || IC.to || IC.destFilter) loadIcTrips();
   }
   window.addEventListener('wassalni:intercity-trip', () => {
-    if (currentStage === 'stageIntercity' && IC.from && IC.to) loadIcTrips();
+    if (currentStage === 'stageIntercity' && (IC.from || IC.to || IC.destFilter)) loadIcTrips();
   });
 
   const sourceNouns = {

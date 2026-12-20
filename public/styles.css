@@ -3474,3 +3474,65 @@ body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-
 body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-tile b{color:#0f766e}
 body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-chev{display:none}
 body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .online-switch{background:linear-gradient(135deg,#f97316,#ea580c);color:#fff;border-radius:999px;box-shadow:0 14px 30px rgba(249,115,22,.42)}
+
+/* ===== v104: نموذج 3 لزبون بين المحافظات (فاتح زمردي) + زر رجوع واضح ===== */
+.icon-btn.back-btn{width:auto;min-width:44px;padding:0 14px 0 10px;gap:2px;display:inline-flex;align-items:center;
+  justify-content:center;font:inherit;font-size:14px;font-weight:900;border:1.5px solid #bfe8d2;
+  background:#e9f9f1;color:#047857;box-shadow:0 4px 14px rgba(4,120,87,.12)}
+.icon-btn.back-btn .ic{width:19px;height:19px}
+body.customer-app .icon-btn.back-btn{background:#e9f9f1;color:#047857}
+#stageIntercity{background:linear-gradient(180deg,#f2fbf6,#fbfefd);border-radius:24px;padding:14px 12px 4px}
+#stageIntercity .stage-head h2{color:#0b2e24}
+#stageIntercity .ic-search-box{background:#fff;border:1.5px solid #cdeede;border-radius:22px;
+  box-shadow:0 10px 28px rgba(4,120,87,.08)}
+#stageIntercity .ic-pin-btn{border-color:#bfe8d2;color:#047857;background:#e9f9f1}
+#stageIntercity .ic-result .ic{color:#047857}
+.ic-dest-filter{margin:2px 0 10px}
+.ic-dest-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ic-dest-head b{font-size:16px;font-weight:900;color:#0b2e24}
+.ic-dest-chips{display:flex;gap:8px;flex-wrap:wrap}
+.ic-dest-chip{min-height:40px;padding:8px 18px;border-radius:999px;border:1.5px solid #cdeede;background:#fff;
+  color:#14532d;font:inherit;font-size:14px;font-weight:800;cursor:pointer;transition:transform .12s,background .15s}
+.ic-dest-chip:active{transform:scale(.96)}
+.ic-dest-chip.on{background:#079669;border-color:#079669;color:#fff;box-shadow:0 8px 20px rgba(7,150,105,.35)}
+.ic-seat-alert{display:flex;align-items:center;gap:12px;background:#e9f9f1;border:1.5px solid #bfe8d2;
+  border-radius:18px;padding:12px 14px;margin-bottom:14px}
+.ic-seat-alert-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ic-seat-alert-tx b{font-size:15px;font-weight:900;color:#065f46}
+.ic-seat-alert-tx span{font-size:12.5px;color:#3f6b58;line-height:1.6}
+.ic-switch{flex:none;width:58px;height:34px;border-radius:999px;border:none;background:#cbd5d1;cursor:pointer;
+  position:relative;transition:background .2s;padding:0}
+.ic-switch-knob{position:absolute;top:3px;inset-inline-start:3px;width:28px;height:28px;border-radius:50%;
+  background:#fff;box-shadow:0 3px 9px rgba(0,0,0,.25);transition:transform .2s}
+.ic-switch.on{background:#079669}
+.ic-switch.on .ic-switch-knob{transform:translateX(-24px)}
+.ic-switch[disabled]{opacity:.55}
+#stageIntercity .ic-trip{background:#fff;border:1.5px solid #d9efe3;border-radius:24px;
+  box-shadow:0 12px 32px rgba(4,120,87,.09)}
+.ic-trip-main{display:grid;grid-template-columns:1fr 1.05fr;gap:12px;align-items:center;margin-top:6px}
+.ic-trip-info{min-width:0}
+.ic-trip-car .ic-car{width:100%}
+#stageIntercity .ic-driver-photo{border-color:#bfe8d2}
+#stageIntercity .ic-driver-initial{background:linear-gradient(140deg,#047857,#079669);color:#fff}
+.ic-car-type{margin-top:10px;font-size:16px;font-weight:900;color:#0b2e24;line-height:1.5}
+.ic-plate-row{margin-top:6px}
+.ic-free-note{margin:12px 0 8px;display:flex;flex-direction:column;gap:2px}
+.ic-free-note b{color:#047857;font-size:15px}
+.ic-free-note span{color:#63766e;font-size:12.5px;line-height:1.6}
+#stageIntercity .ic-seat-prices{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+#stageIntercity .ic-seat-price{display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:14px;
+  padding:9px 4px;background:#e9f9f1;border:1.5px solid #bfe8d2;color:#065f46;font-size:12.5px}
+#stageIntercity .ic-seat-price b{font-size:14.5px}
+#stageIntercity .ic-seat-price.booked{background:#fdf0f0;border-color:#f3c2c2;color:#b42318}
+#stageIntercity .ic-seat-price.sel{background:#fff5f5;border:2px solid #e03131;color:#b42318}
+#stageIntercity .ic-empty-strip{background:#e9f9f1;border-color:#bfe8d2;color:#14532d}
+#stageIntercity .ic-confirm{border-color:#bfe8d2;background:linear-gradient(165deg,#e9f9f1,#fff 55%);
+  box-shadow:0 12px 30px rgba(4,120,87,.12)}
+#stageIntercity .ic-confirm-btn,#stageIntercity .ic-book{background:linear-gradient(135deg,#079669,#047857);color:#fff;border:none}
+#stageIntercity .ic-trip-foot{justify-content:center}
+@media(max-width:380px){.ic-trip-main{grid-template-columns:1fr 1fr;gap:8px}.ic-car-type{font-size:14.5px}}
+html[data-theme="dark"] #stageIntercity{background:linear-gradient(180deg,#0c1f18,#101613)}
+html[data-theme="dark"] #stageIntercity .ic-trip,html[data-theme="dark"] #stageIntercity .ic-search-box{background:#16241d;border-color:#1f4d3a}
+html[data-theme="dark"] .ic-dest-head b,html[data-theme="dark"] .ic-car-type{color:#d1fae5}
+html[data-theme="dark"] .ic-dest-chip{background:#16241d;border-color:#1f4d3a;color:#a7f3d0}
+html[data-theme="dark"] .ic-seat-alert{background:#12291f;border-color:#1f4d3a}
