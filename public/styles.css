@@ -4916,3 +4916,9 @@ body.nav-maplibre-on .nav-banner{background:rgba(255,251,244,.96);color:#0d211b;
   border:1.5px solid #ffe1c2}
 body.nav-maplibre-on .nav-banner-arrow{background:linear-gradient(145deg,#ffb066,#f96d00);color:#fff}
 @media (max-width:360px){.nav-sticker img{width:38px;height:38px}.nav-sticker span{font-size:11px}}
+/* v157: شريحة تشخيص صغيرة تبين النسخة والمحرك الفعلي وسبب الرجوع */
+.nav-diag{position:fixed;z-index:665;inset-inline-end:10px;top:calc(env(safe-area-inset-top,0px) + 118px);
+  background:rgba(13,33,27,.78);color:#fff;font-size:10px;font-weight:800;
+  padding:3px 8px;border-radius:999px;pointer-events:none;max-width:62vw;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-diag.hidden{display:none}

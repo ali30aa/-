@@ -1,4 +1,5 @@
 'use strict';
+window.__WASSALNI_WEB__ = 'v157';
 /* وصلني — أدوات مشتركة: أيقونات SVG، جلسات، خرائط OSM، بحث أماكن، مسارات، تنسيق */
 window.Taxi = (() => {
   const $ = (id) => document.getElementById(id);
@@ -3045,14 +3046,31 @@ window.Taxi = (() => {
       if (hadController && !swReloaded) { swReloaded = true; window.location.reload(); }
     });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js')
+      /* v157: تحديث فوري بلا حذف — عامل الخدمة لا يُقرأ من كاش HTTP،
+         وفحص النسخة من الخادم: إن اختلفت عن نسخة الصفحة حدّثنا عامل
+         الخدمة وأعدنا التحميل مرة واحدة لكل نسخة (الجلسة محفوظة). */
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
         .then((reg) => {
           if (!reg || !reg.update) return;
           const check = () => reg.update().catch(() => {});
-          check();
-          /* تحديث الويب/PWA تلقائياً داخل التطبيق دون حذف أو إعادة تثبيت */
-          setInterval(check, 30 * 60 * 1000);
-          document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+          const checkWebVersion = async () => {
+            try {
+              const res = await fetch('/api/web-version', { cache: 'no-store' });
+              if (!res.ok) return;
+              const data = await res.json();
+              if (!data || !data.version || data.version === window.__WASSALNI_WEB__) return;
+              const guard = 'wassalni-web-reload-' + data.version;
+              if (sessionStorage.getItem(guard)) return;
+              sessionStorage.setItem(guard, '1');
+              await reg.update().catch(() => {});
+              window.location.reload();
+            } catch (_) { /* شبكة/نوم خادم: يُعاد عند العودة */ }
+          };
+          check(); checkWebVersion();
+          setInterval(() => { check(); checkWebVersion(); }, 5 * 60 * 1000);
+          document.addEventListener('visibilitychange', () => { if (!document.hidden) { check(); checkWebVersion(); } });
+          window.addEventListener('focus', () => { check(); checkWebVersion(); });
+          window.addEventListener('online', () => { check(); checkWebVersion(); });
         })
         .catch(() => {});
     });

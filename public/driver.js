@@ -466,6 +466,24 @@
      بدوران وميلان أصليين، وإن تعذر WebGL/التحميل بقيت ملاحة
      Leaflet الحالية احتياطاً بلا شاشة فارغة. */
   let navMapFailed = false;
+  /* v157: شريحة تشخيص صغيرة — النسخة والمحرك الفعلي وسبب الرجوع إن حدث */
+  function renderNavDiag(st) {
+    const el = $('navDiagD'); if (!el) return;
+    if (!jobActive()) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const s = st || (window.WassalniNavMap ? window.WassalniNavMap.status() : null);
+    el.textContent = !s ? 'خريطة وصلني v157'
+      : s.engine === 'maplibre' ? 'خريطة وصلني v157 • MapLibre'
+      : s.engine === 'loading' ? 'خريطة وصلني v157 • جارٍ تجهيز MapLibre…'
+      : s.engine === 'leaflet-fallback' ? 'خريطة وصلني v157 • احتياطية: ' + (s.lastError || 'غير معروف')
+      : 'خريطة وصلني v157';
+  }
+  if (window.WassalniNavMap && window.WassalniNavMap.setStatusHandler) {
+    window.WassalniNavMap.setStatusHandler(renderNavDiag);
+  }
+  if (window.WassalniNavMap && window.WassalniNavMap.preload) {
+    setTimeout(() => window.WassalniNavMap.preload(), 1200);
+  }
   function navMapWanted() {
     const cls = S.driver && T.driverClassOf ? T.driverClassOf(S.driver) : 'local';
     return Boolean(window.WassalniNavMap && !navMapFailed && cls !== 'intercity');
@@ -474,6 +492,7 @@
     const mapEl = $('mapD'); const banner = $('navBannerD');
     if (!mapEl) return;
     if (banner) banner.classList.toggle('hidden', !on);
+    renderNavDiag();
     if (!on) {
       if (window.WassalniNavMap) window.WassalniNavMap.hide();
       mapEl.classList.remove('nav-heading');

@@ -7,10 +7,10 @@
    ورجوع كامل لخريطة Leaflet الحالية عند غياب WebGL أو فشل التحميل.
    بلا ويز/لوغو/ازدحام وهمي/بيانات نموذج. بقية الشاشات Leaflet كما هي. */
 (() => {
-  const STYLE_URLS = [
-    'https://tiles.openfreemap.org/styles/liberty',
-    'https://tiles.openfreemap.org/styles/positron',
-  ];
+  /* v157: الأسلوب الباستيل مستضاف ذاتياً عندنا (/nav-style.json، مولّد
+     من Liberty ومحوّل بألوان وصلني) فلا يعتمد بدء الخريطة على جلب
+     أسلوب خارجي؛ البلاطات والخطوط وحدها من OpenFreeMap المجانية. */
+  const STYLE_URLS = ['/nav-style.json?v=157'];
   /* أقصر فرق زاوي: عبور الشمال 359←1 درجتان لا لفّة كاملة */
   function shortestDelta(from, to) {
     return ((to - from) % 360 + 540) % 360 - 180;
@@ -93,46 +93,64 @@
   let map = null, ready = false, loading = false, failed = false, shown = false;
   let routeCoords = null, routeEstimated = false, target = null, vehicle = null;
   let targetMarker = null, vehicleMarker = null, dragHandler = null, styleFallbackTried = false;
-  let waiters = [], lastError = '', attempts = 0;
+  let waiters = [], lastError = '', attempts = 0, statusHandler = null, cachedStyle = null;
+  function notifyStatus() { if (statusHandler) { try { statusHandler(status()); } catch (_) {} } }
+  function status() {
+    return { ready, shown, loading, failed, attempts, lastError,
+      engine: ready && shown ? 'maplibre' : loading ? 'loading' : failed ? 'leaflet-fallback' : 'idle' };
+  }
 
   function supported() {
     try {
       const c = document.createElement('canvas');
-      return Boolean(window.WebGLRenderingContext
-        && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
+      const gl = window.WebGLRenderingContext
+        && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+      if (gl) { /* v157: حرّر سياق الفحص فوراً — iOS يحدّ عدد سياقات WebGL */
+        const ext = gl.getExtension && gl.getExtension('WEBGL_lose_context');
+        if (ext) ext.loseContext();
+      }
+      return Boolean(gl);
     } catch (_) { return false; }
   }
   function loadVendor(cb) {
     if (window.maplibregl) return cb(true);
     if (!document.querySelector('link[data-maplibre-css]')) {
       const link = document.createElement('link');
-      link.rel = 'stylesheet'; link.href = '/vendor/maplibre-gl.css';
+      link.rel = 'stylesheet'; link.href = '/vendor/maplibre-gl.css?v=157';
       link.dataset.maplibreCss = '1'; document.head.appendChild(link);
     }
+    let done = false;
+    const finish = (ok) => { if (!done) { done = true; cb(ok); } };
     const js = document.createElement('script');
-    js.src = '/vendor/maplibre-gl.js';
-    js.onload = () => cb(Boolean(window.maplibregl));
-    js.onerror = () => cb(false);
+    js.src = '/vendor/maplibre-gl.js?v=157';
+    js.onload = () => finish(Boolean(window.maplibregl));
+    js.onerror = () => finish(false);
+    /* v157: مهلة تحميل — بلا مهلة كان التعليق يبقي Leaflet صامتاً للأبد */
+    setTimeout(() => finish(Boolean(window.maplibregl)), 8000);
     document.head.appendChild(js);
   }
   async function fetchStyle() {
+    if (cachedStyle) return JSON.parse(JSON.stringify(cachedStyle));
     for (const url of STYLE_URLS) {
       try {
-        const res = await fetch(url);
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
+        const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+        if (timer) clearTimeout(timer);
         if (!res.ok) continue;
         const style = await res.json();
-        if (style && style.layers && style.sources) return pastelStyle(style);
+        if (style && style.layers && style.sources) { cachedStyle = pastelStyle(style); return JSON.parse(JSON.stringify(cachedStyle)); }
       } catch (_) { /* جرّب التالي ثم الاحتياطي النقطي */ }
     }
     return rasterFallbackStyle();
   }
-  function settle(ok) { const w = waiters; waiters = []; w.forEach((x) => { try { ok ? x[0] && x[0]() : x[1] && x[1](lastError); } catch (_) {} }); }
+  function settle(ok) { notifyStatus(); const w = waiters; waiters = []; w.forEach((x) => { try { ok ? x[0] && x[0]() : x[1] && x[1](lastError); } catch (_) {} }); }
   function ensure(onReady, onFail) {
     if (ready && map) return onReady && onReady();
     waiters.push([onReady, onFail]);
     if (loading) return;
     if (!supported()) { lastError = 'webgl-unsupported'; failed = true; return settle(false); }
-    failed = false; loading = true; attempts++;
+    failed = false; loading = true; attempts++; notifyStatus();
     loadVendor(async (ok) => {
       if (!ok) { loading = false; failed = true; lastError = 'vendor-load-failed'; return settle(false); }
       const el = document.getElementById('navMapD');
@@ -159,7 +177,7 @@
       });
       map.on('style.load', () => {
         addRouteLayers();
-        ready = true; loading = false; lastError = '';
+        ready = true; loading = false; lastError = ''; notifyStatus();
         applyRoute(); applyTarget(); applyVehicle();
         settle(true);
       });
@@ -253,7 +271,7 @@
     if (!el || !ready) return false;
     el.classList.remove('hidden');
     document.body.classList.add('nav-maplibre-on');
-    shown = true;
+    shown = true; notifyStatus();
     if (map) requestAnimationFrame(() => map.resize());
     return true;
   }
@@ -261,7 +279,7 @@
     const el = document.getElementById('navMapD');
     if (el) el.classList.add('hidden');
     document.body.classList.remove('nav-maplibre-on');
-    shown = false;
+    shown = false; notifyStatus();
   }
   /* كاميرا ملاحة: السيارة أسفل الوسط والمسار أمامها، اتجاه الحركة
      لأعلى الشاشة، ميلان ناعم، تقريب حسب السرعة */
@@ -281,7 +299,11 @@
   }
   window.WassalniNavMap = {
     supported, ensure, show, hide, camera,
-    active: () => Boolean(ready && shown), status: () => ({ ready, shown, loading, failed, attempts, lastError }),
+    /* v157: تجهيز مسبق عند فتح تطبيق السائق (مكتبة + أسلوب) حتى تظهر
+       الخريطة فور قبول الطلب بلا انتظار تحميل */
+    preload: () => { if (supported()) loadVendor(() => { fetchStyle().catch(() => {}); }); },
+    active: () => Boolean(ready && shown), status,
+    setStatusHandler: (fn) => { statusHandler = fn; notifyStatus(); },
     isReady: () => ready,
     setDragHandler: (fn) => { dragHandler = fn; },
     setRoute: (coords, estimated) => { routeCoords = coords; routeEstimated = Boolean(estimated); applyRoute(); },
