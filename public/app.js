@@ -53,7 +53,7 @@
   /* الخريطة تظهر فقط في تدفق المشوار وتتبع الطلب — الرئيسية والمطاعم/المتاجر صفحات كاملة بلا خريطة */
   const MAP_STAGES = ['stageSearch', 'stageOptions', 'stageSearching', 'stageNoDriver',
     'stageScheduled', 'stageTracking', 'stageDone', 'stageOrder'];
-  const TRACK_STAGES = ['stageTracking', 'stageOrder'];
+  const TRACK_STAGES = ['stageOrder']; // v149: تتبع الرحلة بطاقة ثابتة صغيرة بلا سحب
   const TRACK_DETENTS = ['mini', 'medium', 'expanded'];
   let sheetDetent = 'medium';
   function showStage(id) {
@@ -158,7 +158,7 @@
     const baseShift = () => (el.classList.contains('sheet-collapsed') ? maxShift() : 0);
     function onDown(ev) {
       const isTrack = TRACK_STAGES.includes(currentStage);
-      if (!isTrack && currentStage !== 'stageOptions') return;
+      if (!isTrack) return; // v149: لا سحب في اختر الفئة/تتبع الرحلة
       if (ev.target.closest && ev.target.closest(
         '#btnPeekCall, #btnPeekOrder, button:not(#sheetDragHandle), a, input, select, textarea, summary')) return;
       drag = {
@@ -237,8 +237,7 @@
           : sheetDetent === 'medium' ? 'expanded' : 'medium');
         return;
       }
-      if (currentStage !== 'stageOptions') return;
-      setSheetCollapsed(!el.classList.contains('sheet-collapsed'));
+      return; // v149: المقبض مخفي في الشاشات المبسطة
     });
     window.addEventListener('resize', () => {
       if (TRACK_STAGES.includes(currentStage)) setTrackDetent(sheetDetent, true);
@@ -1292,14 +1291,12 @@
       : autoIntercity
         ? 'مسافة طويلة — سعر ثابت تعرفه قبل التأكيد'
         : 'السعر ثابت — تدفع ما تراه هنا';
-    $('flagRow').classList.toggle('hidden', isTuktuk);
     renderTripExtra();
-    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}${S.to2 ? ' ← ' + esc(shortAddress(S.to2.name, 'مقصد ثانٍ')) : ''}${S.roundTrip && !isTuktuk ? ' ← مرجع لنقطة الانطلاق' : ''}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
+    $('optRouteSummary').innerHTML = `<span class="route-one" title="${esc(S.from.name || '')} ← ${esc(S.to.name || '')}">${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}${S.to2 ? ' ← ' + esc(shortAddress(S.to2.name, 'مقصد ثانٍ')) : ''}${S.roundTrip && !isTuktuk ? ' ← مرجع' : ''} • <b>${fmtKm(r.distanceKm)}</b> • <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' تقريبي' : ''}</span><button class="mini-btn" type="button" data-edit-pin="from" aria-label="تعديل الانطلاق">${icon('pin')} الانطلاق</button><button class="mini-btn" type="button" data-edit-pin="to" aria-label="تعديل المقصد">${icon('pin')} المقصد</button>`;
     $('optRouteSummary').querySelectorAll('[data-edit-pin]').forEach((el) => el.addEventListener('click', () => startPicking(el.dataset.editPin, 'stageOptions', true)));
     $('catList').innerHTML = quoteCategories().map((c) => `
       <button class="cat-card ${S.category === c ? 'on' : ''}" type="button" data-cat="${c}">
         <span class="check-badge">${icon('check')}</span>
-        ${T.carArt(c)}
         <span class="cat-info"><span class="cat-name">${T.CATEGORIES[c].name}</span></span>
         <span class="cat-price"><span class="amount">…</span></span>
       </button>`).join('');
@@ -1674,13 +1671,9 @@
             : 'ادفع الأجرة نقداً للسائق. شكراً لركوبك معنا.';
         const f = ride.fare || {};
         $('doneDetails').innerHTML = [
-          ['من', esc(shortAddress(ride.from.name, 'نقطة الانطلاق'))], ['إلى', esc(shortAddress(ride.to.name, 'الوجهة'))],
-          ['الفئة', T.CATEGORIES[ride.category]?.name || ride.category],
-          ['المسافة', fmtKm(ride.distanceKm)],
-          f.discount ? ['خصم الكوبون', '<span class="disc">−' + fmt(f.discount) + '</span>'] : null,
-          ride.passengerFor && ride.passengerFor.name ? ['الراكب', esc(ride.passengerFor.name)] : null,
-          ['الدفع', T.paymentLabel(ride.payment)],
-        ].filter(Boolean).map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('');
+          `<div class="done-line" title="${esc(ride.from.name || '')} ← ${esc(ride.to.name || '')}">${esc(shortAddress(ride.from.name, 'نقطة الانطلاق'))} ← ${esc(shortAddress(ride.to.name, 'الوجهة'))}${ride.to2 ? ' ← ' + esc(shortAddress(ride.to2.name, 'مقصد ثانٍ')) : ''}${ride.roundTrip ? ' ← مرجع' : ''}</div>`,
+          `<div class="done-line muted">${esc(T.CATEGORIES[ride.category]?.name || ride.category)} • ${fmtKm(ride.distanceKm)} • ${esc(T.paymentLabel(ride.payment))}${f.discount ? ' • خصم <span class="disc">−' + fmt(f.discount) + '</span>' : ''}${ride.passengerFor && ride.passengerFor.name ? ' • الراكب: ' + esc(ride.passengerFor.name) : ''}</div>`,
+        ].join('');
         S.rating = 0; S.rateReasons = new Set(); renderRateStars(); renderRateReasons();
         $('rateReplySlot').innerHTML = '';
         loadCustomerPlus(true);

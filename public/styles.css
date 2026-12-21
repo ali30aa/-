@@ -4454,3 +4454,134 @@ body[data-driver-stage="stageOrderD"] .sheet-peek-d{display:none!important}
 #stageRideD #btnCancelRideD{min-height:34px;border-radius:999px;font-size:12.5px}
 @media (max-width:360px){#stageRideD .confirm-price{min-width:44px}#stageRideD .confirm-price .val{font-size:14px}
  #stageRideD .action-btn{font-size:11px}}
+
+/* v149: تبسيط شاشات الزبون الثلاث بأسلوب شاشة المقصد البسيط وبألوان
+   وصلني برتقالي/فيروزي — بطاقة سفلية صغيرة ثابتة، بلا مربعات/أوراق
+   متحركة ولا سحب، وكلها ظاهرة والخريطة أكبر (طلب علي 2026-12-22) */
+body[data-stage="stageOptions"] .sheet,
+body[data-stage="stageTracking"] .sheet,
+body[data-stage="stageDone"] .sheet{
+  max-height:none;overflow:visible;transform:none!important;height:auto!important;
+  inset-inline:0;bottom:0;width:auto;border-radius:24px 24px 0 0;
+  background:var(--card);backdrop-filter:none;-webkit-backdrop-filter:none;
+  padding:10px 14px calc(10px + var(--safe-b));box-shadow:var(--shadow-sheet)}
+body[data-stage="stageOptions"] .sheet-drag-handle,
+body[data-stage="stageTracking"] .sheet-drag-handle,
+body[data-stage="stageDone"] .sheet-drag-handle,
+body[data-stage="stageOptions"] .options-peek,
+body[data-stage="stageTracking"] .sheet-peek{display:none!important}
+/* اختر فئة الرحلة */
+#stageOptions .stage-head{margin:0 0 7px;gap:8px}
+#stageOptions .stage-head h2{font-size:16px;line-height:1.3}
+#stageOptions .icon-btn{width:34px;height:34px;border-radius:11px}
+#stageOptions .back-btn{width:auto;padding:0 10px;gap:4px;font-size:13px;font-weight:800}
+#stageOptions .route-summary{display:flex;align-items:center;gap:6px;padding:7px 10px;
+  margin:0 0 7px;border-radius:13px;font-size:12.5px;line-height:1.4}
+#stageOptions .route-one{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageOptions .route-summary .mini-btn{flex:none;margin:0;padding:3px 8px;font-size:11px}
+#stageOptions .trip-extra-row{display:flex;flex-wrap:nowrap;gap:6px;margin:0 0 7px;overflow:hidden}
+#stageOptions .trip-extra-btn{flex:1;min-width:0;justify-content:center;padding:6px 4px;
+  font-size:11.5px;border-radius:999px;white-space:nowrap}
+#stageOptions .trip-extra-btn .ic{width:13px;height:13px;flex:none}
+#stageOptions .surge-banner{padding:6px 10px;margin:0 0 7px;font-size:12px;line-height:1.45;border-radius:12px}
+#stageOptions .cat-list{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:0 0 7px}
+#stageOptions .cat-list:has(> .cat-card:only-child){grid-template-columns:1fr}
+#stageOptions .cat-card{flex-direction:column;align-items:center;text-align:center;gap:1px;
+  padding:8px 4px;border-radius:14px;min-height:0;border-width:1.5px}
+#stageOptions .cat-name{font-size:13.5px;line-height:1.3;white-space:nowrap}
+#stageOptions .cat-price .amount{font-size:14.5px;white-space:nowrap}
+#stageOptions .cat-card .check-badge{top:-7px;inset-inline-start:8px;width:18px;height:18px}
+#stageOptions #scheduleRow{margin:0 0 7px}
+#stageOptions #scheduleRow label{font-size:12px}
+#stageOptions #scheduleInput{min-height:42px;padding:8px 10px}
+#stageOptions .pay-row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 7px}
+#stageOptions .pay-card{flex-direction:row;align-items:center;justify-content:center;text-align:center;
+  gap:4px;padding:7px 2px;border-radius:999px;border-width:1.5px;min-width:0}
+#stageOptions .pay-card .ic{width:16px;height:16px;flex:none}
+#stageOptions .pay-card .pay-name{font-size:11.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageOptions .pay-card .pay-sub{display:none}
+#stageOptions .pay-card.pay-soon .pay-sub{display:none}
+#stageOptions .options-more{border:1.5px solid var(--line);border-radius:13px;padding:0 11px;margin:0 0 7px}
+#stageOptions .options-more>summary{min-height:36px;font-size:13px}
+#stageOptions .confirm-bar{position:static;display:flex;align-items:center;gap:10px;
+  background:none;box-shadow:none;padding:0}
+#stageOptions .confirm-price{flex:none;text-align:center}
+#stageOptions .confirm-price .lbl{font-size:10.5px;color:var(--muted)}
+#stageOptions .confirm-price .val{font-size:16px;font-weight:900;white-space:nowrap}
+#stageOptions #btnConfirmRide{flex:1;min-height:48px;border-radius:14px;font-size:15.5px}
+/* تتبع الرحلة */
+#stageTracking{display:block}
+body[data-stage="stageTracking"] #trackStatusTitle{font-size:16px;line-height:1.35;margin:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-stage="stageTracking"] #trackStatusSub{font-size:12px;line-height:1.4;margin:1px 0 0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-stage="stageTracking"] .track-progress{height:5px;margin:7px 1px 0}
+body[data-stage="stageTracking"] .steps{display:none}
+body[data-stage="stageTracking"] .driver-card{display:grid;grid-template-columns:auto 1fr auto;
+  align-items:center;gap:9px;padding:8px 2px;margin:2px 0 0;border:0;border-radius:0;
+  background:none;box-shadow:none}
+body[data-stage="stageTracking"] .dc-photo-plate{display:flex;align-items:center;gap:7px}
+body[data-stage="stageTracking"] .dc-photo-plate .avatar{width:38px;height:38px;border-radius:50%;
+  font-size:15px;box-shadow:none}
+body[data-stage="stageTracking"] .driver-name{font-size:14.5px;line-height:1.35;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-stage="stageTracking"] .driver-car{font-size:11.5px;line-height:1.4;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-stage="stageTracking"] .dc-fare{text-align:center}
+body[data-stage="stageTracking"] .dc-fare .lbl{font-size:10px;color:var(--muted)}
+body[data-stage="stageTracking"] .dc-fare .val{font-size:15px;font-weight:900;white-space:nowrap}
+body[data-stage="stageTracking"] .action-row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0 0}
+body[data-stage="stageTracking"] .action-btn{min-height:38px;padding:6px 2px;border-radius:999px;
+  font-size:11.5px;font-weight:800;gap:4px;flex-direction:row;justify-content:center;
+  background:var(--brand-softer);border:1px solid var(--line);box-shadow:none;
+  white-space:nowrap;overflow:hidden}
+body[data-stage="stageTracking"] .action-btn .ic{width:16px;height:16px;flex:none}
+body[data-stage="stageTracking"] .action-btn.call-online{background:var(--grad);color:#fff;border-color:transparent}
+body[data-stage="stageTracking"] #btnCancelRide{min-height:34px;font-size:12.5px;border-radius:999px;margin-top:7px}
+body[data-stage="stageTracking"] .track-cancel-count{margin:6px 0 0;font-size:10.5px}
+/* وصلت/التقييم */
+#stageDone .center-stage{padding:0;text-align:center}
+#stageDone .empty{padding:0!important}
+#stageDone .empty-ic{width:44px;height:44px;margin:0 auto 4px}
+#stageDone .empty-ic .ic{width:24px;height:24px}
+#stageDone .empty-t{font-size:18px;line-height:1.35}
+#stageDone .empty-s{font-size:12.5px;line-height:1.45;margin-top:1px}
+#stageDone .receipt{padding:8px 12px;margin:8px 0;border-radius:14px;text-align:center}
+#stageDone .big-fare{font-size:24px;line-height:1.3}
+#stageDone .done-line{font-size:12.5px;line-height:1.55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageDone .bold{font-size:14px;margin:2px 0 0}
+#stageDone .rate-stars{gap:4px;margin:6px 0 2px}
+#stageDone .rate-stars button{padding:2px}
+#stageDone .rate-stars button .ic{width:32px;height:32px}
+#stageDone .reason-chips{gap:5px;margin:4px 0}
+#stageDone .reason-chips .chip{padding:5px 9px;font-size:11.5px}
+#stageDone .field{margin:6px 0}
+#stageDone #rateComment{min-height:42px;padding:9px 12px}
+#stageDone .done-actions{display:flex;gap:8px}
+#stageDone .done-actions .btn{min-height:46px;border-radius:13px;font-size:14.5px;margin:0}
+#stageDone #btnSubmitRate{flex:1.6}
+#stageDone #btnSkipRate{flex:1}
+@media (max-width:360px){
+  #stageOptions .trip-extra-btn{font-size:10.5px}
+  #stageOptions .pay-card .pay-name{font-size:10.5px}
+  #stageOptions .cat-name{font-size:12.5px}
+  #stageOptions .cat-price .amount{font-size:13.5px}
+  body[data-stage="stageTracking"] .action-btn{font-size:10.5px}
+}
+html[dir="ltr"] #stageOptions .route-one,
+html[dir="ltr"] #stageDone .done-line{direction:ltr;text-align:left}
+/* v149 تتبع: اسم السائق وتفاصيله مرتبة وبخطوط صغيرة، والبطاقة صغيرة ثابتة */
+body[data-stage="stageTracking"] .driver-card{grid-template-columns:auto 1fr auto;padding:7px 2px}
+body[data-stage="stageTracking"] .dc-photo-plate{order:-1;flex-direction:column;gap:3px}
+body[data-stage="stageTracking"] .dc-photo-plate .avatar{width:36px;height:36px}
+body[data-stage="stageTracking"] #driverPlate{font-size:10px;line-height:1.2;white-space:nowrap}
+body[data-stage="stageTracking"] #driverPlate .iq-plate{transform:scale(.82);transform-origin:center}
+body[data-stage="stageTracking"] .driver-info{min-width:0}
+body[data-stage="stageTracking"] .driver-name{font-size:13.5px;display:flex;align-items:center;gap:5px}
+body[data-stage="stageTracking"] #driverRating{font-size:11px;color:var(--muted);white-space:nowrap}
+body[data-stage="stageTracking"] .driver-car{font-size:11px}
+body[data-stage="stageTracking"] .dc-fare .val{font-size:14px}
+@media (max-width:390px){
+  #stageOptions .pay-card .pay-name{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
+  body[data-stage="stageTracking"] .action-btn{white-space:normal;line-height:1.25}
+}

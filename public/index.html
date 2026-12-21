@@ -430,17 +430,14 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
       <button id="btnRoundTrip" class="trip-extra-btn" type="button" aria-pressed="false"><span data-icon="swap"></span><span>مرجع (روحه ورجعه)</span></button>
       <button id="btnSecondDest" class="trip-extra-btn" type="button"><span data-icon="pin"></span><span id="secondDestLabel">+ مقصد ثانٍ</span></button>
       <button id="btnRemoveSecondDest" class="trip-extra-btn hidden" type="button" aria-label="حذف المقصد الثاني"><span>حذف</span></button>
+      <button id="flagScheduled" class="trip-extra-btn" type="button"><span data-icon="calendar"></span><span>مجدولة</span></button>
     </div>
     <div id="surgeBanner"></div>
     <div id="catList" class="cat-list"></div>
-    <div class="flag-row" id="flagRow">
-      <button id="flagScheduled" class="chip" type="button"><span data-icon="calendar"></span><span>مجدولة</span></button>
-    </div>
     <div id="scheduleRow" class="field hidden">
       <label for="scheduleInput">موعد الانطلاق</label>
       <input id="scheduleInput" class="input" type="datetime-local">
     </div>
-    <p class="section-label pay-label"><span data-icon="wallet"></span>طريقة الدفع</p>
     <div class="pay-row">
       <button id="payCash" class="pay-card on" type="button">
         <span data-icon="cash"></span>
@@ -567,8 +564,10 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
       <div class="field" style="text-align:start">
         <input id="rateComment" class="input" type="text" placeholder="تعليق اختياري عن الرحلة" maxlength="300">
       </div>
-      <button id="btnSubmitRate" class="btn btn-primary" type="button" style="margin-bottom:10px">إرسال التقييم</button>
-      <button id="btnSkipRate" class="btn btn-ghost" type="button">تخطي</button>
+      <div class="done-actions">
+        <button id="btnSubmitRate" class="btn btn-primary" type="button">إرسال التقييم</button>
+        <button id="btnSkipRate" class="btn btn-ghost" type="button">تخطي</button>
+      </div>
     </div>
   </section>
 
