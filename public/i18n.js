@@ -8,7 +8,6 @@
     'لحظة… نستعيد جلستك':'One moment… restoring your session','خريطة':'Map','القائمة':'Menu',
     'مشاوير وتوصيل — اختر خدمتك':'Rides & delivery — choose a service','أهلاً بك':'Welcome',
     'صباح الخير':'Good morning','نهارك سعيد':'Good day','مساء الخير':'Good evening',
-    'وصلني — توصيل وتكسي':'Wassalni — Delivery & Taxi','توصيل + تكسي':'Delivery + Taxi',
     'إشعارات الطلبات':'Order notifications','حسابي وقائمة وصلني':'My account and Wassalni menu',
     'الإشعارات':'Notifications','تمييز الكل كمقروء':'Mark all as read','لا إشعارات بعد':'No notifications yet',
     'طلباتك وحالتها والعروض والتحديثات ستظهر هنا أولاً بأول.':'Your orders, their status, offers and updates will appear here.',

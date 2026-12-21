@@ -573,7 +573,6 @@
     document.body.classList.add('customer-authed'); // v124: القائمة الجانبية بعد الدخول فقط
     S.favorites = Array.isArray(user.favorites) ? user.favorites : S.favorites;
     renderHomeIdentity(user.name);
-    $('homeWallet').textContent = fmt(user.wallet || 0);
     $('drawerName').textContent = user.name
       || (window.WassalniLang && window.WassalniLang.get() === 'en' ? 'Passenger' : 'راكب');
     $('walletBalanceNote').textContent = 'المتاح: ' + fmt(
@@ -5276,7 +5275,6 @@
     });
     renderHomeIdentity(S.user && S.user.name);
     renderHomeLocation();
-    $('homeWalletChip').addEventListener('click', () => { if (!S.user) { requireAccount('فتح المحفظة'); return; } openPanel('محفظتي ومعاملاتي', PANELS.wallet); });
     document.querySelectorAll('[data-nav]').forEach((el) =>
       el.addEventListener('click', () => {
         const nav = el.dataset.nav;

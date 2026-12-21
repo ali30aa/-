@@ -3671,3 +3671,32 @@ html[data-theme="dark"] .notif-item{background:var(--card);border-color:var(--li
   .notif-item{gap:10px;padding:12px}
   .notif-head h2{font-size:23px}
 }
+
+/* v126: تعديلات رئيسية الزبون — بلا محفظة علوية ولا «توصيل + تكسي»،
+   موقع أصغر جوه الاسم، و«وين رايح اليوم؟» أصغر فوك بالوسط. */
+.home-logo-text{justify-content:center}
+.home-location{gap:6px;padding:1px 2px}
+.home-location-pin{width:28px;height:28px}
+.home-location-pin .ic{width:15px;height:15px}
+.home-location-text{line-height:1.25}
+.home-location-text small{font-size:9.5px}
+.home-location-text b{font-size:12px;max-width:68vw}
+.home-location-change{font-size:10px}
+.home-location-chev .ic{width:15px;height:15px}
+.home-hero-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,46%);
+  align-items:center;column-gap:4px;padding:1px 0 2px}
+.home-hero-copy{display:contents}
+.home-hero-copy h1{grid-column:1/-1;text-align:center;font-size:25px;line-height:1.25;
+  margin:2px 0 0;white-space:nowrap}
+.home-hero-copy p{margin:0;font-size:12.5px;line-height:1.55;text-align:start}
+.home-mascot{max-width:158px;justify-self:center}
+@media (max-width:380px){
+  .home-location-text b{font-size:11.5px}
+  .home-hero-copy h1{font-size:23px}
+  .home-hero-copy p{font-size:12px}
+  .home-mascot{max-width:146px}
+}
+@media (max-width:340px){
+  .home-hero-copy h1{font-size:21px}
+  .home-hero-copy p{font-size:11.5px}
+}
