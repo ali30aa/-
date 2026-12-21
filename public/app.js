@@ -1776,19 +1776,20 @@
   function openDrawer() { if (!S.user) return; $('drawer').classList.add('on'); $('drawerOverlay').classList.add('on'); }
   function closeDrawer() { $('drawer').classList.remove('on'); $('drawerOverlay').classList.remove('on'); }
   function closePanel() { $('panel').classList.remove('on'); }
-  function openPanel(title, render) {
+  function openPanel(title, render, compact = false) {
     closeDrawer();
+    $('panel').classList.toggle('panel-compact', compact);
     $('panelTitle').textContent = title;
     $('panelBody').innerHTML = T.skeleton(4);
     $('panel').classList.add('on');
     render($('panelBody'));
   }
   function rideHistoryRow(r) {
-    return `<div class="list-row" style="cursor:default">
+    return `<div class="list-row order-history-main" style="cursor:default">
       <span class="row-ic">${icon('car')}</span>
       <span class="row-main"><span class="row-title">${esc(r.from?.name || '—')} ← ${esc(r.to?.name || '—')}</span>
-      <br><span class="row-sub">${fmtDateTime(r.createdAt)} • ${T.CATEGORIES[r.category]?.name || r.category || ''}${r.driverName ? ' • ' + esc(r.driverName) : ''}</span></span>
-      <span class="row-end"><b class="num">${fmt(r.total)}</b><br><span class="status-pill st-${esc(r.status)}"><i></i>${T.statusLabel(r.status)}</span></span>
+      <span class="row-sub">${fmtDateTime(r.createdAt)} • ${T.CATEGORIES[r.category]?.name || r.category || ''}${r.driverName ? ' • ' + esc(r.driverName) : ''}</span></span>
+      <span class="row-end"><b class="num">${fmt(r.total)}</b><span class="status-pill st-${esc(r.status)}"><i></i>${T.statusLabel(r.status)}</span></span>
     </div>`;
   }
 
@@ -1874,7 +1875,7 @@
             onOrderUpdate(o, true);
           });
         });
-      } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل طلباتك', e.message)}</div>`; }
+      } catch (e) { body.innerHTML = `<section class="orders-pro"><div class="card orders-empty-card">${T.emptyState('alert', 'تعذّر تحميل طلباتك', e.message)}</div></section>`; }
     },
     async history(body) {
       try {
@@ -1883,7 +1884,7 @@
         body.innerHTML = rides.length
           ? `<div class="card">${rides.map(rideHistoryRow).join('')}</div>`
           : `<div class="card">${T.emptyState('history', 'لا رحلات بعد', 'عندما تكمل أول مشوار معنا ستجده هنا بتفاصيله وسعره.')}</div>`;
-      } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل رحلاتك', e.message)}</div>`; }
+      } catch (e) { body.innerHTML = `<section class="orders-pro rides-pro"><div class="card orders-empty-card">${T.emptyState('alert', 'تعذّر تحميل رحلاتك', e.message)}</div></section>`; }
     },
     async wallet(body) {
       try {
@@ -4501,26 +4502,26 @@
         loadCustomerPlus(),
       ]);
       const orders = data.orders || [];
-      body.innerHTML = (orders.length
-        ? `<div class="card">${orders.map((o) => `
+      body.innerHTML = `<section class="orders-pro">` + (orders.length
+        ? `<div class="card orders-list-card">${orders.map((o) => `
           <div class="order-history-item">
-            <button class="list-row" type="button" data-order="${esc(o.id)}">
+            <button class="list-row order-history-main" type="button" data-order="${esc(o.id)}">
               <span class="row-ic ${o.type === 'market' ? 'yellow' : ''}">${icon(o.type === 'market' ? 'store' : 'food')}</span>
               <span class="row-main"><span class="row-title">${esc(o.sourceName || T.orderTypeLabel(o.type))}</span>
-              <br><span class="row-sub">${fmtDateTime(o.createdAt)} • ${fmtNum((o.items || []).reduce((s, i) => s + (i.qty || 1), 0))} صنف</span></span>
-              <span class="row-end"><b class="num">${fmt(o.total)}</b><br>
+              <span class="row-sub">${fmtDateTime(o.createdAt)} • ${fmtNum((o.items || []).reduce((s, i) => s + (i.qty || 1), 0))} صنف</span></span>
+              <span class="row-end"><b class="num">${fmt(o.total)}</b>
               <span class="status-pill st-${esc(o.status)}"><i></i>${T.orderStatusLabel(o.status)}</span></span>
             </button>
-            <div class="share-live-row">
+            <div class="order-history-actions">
               ${o.status === 'delivered'
-                ? `<button class="btn btn-ghost btn-sm" type="button" data-reorder-row="${esc(o.id)}">${icon('refresh')} إعادة هذا الطلب</button>` : ''}
-              <button class="btn btn-outline btn-sm" type="button" data-invoice-row="order:${esc(o.id)}">${icon('doc')} الفاتورة</button>
+                ? `<button class="btn btn-ghost btn-sm order-action-btn" type="button" data-reorder-row="${esc(o.id)}">${icon('refresh')} إعادة هذا الطلب</button>` : ''}
+              <button class="btn btn-outline btn-sm order-action-btn" type="button" data-invoice-row="order:${esc(o.id)}">${icon('doc')} الفاتورة</button>
             </div>
           </div>`).join('')}</div>
-          <p class="small muted">اضغط أي طلب لعرض تفاصيله وتتبعه إن كان جارياً.</p>`
-        : `<div class="card">${T.emptyState('bag', 'لا طلبات توصيل بعد', 'طلباتك من المطاعم والسوبر ماركت ستظهر هنا بحالتها ومجموعها.')}</div>`)
+          <p class="orders-hint">اضغط أي طلب لعرض تفاصيله وتتبعه إن كان جارياً.</p>`
+        : `<div class="card orders-empty-card">${T.emptyState('bag', 'لا طلبات توصيل بعد', 'طلباتك من المطاعم والسوبر ماركت ستظهر هنا بحالتها ومجموعها.')}</div>`)
         + invoicesCardHtml((S.plus && S.plus.invoices) || [])
-        + `<button class="btn btn-ghost" type="button" data-export-csv>${icon('download')} تصدير سجلّي كاملاً (CSV)</button>`;
+        + `<button class="btn btn-ghost orders-export-btn" type="button" data-export-csv>${icon('download')} تصدير سجلّي كاملاً (CSV)</button></section>`;
       body.querySelectorAll('[data-order]').forEach((el) =>
         el.addEventListener('click', () => {
           const o = orders.find((x) => x.id === el.dataset.order);
@@ -4542,17 +4543,17 @@
         loadCustomerPlus(),
       ]);
       const rides = data.rides || [];
-      body.innerHTML = (rides.length
-        ? `<div class="card">${rides.map((r) => `
+      body.innerHTML = `<section class="orders-pro rides-pro">` + (rides.length
+        ? `<div class="card orders-list-card">${rides.map((r) => `
           <div class="order-history-item">${rideHistoryRow(r)}
-            <div class="share-live-row">
-              <button class="btn btn-outline btn-sm" type="button" data-invoice-row="ride:${esc(r.id)}">${icon('doc')} فاتورة المشوار</button>
+            <div class="order-history-actions">
+              <button class="btn btn-outline btn-sm order-action-btn" type="button" data-invoice-row="ride:${esc(r.id)}">${icon('doc')} فاتورة المشوار</button>
               ${r.to && typeof r.to.lat === 'number'
-                ? `<button class="btn btn-ghost btn-sm" type="button" data-again-ride="${esc(r.id)}">${icon('refresh')} اطلب هذا المشوار مجدداً</button>` : ''}
+                ? `<button class="btn btn-ghost btn-sm order-action-btn" type="button" data-again-ride="${esc(r.id)}">${icon('refresh')} إعادة المشوار</button>` : ''}
             </div>
           </div>`).join('')}</div>`
-        : `<div class="card">${T.emptyState('history', 'لا رحلات بعد', 'عندما تكمل أول مشوار معنا ستجده هنا بتفاصيله وسعره.')}</div>`)
-        + `<button class="btn btn-ghost" type="button" data-export-csv>${icon('download')} تصدير سجلّي كاملاً (CSV)</button>`;
+        : `<div class="card orders-empty-card">${T.emptyState('history', 'لا رحلات بعد', 'عندما تكمل أول مشوار معنا ستجده هنا بتفاصيله وسعره.')}</div>`)
+        + `<button class="btn btn-ghost orders-export-btn" type="button" data-export-csv>${icon('download')} تصدير سجلّي كاملاً (CSV)</button></section>`;
       bindInvoiceRows(body);
       body.querySelectorAll('[data-again-ride]').forEach((el) =>
         el.addEventListener('click', () => {
@@ -5142,7 +5143,8 @@
     document.querySelectorAll('[data-panel]').forEach((el) => {
       el.addEventListener('click', () => {
         const titles = { account: 'حسابي', history: 'رحلاتي', orders: 'طلباتي (توصيل)', wallet: 'محفظتي ومعاملاتي', favorites: 'أماكني المفضلة', referral: 'دعوة صديق', recurring: 'مشاويري المتكررة', invoices: 'فواتيري وسجلّي', settings: 'الإعدادات والوصول والطوارئ', support: 'الدعم' };
-        openPanel(titles[el.dataset.panel], PANELS[el.dataset.panel]);
+        openPanel(titles[el.dataset.panel], PANELS[el.dataset.panel],
+          ['orders', 'history'].includes(el.dataset.panel));
       });
     });
     $('btnPanelClose').addEventListener('click', () => { clearInterval(S.supportPoll); closePanel(); });
@@ -5222,11 +5224,11 @@
           const order = (data.orders || []).find((o) => o.id === orderId);
           if (order) { onOrderUpdate(order, true); return; }
         } catch { /* نكمل لقائمة الطلبات */ }
-        openPanel('طلباتي', PANELS.orders); return;
+        openPanel('طلباتي', PANELS.orders, true); return;
       }
       if (tag.startsWith('ride-') || tag.startsWith('shared-') || tag.startsWith('moving-') || tag.startsWith('recurring-')) {
         if (S.ride && tag === 'ride-' + S.ride.id) { onRideUpdate(S.ride); return; }
-        openPanel('رحلاتي', PANELS.history); return;
+        openPanel('رحلاتي', PANELS.history, true); return;
       }
       if (n.kind === 'offer') {
         showHome();
@@ -5281,7 +5283,7 @@
         if (nav === 'book') { selectService('taxi'); return; }
         if (!S.user) { requireAccount('فتح حسابك'); return; }
         const titles = { orders: 'طلباتي (توصيل)', wallet: 'محفظتي ومعاملاتي', account: 'حسابي' };
-        openPanel(titles[nav], PANELS[nav]);
+        openPanel(titles[nav], PANELS[nav], nav === 'orders');
       }));
     ['Scheduled'].forEach((n) => {
       const key = n.toLowerCase();

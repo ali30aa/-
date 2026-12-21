@@ -454,7 +454,7 @@
     "الفاتورة":"Invoice",
     "تصدير سجلّي كاملاً (CSV)":"Export my full history (CSV)",
     "فاتورة المشوار":"Ride invoice",
-    "اطلب هذا المشوار مجدداً":"Request this ride again",
+    "اطلب هذا المشوار مجدداً":"Request this ride again","إعادة المشوار":"Request again",
     "اضغط لعرض السجل ودعوة صديق":"tap to see history and invite a friend",
     "أماكنك المحفوظة":"Your saved places",
     "من 20":"of 20",

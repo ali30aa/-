@@ -3767,3 +3767,91 @@ html[data-theme="dark"] .notif-item{background:var(--card);border-color:var(--li
   .wallet-card{padding:14px}
   .tx-row,.invoice-row{gap:9px}
 }
+
+/* ---------- v128: طلباتي والقائمة الجانبية بكتابة أصغر ----------
+   بطاقات طلب/مشوار مدمجة احترافية وأزرار بسطر واحد، وقائمة جانبية
+   أخف بلا قص؛ تبقى مخفية قبل الدخول وتفتح من الجهة الصحيحة. */
+.panel.panel-compact .panel-head{gap:9px;padding:calc(10px + var(--safe-t)) 14px 10px}
+.panel.panel-compact .panel-head h2{font-size:15.5px;font-weight:900;line-height:1.35}
+.panel.panel-compact .panel-head .icon-btn{width:36px;height:36px;border-radius:12px;flex:none}
+.panel.panel-compact .panel-head .icon-btn .ic{width:18px;height:18px}
+.panel.panel-compact .panel-body{padding:14px 14px calc(20px + var(--safe-b))}
+.orders-pro{display:flex;flex-direction:column;gap:12px;min-width:0}
+.orders-pro .orders-list-card{background:transparent;box-shadow:none;padding:0;margin:0;
+  display:flex;flex-direction:column;gap:10px}
+.orders-pro .order-history-item{background:var(--card);border:1px solid var(--line);
+  border-radius:18px;padding:11px 12px;box-shadow:0 7px 20px rgba(4,63,52,.055)}
+.orders-pro .order-history-item:first-child{border-top:1px solid var(--line)}
+.orders-pro .order-history-main{gap:10px;padding:0;border-bottom:none;align-items:flex-start;
+  min-width:0;background:transparent}
+.orders-pro .order-history-main:active{background:transparent}
+.orders-pro .row-ic{width:38px;height:38px;border-radius:12px}
+.orders-pro .row-ic .ic{width:19px;height:19px}
+.orders-pro .row-main{display:flex;flex-direction:column;gap:2px;min-width:0;padding-top:1px}
+.orders-pro .row-title{display:block;max-width:100%;font-size:13.5px;font-weight:850;
+  line-height:1.4;overflow-wrap:anywhere}
+.orders-pro .row-sub{display:block;max-width:100%;font-size:11.5px;font-weight:650;
+  line-height:1.5;overflow-wrap:anywhere}
+.orders-pro .row-end{display:flex;flex-direction:column;align-items:flex-end;gap:4px;
+  flex:none;padding-top:1px}
+.orders-pro .row-end .num{font-size:13.5px;font-weight:900;line-height:1.35;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.orders-pro .status-pill{gap:4px;padding:2px 8px;font-size:10.5px;font-weight:850;line-height:1.45}
+.orders-pro .status-pill i{width:6px;height:6px;flex:none}
+.orders-pro .order-history-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;margin-top:10px}
+.orders-pro .order-action-btn{width:100%;min-width:0;min-height:38px;padding:7px 8px;
+  border-radius:11px;font-size:12.5px;font-weight:850;line-height:1.3;gap:5px;white-space:nowrap}
+.orders-pro .order-action-btn .ic{width:16px;height:16px;flex:none}
+.orders-pro .order-history-actions .order-action-btn:only-child{grid-column:1/-1}
+.orders-pro .orders-hint{margin:0;text-align:center;color:var(--muted);
+  font-size:11.5px;font-weight:650;line-height:1.6}
+.orders-pro .orders-empty-card{margin:0;padding:8px 12px;border:1px solid var(--line);
+  border-radius:18px;box-shadow:0 7px 20px rgba(4,63,52,.05)}
+.orders-pro .empty{padding:24px 14px}
+.orders-pro .empty-ic{width:56px;height:56px;border-radius:18px;margin-bottom:10px}
+.orders-pro .empty-ic .ic{width:27px;height:27px}
+.orders-pro .empty-t{font-size:14px}
+.orders-pro .empty-s{font-size:12px;line-height:1.65}
+.orders-pro .invoices-card{margin:0;padding:13px 14px;border-radius:18px}
+.orders-pro .invoices-card h3{font-size:14px;font-weight:900;margin:0 0 4px}
+.orders-pro .invoice-row{gap:9px;padding:9px 0}
+.orders-pro .invoice-row .row-title{font-size:13px}
+.orders-pro .invoice-row .row-sub{font-size:11px}
+.orders-pro .invoice-row .row-end{flex-direction:row;align-items:center}
+.orders-pro .invoice-row .row-end .num{font-size:13px}
+.orders-pro .orders-export-btn{min-height:40px;padding:8px 12px;border-radius:12px;
+  font-size:12.5px;font-weight:850;gap:6px;white-space:nowrap}
+.orders-pro .orders-export-btn .ic{width:16px;height:16px;flex:none}
+@media (max-width:360px){
+  .panel.panel-compact .panel-body{padding-inline:12px}
+  .orders-pro .order-history-item{padding:10px}
+  .orders-pro .row-title{font-size:13px}
+  .orders-pro .order-action-btn{font-size:12px;padding-inline:6px}
+}
+
+/* القائمة الجانبية: رأس بسيط بلا شريط أو أيقونة تطبيق أو رقم بالرأس */
+#drawer{width:min(300px,86vw);max-width:86vw;
+  background:linear-gradient(180deg,#fffdf7 0,var(--card) 190px)}
+#drawer .drawer-head-simple{padding:calc(14px + var(--safe-t)) 16px 10px}
+#drawer .drawer-name{font-size:15.5px;font-weight:900;line-height:1.4}
+#drawer nav{padding:8px}
+#drawer .drawer-item{min-height:45px;gap:9px;padding:6px 8px;border-radius:13px;
+  font-size:13px;font-weight:750;line-height:1.4;min-width:0;overflow-wrap:normal}
+#drawer .drawer-item+.drawer-item{margin-top:1px}
+#drawer .drawer-ic{width:32px;height:32px;flex:none}
+#drawer .drawer-ic .ic{width:18px;height:18px}
+#drawer .drawer-label{flex:1;min-width:0;overflow-wrap:break-word}
+#drawer .drawer-item .chev{width:14px;height:14px;flex:none;margin-inline-start:2px}
+#drawer .drawer-sep{margin:7px 10px}
+#drawer .drawer-foot{padding:10px 14px calc(12px + var(--safe-b));font-size:11px;line-height:1.55}
+#drawer .drawer-whatsapp-label{display:flex;flex-direction:column;align-items:flex-start;gap:1px}
+#drawer .drawer-whatsapp-number{font-size:12.5px;font-weight:850;line-height:1.35;
+  white-space:nowrap;direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
+html[data-theme="dark"] #drawer{background:linear-gradient(180deg,#10231d 0,var(--card) 190px)}
+html[data-font="large"] #drawer .drawer-item{font-size:15px}
+html[data-font="xlarge"] #drawer .drawer-item{font-size:16px}
+html[data-font="large"] .orders-pro .row-title{font-size:15px}
+html[data-font="xlarge"] .orders-pro .row-title{font-size:16px}
+html[data-font="large"] .orders-pro .order-action-btn{font-size:13.5px;min-height:42px}
+html[data-font="xlarge"] .orders-pro .order-action-btn{font-size:14.5px;min-height:44px}
