@@ -3855,3 +3855,24 @@ html[data-font="large"] .orders-pro .row-title{font-size:15px}
 html[data-font="xlarge"] .orders-pro .row-title{font-size:16px}
 html[data-font="large"] .orders-pro .order-action-btn{font-size:13.5px;min-height:42px}
 html[data-font="xlarge"] .orders-pro .order-action-btn{font-size:14.5px;min-height:44px}
+
+/* v129: أيقونات نموذج 4 الطينية الناعمة على بطاقات الخدمات.
+   بطلب علي («اعتمد 4») مع الحفاظ على ألوان البطاقات الحالية:
+   التكسي وحده برتقالي قوي وبقية البطاقات بألوانها الخفيفة،
+   والبلاطة الطينية كاملة فوق الزر بارتفاع موحّد بلا قص ولا
+   تغطية، واسم الخدمة فقط والزر كما هو. رقائق الأقسام العلوية
+   بنفس الأيقونات مصغّرة. محصور بتطبيق الزبون. */
+.customer-app #homeScreen .service-grid-lux .svc-art{
+  height:86px;background:transparent;box-shadow:none;
+  display:flex;align-items:center;justify-content:center;overflow:visible}
+.customer-app #homeScreen .service-grid-lux .svc-clay{
+  height:86px;width:auto;max-width:100%;object-fit:contain;display:block;border-radius:17px;
+  box-shadow:0 7px 16px rgba(23,32,42,.18)}
+.customer-app .home-chip .chip-clay{
+  height:25px;width:auto;display:block;border-radius:7px;
+  box-shadow:0 2px 6px rgba(23,32,42,.16)}
+.customer-app .home-chip [data-icon]{display:inline-flex;align-items:center}
+@media (max-width:380px){
+  .customer-app #homeScreen .service-grid-lux .svc-art{height:78px}
+  .customer-app #homeScreen .service-grid-lux .svc-clay{height:78px;border-radius:15px}
+}
