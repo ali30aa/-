@@ -3933,3 +3933,166 @@ html[data-font="xlarge"] .orders-pro .order-action-btn{font-size:14.5px;min-heig
 .merchant-login-card{border-color:#eae3f5;box-shadow:0 18px 44px rgba(120,100,170,.14)}
 @media(max-width:560px){.m-kpis{grid-template-columns:repeat(2,1fr)}
   .m-sales-val{font-size:30px}}
+
+/* ---------- v132: مطابقة صورة «هادئة 1» عنصراً عنصراً ----------
+   علي جرّب v131 وقال إنها لم تصر مثل الصورة ومن جوّه ناقصة، فأُعيد
+   بناء داخل المتجر بترتيب الصورة نفسه وألوانها الواضحة الهادئة:
+   ترويسة بمفتاح مفتوح، أرباح اليوم برسم خطي، حالة طلبات بثلاث
+   بطاقات طينية أفقية، طلب جديد بمؤقّت أو حالة هادئة، قائمة طينية
+   رباعية، وشريط سفلي خماسي — ببيانات حقيقية فقط. */
+.merchant-body{background:linear-gradient(180deg,#f1eaf9 0,#fbf7f3 46%,#f6f1fa 100%);color:#3d2c5c}
+.merchant-body .merchant-shell{max-width:620px;padding:12px 14px calc(108px + var(--safe-b))}
+.merchant-hero{background:linear-gradient(135deg,#e7dcf8 0,#f6e9f4 58%,#e6eef8 100%);
+  border:1px solid #ddd0f2;border-radius:27px;padding:16px 16px 13px;margin-bottom:13px;
+  box-shadow:0 16px 36px rgba(122,96,175,.17)}
+.merchant-hero-top{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center}
+.merchant-brand{display:block;font-size:25px;font-weight:950;line-height:1.25;color:#3d2c5c}
+.merchant-hello{display:block;font-size:13px;font-weight:750;color:#7d6a9e;line-height:1.55;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.merchant-hello #merchantName{font-weight:900;color:#5b4786}
+.merchant-sources-line{display:block;font-size:12px;font-weight:700;color:#9785b5;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.merchant-clay-avatar{width:62px;height:62px;border-radius:50%;overflow:hidden;flex:none;
+  border:3px solid rgba(255,255,255,.9);box-shadow:0 10px 24px rgba(122,96,175,.28);background:#e7dcf8}
+.merchant-clay-avatar img{display:block;width:100%;height:100%;object-fit:cover}
+.merchant-open-toggle{grid-column:1/3;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  min-height:46px;padding:7px 14px;border-radius:999px;border:1px solid #ddd0f2;background:rgba(255,255,255,.88);
+  color:#4c3a6e;font:inherit;font-size:14px;font-weight:900;box-shadow:0 7px 18px rgba(122,96,175,.12)}
+.merchant-open-track{position:relative;width:48px;height:27px;flex:none;border-radius:999px;background:#d8cdea;transition:background .2s}
+.merchant-open-knob{position:absolute;top:3px;inset-inline-start:3px;width:21px;height:21px;border-radius:50%;
+  background:#fff;box-shadow:0 2px 7px rgba(61,44,92,.28);transition:inset-inline-start .2s}
+.merchant-open-toggle.is-open .merchant-open-track{background:#8fc7ab}
+.merchant-open-toggle.is-partial .merchant-open-track{background:#b7d8c4}
+.merchant-open-toggle.is-open .merchant-open-knob,.merchant-open-toggle.is-partial .merchant-open-knob{inset-inline-start:24px}
+.merchant-icon-btn{width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.9);
+  color:#5b4786;border:1px solid #ddd0f2;box-shadow:0 7px 18px rgba(122,96,175,.13)}
+.merchant-logout-btn{justify-self:end}
+.merchant-hero-meta{margin-top:11px}
+.merchant-hero .live-dot,.merchant-open-chip{background:rgba(255,255,255,.78);border:1px solid #ddd0f2;color:#5f7a6a}
+.merchant-open-chip{background:#dff0e5;color:#3f7054;border-color:#c4e2cf}
+.m-dash{gap:14px}
+.m-earnings{position:relative;overflow:hidden;border-radius:27px;padding:18px 18px 14px;
+  background:linear-gradient(145deg,#e6dbf8 0,#f3e8f5 62%,#e8eef8 100%);
+  border:1px solid #ddd0f2;box-shadow:0 16px 36px rgba(122,96,175,.16)}
+.m-earnings-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.m-earnings-title{display:inline-flex;align-items:center;gap:8px;font-size:15px;white-space:nowrap;font-weight:900;color:#4c3a6e}
+.m-delta{font-size:11.5px;font-weight:900;padding:3px 9px;border-radius:999px;background:#dff0e5;color:#3f7054}
+.m-delta.down{background:#f9dde4;color:#9c4a58}
+.m-report-link{display:inline-flex;align-items:center;gap:3px;background:none;border:none;padding:4px 0;
+  color:#7d6a9e;font:inherit;font-size:13px;font-weight:850}
+.m-report-link .ic{width:15px;height:15px}
+.m-earnings-val{font-size:39px;font-weight:950;line-height:1.25;color:#3d2c5c;font-variant-numeric:tabular-nums}
+.m-earnings-sub{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:750;color:#7d6a9e}
+.m-earnings-sub .ic{width:16px;height:16px}
+.m-earnings-chart{position:relative;margin-top:8px}
+.m-earnings-chart svg{display:block;width:100%;height:104px}
+.m-chart-line{fill:none;stroke:#a58fd0;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.m-earnings-chart.is-empty .m-chart-line{stroke:#c9b8ef;stroke-dasharray:5 6}
+.m-chart-dot{fill:#fff;stroke:#a58fd0;stroke-width:2.4}
+.m-chart-dot.today{fill:#a58fd0;stroke:#fff}
+.m-chart-empty{position:absolute;inset:34px 8px auto;text-align:center;font-size:12.5px;font-weight:800;color:#9785b5}
+.m-chart-days{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-top:2px}
+.m-chart-days span{text-align:center;font-size:11.5px;font-weight:800;color:#9785b5;white-space:nowrap}
+.m-chart-days span.today{color:#4c3a6e}
+.m-earnings-meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
+.m-earnings-meta span{font-size:12px;font-weight:850;padding:4px 10px;border-radius:999px;
+  background:rgba(255,255,255,.72);border:1px solid #ddd0f2;color:#5b4786}
+.m-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px}
+.m-section-head h3{font-size:19px;white-space:nowrap;font-weight:950;color:#3d2c5c}
+.m-section-head button{display:inline-flex;align-items:center;gap:3px;background:none;border:none;
+  color:#9785b5;font:inherit;font-size:13px;font-weight:850;padding:4px 0}
+.m-section-head button .ic{width:15px;height:15px}
+.m-status-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.m-status-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  min-height:138px;padding:13px 6px 11px;border-radius:23px;border:1px solid rgba(255,255,255,.75);
+  color:#3d2c5c;font:inherit;box-shadow:0 11px 25px rgba(122,96,175,.13)}
+.m-status-card:active{transform:scale(.97)}
+.m-status-card.is-preparing{background:linear-gradient(160deg,#fbe3ea,#f7d3de)}
+.m-status-card.is-ready{background:linear-gradient(160deg,#ddeef9,#c9e2f5)}
+.m-status-card.is-delivered{background:linear-gradient(160deg,#ddf0e4,#c9e8d5)}
+.m-status-clay{width:66px;height:66px;border-radius:19px;object-fit:cover;
+  box-shadow:0 8px 18px rgba(61,44,92,.18)}
+.m-status-card b{font-size:25px;font-weight:950;line-height:1.2;font-variant-numeric:tabular-nums}
+.m-status-card span{font-size:13px;font-weight:900;line-height:1.35;white-space:nowrap}
+.m-new-order{border-radius:25px;padding:16px;background:rgba(255,255,255,.94);
+  border:1px solid #f0d9de;box-shadow:0 15px 34px rgba(190,130,150,.17)}
+.m-new-order-top{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.m-new-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+  background:#f9dde4;color:#9c4a58;font-size:13px;font-weight:950}
+.m-new-badge .ic{width:15px;height:15px}
+.m-new-id{font-weight:950;color:#4c3a6e}
+.m-new-age{font-size:12.5px;font-weight:750;color:#9785b5}
+.m-new-timer{margin-inline-start:auto;display:flex;align-items:center;gap:7px;color:#4c3a6e}
+.m-timer-ic{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(145deg,#e6dbf8,#f9dde4);color:#7d6a9e}
+.m-timer-ic .ic{width:19px;height:19px}
+.m-new-timer b{font-size:19px;font-weight:950;font-variant-numeric:tabular-nums}
+.m-new-timer small{display:block;font-size:10.5px;font-weight:800;color:#9785b5}
+.m-new-order-body{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;margin-top:13px}
+.m-new-items{display:flex;flex-direction:column;gap:2px;min-width:0}
+.m-new-items b{font-size:14.5px;font-weight:900;color:#3d2c5c;overflow-wrap:anywhere}
+.m-new-items span{font-size:12.5px;font-weight:750;color:#9785b5;overflow-wrap:anywhere}
+.m-new-total{text-align:end}
+.m-new-total span{display:block;font-size:12px;font-weight:800;color:#9785b5}
+.m-new-total b{font-size:18px;font-weight:950;color:#4c3a6e;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m-new-address{grid-column:1/-1;display:flex;align-items:flex-start;gap:7px;font-size:13px;
+  font-weight:750;color:#7d6a9e;line-height:1.6;overflow-wrap:anywhere}
+.m-new-address .ic{width:16px;height:16px;flex:none;margin-top:3px;color:#a58fd0}
+.m-new-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.m-accept-btn,.m-reject-btn{display:flex;align-items:center;justify-content:center;gap:7px;min-height:52px;
+  border-radius:999px;border:none;font:inherit;font-size:15px;font-weight:950;padding:10px 8px}
+.m-accept-btn{background:linear-gradient(140deg,#b7dcc6,#93c7ab);color:#234536;
+  box-shadow:0 10px 24px rgba(120,170,145,.34)}
+.m-reject-btn{background:#f9dde4;color:#9c4a58}
+.m-new-order.is-empty{display:flex;align-items:center;gap:14px;border-color:#e7dcf5;
+  background:linear-gradient(145deg,rgba(255,255,255,.96),#f6f0fb)}
+.m-empty-clay{width:64px;height:64px;border-radius:19px;object-fit:cover;flex:none;
+  box-shadow:0 8px 18px rgba(122,96,175,.18)}
+.m-new-order.is-empty b{display:block;font-size:16px;font-weight:950;color:#4c3a6e}
+.m-new-order.is-empty span{display:block;font-size:13px;font-weight:750;color:#9785b5;line-height:1.7;margin-top:2px}
+.m-clay-menu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.m-menu-card{display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 4px 11px;
+  border-radius:21px;border:1px solid #e7dcf5;background:rgba(255,255,255,.94);color:#3d2c5c;
+  font:inherit;box-shadow:0 10px 24px rgba(122,96,175,.11)}
+.m-menu-card:active{transform:scale(.96)}
+.m-menu-clay{width:58px;height:58px;border-radius:17px;object-fit:cover;
+  box-shadow:0 7px 16px rgba(61,44,92,.16)}
+.m-menu-card b{font-size:13.5px;font-weight:950;line-height:1.35;white-space:nowrap}
+.m-menu-card span{font-size:11px;font-weight:800;color:#9785b5;line-height:1.4;text-align:center;overflow-wrap:anywhere}
+.m-dash-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.m-dash-actions button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;
+  border-radius:16px;border:1px solid #e7dcf5;background:rgba(255,255,255,.9);color:#5b4786;
+  font:inherit;font-size:13.5px;font-weight:900}
+.m-panel{border-color:#e7dcf5;border-radius:23px;box-shadow:0 10px 26px rgba(122,96,175,.09)}
+.merchant-bottom-nav{grid-template-columns:repeat(5,minmax(0,1fr));background:rgba(255,255,255,.96);
+  border:1px solid #e7dcf5;border-radius:25px;padding:7px;
+  box-shadow:0 -6px 28px rgba(122,96,175,.16)}
+.merchant-bottom-nav button{color:#9785b5;min-height:56px;border-radius:18px;font-size:11.5px}
+.merchant-bottom-nav button.on{background:#e6dbf8;color:#4c3a6e}
+.merchant-bottom-nav button.on .ic{color:#7d6a9e}
+.merchant-bottom-nav [data-mtab="expansions"]{display:none}
+@media(max-width:390px){
+  .merchant-brand{font-size:22px}.merchant-clay-avatar{width:54px;height:54px}
+  .m-earnings-val{font-size:34px}.m-status-card{min-height:126px}
+  .m-status-clay{width:58px;height:58px}.m-menu-clay{width:50px;height:50px}
+  .m-menu-card b{font-size:12.5px}
+}
+@media(max-width:340px){
+  .merchant-body .merchant-shell{padding-inline:10px}
+  .merchant-hero{padding:13px 12px 11px}.merchant-brand{font-size:20px}
+  .merchant-clay-avatar{width:48px;height:48px}.merchant-icon-btn{width:40px;height:40px}
+  .m-earnings{padding:15px 14px 12px}.m-earnings-val{font-size:30px}
+  .m-status-grid{gap:7px}.m-status-card{min-height:116px;padding-inline:3px}
+  .m-status-clay{width:50px;height:50px;border-radius:15px}.m-status-card b{font-size:21px}
+  .m-status-card span{font-size:11.5px}
+  .m-clay-menu{gap:6px}.m-menu-clay{width:44px;height:44px;border-radius:14px}
+  .m-menu-card b{font-size:11.5px}.m-menu-card span{font-size:10px}
+  .m-new-order{padding:14px 12px}.m-new-timer b{font-size:16px}
+  .merchant-bottom-nav{inset-inline:8px}.merchant-bottom-nav button{font-size:10.5px}
+}
+.merchant-hero-top .notif-bell{grid-row:1;grid-column:3}
+.merchant-open-toggle{grid-row:2}
+.merchant-logout-btn{grid-row:2;grid-column:3}
+@media(max-width:430px){.m-new-age{order:5;flex-basis:100%}.m-new-timer small{display:none}}
+
+.merchant-bottom-nav button span{white-space:nowrap}

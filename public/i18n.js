@@ -4,6 +4,23 @@
 (() => {
   const KEY = 'wassalni-lang';
   const D = {
+    'متجرك يستقبل الطلبات، وكل طلب جديد سيظهر هنا فوراً مع نغمة تنبيه.':'Your store is receiving orders; every new order will appear here instantly with an alert tone.',
+    'افتح متجرك من المفتاح بالأعلى حتى تصلك طلبات جديدة هنا.':'Open your store from the switch above so new orders reach you here.',
+    'مفتوح لاستقبال الطلبات':'open for orders','كل متاجرك مغلقة الآن':'All your stores are closed now','مفتوح':'open','حسابي':'My account',
+    'وصلني متجر':'Wassalni Store','المتجر مفتوح':'Store open','المتجر مغلق':'Store closed',
+    'بعض المتاجر مفتوحة':'Some stores open','لا متجر بعد':'No store yet',
+    'أرباح اليوم':'Today\'s earnings','عرض التقرير':'View report','حالة الطلبات':'Order status',
+    'قيد التحضير':'Preparing','جاهز':'Ready','طلب جديد':'New order','قبول الطلب':'Accept order',
+    'رفض':'Reject','الطلبات':'Orders','التقارير':'Reports','ملخص الأداء':'Performance summary',
+    'لا طلبات جديدة الآن':'No new orders now','متبقي للقبول':'left to accept','أصناف':'items',
+    'قيد التنفيذ':'in progress','منتج':'items','التسويات والمستحقات':'Settlements & dues',
+    'أول مبيعاتك اليوم':'Your first sales today','طلب مكتمل اليوم':'completed orders today',
+    'لا مبيعات مسلّمة في آخر 7 أيام بعد':'No delivered sales in the last 7 days yet',
+    'رسم مبيعات آخر 7 أيام':'Last 7 days sales chart','أقسام المتجر':'Store sections',
+    'إضافة صنف':'Add item','حجوزات وعروض':'Bookings & offers','يحتاج انتباهك':'Needs your attention',
+    'الأكثر مبيعاً عندك':'Your best sellers','أحدث الطلبات':'Latest orders','كل الطلبات':'All orders',
+    'متوسط الطلب':'Average order','إجمالي المبيعات':'Total sales','طلب مُسلّم إجمالاً':'delivered orders total',
+    'العنوان عند قبول الطلب':'Address shown on acceptance','أصناف أخرى':'more items',
     'وصلني':'Wassalni','وصلني — مشاوير وتوصيل':'Wassalni — Rides & Delivery',
     'لحظة… نستعيد جلستك':'One moment… restoring your session','خريطة':'Map','القائمة':'Menu',
     'مشاوير وتوصيل — اختر خدمتك':'Rides & delivery — choose a service','أهلاً بك':'Welcome',
@@ -602,7 +619,7 @@
   const phrases = Object.entries(D).sort((a,b)=>b[0].length-a[0].length);
   let lang = null;
   try { lang = localStorage.getItem(KEY); } catch {}
-  const SKIP = '[data-no-i18n],.chat-msgs,.src-name,.mi-name,.driver-name,.place-name,.hsr-title,#drawerName,#homeGreeting,input,textarea,select,.leaflet-container';
+  const SKIP = '[data-no-i18n],.chat-msgs,.src-name,.mi-name,.driver-name,.place-name,.hsr-title,#drawerName,#homeGreeting,#merchantName,#merchantSourcesLine,.m-order-store,input,textarea,select,.leaflet-container';
   function translateText(t){
     if(!t || !/[؀-ۿ]/.test(t)) return t;
     let out = t;
@@ -631,7 +648,7 @@
     try{localStorage.setItem(KEY,next);}catch{}
     document.documentElement.lang=next==='en'?'en':'ar';
     document.documentElement.dir=next==='en'?'ltr':'rtl';
-    document.title=next==='en'?'Wassalni — Rides & Delivery':'وصلني — مشاوير وتوصيل';
+    document.title=location.pathname.includes('merchant')?(next==='en'?'Wassalni Store':'وصلني متجر'):(next==='en'?'Wassalni — Rides & Delivery':'وصلني — مشاوير وتوصيل');
     if(next==='en'){
       const dn=document.getElementById('drawerName');
       if(dn&&['زائر','راكب'].includes(dn.textContent.trim()))dn.textContent=dn.textContent.trim()==='زائر'?'Guest':'Passenger';

@@ -80,14 +80,18 @@ html.boot-home #bootSplash{display:none!important}
   <header class="merchant-hero">
     <div class="merchant-hero-glow" aria-hidden="true"></div>
     <div class="merchant-hero-top">
-      <span class="merchant-avatar" id="merchantAvatar" aria-hidden="true">و</span>
       <span class="merchant-top-main">
-        <span class="merchant-hello" id="merchantHello">أهلاً بك</span>
-        <b id="merchantName">حساب المتجر</b>
+        <b class="merchant-brand">وصلني متجر</b>
+        <span class="merchant-hello"><span id="merchantHello">أهلاً بك</span> <span id="merchantName">حساب المتجر</span></span>
         <span id="merchantSourcesLine" class="merchant-sources-line"></span>
       </span>
+      <span class="merchant-avatar merchant-clay-avatar" id="merchantAvatar" aria-hidden="true"></span>
+      <button id="btnMerchantOpenToggle" class="merchant-open-toggle" type="button" role="switch" aria-checked="true">
+        <span class="merchant-open-label">المتجر مفتوح</span>
+        <span class="merchant-open-track" aria-hidden="true"><span class="merchant-open-knob"></span></span>
+      </button>
       <button id="btnBellM" class="merchant-icon-btn notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountM" aria-hidden="true"></span></button>
-      <button id="btnMerchantLogout" class="merchant-icon-btn" type="button" aria-label="تسجيل الخروج"><span data-icon="logout"></span></button>
+      <button id="btnMerchantLogout" class="merchant-icon-btn merchant-logout-btn" type="button" aria-label="تسجيل الخروج"><span data-icon="logout"></span></button>
     </div>
     <div class="merchant-hero-meta">
       <span id="merchantLive" class="live-dot is-connecting" role="status" aria-live="polite"><i></i>جارٍ الاتصال…</span>
@@ -138,10 +142,11 @@ html.boot-home #bootSplash{display:none!important}
 
   <!-- v77: تنقل سفلي ثابت واضح -->
   <nav class="merchant-tabs merchant-bottom-nav" role="tablist" aria-label="أقسام حساب المتجر">
-    <button type="button" data-mtab="dashboard" class="on"><span data-icon="gauge"></span><span>الرئيسية</span></button>
-    <button type="button" data-mtab="orders"><span data-icon="bag"></span><span>الطلبات</span><span id="pendingCount" class="nav-count hidden"></span></button>
-    <button type="button" data-mtab="menu"><span data-icon="store"></span><span>متجري</span></button>
-    <button type="button" data-mtab="account"><span data-icon="user"></span><span>الحساب</span></button>
+    <button type="button" data-mtab="dashboard" class="on"><span data-icon="home"></span><span>الرئيسية</span></button>
+    <button type="button" data-mtab="orders"><span data-icon="list"></span><span>الطلبات</span><span id="pendingCount" class="nav-count hidden"></span></button>
+    <button type="button" data-mtab="menu"><span data-icon="bag"></span><span>المنتجات</span></button>
+    <button type="button" data-mtab="account" data-wallet-nav="1"><span data-icon="wallet"></span><span>المحفظة</span></button>
+    <button type="button" data-mtab="account"><span data-icon="user"></span><span>حسابي</span></button>
   </nav>
 </div>
 
@@ -180,6 +185,7 @@ html.boot-home #bootSplash{display:none!important}
 <div id="toast" role="status"></div>
 <script defer src="/socket.io/socket.io.js"></script>
 <script defer src="/common.js"></script>
+<script defer src="/i18n.js"></script>
 <script defer src="/merchant.js"></script>
 <script defer src="/merchant-expansions.js"></script>
 </body>
