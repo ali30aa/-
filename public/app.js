@@ -1097,9 +1097,9 @@
     document.documentElement.classList.remove('boot-home');
     $('homeScreen').classList.add('hidden');
     /* الدبوس يظهر فوراً فوق كل شيء حتى لو الخريطة لم تجهز بعد،
-       وبشخصية النقطة نفسها: مبدأ برتقالي/مقصد فيروزي/ثانٍ كحلي */
+       وبدبوس النقطة نفسه: مبدأ برتقالي/مقصد فيروزي/ثانٍ كحلي */
     $('centerPin').innerHTML = '<span class="center-pin-label">حرّك الخريطة تحت الدبوس</span>'
-      + T.mascotPinHtml(field === 'from' ? 'from' : field === 'to2' ? 'to2' : 'to');
+      + T.glossyPinHtml(field === 'from' ? 'from' : field === 'to2' ? 'to2' : 'to');
     $('centerPin').classList.remove('hidden');
     $('pickBar').classList.remove('hidden');
     $('sheet').classList.add('hidden');
@@ -3479,9 +3479,9 @@
     $('btnCancelOrder').classList.toggle('hidden', !['pending_merchant', 'accepted', 'new', 'awaiting_payment'].includes(o.status));
     /* علامات الخريطة: المصدر، بيت الزبون، الدلفري الحي */
     const { source, home, driver } = orderMapPoints(o);
-    if (source) setMarker('source', [source.lat, source.lng], T.sourceMapIcon(o.type), o.sourceName || srcWord);
+    if (source) setMarker('source', [source.lat, source.lng], T.originIcon(), o.sourceName || srcWord);
     else clearMarker('source');
-    if (home) setMarker('delivery', [home.lat, home.lng], T.homeMapIcon(), 'بيتك');
+    if (home) setMarker('delivery', [home.lat, home.lng], T.destIcon(), 'بيتك');
     else clearMarker('delivery');
     if (driver) setVehicleMarker('orderDriver', driver, d.vehicleType, 'الدلفري',
       S.order.driverLastLocation && typeof S.order.driverLastLocation.heading === 'number'

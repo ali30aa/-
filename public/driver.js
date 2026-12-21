@@ -972,7 +972,7 @@
     box.innerHTML = orderItemsHtml(order);
     box.classList.toggle('hidden', !box.innerHTML);
     if (typeof order.sourceLat === 'number') {
-      setMarker('source', [order.sourceLat, order.sourceLng], T.sourceMapIcon(order.type), order.sourceName || 'المصدر');
+      setMarker('source', [order.sourceLat, order.sourceLng], T.originIcon(), order.sourceName || 'المصدر'); clearMarker('dropoff2'); // دلفري بلا مقصد ثانٍ
     }
     clearMarker('delivery'); // موقع الزبون لا يظهر قبل القبول
     startOfferCountdown(order);
@@ -1181,10 +1181,10 @@
       `ربحك ${fmt(order.driverEarning != null ? order.driverEarning : order.deliveryFee)}`,
       next ? next[1] : '—');
     if (typeof order.sourceLat === 'number') {
-      setMarker('source', [order.sourceLat, order.sourceLng], T.sourceMapIcon(order.type), order.sourceName || srcWord);
+      setMarker('source', [order.sourceLat, order.sourceLng], T.originIcon(), order.sourceName || srcWord); clearMarker('dropoff2'); // دلفري بلا مقصد ثانٍ
     }
     if (typeof order.deliveryLat === 'number') {
-      setMarker('delivery', [order.deliveryLat, order.deliveryLng], T.customerMapIcon(),
+      setMarker('delivery', [order.deliveryLat, order.deliveryLng], T.destIcon(),
         order.passengerName || 'الزبون');
     } else clearMarker('delivery');
     showStage('stageOrderD');

@@ -265,10 +265,8 @@
         if (!pinMap) {
           pinMap = L.map(wrap.querySelector('[data-wx-loc-map]'), { zoomControl: true, attributionControl: true })
             .setView([start.lat, start.lng], state[key] ? 16 : 12);
-          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-          }).addTo(pinMap);
+          if (T.addMapTiles) T.addMapTiles(pinMap);
+          else L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(pinMap);
           pinMap.on('moveend', updatePinCenter);
         } else {
           pinMap.setView([start.lat, start.lng], state[key] ? 16 : pinMap.getZoom());

@@ -719,77 +719,95 @@ window.Taxi = (() => {
     setTimeout(() => el.remove(), 400);
   }
 
-  /* ---------- خريطة OSM نظيفة ---------- */
+  /* ---------- خريطة بأسلوب ويز بلا أي شعار/صورة ويز (v139) ----------
+     بلاطات CARTO Voyager المجانية على بيانات OpenStreetMap: طرق
+     واضحة صفراء/بيضاء وحدائق خضراء ومياه زرقاء قريبة من أسلوب ويز،
+     بلا مفاتيح مدفوعة وبلا ازدحام وهمي. عند تعذر البلاطات ترجع
+     تلقائياً لبلاطات OSM القياسية. */
+  const MAP_TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+  const MAP_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
+  function addMapTiles(map) {
+    const layer = L.tileLayer(MAP_TILE_URL, {
+      maxZoom: 20, subdomains: 'abcd', attribution: MAP_ATTRIBUTION,
+    }).addTo(map);
+    let fellBack = false;
+    layer.on('tileerror', () => {
+      if (fellBack) return; fellBack = true;
+      try { map.removeLayer(layer); } catch { /* أزيلت أصلاً */ }
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+      }).addTo(map);
+    });
+    return layer;
+  }
   function initMap(id, center = [33.3152, 44.3661], zoom = 12) {
     if (typeof L === 'undefined') throw new Error('تعذّر تحميل الخريطة — تحقق من اتصالك ثم حدّث الصفحة');
     const map = L.map(id, { zoomControl: false, attributionControl: true }).setView(center, zoom);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    addMapTiles(map);
     return map;
   }
-  /* v138 نموذج 8ب المعتمد: دبوس شخصية وصلني الناعم بالوشاح يلوّح —
-     مبدأ برتقالي بوشاح فيروزي، مقصد فيروزي بوشاح برتقالي، مقصد ثانٍ
-     كحلي بوشاح برتقالي، وتسمية صغيرة تحت كل شخصية. استثناء صريح من
-     علي لشخصية وصلني على الخريطة. الارتكاز عند نقطة الأرض تحت القدمين. */
-  const MASCOT_PINS = {
-    from: { body: '#f97316', light: '#fdba74', scarf: '#0d9488', label: 'مبدأ', labelEn: 'Pickup' },
-    to: { body: '#14b8a6', light: '#5eead4', scarf: '#f97316', label: 'مقصد', labelEn: 'Destination' },
-    to2: { body: '#1e3a8a', light: '#60a5fa', scarf: '#f97316', label: 'مقصد ثانٍ', labelEn: 'Second stop' },
+  /* v139 نموذج أ المعتمد: دبابيس لامعة واقعية حلوة احترافية —
+     مبدأ برتقالي بأيقونة شخص بيضاء، مقصد فيروزي بعلم أبيض، مقصد
+     ثانٍ كحلي بنجمة بيضاء، تسمية صغيرة بجانب كل دبوس. ألغت دبابيس
+     شخصية 8ب على الخريطة (أيقونات التطبيق كما هي). الارتكاز عند
+     رأس الدبوس المدبب. */
+  const GLOSSY_PINS = {
+    from: { body: '#f97316', dark: '#c2410c', light: '#fdba74', label: 'مبدأ', labelEn: 'Pickup',
+      glyph: '<circle cx="28" cy="21" r="6.5" fill="#fff"/><path d="M16.5 38c2.5-6 6.5-8.5 11.5-8.5S37 32 39.5 38z" fill="#fff"/>' },
+    to: { body: '#0d9488', dark: '#115e59', light: '#5eead4', label: 'مقصد', labelEn: 'Destination',
+      glyph: '<path d="M23 13v24" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M23 14c5-2.6 9 1.8 14-.6v11c-5 2.4-9-2-14 .6z" fill="#fff"/>' },
+    to2: { body: '#1e40af', dark: '#172554', light: '#93c5fd', label: 'مقصد ثانٍ', labelEn: 'Second stop',
+      glyph: '<path d="M28 13l3.6 7.6 8.4 1.1-6.1 5.8 1.5 8.3L28 31.7l-7.4 4.1 1.5-8.3-6.1-5.8 8.4-1.1z" fill="#fff"/>' },
   };
-  function mascotPinHtml(kind) {
-    const c = MASCOT_PINS[kind] || MASCOT_PINS.to;
+  function glossyPinHtml(kind) {
+    const c = GLOSSY_PINS[kind] || GLOSSY_PINS.to;
     const en = (() => { try { return localStorage.getItem('wassalni-lang') === 'en'; } catch { return false; } })();
-    return `<div class="pin-mascot pin-mascot-${kind}">`
-      + `<svg viewBox="0 0 64 64" aria-hidden="true">`
-      + `<ellipse cx="32" cy="59" rx="14" ry="3.4" fill="rgba(13,33,27,.22)"/>`
-      + `<path d="M42 33c8-5 14-4 18-9-1 9-7 14-16 14z" fill="${c.scarf}"/>`
-      + `<path d="M17 38C10 35 6 29 7 21" fill="none" stroke="${c.body}" stroke-width="7" stroke-linecap="round"/>`
-      + `<circle cx="7.5" cy="19" r="4.6" fill="${c.body}"/>`
-      + `<path d="M47 40c5 2 8 6 9 10" fill="none" stroke="${c.body}" stroke-width="7" stroke-linecap="round"/>`
-      + `<ellipse cx="24" cy="56" rx="6" ry="3.4" fill="${c.body}"/><ellipse cx="41" cy="56" rx="6" ry="3.4" fill="${c.body}"/>`
-      + `<path d="M32 5c11 0 17 9 16.4 22C47.8 42 41.5 55 32 55S16.2 42 15.6 27C15 14 21 5 32 5z" fill="${c.body}"/>`
-      + `<ellipse cx="32" cy="44" rx="9.5" ry="8" fill="${c.light}" opacity=".55"/>`
-      + `<path d="M29 6c1-3 4-4 6-3-1 2-3 3-6 3z" fill="${c.body}"/>`
-      + `<circle cx="25.5" cy="23" r="2.7" fill="#12211c"/><circle cx="38.5" cy="23" r="2.7" fill="#12211c"/>`
-      + `<circle cx="26.4" cy="22.1" r=".9" fill="#fff"/><circle cx="39.4" cy="22.1" r=".9" fill="#fff"/>`
-      + `<path d="M28.5 28.5c2 2.2 5 2.2 7 0" fill="none" stroke="#12211c" stroke-width="2" stroke-linecap="round"/>`
-      + `<ellipse cx="20.5" cy="28" rx="3" ry="1.8" fill="#fda4af" opacity=".8"/><ellipse cx="43.5" cy="28" rx="3" ry="1.8" fill="#fda4af" opacity=".8"/>`
-      + `<path d="M15.8 33.5c10 4.6 22.4 4.6 32.4 0l.4 6.4c-10.4 4.8-22.8 4.8-33.2 0z" fill="${c.scarf}"/>`
-      + `<circle cx="44" cy="38" r="3.4" fill="${c.scarf}"/>`
-      + `</svg><span class="pin-mascot-label">${en ? c.labelEn : c.label}</span></div>`;
+    const uid = 'gp' + (++svgUid);
+    return `<div class="pin-glossy pin-glossy-${kind}">`
+      + `<svg viewBox="0 0 56 72" aria-hidden="true">`
+      + `<defs><linearGradient id="${uid}" x1="0" y1="0" x2="0" y2="1">`
+      + `<stop offset="0" stop-color="${c.light}"/><stop offset=".45" stop-color="${c.body}"/>`
+      + `<stop offset="1" stop-color="${c.dark}"/></linearGradient></defs>`
+      + `<ellipse cx="28" cy="68" rx="11" ry="3" fill="rgba(13,33,27,.28)"/>`
+      + `<path d="M28 69C28 69 6 43 6 26.5 6 14.4 15.8 4 28 4s22 10.4 22 22.5C50 43 28 69 28 69z" `
+      + `fill="url(#${uid})" stroke="#ffffff" stroke-width="2.5"/>`
+      + `<ellipse cx="19" cy="15" rx="6.5" ry="9" fill="#ffffff" opacity=".26" transform="rotate(-18 19 16)"/>`
+      + c.glyph
+      + `</svg><span class="pin-glossy-label"><i></i>${en ? c.labelEn : c.label}</span></div>`;
   }
-  const mascotPinIcon = (kind) => L.divIcon({
-    className: 'pin-wrap', html: mascotPinHtml(kind),
-    iconSize: [72, 90], iconAnchor: [36, 63],
+  const glossyPinIcon = (kind) => L.divIcon({
+    className: 'pin-wrap', html: glossyPinHtml(kind),
+    iconSize: [116, 76], iconAnchor: [28, 71],
   });
-  const originIcon = () => mascotPinIcon('from');
-  const destIcon = () => mascotPinIcon('to');
-  const dest2Icon = () => mascotPinIcon('to2');
-  /* v138 خط مسار ناعم متدرج برتقالي←فيروزي←كحلي بإطار أبيض وظل
+  const mascotPinHtml = glossyPinHtml;
+  const mascotPinIcon = glossyPinIcon;
+  const originIcon = () => glossyPinIcon('from');
+  const destIcon = () => glossyPinIcon('to');
+  const dest2Icon = () => glossyPinIcon('to2');
+  /* v139 خط مسار عريض أزرق←بنفسجي بإطار أبيض وظل
      خفيف وأطراف دائرية، مقسّماً على إحداثيات الطريق الحقيقي نفسه. */
   function gradientRouteLayer(coords, opts = {}) {
     const pts = (coords || []).filter((c) => c && isFinite(c[0]) && isFinite(c[1]));
     const group = L.layerGroup();
     if (pts.length < 2) return group;
-    const stops = opts.stops || [[249, 115, 22], [20, 184, 166], [30, 58, 138]];
+    const stops = opts.stops || [[29, 78, 216], [124, 58, 237], [37, 99, 235]];
     const colorAt = (t) => {
       const x = Math.min(1, Math.max(0, t)) * (stops.length - 1);
       const i = Math.min(stops.length - 2, Math.floor(x)); const f = x - i;
       const rgb = stops[i].map((v, k) => Math.round(v + (stops[i + 1][k] - v) * f));
       return `rgb(${rgb.join(',')})`;
     };
-    L.polyline(pts, { color: 'rgba(13,33,27,.18)', weight: 11, opacity: .5,
+    L.polyline(pts, { color: 'rgba(13,33,27,.18)', weight: 13, opacity: .5,
       lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(group);
-    L.polyline(pts, { color: '#ffffff', weight: 9, opacity: .95,
+    L.polyline(pts, { color: '#ffffff', weight: 11, opacity: .95,
       lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(group);
     const segCount = Math.min(48, Math.max(8, pts.length - 1));
     for (let sIdx = 0; sIdx < segCount; sIdx++) {
       const a = Math.floor(sIdx * (pts.length - 1) / segCount);
       const b = Math.max(a + 1, Math.floor((sIdx + 1) * (pts.length - 1) / segCount));
       L.polyline(pts.slice(a, b + 1), { color: colorAt(segCount === 1 ? 0 : sIdx / (segCount - 1)),
-        weight: 5.5, opacity: .98, lineJoin: 'round', lineCap: 'round',
+        weight: 7.5, opacity: .98, lineJoin: 'round', lineCap: 'round',
         dashArray: opts.estimated ? '2 9' : null, interactive: false }).addTo(group);
     }
     return group;
@@ -829,7 +847,7 @@ window.Taxi = (() => {
   });
   const driverMapIcon = vehicleMapIcon;
   /* الزبون عند السائق: دبوس انطلاق واضح بهوية وصلني، بعد التعيين فقط. */
-  const customerMapIcon = () => mascotPinIcon('from');
+  const customerMapIcon = () => glossyPinIcon('from');
   /* علامة مركبة تتحرك بسلاسة بين تحديثات GPS: استيفاء موضع ودوران، بلا قفزات.
      قفزة GPS بعيدة (>2كم) أو تقليل الحركة = انتقال فوري صادق. */
   function createSmoothMarker(map, latlng, ic, opts = {}) {
@@ -3131,7 +3149,7 @@ window.Taxi = (() => {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime, itemPricing, itemPriceHtml,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel, DRIVER_CLASSES, driverClassOf, driverClassLabel, SALOON_CAR_TYPES,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
-    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, dest2Icon, mascotPinIcon, mascotPinHtml, gradientRouteLayer, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
+    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, addMapTiles, MAP_TILE_URL, originIcon, destIcon, dest2Icon, glossyPinIcon, glossyPinHtml, mascotPinIcon, mascotPinHtml, gradientRouteLayer, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
     haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, horn, shareText, hornStart, hornStop,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
