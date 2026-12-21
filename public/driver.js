@@ -1063,6 +1063,9 @@
   }
   function acceptOffer() {
     if (!S.offer) return;
+    /* v146: فتح قفل صوت iOS داخل ضغطة القبول نفسها حتى تُسمع
+       مقاطع الإرشاد التي تأتي بعد رد الخادم */
+    if (NV && NV.unlock) NV.unlock();
     const id = S.offer.id;
     const kind = S.offerKind;
     const offerSnapshot = S.offer;
@@ -1747,8 +1750,22 @@
     const on = NV.setEnabled(!NV.enabled);
     renderNavVoiceBtn();
     toast(on ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت');
-    if (on) navSay(['voice-on']);
+    if (on && NV.test) NV.test();
   });
+  /* v146: تجربة الصوت بضغطة — تفتح قفل iOS وتشغّل مقطعاً مسموعاً */
+  if ($('btnNavVoiceTestD')) $('btnNavVoiceTestD').addEventListener('click', async () => {
+    if (!NV || !NV.test) { toast('الصوت غير جاهز بعد'); return; }
+    const ok = await NV.test();
+    toast(ok ? 'هذا صوت الإرشاد' : 'تعذّر تشغيل الصوت — تأكد أن الهاتف ليس صامتاً');
+  });
+  if (NV) {
+    let navVoiceErrShown = false;
+    NV.onError = () => {
+      if (navVoiceErrShown) return;
+      navVoiceErrShown = true;
+      toast('تعذّر تشغيل صوت الإرشاد — جرّب زر تجربة الصوت');
+    };
+  }
   renderNavVoiceBtn();
       const p = await locateOnce(15);
       if (!p) toast('تعذّر تحديد موقعك — فعّل إذن الموقع');

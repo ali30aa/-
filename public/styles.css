@@ -488,6 +488,10 @@ select.input{appearance:none}
 .modal-wrap{position:fixed;inset:0;z-index:900;display:grid;place-items:end center;padding:0;
   background:rgba(3,46,38,.52);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .25s}
 .modal-wrap.on{opacity:1;pointer-events:auto}
+/* v146: ورقة الإشعارات بخلفية معتمة بلا تسرب من الخلفية،
+   وشريط التحديث لا يظهر فوقها (علي صوّره وقال احذفه) */
+.notif-center-wrap{background:rgba(3,46,38,.82);backdrop-filter:blur(10px);z-index:960}
+body.notif-open .app-update-banner{display:none}
 .modal{background:var(--card);width:100%;max-width:560px;border-radius:26px 26px 0 0;
   padding:12px 20px calc(20px + var(--safe-b));transform:translateY(40px);transition:transform .32s cubic-bezier(.3,1,.3,1);
   max-height:92dvh;overflow-y:auto}
@@ -4373,6 +4377,12 @@ html[data-theme="dark"] .trip-extra-btn{background:#1c2420}
 .nav-voice-fab.is-off::after{content:"";position:absolute;inset:50% auto auto 50%;width:34px;height:3px;
   background:#e5484d;border-radius:2px;transform:translate(-50%,-50%) rotate(-45deg)}
 @media (min-width:900px){.nav-voice-fab{inset-inline-end:22px;bottom:96px}}
+/* v146 زر تجربة صوت الإرشاد بجانب زر الصوت */
+.nav-voice-test{position:fixed;inset-inline-end:78px;bottom:calc(var(--sheet-h,280px) + 102px);z-index:640;
+  height:34px;padding:0 14px;border-radius:999px;border:1px solid rgba(4,63,52,.12);
+  background:#fff;color:var(--brand-dark);font:inherit;font-size:13px;font-weight:800;
+  box-shadow:0 8px 20px rgba(4,63,52,.20);cursor:pointer}
+@media (min-width:900px){.nav-voice-test{inset-inline-end:86px;bottom:106px}}
 
 /* v141 بلاطات OSM بتنسيق قريب لأسلوب ويز + بطاقة سفلية لا تخرج عن الشاشة */
 .leaflet-tile.wassalni-tiles{filter:saturate(1.35) contrast(1.06) brightness(1.03)}

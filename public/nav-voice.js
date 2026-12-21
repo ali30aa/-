@@ -159,25 +159,78 @@
     return { startLeg, stop, update, get leg() { return leg; } };
   }
 
-  /* ---------- تشغيل المقاطع المضمّنة (لا نطق جهاز أبداً) ---------- */
+  /* ---------- تشغيل المقاطع المضمّنة (لا نطق جهاز أبداً) ----------
+     v146: علي ما سمع شيئاً على آيفونه لأن iOS يمنع تشغيل صوت لم
+     يبدأ بلمسة، والإعلانات تأتي بعد رد الخادم. الحل: مشغّل واحد
+     مشترك يُفتح قفله داخل لمسة قبول الطلب/تجربة الصوت نفسها
+     بتشغيل مقطع قصير، ثم تُشغَّل كل المقاطع عليه بالتتابع. */
   let enabled = true;
   try { enabled = localStorage.getItem('wassalni-nav-voice') !== '0'; } catch (_) { /* */ }
-  let queue = [], playing = null;
+  let queue = [], playing = false, player = null, unlocked = false, onError = null;
   function clips() { return root.WassalniNavClips || {}; }
+  function ensurePlayer() {
+    if (player || typeof Audio === 'undefined') return player;
+    player = new Audio();
+    player.preload = 'auto';
+    player.volume = 1;
+    player.addEventListener('ended', () => { playing = false; playNext(); });
+    player.addEventListener('error', () => {
+      playing = false;
+      if (onError) onError();
+      playNext();
+    });
+    return player;
+  }
+  /* يُستدعى داخل حدث لمس/ضغط حقيقي (قبول الطلب أو تجربة الصوت) */
+  function unlock() {
+    const p = ensurePlayer();
+    if (!p) return Promise.resolve(false);
+    if (unlocked) return Promise.resolve(true);
+    const src = clips()['voice-on'] || Object.values(clips())[0];
+    if (!src) return Promise.resolve(false);
+    try {
+      p.src = src;
+      p.muted = true;
+      const pr = p.play();
+      const finish = (ok) => {
+        try { p.pause(); p.currentTime = 0; } catch (_) { /* */ }
+        p.muted = false;
+        unlocked = Boolean(ok);
+        return unlocked;
+      };
+      if (pr && pr.then) return pr.then(() => finish(true)).catch(() => finish(false));
+      return Promise.resolve(finish(true));
+    } catch (_) { return Promise.resolve(false); }
+  }
   function playNext() {
     if (playing || !queue.length) return;
     const id = queue.shift();
     const src = clips()[id];
-    if (!src || typeof Audio === 'undefined') { playNext(); return; } // مقطع مفقود: صمت، لا صوت بديل
+    const p = ensurePlayer();
+    if (!src || !p) { playNext(); return; } // مقطع مفقود: صمت، لا صوت بديل
     try {
-      playing = new Audio(src);
-      playing.volume = 1;
-      const done = () => { playing = null; playNext(); };
-      playing.addEventListener('ended', done);
-      playing.addEventListener('error', done);
-      const pr = playing.play();
-      if (pr && pr.catch) pr.catch(done);
-    } catch (_) { playing = null; playNext(); }
+      playing = true;
+      p.muted = false;
+      p.src = src;
+      const pr = p.play();
+      if (pr && pr.catch) pr.catch(() => {
+        playing = false;
+        if (onError) onError();
+        playNext();
+      });
+    } catch (_) { playing = false; if (onError) onError(); playNext(); }
+  }
+  /* تجربة صوت عند الضغط: تفتح القفل وتشغّل مقطعاً مسموعاً فعلاً */
+  function test() {
+    const wasEnabled = enabled;
+    enabled = true;
+    return unlock().then((ok) => {
+      enabled = wasEnabled;
+      if (!ok) { if (onError) onError(); return false; }
+      queue.unshift('voice-on');
+      playNext();
+      return true;
+    });
   }
   /* speak(['accepted-customer']) أو speak('voice-on') — مقاطع بصوت العينة 6 فقط */
   function speak(ids) {
@@ -190,7 +243,8 @@
   }
   function cancel() {
     queue = [];
-    if (playing) { try { playing.pause(); } catch (_) { /* */ } playing = null; }
+    playing = false;
+    if (player) { try { player.pause(); } catch (_) { /* */ } }
   }
   function setEnabled(on) {
     enabled = Boolean(on);
@@ -201,7 +255,9 @@
   function hasArabicVoice() { return Object.keys(clips()).length > 0; }
 
   const api = { distM, distanceWords, maneuverPhrase, maneuverClip, distanceClip, isTurn, distToLineM,
-    createGuide, speak, setEnabled, cancel, hasArabicVoice,
+    createGuide, speak, setEnabled, cancel, hasArabicVoice, unlock, test,
+    set onError(fn) { onError = fn; },
+    get unlocked() { return unlocked; },
     get enabled() { return enabled; } };
   root.WassalniNavVoice = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
