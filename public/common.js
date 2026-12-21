@@ -3088,3 +3088,9 @@ window.Taxi = (() => {
     createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported, pushState, openNotifications, bindNotificationBell, refreshNotificationBadge,
   };
 })();
+
+/* v136: منع pinch/double-tap zoom في iOS (الخريطة مستثناة) */
+(function(){var inMap=function(e){return e.target&&e.target.closest&&e.target.closest('.leaflet-container')};
+['gesturestart','gesturechange','gestureend'].forEach(function(t){document.addEventListener(t,function(e){if(!inMap(e))e.preventDefault()},{passive:false})});
+var last=0;document.addEventListener('touchend',function(e){if(inMap(e))return;var n=Date.now();if(n-last<350&&e.touches.length===0)e.preventDefault();last=n},{passive:false});
+document.addEventListener('touchmove',function(e){if(e.touches.length>1&&!inMap(e))e.preventDefault()},{passive:false});})();
