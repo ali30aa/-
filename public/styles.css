@@ -3589,3 +3589,18 @@ body.has-app-update-banner .admin-login{min-height:calc(100dvh - var(--app-updat
   .app-update-ic{display:none}
   .app-update-btn{width:100%;min-width:0}
 }
+
+/* ---------- v124: القائمة الجانبية بالإنجليزية LTR وقبل الدخول ----------
+   كانت إزاحة الإخفاء +105% مضبوطة للعربية RTL (القائمة يميناً فتخرج
+   يميناً)، فبالإنجليزية LTR (القائمة يساراً) كانت الإزاحة نفسها تدفعها
+   داخل الشاشة فتطل مقصوصة من الطرف الأيمن فوق تسجيل الدخول.
+   الآن الإزاحة بعكس جهة القائمة دائماً، ومخفية تماماً قبل الدخول. */
+.drawer{visibility:hidden;pointer-events:none;
+  transition:transform .34s cubic-bezier(.3,1,.3,1),visibility 0s linear .34s}
+[dir="rtl"] .drawer{transform:translateX(105%)}
+[dir="ltr"] .drawer{transform:translateX(-105%)}
+.drawer.on{transform:none;visibility:visible;pointer-events:auto;
+  transition:transform .34s cubic-bezier(.3,1,.3,1)}
+body.customer-app:not(.customer-authed) #drawer,
+body.customer-app:not(.customer-authed) #drawerOverlay{display:none!important}
+.drawer-item{min-width:0;overflow-wrap:anywhere}

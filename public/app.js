@@ -570,10 +570,12 @@
   }
   function applyUser(user) {
     S.user = user;
+    document.body.classList.add('customer-authed'); // v124: القائمة الجانبية بعد الدخول فقط
     S.favorites = Array.isArray(user.favorites) ? user.favorites : S.favorites;
     renderHomeIdentity(user.name);
     $('homeWallet').textContent = fmt(user.wallet || 0);
-    $('drawerName').textContent = user.name || 'راكب';
+    $('drawerName').textContent = user.name
+      || (window.WassalniLang && window.WassalniLang.get() === 'en' ? 'Passenger' : 'راكب');
     $('walletBalanceNote').textContent = 'المتاح: ' + fmt(
       typeof user.walletAvailable === 'number' ? user.walletAvailable : (user.wallet || 0));
     renderFavorites();
@@ -757,6 +759,7 @@
       } catch { /* الخادم يمسح الكوكيز حتى لو كانت الجلسة منتهية */ }
     }
     session.clear('passenger');
+    document.body.classList.remove('customer-authed'); // v124: إخفاء القائمة قبل الدخول
     S.token = null; S.user = null; S.sessionExpiresAt = null;
     S.ride = null; S.order = null; S.activeOrder = null; S.cart = null;
     S.source = null; S.sources = []; S.sourcesLoaded = false;
@@ -1771,7 +1774,7 @@
   }
 
   /* ---------- قائمة ولوحات ---------- */
-  function openDrawer() { $('drawer').classList.add('on'); $('drawerOverlay').classList.add('on'); }
+  function openDrawer() { if (!S.user) return; $('drawer').classList.add('on'); $('drawerOverlay').classList.add('on'); }
   function closeDrawer() { $('drawer').classList.remove('on'); $('drawerOverlay').classList.remove('on'); }
   function closePanel() { $('panel').classList.remove('on'); }
   function openPanel(title, render) {

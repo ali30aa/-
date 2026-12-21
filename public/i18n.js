@@ -634,6 +634,8 @@
     document.documentElement.dir=next==='en'?'ltr':'rtl';
     document.title=next==='en'?'Wassalni — Rides & Delivery':'وصلني — مشاوير وتوصيل';
     if(next==='en'){
+      const dn=document.getElementById('drawerName');
+      if(dn&&['زائر','راكب'].includes(dn.textContent.trim()))dn.textContent=dn.textContent.trim()==='زائر'?'Guest':'Passenger';
       translateNode(document.body);
       if(!observer){
         observer=new MutationObserver(muts=>{
