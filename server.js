@@ -651,7 +651,7 @@ function emptyDb() {
     merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
     smsSettings: defaultSmsSettings(), pushSubscriptions: [], fcmTokens: [], pushSettings: {}, notifications: [],
-    appVersionReports: [],
+    appVersionReports: [], updateNotificationCampaigns: [],
     settings: defaultGeneralSettings(), opsSettings: defaultOpsSettings(),
     backups: [], fraudEvents: [], incidents: [], settlements: [], payoutRequests: [],
     marketingRewards: [], docAlerts: [], cancelLog: [],
@@ -741,7 +741,7 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications', 'appVersionReports',
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications', 'appVersionReports', 'updateNotificationCampaigns',
     'backups', 'fraudEvents', 'incidents', 'settlements', 'payoutRequests', 'marketingRewards', 'docAlerts', 'cancelLog',
     'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
     'tableReservations', 'smartOffers', 'smartOfferDeliveries', 'intercityTrips', 'intercitySeatAlerts']) {
@@ -1065,24 +1065,26 @@ function hasPushSub(role, userId) {
 /* إرسال إشعار دفع لكل أجهزة مستخدم — فشل جهاز لا يكسر التدفق أبداً */
 async function sendPush(role, userId, payload) {
   const subs = (db.pushSubscriptions || []).filter((x) => x.role === role && x.userId === userId);
-  if (!subs.length) return { sent: 0 };
+  if (!subs.length) return { sent: 0, failed: 0, attempted: 0 };
   vapidKeys();
-  let sent = 0;
+  let sent = 0; let failed = 0;
+  const ttl = Math.min(Math.max(Number(payload && payload.ttlSeconds) || 120, 60), 7 * 86400);
   await Promise.all(subs.map(async (sub) => {
     try {
       await webpush.sendNotification(
         { endpoint: sub.endpoint, keys: sub.keys },
         JSON.stringify(payload),
-        { TTL: 120, urgency: 'high' });
+        { TTL: ttl, urgency: (payload && payload.urgency) || 'high' });
       sent += 1;
     } catch (e) {
+      failed += 1;
       if (e && (e.statusCode === 404 || e.statusCode === 410)) {
         db.pushSubscriptions = db.pushSubscriptions.filter((x) => x.id !== sub.id);
         saveDb();
       }
     }
   }));
-  return { sent };
+  return { sent, failed, attempted: subs.length };
 }
 /* ---------- مركز الإشعارات داخل التطبيق (الجرس) v75 ----------
  * كل إشعار دفع حقيقي يُحفظ أيضاً في صندوق إشعارات صاحبه، فيراه عند
@@ -1201,10 +1203,14 @@ async function fcmAccessToken(sa) {
 }
 async function sendFcm(role, userId, payload) {
   const tokens = (db.fcmTokens || []).filter((x) => x.role === role && x.userId === userId);
-  if (!tokens.length || !fcmConfigured()) return { sent: 0, configured: fcmConfigured() };
+  if (!tokens.length) return { sent: 0, failed: 0, attempted: 0, configured: fcmConfigured() };
+  if (!fcmConfigured()) {
+    return { sent: 0, failed: tokens.length, attempted: tokens.length, configured: false };
+  }
   const sa = fcmServiceAccount();
   const access = await fcmAccessToken(sa);
-  let sent = 0;
+  let sent = 0; let failed = 0;
+  const ttl = Math.min(Math.max(Number(payload && payload.ttlSeconds) || 120, 60), 7 * 86400);
   await Promise.all(tokens.map(async (t) => {
     try {
       const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
@@ -1214,19 +1220,22 @@ async function sendFcm(role, userId, payload) {
           token: t.token,
           notification: { title: String(payload.title || 'وصلني'), body: String(payload.body || '') },
           data: { url: String(payload.url || '/'), tag: String(payload.tag || '') },
-          android: { priority: 'high', ttl: '120s', notification: {
+          android: { priority: 'high', ttl: ttl + 's', notification: {
             channel_id: 'wassalni_requests', sound: 'default',
             notification_priority: 'PRIORITY_MAX', visibility: 'PUBLIC',
           } },
         } }),
       });
       if (res.ok) sent += 1;
-      else if (res.status === 404 || res.status === 400) {
-        db.fcmTokens = (db.fcmTokens || []).filter((x) => x.id !== t.id); saveDb();
+      else {
+        failed += 1;
+        if (res.status === 404 || res.status === 400) {
+          db.fcmTokens = (db.fcmTokens || []).filter((x) => x.id !== t.id); saveDb();
+        }
       }
-    } catch { /* جهاز واحد لا يكسر العمل */ }
+    } catch { failed += 1; /* جهاز واحد لا يكسر العمل */ }
   }));
-  return { sent, configured: true };
+  return { sent, failed, attempted: tokens.length, configured: true };
 }
 
 const haversineKm = (a, b) => {
@@ -2837,6 +2846,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
+  updateNotice: updateNoticeHealthView(),
   storage: storage.mode, persistent: storage.persistent, dbReady,
   dbOk: db.opsSettings ? db.opsSettings.health.dbOk : null,
   openIncidents: (db.incidents || []).filter((x) => x.status === 'open').length,
@@ -2963,6 +2973,167 @@ app.get('/api/admin/app-versions', requireAuth(['admin']), (_req, res) => {
   res.set('Cache-Control', 'no-cache');
   return res.json({ ok: true, ...appVersionsAdminView() });
 });
+/* v116: إشعار تحديث واحد لمن يوصلهم فعلاً — بطلب صاحب المنصة
+   («ابعث إشعار تحديث الآن لمن يوصلهم»). يُبعث مرة واحدة فقط لكل
+   حسابات الزبائن والسائقين والتجار غير المحظورة التي لها رمز إشعار
+   صالح مسجل (FCM لأندرويد أو Web Push للآيفون/المتصفح)، لا للإدارة.
+   من لا رمز له (إصدار قديم بلا Firebase غالباً) لا يُدّعى وصوله؛
+   شريط التحديث الثابت داخل التطبيق يبقى طريقه عند الفتح. الحملة
+   تُحجز في قاعدة البيانات قبل البعث وتُسجَّل نتيجتها بالأعداد فقط
+   (بلا أسماء أو هواتف أو رموز)، فلا تتكرر مع إعادة التشغيل أو النشر.
+   في الإنتاج تُبعث تلقائياً بعد الإقلاع إن لم تُبعث بعد؛ والإدارة
+   تستطيع بعثها/قراءة نتيجتها من النقطتين أدناه. */
+const UPDATE_NOTICE_CAMPAIGN_ID = 'update-notice-2026-12-21-v116';
+const UPDATE_NOTICE_ROLES = [
+  { role: 'passenger', app: 'customer', url: '/',
+    accounts: () => db.users,
+    body: 'افتح التطبيق وحدّثه من داخله حتى تبقى إشعارات رحلاتك وطلباتك توصلك والتطبيق مغلق.' },
+  { role: 'driver', app: 'driver', url: '/driver.html',
+    accounts: () => db.drivers,
+    body: 'افتح التطبيق وحدّثه من داخله حتى تبقى إشعارات الطلبات توصلك والتطبيق مغلق.' },
+  { role: 'merchant', app: 'merchant', url: '/merchant.html',
+    accounts: () => db.merchants,
+    body: 'افتح التطبيق وحدّثه من داخله حتى تبقى إشعارات الطلبات توصلك والتطبيق مغلق.' },
+];
+function updateNoticeDeviceCounts(role, userId) {
+  const web = new Set((db.pushSubscriptions || [])
+    .filter((x) => x.role === role && x.userId === userId
+      && typeof x.endpoint === 'string' && x.endpoint.startsWith('https://')
+      && x.keys && x.keys.p256dh && x.keys.auth)
+    .map((x) => x.endpoint)).size;
+  const fcm = new Set((db.fcmTokens || [])
+    .filter((x) => x.role === role && x.userId === userId
+      && typeof x.token === 'string' && x.token.trim().length >= 20)
+    .map((x) => x.token)).size;
+  return { web, fcm, total: web + fcm };
+}
+function updateNoticeRecipients() {
+  const roles = {};
+  const recipients = [];
+  for (const spec of UPDATE_NOTICE_ROLES) {
+    const counts = { app: spec.app, accounts: 0, reachableAccounts: 0,
+      unreachableAccounts: 0, webDevices: 0, fcmDevices: 0 };
+    for (const acc of spec.accounts() || []) {
+      if (!acc || acc.banned) continue;
+      counts.accounts += 1;
+      const dev = updateNoticeDeviceCounts(spec.role, acc.id);
+      if (dev.total > 0) {
+        counts.reachableAccounts += 1;
+        counts.webDevices += dev.web;
+        counts.fcmDevices += dev.fcm;
+        recipients.push({ spec, accountId: acc.id });
+      } else {
+        counts.unreachableAccounts += 1;
+      }
+    }
+    roles[spec.role] = counts;
+  }
+  return { roles, recipients };
+}
+function updateNoticeCampaignView(c) {
+  if (!c) return null;
+  return { id: c.id, status: c.status, startedAt: c.startedAt || null,
+    finishedAt: c.finishedAt || null, fcmConfigured: Boolean(c.fcmConfigured),
+    roles: c.roles || {}, totals: c.totals || {} };
+}
+let updateNoticeInFlight = null;
+async function sendUpdateNoticeCampaign() {
+  if (!Array.isArray(db.updateNotificationCampaigns)) db.updateNotificationCampaigns = [];
+  const existing = db.updateNotificationCampaigns
+    .find((x) => x.id === UPDATE_NOTICE_CAMPAIGN_ID);
+  if (existing) return { alreadySent: true, campaign: updateNoticeCampaignView(existing) };
+  if (updateNoticeInFlight) return updateNoticeInFlight;
+  updateNoticeInFlight = (async () => {
+    const { roles, recipients } = updateNoticeRecipients();
+    const totals = { accounts: 0, reachableAccounts: 0, unreachableAccounts: 0,
+      attemptedDevices: 0, acceptedDevices: 0, failedDevices: 0,
+      accountsWithAccepted: 0 };
+    for (const counts of Object.values(roles)) {
+      totals.accounts += counts.accounts;
+      totals.reachableAccounts += counts.reachableAccounts;
+      totals.unreachableAccounts += counts.unreachableAccounts;
+      counts.attemptedDevices = 0;
+      counts.acceptedDevices = 0;
+      counts.failedDevices = 0;
+      counts.accountsWithAccepted = 0;
+    }
+    const campaign = { id: UPDATE_NOTICE_CAMPAIGN_ID, status: 'sending',
+      startedAt: Date.now(), finishedAt: null,
+      fcmConfigured: fcmConfigured(), roles, totals };
+    db.updateNotificationCampaigns.push(campaign);
+    /* الحجز يُحفظ مؤكداً قبل أي بعث: إن توقف الخادم أثناء البعث لا
+       تُعاد الحملة عند الإقلاع فلا يصل الإشعار مرتين لأحد. */
+    await persistNow();
+    for (const { spec, accountId } of recipients) {
+      const payload = { title: 'تحديث وصلني جاهز', body: spec.body,
+        url: spec.url, tag: 'update-notice-' + UPDATE_NOTICE_CAMPAIGN_ID,
+        kind: 'update', ttlSeconds: 3 * 86400, urgency: 'normal' };
+      recordNotification(spec.role, accountId, payload);
+      const [web, fcm] = await Promise.all([
+        sendPush(spec.role, accountId, payload).catch(() => ({ sent: 0, failed: 0, attempted: 0 })),
+        sendFcm(spec.role, accountId, payload).catch(() => ({ sent: 0, failed: 0, attempted: 0 })),
+      ]);
+      const counts = roles[spec.role];
+      counts.attemptedDevices += (web.attempted || 0) + (fcm.attempted || 0);
+      counts.acceptedDevices += (web.sent || 0) + (fcm.sent || 0);
+      counts.failedDevices += (web.failed || 0) + (fcm.failed || 0);
+      if ((web.sent || 0) + (fcm.sent || 0) > 0) counts.accountsWithAccepted += 1;
+    }
+    for (const counts of Object.values(roles)) {
+      totals.attemptedDevices += counts.attemptedDevices;
+      totals.acceptedDevices += counts.acceptedDevices;
+      totals.failedDevices += counts.failedDevices;
+      totals.accountsWithAccepted += counts.accountsWithAccepted;
+    }
+    campaign.status = 'sent';
+    campaign.finishedAt = Date.now();
+    await persistNow();
+    console.log('إشعار التحديث v116 بُعث مرة واحدة — أجهزة قُبلت: '
+      + totals.acceptedDevices + '، فشلت: ' + totals.failedDevices
+      + '، حسابات يوصلها: ' + totals.reachableAccounts
+      + '، لا يوصلها بعد: ' + totals.unreachableAccounts);
+    return { alreadySent: false, campaign: updateNoticeCampaignView(campaign) };
+  })();
+  try { return await updateNoticeInFlight; }
+  finally { updateNoticeInFlight = null; }
+}
+app.post('/api/admin/update-notification/send', requireAuth(['admin']), async (_req, res) => {
+  try {
+    const out = await sendUpdateNoticeCampaign();
+    return res.json({ ok: true, ...out });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: 'تعذّر بعث إشعار التحديث' });
+  }
+});
+app.get('/api/admin/update-notification', requireAuth(['admin']), (_req, res) => {
+  const campaign = (db.updateNotificationCampaigns || [])
+    .find((x) => x.id === UPDATE_NOTICE_CAMPAIGN_ID) || null;
+  res.set('Cache-Control', 'no-cache');
+  return res.json({ ok: true, campaign: updateNoticeCampaignView(campaign),
+    recipientsNow: updateNoticeRecipients().roles });
+});
+/* ملخص أعداد الحملة فقط لفحص الصحة، ولمدة أسبوع بعد البعث حتى
+   يمكن التحقق حياً من النتيجة دون كشف أي بيانات شخصية. */
+function updateNoticeHealthView() {
+  const c = (db.updateNotificationCampaigns || [])
+    .find((x) => x.id === UPDATE_NOTICE_CAMPAIGN_ID);
+  if (!c) return { status: 'pending' };
+  const view = { status: c.status, finishedAt: c.finishedAt || null };
+  if (c.finishedAt && Date.now() - c.finishedAt < 7 * 86400000) {
+    view.fcmConfigured = Boolean(c.fcmConfigured);
+    view.roles = c.roles || {};
+    view.totals = c.totals || {};
+  }
+  return view;
+}
+function scheduleUpdateNoticeCampaign() {
+  if (!IS_PRODUCTION || storage.mode !== 'postgres') return;
+  if (process.env.UPDATE_NOTICE_CAMPAIGN === 'off') return;
+  setTimeout(() => {
+    sendUpdateNoticeCampaign()
+      .catch((e) => console.error('update notice campaign failed', e.message));
+  }, 2000).unref();
+}
 /* v65 استضافة APK ذاتية مستدامة: الملفات مضمّنة نصياً (gzip+base64)
    في updates-data/ لأن نشر GitHub النصي لا يقبل ثنائيات، والخادم
    يفكّها ويقدّمها APK حقيقياً فيثبت التحديث فوق القديم دون حذف.
@@ -9295,6 +9466,7 @@ if (require.main === module) {
     .then(() => {
       recoverState();
       server.listen(PORT, () => console.log(`وصلني يعمل على المنفذ ${PORT} — http://localhost:${PORT}`));
+      scheduleUpdateNoticeCampaign();
     })
     .catch((e) => {
       console.error('فشل بدء الخادم: تعذّر تحميل قاعدة البيانات —', e.message);
