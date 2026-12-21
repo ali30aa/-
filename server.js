@@ -2883,7 +2883,7 @@ function appVersionStatus(versionCode, app) {
   if (!code || !APP_RELEASES[app]) return 'unknown';
   return code >= APP_RELEASES[app].versionCode ? 'updated' : 'old';
 }
-function recordAppVersion(session, app, platform, versionCode) {
+function recordAppVersion(session, app, platform, versionCode, legacy = false) {
   if (!Array.isArray(db.appVersionReports)) db.appVersionReports = [];
   const now = Date.now();
   let rec = db.appVersionReports.find((x) => x.app === app && x.accountId === session.id);
@@ -2894,7 +2894,10 @@ function recordAppVersion(session, app, platform, versionCode) {
     db.appVersionReports.push(rec);
   }
   if (platform === 'android') {
-    rec.versionCode = versionCode;
+    /* v117: تطبيق قديم بلا جسر إصدار معروف أنه قديم ورقمه غير معروف،
+       فلا نخترع رقماً ولا نعامله كمتصفح. التحديث اللاحق يمسح العلامة. */
+    rec.versionCode = legacy ? null : versionCode;
+    rec.legacyAndroid = Boolean(legacy);
     rec.androidLastSeenAt = now;
   } else {
     rec.webLastSeenAt = now;
@@ -2913,13 +2916,15 @@ app.post('/api/app-version/report',
       return res.status(403).json({ error: 'هذا التطبيق لا يطابق حسابك' });
     }
     const code = Math.floor(Number(b.versionCode) || 0);
-    if (platform === 'android' && (code < 1 || code > 100000)) {
+    const legacy = platform === 'android' && b.legacy === true && !code;
+    if (platform === 'android' && !legacy && (code < 1 || code > 100000)) {
       return res.status(400).json({ error: 'رقم إصدار غير صالح' });
     }
-    const rec = recordAppVersion(req.session, app, platform, platform === 'android' ? code : null);
+    const rec = recordAppVersion(req.session, app, platform,
+      platform === 'android' && !legacy ? code : null, legacy);
     return res.json({ ok: true, app, platform,
       versionCode: rec.versionCode,
-      status: appVersionStatus(rec.versionCode, app),
+      status: rec.legacyAndroid ? 'old' : appVersionStatus(rec.versionCode, app),
       latestCode: APP_RELEASES[app].versionCode,
       latestName: APP_RELEASES[app].versionName });
   });
@@ -2941,7 +2946,8 @@ function appVersionsAdminView() {
     for (const acc of accountsByApp[app]) {
       const rec = reports.get(`${app}:${acc.accountId}`) || null;
       const code = rec && rec.versionCode ? Number(rec.versionCode) : null;
-      const status = appVersionStatus(code, app);
+      const status = rec && rec.legacyAndroid && !code
+        ? 'old' : appVersionStatus(code, app);
       const lastSeenAt = rec
         ? Math.max(rec.androidLastSeenAt || 0, rec.webLastSeenAt || 0) || null : null;
       counts.total += 1;
@@ -2951,7 +2957,8 @@ function appVersionsAdminView() {
         status, versionCode: code,
         versionName: code && code >= latest.versionCode ? latest.versionName : null,
         latestCode: latest.versionCode, latestName: latest.versionName,
-        platform: code ? 'android' : (rec && rec.webLastSeenAt ? 'web' : null),
+        platform: code || (rec && rec.legacyAndroid) ? 'android'
+          : (rec && rec.webLastSeenAt ? 'web' : null),
         lastSeenAt,
         androidLastSeenAt: rec ? rec.androidLastSeenAt : null,
         webLastSeenAt: rec ? rec.webLastSeenAt : null,

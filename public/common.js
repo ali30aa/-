@@ -2348,10 +2348,11 @@ window.Taxi = (() => {
     if (nativePush()) {
       const permission = nativePermissionState();
       const transport = nativeTransportState();
-      if (permission !== 'granted') {
-        return { state: permission === 'denied' ? 'denied' : 'default', permission,
-          registered: false, transport: 'fcm' };
-      }
+      /* v117: رمز FCM لا يحتاج إذن الإشعارات، والإذن يتحكم بالعرض فقط.
+         كان الرجوع المبكر عند غياب الإذن يمنع تسجيل الرمز أصلاً على
+         أندرويد 13+ (الإذن غير ممنوح افتراضياً)، فلا يصل إشعار خارجي
+         حتى لمن حدّث. نسجّل الرمز عند توفر جلسة ونقل صالح، ونبقي حالة
+         العرض صادقة حسب الإذن. لا طلب إذن تلقائي هنا. */
       if (!auth) {
         return { state: 'unregistered', permission, registered: false, transport: 'fcm',
           reason: 'login-required' };
@@ -2371,8 +2372,17 @@ window.Taxi = (() => {
             return { state: 'unregistered', permission, registered: false, transport: 'fcm' };
           }
         }
+        if (permission !== 'granted') {
+          return { state: permission === 'denied' ? 'denied' : 'default', permission,
+            registered: true, transport: 'fcm' };
+        }
         return { state: 'on', permission, registered: true, transport: 'fcm' };
       } catch (e) {
+        if (permission !== 'granted') {
+          return { state: permission === 'denied' ? 'denied' : 'default', permission,
+            registered: false, transport: 'fcm', reason: 'registration-failed',
+            error: e.message };
+        }
         return { state: 'unregistered', permission, registered: false, transport: 'fcm',
           reason: 'registration-failed', error: e.message };
       }
@@ -2633,9 +2643,19 @@ window.Taxi = (() => {
     'com.wassalni.app': 'customer', 'com.wassalni.driver': 'driver',
     'com.wassalni.merchant': 'merchant', 'com.wassalni.admin': 'admin',
   };
-  function appUpdateDecision({ hasNative, currentCode, latestCode } = {}) {
+  /* v117: الإصدارات القديمة جداً (قبل جسر WassalniNative، مثل 1.3)
+     لا تملك getAppVersionCode فكان الشريط يعاملها كمتصفح ولا يظهر
+     أبداً، رغم أنها أقدم من المعلن حتماً. بصمة WassalniAndroid في
+     وكيل المستخدم موجودة في تلك الإصدارات نفسها، وهي تميّز تطبيق
+     أندرويد القديم عن متصفح أندرويد العادي والآيفون. */
+  function isLegacyAndroidApp() {
+    try { return /WassalniAndroid/.test(navigator.userAgent || ''); }
+    catch { return false; }
+  }
+  function appUpdateDecision({ hasNative, currentCode, latestCode, legacy } = {}) {
     const current = Number(currentCode) || 0;
     const latest = Number(latestCode) || 0;
+    if (legacy) return latest > 0;
     return Boolean(hasNative && current > 0 && latest > current);
   }
   function currentAppKey() {
@@ -2646,10 +2666,17 @@ window.Taxi = (() => {
   }
   function nativeAppUpdateTarget() {
     const bridge = window.WassalniNative;
-    if (!bridge || !bridge.getAppVersionCode) return null;
     let currentCode = 0;
-    try { currentCode = Number(bridge.getAppVersionCode()) || 0; } catch { currentCode = 0; }
-    if (!currentCode) return null;
+    try {
+      currentCode = bridge && bridge.getAppVersionCode
+        ? Number(bridge.getAppVersionCode()) || 0 : 0;
+    } catch { currentCode = 0; }
+    if (!currentCode) {
+      /* تطبيق أندرويد قديم بلا جسر إصدار: معروف أنه قديم، رقمه غير معروف */
+      return isLegacyAndroidApp()
+        ? { bridge: null, app: currentAppKey(), currentCode: 0, legacy: true }
+        : null;
+    }
     let app = null;
     for (const getter of ['getPackageName', 'getAppPackage', 'getAppKey']) {
       try {
@@ -2673,15 +2700,16 @@ window.Taxi = (() => {
     const token = saved && saved.token;
     if (!token) return false;
     const platform = target ? 'android' : 'web';
-    const versionCode = target ? target.currentCode : null;
-    const key = `${app}|${platform}|${versionCode || ''}|${token}`;
+    const versionCode = target && !target.legacy ? target.currentCode : null;
+    const key = `${app}|${platform}|${versionCode || (target && target.legacy ? 'legacy' : '')}|${token}`;
     const now = Date.now();
     if (lastAppVersionReport.key === key && now - lastAppVersionReport.at < 5 * 60 * 1000) {
       return false;
     }
     lastAppVersionReport = { key, at: now };
     await api('/api/app-version/report', {
-      method: 'POST', token, body: { app, platform, versionCode },
+      method: 'POST', token,
+      body: { app, platform, versionCode, legacy: Boolean(target && target.legacy) },
     });
     return true;
   }
@@ -2722,9 +2750,23 @@ window.Taxi = (() => {
       btn.textContent = en ? 'Starting…' : 'جارٍ البدء…';
       let started = false;
       try {
-        if (target.bridge.checkForUpdate) { target.bridge.checkForUpdate(); started = true; }
+        if (target.bridge && target.bridge.checkForUpdate) {
+          target.bridge.checkForUpdate(); started = true;
+        }
       } catch { started = false; }
       if (!started && release.downloadUrl) {
+        /* الإصدار القديم بلا جسر قد لا يبدأ التنزيل داخل WebView،
+           فننسخ الرابط الرسمي أيضاً ونرشد لفتحه في Chrome إن لم يبدأ */
+        if (target.legacy) {
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(release.downloadUrl).catch(() => {});
+            }
+          } catch { /* التنزيل المباشر يبقى المحاولة الأولى */ }
+          toast(en
+            ? 'Downloading the update — if it does not start, paste the copied link in Chrome'
+            : 'جارٍ تنزيل التحديث — إن لم يبدأ، الصق الرابط المنسوخ في Chrome', 6500);
+        }
         window.location.href = release.downloadUrl;
         return;
       }
@@ -2743,7 +2785,8 @@ window.Taxi = (() => {
       appUpdateCheckInFlight = (async () => {
         const release = await api('/api/app-version?app=' + encodeURIComponent(target.app));
         const needed = appUpdateDecision({
-          hasNative: true, currentCode: target.currentCode, latestCode: release.versionCode,
+          hasNative: Boolean(target.bridge), currentCode: target.currentCode,
+          latestCode: release.versionCode, legacy: Boolean(target.legacy),
         });
         if (needed) showAppUpdateBanner(target, release);
         else removeAppUpdateBanner();
@@ -2895,7 +2938,7 @@ window.Taxi = (() => {
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
     hydrateSupportLinks, legalLinksHtml, supportContactHtml, mountSupportContact,
-    appUpdateDecision, checkAppUpdate, reportAppVersion,
+    appUpdateDecision, checkAppUpdate, reportAppVersion, isLegacyAndroidApp,
     createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported, pushState, openNotifications, bindNotificationBell, refreshNotificationBadge,
   };
 })();
