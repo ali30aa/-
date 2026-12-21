@@ -284,14 +284,16 @@ async function resolvePricingZone(from, filterFn) {
  * القضاء في العنوان أو أقرب مركز قضاء معروف — والناصرية مستثناة
  * بالاسم وبقرب مركزها في البديل الجغرافي. */
 const DHI_QAR_COMMISSION_RULE_ID = 'dhi-qar-except-nasiriyah';
+/* مراكز مدن حقيقية (v122: صُحّحت قلعة سكر/النصر/الغراف/الفجر؛
+   كانت إحداثيات خاطئة فانحسب مقصد قلعة سكر داخل الرفاعي) */
 const DHI_QAR_LOCALITIES = [
-  { name: 'الشطرة', lat: 31.402, lng: 46.175, radiusKm: 22 },
-  { name: 'الرفاعي', lat: 31.720, lng: 46.107, radiusKm: 24 },
-  { name: 'قلعة سكر', lat: 31.552, lng: 46.421, radiusKm: 18 },
-  { name: 'الغراف', lat: 31.216, lng: 46.201, radiusKm: 14 },
+  { name: 'الشطرة', lat: 31.410, lng: 46.173, radiusKm: 22 },
+  { name: 'الرفاعي', lat: 31.721, lng: 46.108, radiusKm: 24 },
+  { name: 'قلعة سكر', lat: 31.859, lng: 46.077, radiusKm: 14 },
+  { name: 'الغراف', lat: 31.299, lng: 46.242, radiusKm: 14 },
   { name: 'الدواية', lat: 31.265, lng: 46.466, radiusKm: 18 },
-  { name: 'النصر', lat: 31.591, lng: 46.000, radiusKm: 16 },
-  { name: 'الفجر', lat: 32.170, lng: 46.360, radiusKm: 16 },
+  { name: 'النصر', lat: 31.535, lng: 46.126, radiusKm: 14 },
+  { name: 'الفجر', lat: 31.916, lng: 45.964, radiusKm: 16 },
   { name: 'سوق الشيوخ', lat: 30.900, lng: 46.470, radiusKm: 18 },
   { name: 'الجبايش', lat: 30.950, lng: 47.020, radiusKm: 20 },
   { name: 'الفهود', lat: 30.990, lng: 46.830, radiusKm: 14 },
@@ -430,9 +432,14 @@ async function resolveDhiQarDistrict(point) {
   const inBox = point.lat >= 30.35 && point.lat <= 32.35
     && point.lng >= 45.55 && point.lng <= 47.30;
   if (!inBox) return null;
-  const byName = commissionTextMatches(String(point.name || ''),
-    DHI_QAR_DISTRICT_CENTERS.map((x) => x.name));
-  if (byName) return byName;
+  /* الاسم الأخصّ يأتي أولاً عادة («قلعة سكر، قضاء الرفاعي»)،
+     فالأسبق ظهوراً في العنوان يغلّب اسم القضاء الأعمّ بعده */
+  const nameText = normalizePlaceName(String(point.name || ''));
+  const byName = DHI_QAR_DISTRICT_CENTERS
+    .map((c) => ({ name: c.name, at: nameText.indexOf(normalizePlaceName(c.name)) }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at || b.name.length - a.name.length)[0];
+  if (byName) return byName.name;
   const ranked = DHI_QAR_DISTRICT_CENTERS
     .map((c) => ({ name: c.name, radiusKm: c.radiusKm, km: haversineKm(c, point) }))
     .sort((a, b) => a.km - b.km);
@@ -441,9 +448,14 @@ async function resolveDhiQarDistrict(point) {
     && (!second || nearest.km <= second.km * 0.7)) return nearest.name;
   const area = await reverseGeocodeArea(point.lat, point.lng);
   if (area && area.governorate && placeNamesMatch(area.governorate, 'ذي قار')) {
-    const hit = DHI_QAR_DISTRICT_CENTERS.find((c) => (area.districts || [])
+    /* قد يجمع geocode القضاء الأعمّ والمدينة الأخصّ معاً
+       («قضاء الرفاعي» + «قلعة سكر»)، فالأقرب لمركزه هو المقصود */
+    const hits = DHI_QAR_DISTRICT_CENTERS.filter((c) => (area.districts || [])
       .some((d) => placeNamesMatch(c.name, d)));
-    if (hit) return hit.name;
+    if (hits.length) {
+      hits.sort((a, b) => haversineKm(a, point) - haversineKm(b, point));
+      return hits[0].name;
+    }
   }
   return nearest && nearest.km <= nearest.radiusKm ? nearest.name : null;
 }
