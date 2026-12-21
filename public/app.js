@@ -888,6 +888,18 @@
     if (S.routeInfo && S.from && S.to && !S.markers.route) drawRoute();
   }
   function showConfirmedOriginPin() { showConfirmedPins(); }
+  /* v146: طلب جديد = خريطة نظيفة. علي صوّر خط ودبابيس الطلب
+     السابق باقية عند بدء طلب جديد؛ تُمسح كلها ولا يبقى أثرها.
+     لا تُستدعى أثناء اختيار نقطة من الطلب الحالي (v138 يبقى). */
+  function clearTripMap() {
+    routeSeq++;
+    S.from = null; S.to = null; S.to2 = null; S.roundTrip = false;
+    S.routeInfo = null; S.quotes = {};
+    ['route', 'routeCase', 'from', 'to', 'to2',
+      'rideLiveRoute', 'rideLiveCase', 'driver'].forEach(clearMarker);
+    if ($('inputFrom')) $('inputFrom').value = '';
+    if ($('inputTo')) $('inputTo').value = '';
+  }
   function invalidateRoute() {
     routeSeq++;
     S.routeInfo = null;
@@ -1638,7 +1650,7 @@
       case 'completed': {
         if (S.doneRideId === ride.id) break;
         S.doneRideId = ride.id;
-        clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
+        clearTripMap(); // v146: لا خط ولا دبابيس تبقى بعد انتهاء الرحلة
         $('doneFare').textContent = fmt(ride.total);
         $('doneDriverName').textContent = (ride.driver && ride.driver.name) || ride.driverName || 'السائق';
         $('donePayNote').textContent = ride.payment === 'wallet'
@@ -1664,7 +1676,7 @@
         break;
       }
       case 'cancelled':
-        clearMarker('driver'); clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
+        clearTripMap(); // v146: لا أثر للطلب الملغي على الخريطة
         if (prevStatus && prevStatus !== 'cancelled') toast('أُلغيت الرحلة');
         S.ride = null;
         renderActiveRideBanner();
@@ -2109,6 +2121,7 @@
       : T.TAXI_CATEGORIES.includes(S.category) ? S.category : 'economy';
     setFlag('intercity', false);
     setFlag('shared', false);
+    clearTripMap(); // v146: طلب جديد يبدأ بخريطة نظيفة بلا خط سابق
     // الدبوس المركزي يظهر فوراً: حرّك الخريطة تحته لتحديد الانطلاق ثم المقصد
     startPicking('from', 'stageOptions', true); // فوراً بلا تأخير: الدبوس أول ما يراه الزبون
   }

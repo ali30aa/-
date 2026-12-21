@@ -2673,8 +2673,13 @@ window.Taxi = (() => {
       <div class="notif-list" data-notif-list>${skeleton(4)}</div>
     </div>`;
     document.body.appendChild(wrap);
+    document.body.classList.add('notif-open'); // v146: إخفاء شريط التحديث فوق الإشعارات
     requestAnimationFrame(() => wrap.classList.add('on'));
-    const close = () => { wrap.classList.remove('on'); setTimeout(() => wrap.remove(), 220); };
+    const close = () => {
+      wrap.classList.remove('on');
+      document.body.classList.remove('notif-open');
+      setTimeout(() => wrap.remove(), 220);
+    };
     wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
     wrap.querySelector('[data-notif-close]').addEventListener('click', close);
     const listEl = wrap.querySelector('[data-notif-list]');
