@@ -2857,17 +2857,24 @@ app.get('/healthz', (_req, res) => res.json({
    والتطبيق ينزّله ويثبّته فوق القديم دون حذف ودون فقدان الجلسة.
    رابط التنزيل قابل للضبط بمتغير بيئة لكل تطبيق، وإلا يُخدم من /updates. */
 const APP_RELEASES = {
-  customer: { pkg: 'com.wassalni.app', versionCode: 13, versionName: '2.3' },
-  driver: { pkg: 'com.wassalni.driver', versionCode: 13, versionName: '2.3' },
-  merchant: { pkg: 'com.wassalni.merchant', versionCode: 14, versionName: '2.4' },
-  admin: { pkg: 'com.wassalni.admin', versionCode: 13, versionName: '2.3' },
+  customer: { pkg: 'com.wassalni.app', versionCode: 14, versionName: '2.4' },
+  driver: { pkg: 'com.wassalni.driver', versionCode: 14, versionName: '2.4' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 15, versionName: '2.5' },
+  admin: { pkg: 'com.wassalni.admin', versionCode: 14, versionName: '2.4' },
 };
 app.get('/api/app-version', (req, res) => {
   const q = String(req.query.app || 'customer');
   const key = APP_RELEASES[q] ? q : Object.keys(APP_RELEASES).find((k) => APP_RELEASES[k].pkg === q);
   if (!key) return res.status(404).json({ ok: false, error: 'unknown_app' });
   const r = APP_RELEASES[key];
-  const base = (process.env.PUBLIC_BASE_URL || 'https://taxi-iraq.onrender.com').replace(/\/$/, '');
+  /* v118: رابط التنزيل على نفس النطاق الرسمي الذي طلب منه المستخدم
+     (wassalni.cv أو onrender) بدل فرض onrender دائماً، مع بقاء
+     PUBLIC_BASE_URL وAPP_UPDATE_URL_* متقدمين إن ضُبطا. */
+  const reqHost = String(req.headers.host || '').toLowerCase();
+  const allowedBase = ['wassalni.cv', 'www.wassalni.cv', 'taxi-iraq.onrender.com'].includes(reqHost)
+    ? `https://${reqHost}` : null;
+  const base = (process.env.PUBLIC_BASE_URL || allowedBase
+    || 'https://taxi-iraq.onrender.com').replace(/\/$/, '');
   const downloadUrl = process.env['APP_UPDATE_URL_' + key.toUpperCase()] || `${base}/updates/wassalni-${key}.apk`;
   res.set('Cache-Control', 'no-cache');
   return res.json({ ok: true, app: key, package: r.pkg, versionCode: r.versionCode,

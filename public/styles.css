@@ -3570,6 +3570,9 @@ body.has-app-update-banner{--app-update-banner-h:calc(58px + var(--safe-t));
   box-shadow:0 6px 16px rgba(0,0,0,.22)}
 .app-update-btn:active{transform:scale(.96)}
 .app-update-btn[disabled]{opacity:.75}
+.app-update-link{background:rgba(255,255,255,.16);color:#fff;box-shadow:none;
+  border:1px solid rgba(255,255,255,.45);font-size:13px;padding-inline:12px}
+.app-update-link[hidden]{display:none}
 body.has-app-update-banner .topbar{top:calc(var(--app-update-banner-h) + 12px)}
 body.has-app-update-banner .driver-body .topbar,
 body.has-app-update-banner.driver-body .topbar{top:calc(var(--app-update-banner-h) + 10px)}

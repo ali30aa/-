@@ -5202,6 +5202,11 @@
       const tag = String(n.tag || '');
       if (n.kind === 'update') {
         const bridge = window.WassalniNative;
+        if (bridge && bridge.startUpdateDownload && n.url) {
+          try {
+            if (bridge.startUpdateDownload(new URL(n.url, window.location.origin).href)) return;
+          } catch { /* نكمل للفحص الأصلي */ }
+        }
         if (bridge && bridge.checkForUpdate) { bridge.checkForUpdate(); return; }
         if (n.url) { window.location.href = n.url; return; }
       }
