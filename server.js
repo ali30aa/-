@@ -3053,7 +3053,7 @@ app.get('/healthz', (_req, res) => res.json({
 const APP_RELEASES = {
   customer: { pkg: 'com.wassalni.app', versionCode: 14, versionName: '2.4' },
   driver: { pkg: 'com.wassalni.driver', versionCode: 14, versionName: '2.4' },
-  merchant: { pkg: 'com.wassalni.merchant', versionCode: 17, versionName: '2.7' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 18, versionName: '2.8' },
   admin: { pkg: 'com.wassalni.admin', versionCode: 14, versionName: '2.4' },
 };
 app.get('/api/app-version', (req, res) => {
