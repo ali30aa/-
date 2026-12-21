@@ -1357,7 +1357,8 @@
       el.querySelector('.amount').textContent = q ? fmt(q.total) : '—';
     });
     const q = S.quotes[S.category];
-    $('confirmPrice').textContent = q ? fmt(q.total) : '—';
+    $('confirmPriceBox').classList.toggle('hidden', !q);
+    $('confirmPrice').textContent = q ? fmt(q.total) : '';
     const peekName = $('optionsPeekName'); const peekSub = $('optionsPeekSub');
     if (peekName) peekName.textContent = (T.CATEGORIES[S.category] || {}).name || 'مشوارك';
     if (peekSub) peekSub.textContent = q ? fmt(q.total) : 'جارٍ حساب السعر…';
@@ -1620,8 +1621,12 @@
           d.car || T.CATEGORIES[ride.category]?.name,
           d.color,
         ].filter(Boolean).join(' • ');
-        $('driverPlate').outerHTML = `<span id="driverPlate">${T.plateHtml(d.plate, d.vehicleType) || '—'}</span>`;
-        $('trackFare').textContent = fmt(ride.total);
+        $('driverPlate').outerHTML = `<span id="driverPlate">${T.plateHtml(d.plate, d.vehicleType) || ''}</span>`;
+        /* v150: بطاقة السائق تظهر ببيانات حقيقية فقط، والأجرة بلا شرطة */
+        $('trackDriverCard').classList.remove('hidden');
+        const hasFare = typeof ride.total === 'number' && ride.total > 0;
+        $('trackFareBox').classList.toggle('hidden', !hasFare);
+        $('trackFare').textContent = hasFare ? fmt(ride.total) : '';
         const call = $('btnCallDriver');
         if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
         else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }

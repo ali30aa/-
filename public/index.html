@@ -473,7 +473,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
       </div>
     </details>
     <div class="confirm-bar">
-      <div class="confirm-price"><div class="lbl">المجموع الثابت</div><div class="val" id="confirmPrice">—</div></div>
+      <div class="confirm-price hidden" id="confirmPriceBox"><div class="lbl">المجموع الثابت</div><div class="val" id="confirmPrice"></div></div>
       <button id="btnConfirmRide" class="btn btn-yellow" type="button">اطلب الآن</button>
     </div>
   </section>
@@ -523,15 +523,15 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
     <p class="sub" id="trackStatusSub"></p>
     <div class="track-progress" aria-hidden="true"><i id="trackProgressBar"></i></div>
     <div class="steps" id="trackSteps"></div>
-    <div class="driver-card driver-card-v32">
-      <div class="dc-fare"><div class="lbl">الأجرة</div><div class="val" id="trackFare">—</div></div>
+    <div class="driver-card driver-card-v32 hidden" id="trackDriverCard">
+      <div class="dc-fare hidden" id="trackFareBox"><div class="lbl">الأجرة</div><div class="val" id="trackFare"></div></div>
       <div class="driver-info">
-        <div class="driver-name"><span id="driverName">—</span><span id="driverRating"></span></div>
-        <div class="driver-car" id="driverCar">—</div>
+        <div class="driver-name"><span id="driverName">السائق</span><span id="driverRating"></span></div>
+        <div class="driver-car" id="driverCar"></div>
       </div>
       <div class="dc-photo-plate">
-        <div id="driverAvatar" class="avatar">؟</div>
-        <span id="driverPlate">—</span>
+        <div id="driverAvatar" class="avatar">س</div>
+        <span id="driverPlate"></span>
       </div>
     </div>
     <div class="action-row" style="grid-template-columns:repeat(4,1fr)">

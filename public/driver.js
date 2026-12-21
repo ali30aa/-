@@ -28,6 +28,19 @@
   const SHEET_PEEK_D = 76;
   let driverStage = '';
   const jobStageActive = () => driverStage === 'stageRideD' || driverStage === 'stageOrderD';
+  /* v150: عنوان حقيقي أو تسمية واحدة مختصرة — لا «نقطة على الخريطة» مكررة */
+  const placeLabel = (name, fallback) => {
+    const n = String(name || '').trim();
+    return (!n || n === 'نقطة على الخريطة') ? fallback : n;
+  };
+  const jobActive = () => Boolean((S.ride && ['accepted','arriving','arrived','in_progress'].includes(S.ride.status))
+    || (S.order && T.ORDER_ACTIVE.includes(S.order.status)));
+  function jobStatusText() {
+    if (S.order && T.ORDER_ACTIVE.includes(S.order.status)) return 'طلب توصيل جارٍ';
+    if (!S.ride) return 'متصل — بانتظار الطلبات';
+    return { accepted:'قبلت الرحلة — توجه للراكب', arriving:'في الطريق إلى الراكب',
+      arrived:'وصلت — بانتظار الراكب', in_progress:'الرحلة جارية' }[S.ride.status] || 'الرحلة جارية';
+  }
   function sheetVisibleHeightD() {
     const sheet = $('sheetD');
     if (!sheet) return 0;
@@ -139,6 +152,7 @@
       updateSheetHeight();
       if (S.map) S.map.invalidateSize();
       syncRadar();
+      if (typeof renderOnline === 'function' && S.driver) renderOnline();
     });
   }
 
@@ -211,8 +225,13 @@
     }
   }
   function setAccuracyCircle(accuracy) {
+    /* v150: لا دائرة نطاق/دقة ضخمة أثناء رحلة أو طلب نشط */
+    if (jobActive()) {
+      if (S.accuracyCircle && S.map) { S.map.removeLayer(S.accuracyCircle); S.accuracyCircle = null; }
+      clearRadar(); return;
+    }
     if (!S.map || !S.loc || typeof L === 'undefined' || !(accuracy > 0)) return;
-    const radius = Math.min(180, Math.max(18, accuracy));
+    const radius = Math.min(60, Math.max(15, accuracy));
     if (!S.accuracyCircle) {
       S.accuracyCircle = L.circle([S.loc.lat, S.loc.lng], {
         radius, color: '#00795f', weight: 1, opacity: .28,
@@ -306,11 +325,26 @@
     if (S.markers.nav) S.map.removeLayer(S.markers.nav);
     if (S.markers.navCase) S.map.removeLayer(S.markers.navCase);
     S.markers.nav = T.gradientRouteLayer(r.coords, { estimated: r.estimated }).addTo(S.map);
-    S.map.fitBounds(L.latLngBounds(r.coords).pad(0.2), { animate: true });
-    const eta = ride && typeof ride.etaMin === 'number' ? Math.max(1, Math.round(ride.etaMin)) : Math.max(1, r.durationMin);
+    /* v150: دبوس الهدف الحالي ظاهر دائماً فوق الخط، والإطار يراعي
+       الشريط العلوي والبطاقة السفلية فلا يختفي الدبوس خلفهما */
+    const tKey = order ? (target.kind === 'customer' ? 'delivery' : 'source')
+      : ride.status === 'in_progress' ? currentStop(ride).key : 'pickup';
+    if (!S.markers[tKey]) {
+      const ic = tKey === 'dropoff2' ? T.dest2Icon()
+        : (tKey === 'pickup' || tKey === 'source') ? T.customerMapIcon() : T.destIcon();
+      setMarker(tKey, [target.lat, target.lng], ic);
+    } else S.markers[tKey].setLatLng([target.lat, target.lng]);
+    if (S.markers[tKey].bringToFront) S.markers[tKey].bringToFront();
+    clearRadar();
+    const bounds = L.latLngBounds([...r.coords, [S.loc.lat, S.loc.lng], [target.lat, target.lng]]);
+    S.map.fitBounds(bounds, { animate: true, paddingTopLeft: [28, 118],
+      paddingBottomRight: [28, sheetVisibleHeightD() + 28] });
+    /* v150: مصدر واحد للمسافة/الوقت هو مسار الطريق الحالي، بحد
+       واقعي للسرعة فلا يظهر 2.7كم في دقيقة واحدة */
+    const eta = Math.max(1, r.durationMin, Math.ceil(r.distanceKm / 45 * 60));
     if (order) {
       $('orderStageSubD').textContent = target.kind === 'customer'
-        ? `إلى الزبون: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة — ${order.deliveryAddress || ''}`
+        ? `إلى الزبون: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`
         : `إلى ${target.label}: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة لاستلام الطلب`;
     } else if (ride) {
       $('rideStageSub').textContent = ride.status === 'in_progress'
@@ -834,7 +868,8 @@
     sw.classList.toggle('on', S.online);
     sw.setAttribute('aria-checked', S.online ? 'true' : 'false');
     $('onlineStateText').textContent = S.online ? 'إيقاف الاتصال' : 'ابدأ العمل';
-    $('onlineStateSub').textContent = S.online
+    $('onlineStateSub').textContent = jobActive() ? jobStatusText()
+      : S.online
       ? (bike ? 'بانتظار طلبات التوصيل القريبة' : 'بانتظار طلبات المشاوير القريبة')
       : (!approved ? 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك'
         : bike ? 'اتصل لاستقبال طلبات التوصيل القريبة منك' : 'اتصل لاستقبال طلبات المشاوير القريبة منك');
@@ -842,9 +877,12 @@
     pill.classList.toggle('is-online', S.online && S.socketConnected);
     pill.classList.toggle('is-connecting', S.online && !S.socketConnected);
     pill.classList.toggle('is-offline', !S.online);
-    $('statusPillText').textContent = !S.online ? 'غير متصل'
+    /* v150: أثناء رحلة/طلب نشط الحالة هي الرحلة لا انتظار الطلبات */
+    $('statusPillText').textContent = jobActive() ? jobStatusText()
+      : !S.online ? 'غير متصل'
       : S.socketConnected ? 'متصل — بانتظار الطلبات' : 'جارٍ إعادة الاتصال…';
-    $('driverSub').textContent = S.online
+    $('driverSub').textContent = jobActive() ? jobStatusText()
+      : S.online
       ? (S.socketConnected ? 'بانتظار طلب قريب منك' : 'انقطع الاتصال مؤقتاً — جارٍ إعادة المحاولة')
       : approved ? 'جاهز للعمل' : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك';
     requestAnimationFrame(updateSheetHeight);
@@ -1176,16 +1214,17 @@
       $('ridePassenger').textContent = ride.passengerName || 'الراكب';
       $('ridePassengerAvatar').textContent = (ride.passengerName || 'ر').trim().charAt(0);
       $('rideFareD').textContent = fmt(ride.total);
-      if ($('rideDistD')) $('rideDistD').textContent = fmtKm(ride.distanceKm);
+      /* v150: المسافة/الوقت مرة واحدة بسطر المسار من drawNavRoute */
       $('rideMetaD').textContent = [
         T.CATEGORIES[ride.category]?.name,
         ride.payment === 'wallet' ? 'الدفع: محفظة' : 'الدفع: نقداً',
-        fmtKm(ride.distanceKm),
       ].filter(Boolean).join(' • ');
-      $('rideFrom').textContent = ride.from.name;
+      $('rideFrom').textContent = placeLabel(ride.from.name, 'نقطة الانطلاق');
       $('rideTo').textContent = ride.status === 'in_progress'
-        ? currentStop(ride).label + ': ' + currentStop(ride).name
-        : ride.to.name + (ride.to2 ? ' ← مقصد ثانٍ: ' + ride.to2.name : '') + (ride.roundTrip ? ' ← مرجع لنقطة الانطلاق' : '');
+        ? placeLabel(currentStop(ride).name, currentStop(ride).label)
+        : placeLabel(ride.to.name, 'الوجهة')
+          + (ride.to2 ? ' ← ' + placeLabel(ride.to2.name, 'المقصد الثاني') : '')
+          + (ride.roundTrip ? ' ← مرجع' : '');
       const target = ride.status === 'in_progress' ? currentStop(ride) : ride.from;
       $('btnNav').href = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
       const call = $('btnCallPassenger');
@@ -1282,7 +1321,7 @@
       at_customer: 'وصلت إلى الزبون — سلّم الطلب',
     }[order.status] || 'طلب توصيل نشط';
     $('orderStageSubD').textContent = toCustomer
-      ? `الزبون: ${order.passengerName || ''} — ${order.deliveryAddress || ''}${order.note ? ` • ملاحظة: ${order.note}` : ''}`
+      ? `الزبون: ${order.passengerName || ''}${order.note ? ` • ملاحظة: ${order.note}` : ''}`
       : `استلم الطلب من ${order.sourceName || srcWord} ثم توجه إلى الزبون`;
     const stepIdx = { assigned: 0, at_source: 1, picked_up: 2, on_the_way: 3, at_customer: 3 }[order.status] ?? 0;
     $('orderStepsD').innerHTML = [
@@ -1300,8 +1339,8 @@
       `رسم التوصيل ${fmt(order.deliveryFeeBase != null ? order.deliveryFeeBase : order.deliveryFee)}${order.priceIncludesDelivery ? ' (مشمول في سعر التاجر)' : ''}`,
     ].join(' • ');
     $('orderEarningD').textContent = fmt(order.driverEarning != null ? order.driverEarning : order.deliveryFee);
-    $('orderSourceD').textContent = [order.sourceName, order.sourceAddress].filter(Boolean).join(' — ');
-    $('orderDeliveryD').textContent = order.deliveryAddress || '—';
+    $('orderSourceD').textContent = placeLabel([order.sourceName, order.sourceAddress].filter(Boolean).join(' — '), srcWord);
+    $('orderDeliveryD').textContent = placeLabel(order.deliveryAddress, 'موقع الزبون');
     $('orderItemsD').innerHTML = orderItemsHtml(order)
       + (order.note ? `<div class="oi"><span>ملاحظة الزبون: ${esc(order.note)}</span></div>` : '');
     const target = navTarget();

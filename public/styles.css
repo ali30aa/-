@@ -4509,8 +4509,7 @@ body[data-stage="stageTracking"] .sheet-peek{display:none!important}
 #stageOptions .confirm-price .lbl{font-size:10.5px;color:var(--muted)}
 #stageOptions .confirm-price .val{font-size:16px;font-weight:900;white-space:nowrap}
 #stageOptions #btnConfirmRide{flex:1;min-height:48px;border-radius:14px;font-size:15.5px}
-/* تتبع الرحلة */
-#stageTracking{display:block}
+/* تتبع الرحلة: مرحلة واحدة فقط حسب الحالة، لا تداخل مع اختر الفئة */
 body[data-stage="stageTracking"] #trackStatusTitle{font-size:16px;line-height:1.35;margin:0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body[data-stage="stageTracking"] #trackStatusSub{font-size:12px;line-height:1.4;margin:1px 0 0;
@@ -4585,3 +4584,67 @@ body[data-stage="stageTracking"] .dc-fare .val{font-size:14px}
   #stageOptions .pay-card .pay-name{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
   body[data-stage="stageTracking"] .action-btn{white-space:normal;line-height:1.25}
 }
+
+/* v150: إصلاح أخطاء شاشة رحلة السائق من صورة علي — بطاقة صغيرة ثابتة
+   مجمعة التفاصيل، حبة اتصال أونلاين ظاهرة، تجربة صوت صغيرة بعيداً
+   عن المسار. نفس الفحص تك تك ودلفري. */
+body[data-driver-stage="stageRideD"] .sheet,
+body[data-driver-stage="stageOrderD"] .sheet{
+  padding:6px 10px calc(6px + var(--safe-b));border-radius:20px 20px 0 0;
+  max-height:none;overflow:visible}
+#stageRideD,#stageOrderD{padding:8px 10px calc(6px + var(--safe-b));border-radius:18px;margin:0}
+#stageRideD h2,#stageOrderD h2{font-size:14.5px;line-height:1.25;margin:0}
+#stageRideD .sub,#stageOrderD .sub{font-size:11.5px;margin:1px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageRideD .driver-card{grid-template-columns:auto 1fr auto;padding:0 0 6px;margin:0 0 6px}
+#stageOrderD .driver-card{padding:6px 8px;margin:6px 0;gap:8px}
+#stageRideD .avatar,#stageOrderD .avatar{width:34px;height:34px;font-size:14px;border-radius:11px}
+#stageRideD .driver-name,#stageOrderD .driver-name{font-size:14px}
+#stageRideD .driver-car,#stageOrderD .driver-car{font-size:11px}
+#stageRideD .confirm-price .val,#stageOrderD .confirm-price .val{font-size:15px}
+#stageRideD .offer-route,#stageOrderD .offer-route{margin:0 0 6px!important;padding:0}
+#stageRideD .or-row,#stageOrderD .or-row{display:flex;align-items:center;gap:7px;padding:1.5px 0}
+#stageRideD .or-row>span:last-child,#stageOrderD .or-row>span:last-child{
+  display:flex;align-items:baseline;gap:6px;min-width:0;flex:1}
+#stageRideD .or-row br,#stageOrderD .or-row br{display:none}
+#stageRideD .or-row .muted,#stageOrderD .or-row .muted{flex:none;font-size:10.5px}
+#stageRideD .or-row b,#stageOrderD .or-row b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:none;min-width:0}
+#stageRideD .action-row,#stageOrderD .action-row{gap:6px;margin:0 0 6px}
+#stageRideD .action-btn,#stageOrderD .action-btn{min-height:36px;padding:5px 2px;font-size:11.5px;
+  color:var(--brand-dark);background:#fff;flex-direction:row}
+#stageRideD .action-btn .ic,#stageOrderD .action-btn .ic{width:16px;height:16px;color:var(--brand-dark)}
+#stageRideD .action-btn.call-online,#stageOrderD .action-btn.call-online{
+  background:var(--grad);color:#fff;border-color:transparent}
+#stageRideD .action-btn.call-online .ic,#stageOrderD .action-btn.call-online .ic{color:#fff}
+#stageRideD #btnRideAction,#stageOrderD #btnOrderAction{min-height:44px;font-size:15px;margin:0 0 5px!important}
+#stageRideD #btnCancelRideD{min-height:32px;font-size:12px}
+#stageOrderD .steps{margin:4px 0}
+#stageOrderD .order-items-box{padding:5px 8px;margin-bottom:5px;font-size:11.5px;max-height:64px;overflow:hidden}
+#stageOrderD .maps-box{padding:5px 8px;margin-bottom:5px}
+#stageOrderD .map-app-btn{padding:5px 4px;font-size:11px}
+.nav-voice-test{inset-inline-start:12px;inset-inline-end:auto;top:calc(72px + var(--safe-t));bottom:auto;
+  height:28px;padding:0 10px;font-size:11px}
+.nav-voice-fab,.driver-gps-fab{width:46px;height:46px}
+.nav-voice-fab{bottom:calc(var(--sheet-h,280px) + 62px)}
+.driver-gps-fab{bottom:calc(var(--sheet-h,280px) + 10px)}
+@media (min-width:900px){.nav-voice-test{top:82px}.nav-voice-fab{bottom:72px}.driver-gps-fab{bottom:20px}}
+
+/* v150: لا مستطيل فارغ ولا ؟ ولا أجرة بشرطة، وخطوط أصغر مرتبة
+   في اختر فئة الرحلة والتتبع/الرحلة الجارية (طلب علي 2026-12-22) */
+#stageTracking:not(.on),#stageOptions:not(.on){display:none!important}
+#stageOptions .stage-head h2{font-size:14.5px}
+#stageOptions .route-summary{font-size:11.5px;padding:6px 9px}
+#stageOptions .trip-extra-btn{font-size:10.5px;padding:5px 3px}
+#stageOptions .cat-name{font-size:12px}
+#stageOptions .cat-price .amount{font-size:13px}
+#stageOptions .pay-card .pay-name{font-size:10.5px}
+#stageOptions .options-more>summary{min-height:32px;font-size:12px}
+#stageOptions .confirm-price .val{font-size:14.5px}
+#stageOptions #btnConfirmRide{min-height:44px;font-size:14px}
+body[data-stage="stageTracking"] #trackStatusTitle{font-size:14.5px}
+body[data-stage="stageTracking"] #trackStatusSub{font-size:11px}
+body[data-stage="stageTracking"] .driver-name{font-size:13px}
+body[data-stage="stageTracking"] .driver-car{font-size:10.5px}
+body[data-stage="stageTracking"] .dc-fare .val{font-size:13.5px}
+body[data-stage="stageTracking"] .action-btn{min-height:34px;font-size:10.5px}
+body[data-stage="stageTracking"] #btnCancelRide{min-height:32px;font-size:11.5px}
+#stageTracking .driver-card.hidden{display:none!important}
