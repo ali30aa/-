@@ -3549,30 +3549,28 @@ html[data-theme="dark"] .ic-dest-head b,html[data-theme="dark"] .ic-car-type{col
 html[data-theme="dark"] .ic-dest-chip{background:#16241d;border-color:#1f4d3a;color:#a7f3d0}
 html[data-theme="dark"] .ic-seat-alert{background:#12291f;border-color:#1f4d3a}
 
-/* ===== v112: شريط تحديث ثابت لإصدار أندرويد القديم =====
-   نحيف أعلى الشاشة بلا زر إغلاق/تأجيل، ويزيح المحتوى بمقدار ارتفاعه
-   حتى لا يحجب الأزرار ولا يمنع الاستخدام، ويبقى حتى يحدّث فعلاً. */
-body.has-app-update-banner{--app-update-banner-h:calc(58px + var(--safe-t));
+/* ===== v112/v119: شريط تحديث ثابت لإصدار أندرويد القديم =====
+   أعلى الشاشة بلا زر إغلاق/تأجيل، ويزيح المحتوى بمقدار ارتفاعه
+   الفعلي حتى لا يحجب الأزرار ولا يمنع الاستخدام، ويبقى حتى يحدّث
+   فعلاً. بعرض الهاتف: النص كامل على سطر، وزر واحد تحته. */
+body.has-app-update-banner{--app-update-banner-h:calc(76px + var(--safe-t));
   padding-top:var(--app-update-banner-h)}
 .app-update-banner{position:fixed;top:0;inset-inline:0;z-index:880;
-  height:calc(58px + var(--safe-t));padding:calc(7px + var(--safe-t)) 12px 7px;
-  display:flex;align-items:center;gap:10px;color:#fff;
+  min-height:calc(76px + var(--safe-t));padding:calc(10px + var(--safe-t)) 14px 10px;
+  display:flex;align-items:center;gap:12px;color:#fff;
   background:linear-gradient(135deg,#b45309,#92400e);
   box-shadow:0 8px 24px rgba(146,64,14,.38)}
-.app-update-ic{flex:none;width:36px;height:36px;border-radius:12px;display:grid;place-items:center;
+.app-update-ic{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;
   background:rgba(255,255,255,.18)}
 .app-update-ic .ic{width:21px;height:21px}
-.app-update-tx{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
-.app-update-tx b{font-size:14.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.app-update-tx span{font-size:12px;font-weight:700;color:#ffedd5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.app-update-btn{flex:none;min-height:42px;padding:9px 16px;border-radius:999px;border:none;
-  background:#fff;color:#92400e;font:inherit;font-size:14.5px;font-weight:900;cursor:pointer;
+.app-update-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;line-height:1.45}
+.app-update-tx b{font-size:16px;font-weight:900;overflow-wrap:anywhere}
+.app-update-tx span{font-size:13px;font-weight:700;color:#ffedd5;overflow-wrap:anywhere}
+.app-update-btn{flex:none;min-width:128px;min-height:44px;padding:10px 18px;border-radius:999px;border:none;
+  background:#fff;color:#92400e;font:inherit;font-size:15px;font-weight:900;cursor:pointer;
   box-shadow:0 6px 16px rgba(0,0,0,.22)}
 .app-update-btn:active{transform:scale(.96)}
 .app-update-btn[disabled]{opacity:.75}
-.app-update-link{background:rgba(255,255,255,.16);color:#fff;box-shadow:none;
-  border:1px solid rgba(255,255,255,.45);font-size:13px;padding-inline:12px}
-.app-update-link[hidden]{display:none}
 body.has-app-update-banner .topbar{top:calc(var(--app-update-banner-h) + 12px)}
 body.has-app-update-banner .driver-body .topbar,
 body.has-app-update-banner.driver-body .topbar{top:calc(var(--app-update-banner-h) + 10px)}
@@ -3583,8 +3581,11 @@ body.has-app-update-banner .panel{top:var(--app-update-banner-h)}
 body.has-app-update-banner .admin-side{top:var(--app-update-banner-h);
   height:calc(100dvh - var(--app-update-banner-h))}
 body.has-app-update-banner .admin-login{min-height:calc(100dvh - var(--app-update-banner-h))}
-@media(max-width:380px){
-  .app-update-banner{gap:8px;padding-inline:10px}
+@media(max-width:560px){
+  body.has-app-update-banner{--app-update-banner-h:calc(132px + var(--safe-t))}
+  .app-update-banner{min-height:calc(132px + var(--safe-t));
+    padding:calc(12px + var(--safe-t)) 14px 12px;
+    display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
   .app-update-ic{display:none}
-  .app-update-btn{padding-inline:13px;font-size:14px}
+  .app-update-btn{width:100%;min-width:0}
 }

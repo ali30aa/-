@@ -2721,6 +2721,14 @@ window.Taxi = (() => {
   let appUpdateBannerEl = null;
   let appUpdateShownKey = '';
   let appUpdateCheckInFlight = null;
+  function syncAppUpdateBannerHeight() {
+    if (!appUpdateBannerEl || !document.body || !document.body.style
+      || !document.body.style.setProperty) return;
+    const height = Number(appUpdateBannerEl.offsetHeight) || 0;
+    if (height > 0) {
+      document.body.style.setProperty('--app-update-banner-h', `${height}px`);
+    }
+  }
   function removeAppUpdateBanner() {
     if (appUpdateBannerEl) appUpdateBannerEl.remove();
     appUpdateBannerEl = null;
@@ -2728,15 +2736,15 @@ window.Taxi = (() => {
     if (document.body && document.body.classList) {
       document.body.classList.remove('has-app-update-banner');
     }
+    if (document.body && document.body.style && document.body.style.removeProperty) {
+      document.body.style.removeProperty('--app-update-banner-h');
+    }
   }
-  /* v118: زر «تحديث الآن» كان يستدعي bridge.checkForUpdate() الذي يفحص
-     فقط ويعيد إظهار الشريط الأصلي منتظراً ضغطة ثانية، فيكتب الزر
-     «جارٍ البدء…» ثم لا تنزيل ولا تثبيت. والقديم بلا جسر كان يُنقَل
-     داخل WebView لرابط APK بلا مستمع تنزيل فيبتلعه صامتاً. الآن:
+  /* v118/v119: زر واحد فقط «تحديث الآن» بلا أزرار نسخ مكررة.
      الجسر الجديد ينزّل مباشرة بمدير تنزيلات أندرويد المرئي، والجسر
-     القديم يُرشَد صراحة لزر الشريط الأخضر الأصلي مع نسخ الرابط
-     الرسمي لفتحه في Chrome، والقديم بلا جسر ينسخ الرابط فقط — حالة
-     صادقة دائماً وزر إعادة محاولة، ولا تعليق على «جارٍ البدء». */
+     القديم يُرشَد صراحة لزر الشريط الأخضر الأصلي، والقديم بلا جسر
+     ينسخ الرابط الرسمي بنفس الزر ويرشد لChrome — حالة صادقة دائماً،
+     بلا تعليق على «جارٍ البدء» وبلا نص مقصوص بعرض الهاتف. */
   function showAppUpdateBanner(target, release) {
     const en = (() => { try { return localStorage.getItem('wassalni-lang') === 'en'; } catch { return false; } })();
     const shownKey = `${target.app}|${release.versionCode}|${release.downloadUrl || ''}`;
@@ -2754,24 +2762,23 @@ window.Taxi = (() => {
       appUpdateBannerEl.setAttribute('role', 'status');
       document.body.appendChild(appUpdateBannerEl);
     }
-    const urgent = target.app === 'driver' || target.app === 'merchant';
     appUpdateBannerEl.innerHTML = `
       <span class="app-update-ic">${icon('download')}</span>
       <span class="app-update-tx">
-        <b>${en ? `Update available — version ${esc(release.versionName || '')}` : `يتوفر تحديث مهم — الإصدار ${esc(release.versionName || '')}`}</b>
+        <b>${en ? 'Update available' : 'يتوفر تحديث جديد'}</b>
         <span data-app-update-status>${en
-          ? 'Installs over the current app without deleting — approve the install if Android asks'
-          : (urgent
-            ? 'حدّث حتى توصلك إشعارات الطلبات والتطبيق مغلق — يثبت فوق الحالي دون حذف'
-            : 'حدّث حتى توصلك الإشعارات والتطبيق مغلق — يثبت فوق الحالي دون حذف')}</span>
+          ? `Version ${esc(release.versionName || '')} installs over the current app`
+          : `الإصدار ${esc(release.versionName || '')} يثبت فوق الحالي دون حذف`}</span>
       </span>
-      <button class="app-update-btn app-update-link" type="button" data-app-update-copy hidden>${en ? 'Copy link' : 'نسخ الرابط'}</button>
       <button class="app-update-btn" type="button" data-app-update-now>${en ? 'Update now' : 'تحديث الآن'}</button>`;
     document.body.classList.add('has-app-update-banner');
+    syncAppUpdateBannerHeight();
     const btn = appUpdateBannerEl.querySelector('[data-app-update-now]');
-    const copyBtn = appUpdateBannerEl.querySelector('[data-app-update-copy]');
     const statusEl = appUpdateBannerEl.querySelector('[data-app-update-status]');
-    const setStatus = (ar, enText) => { if (statusEl) statusEl.textContent = en ? enText : ar; };
+    const setStatus = (ar, enText) => {
+      if (statusEl) statusEl.textContent = en ? enText : ar;
+      syncAppUpdateBannerHeight();
+    };
     const copyLink = async () => {
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -2781,16 +2788,6 @@ window.Taxi = (() => {
       } catch { /* النسخ غير متاح داخل بعض WebView القديمة */ }
       return false;
     };
-    if (copyBtn) copyBtn.addEventListener('click', async () => {
-      const copied = await copyLink();
-      setStatus(copied
-        ? 'نُسخ رابط التحديث — الصقه في Chrome ونزّله، ثم وافق على التثبيت فوق الحالي دون حذف'
-        : 'تعذّر النسخ — افتح Chrome واكتب wassalni.cv ثم نزّل التحديث من هناك',
-      copied
-        ? 'Update link copied — paste it in Chrome, download, then approve installing over the current app'
-        : 'Copy failed — open Chrome, go to wassalni.cv and download the update there');
-      toast(en ? 'Update link ready for Chrome' : 'رابط التحديث جاهز لفتحه في Chrome', 5000);
-    });
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       btn.textContent = en ? 'Starting…' : 'جارٍ البدء…';
@@ -2802,48 +2799,49 @@ window.Taxi = (() => {
         catch { started = false; }
         if (started) {
           btn.textContent = en ? 'Downloading…' : 'جارٍ التنزيل…';
-          setStatus('بدأ تنزيل التحديث — تابع إشعار التنزيل ووافق على التثبيت فوق الحالي دون حذف',
-            'Update download started — follow the download notification and approve installing over the current app');
-          if (copyBtn) copyBtn.hidden = false;
+          setStatus('بدأ التنزيل — وافق على التثبيت فوق الحالي دون حذف',
+            'Download started — approve installing over the current app');
           setTimeout(() => {
             btn.disabled = false;
-            btn.textContent = en ? 'Retry download' : 'إعادة التنزيل';
-            setStatus('إن لم يظهر إشعار التنزيل أو التثبيت، أعد المحاولة أو انسخ الرابط وافتحه في Chrome',
-              'If no download or install prompt appeared, retry or copy the link and open it in Chrome');
+            btn.textContent = en ? 'Update now' : 'تحديث الآن';
+            setStatus('إن لم يظهر التنزيل أو التثبيت، اضغط تحديث الآن مجدداً',
+              'If no download or install prompt appeared, tap Update now again');
           }, 25000);
           return;
         }
       }
       /* الجسر القديم: checkForUpdate يفحص ويبين الشريط الأخضر الأصلي
          أعلى الشاشة، وزرّه هو الذي ينزّل — نقول ذلك صراحة بدل وعد
-         كاذب، ونتيح نسخ الرابط الرسمي لChrome احتياطاً */
+         كاذب، وننسخ الرابط الرسمي بنفس الزر احتياطاً لChrome */
       if (bridge && bridge.checkForUpdate) {
         let called = false;
         try { bridge.checkForUpdate(); called = true; } catch { called = false; }
-        if (copyBtn) copyBtn.hidden = false;
-        await copyLink();
+        const copied = await copyLink();
         setStatus(called
-          ? 'اضغط «تحديث الآن» في الشريط الأخضر أعلى الشاشة لبدء التنزيل — وافق على التثبيت فوق الحالي دون حذف، أو انسخ الرابط وافتحه في Chrome'
-          : 'تعذّر بدء التحديث داخل التطبيق — انسخ الرابط وافتحه في Chrome لتنزيله',
+          ? 'اضغط «تحديث الآن» في الشريط الأخضر أعلى الشاشة'
+          : (copied
+            ? 'نُسخ الرابط، الصقه في Chrome ونزّل التحديث'
+            : 'افتح Chrome واكتب wassalni.cv ثم نزّل التحديث'),
         called
-          ? 'Tap “Update now” in the green bar at the top to start downloading — approve installing over the current app, or copy the link into Chrome'
-          : 'Could not start the update in the app — copy the link and open it in Chrome');
+          ? 'Tap “Update now” in the green bar at the top'
+          : (copied
+            ? 'Link copied — paste it in Chrome and download the update'
+            : 'Open Chrome, go to wassalni.cv and download the update'));
         btn.disabled = false;
-        btn.textContent = en ? 'Show download bar' : 'إظهار شريط التنزيل';
+        btn.textContent = en ? 'Update now' : 'تحديث الآن';
         return;
       }
       /* القديم بلا جسر: تنقّل WebView لرابط APK ميت صامتاً، فلا نفعله.
          ننسخ الرابط الرسمي ونرشد لChrome حيث التنزيل والتثبيت يعملان */
-      if (copyBtn) copyBtn.hidden = false;
       const copied = await copyLink();
       setStatus(copied
-        ? 'نُسخ رابط التحديث — الصقه في Chrome ونزّله، ثم وافق على التثبيت فوق الحالي دون حذف'
-        : 'تعذّر النسخ داخل هذا الإصدار القديم — افتح Chrome واكتب wassalni.cv ثم نزّل التحديث من هناك',
+        ? 'نُسخ الرابط، الصقه في Chrome ونزّل التحديث'
+        : 'افتح Chrome واكتب wassalni.cv ثم نزّل التحديث',
       copied
-        ? 'Update link copied — paste it in Chrome, download, then approve installing over the current app'
-        : 'Copy is unavailable in this old version — open Chrome, go to wassalni.cv and download the update there');
+        ? 'Link copied — paste it in Chrome and download the update'
+        : 'Open Chrome, go to wassalni.cv and download the update');
       btn.disabled = false;
-      btn.textContent = en ? 'Copy update link' : 'نسخ رابط التحديث';
+      btn.textContent = en ? 'Update now' : 'تحديث الآن';
     });
   }
   async function checkAppUpdate() {
