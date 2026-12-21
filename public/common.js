@@ -768,7 +768,7 @@ window.Taxi = (() => {
   }
   const glossyPinIcon = (kind) => L.divIcon({
     className: 'pin-wrap', html: glossyPinHtml(kind),
-    iconSize: [116, 76], iconAnchor: [28, 71],
+    iconSize: [80, 38], iconAnchor: [14, 35],
   });
   const mascotPinHtml = glossyPinHtml;
   const mascotPinIcon = glossyPinIcon;

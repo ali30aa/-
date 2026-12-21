@@ -4336,19 +4336,19 @@ html[data-theme="dark"] .trip-extra-btn{background:#1c2420}
 .center-pin::after{display:none}
 
 /* v139 دبابيس أ اللامعة الواقعية + تسمية بجانب الدبوس */
-.pin-glossy{width:116px;height:76px;pointer-events:none;position:relative;direction:ltr;
-  animation:mascot-pin-in .45s cubic-bezier(.2,1.5,.4,1);filter:drop-shadow(0 7px 9px rgba(13,33,27,.32))}
-.pin-glossy svg{width:56px;height:72px;display:block}
-.pin-glossy-label{position:absolute;left:52px;top:34px;background:#fff;color:#12312a;font-size:12px;font-weight:800;
-  line-height:1.3;padding:3px 10px;border-radius:999px;box-shadow:0 3px 10px rgba(13,33,27,.24);white-space:nowrap;
-  display:inline-flex;align-items:center;gap:6px}
-.pin-glossy-label i{width:7px;height:7px;border-radius:50%;background:#f97316;flex:none}
+.pin-glossy{width:80px;height:38px;pointer-events:none;position:relative;direction:ltr;
+  animation:mascot-pin-in .45s cubic-bezier(.2,1.5,.4,1);filter:drop-shadow(0 4px 5px rgba(13,33,27,.30))}
+.pin-glossy svg{width:28px;height:36px;display:block}
+.pin-glossy-label{position:absolute;left:26px;top:17px;background:#fff;color:#12312a;font-size:9.5px;font-weight:800;
+  line-height:1.3;padding:1px 6px;border-radius:999px;box-shadow:0 2px 6px rgba(13,33,27,.22);white-space:nowrap;
+  display:inline-flex;align-items:center;gap:4px}
+.pin-glossy-label i{width:5px;height:5px;border-radius:50%;background:#f97316;flex:none}
 .pin-glossy-to .pin-glossy-label i{background:#0d9488}
 .pin-glossy-to2 .pin-glossy-label i{background:#1e40af}
 @media (prefers-reduced-motion:reduce){.pin-glossy{animation:none}}
 /* دبوس الاختيار وسط الشاشة: رأسه المدبب على مركز الخريطة تماماً */
-.center-pin{transform:translate(-28px,-71px)}
-.center-pin.pin-lifted{transform:translate(-28px,-86px)}
+.center-pin{transform:translate(-14px,-35px)}
+.center-pin.pin-lifted{transform:translate(-14px,-43px)}
 .center-pin .pin-glossy{animation:none}
 
 /* v140 زر صوت الإرشاد للسائق */
