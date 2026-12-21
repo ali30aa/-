@@ -3922,8 +3922,8 @@ app.post('/api/auth/register', async (req, res) => {
       && !DRIVER_CLASSES.includes(b.driverClass)) {
       return res.status(400).json({ error: 'اختر صنفك: تكسي داخلي، تكسي محافظات، تك تك، أو دلفري' });
     }
-    regDriverClass = b.vehicleType === 'intercity-car' ? 'intercity'
-      : DRIVER_CLASSES.includes(b.driverClass) ? b.driverClass
+    regDriverClass = DRIVER_CLASSES.includes(b.driverClass) ? b.driverClass // v144 الصنف الصريح يغلب نوع المركبة
+      : b.vehicleType === 'intercity-car' ? 'intercity'
       : b.vehicleType === 'tuktuk' ? 'tuktuk'
       : b.vehicleType === 'motorbike' ? 'delivery' : 'local';
     driverPlate = parseIraqiPlate(b);
@@ -7142,7 +7142,7 @@ function parseDriverBody(b, existing) {
       : out.vehicleType === 'tuktuk' ? 'tuktuk'
       : out.vehicleType === 'motorbike' ? 'delivery' : 'local';
   }
-  if (out.vehicleType === 'intercity-car') { out.driverClass = 'intercity'; out.driverClassExplicit = true; }
+  if (out.vehicleType === 'intercity-car' && !out.driverClassExplicit) { out.driverClass = 'intercity'; out.driverClassExplicit = true; } // v144 لا يبدّل صنفاً صريحاً
   if (b.category !== undefined) {
     if (!CATEGORIES.includes(b.category) && !['delivery', 'tuktuk'].includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
     out.category = b.category;
@@ -8217,7 +8217,7 @@ function nearbyDriversFor(passengerId = null) {
       lat: Math.round(d.lat * 10000) / 10000,
       lng: Math.round(d.lng * 10000) / 10000,
       category: d.category,
-      vehicleType: d.vehicleType || 'car',
+      vehicleType: d.vehicleType || 'car', driverClass: driverClassOf(d),
       heading: typeof d.heading === 'number' ? d.heading : null,
     }));
 }

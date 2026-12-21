@@ -155,6 +155,8 @@
         border-radius:0;padding:0 14px calc(24px + env(safe-area-inset-bottom,0px));
         overflow-y:auto;transform:none!important;background:#eef4f1;box-shadow:none}
       body.driver-intercity-primary[data-driver-stage="stageHomeD"] #stageHomeD>*:not(#dxIcPrimary):not(#docsBanner){display:none!important}
+      #dxIcPrimary{display:none!important}
+      body.driver-intercity-primary[data-driver-stage="stageHomeD"] #dxIcPrimary{display:flex!important}
       .dx-ic-primary{padding-top:calc(12px + env(safe-area-inset-top,0px))}
       .dx-ic-primary-bar{display:block;margin-bottom:12px}
       .dx-ic-primary-actions{display:flex;align-items:stretch;gap:8px}
@@ -910,7 +912,10 @@
       const home = document.getElementById('stageHomeD');
       const active = Boolean(token() && isSaloon() && home && home.classList.contains('on'));
       document.body.classList.toggle('driver-intercity-primary', active);
-      if (!active) return;
+      if (!active) { // v144: لوحة محافظات قديمة لا تبقى فوق خريطة داخلي/تك تك/دلفري
+        if (icPrimary) { icPrimary.remove(); icPrimary = null; icPrimaryBody = null; icPrimaryKey = ''; }
+        return;
+      }
       ensureIntercityPrimary();
       const key = token() + '|' + (document.body.dataset.driverClass || '');
       if (forceLoad || icPrimaryKey !== key) {
@@ -1012,6 +1017,10 @@
       /* v97/v98: بطاقة بين المحافظات الكبيرة في واجهة السائق — لصنف محافظات فقط،
          بعد زر «ابدأ العمل» وقبل رقائق الإشعارات، دون إزحام الخريطة */
       const homeEl = document.getElementById('stageHomeD');
+      if (!isSaloon()) { // v144: مداخل المحافظات تُزال فوراً لغير صنفها
+        if (icCard) { icCard.remove(); icCard = null; }
+        if (icDrawerBtn) { icDrawerBtn.remove(); icDrawerBtn = null; }
+      }
       if (homeEl && isSaloon() && !(icCard && homeEl.contains(icCard))) {
         icCard = document.createElement('button');
         icCard.type = 'button'; icCard.className = 'dx-ic-card'; icCard.dataset.dxIntercity = '1';

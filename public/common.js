@@ -826,12 +826,20 @@ window.Taxi = (() => {
   }
   /* علامة مركبة نظيفة: دائرة بهوية وصلني فيها أيقونة سيارة/دراجة خطية
      وسهم اتجاه صغير يدور مع اتجاه السير. active = المعيّنة (أكبر نابضة). */
+  /* v144: صنف التسجيل يحكم أيقونة الخريطة: داخلي سيارة تكسي،
+     تك تك تك تك، دلفري ماطور، محافظات بلا أيقونة مركبة على خريطة */
+  const classVehicleType = (d) => {
+    const cls = d && typeof d === 'object' ? driverClassOf(d) : d;
+    return cls === 'tuktuk' ? 'tuktuk' : cls === 'delivery' ? 'motorbike'
+      : cls === 'local' || cls === 'intercity' ? 'car'
+      : d === 'tuktuk' || d === 'motorbike' ? d : 'car';
+  };
   const vehicleMapIcon = (active, vehicleType) => L.divIcon({
     className: 'pin-wrap',
     html: `<div class="pin-veh${active ? ' active' : ' nearby'}">`
       + `${active ? '<span class="veh-pulse"></span>' : ''}`
       + `<span class="veh-rot"><span class="veh-dir"></span></span>`
-      + `<span class="veh-badge">${icon(vehicleType === 'motorbike' ? 'bike' : vehicleType === 'tuktuk' ? 'tuktuk' : 'car')}</span></div>`,
+      + `<span class="veh-badge">${icon(classVehicleType(vehicleType) === 'motorbike' ? 'bike' : classVehicleType(vehicleType) === 'tuktuk' ? 'tuktuk' : 'car')}</span></div>`,
     iconSize: active ? [48, 48] : [36, 36],
     iconAnchor: active ? [24, 24] : [18, 18],
   });
@@ -3139,7 +3147,7 @@ window.Taxi = (() => {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime, itemPricing, itemPriceHtml,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel, DRIVER_CLASSES, driverClassOf, driverClassLabel, SALOON_CAR_TYPES,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
-    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, addMapTiles, MAP_TILE_URL, originIcon, destIcon, dest2Icon, glossyPinIcon, glossyPinHtml, mascotPinIcon, mascotPinHtml, gradientRouteLayer, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
+    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, addMapTiles, MAP_TILE_URL, originIcon, destIcon, dest2Icon, glossyPinIcon, glossyPinHtml, mascotPinIcon, mascotPinHtml, gradientRouteLayer, meIcon, driverMapIcon, vehicleMapIcon, classVehicleType, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
     haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, horn, shareText, hornStart, hornStop,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,

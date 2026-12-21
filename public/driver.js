@@ -243,7 +243,9 @@
   }
   /* مركبتي على الخريطة: علامة نظيفة تتحرك بسلاسة مع GPS وسهمها يدور مع الاتجاه */
   function setMyVehicle(latlng, heading) {
-    const vt = S.driver && S.driver.vehicleType;
+    const cls = S.driver && T.driverClassOf ? T.driverClassOf(S.driver) : 'local';
+    if (cls === 'intercity') { clearMarker('me'); return; } // محافظات: بلا خريطة ولا أيقونة مركبة
+    const vt = T.classVehicleType ? T.classVehicleType(S.driver) : S.driver && S.driver.vehicleType;
     if (!S.smooth.me) {
       S.smooth.me = T.createSmoothMarker(S.map, latlng, T.vehicleMapIcon(true, vt),
         { heading: heading ?? undefined });
@@ -607,7 +609,7 @@
         : {
           role: 'driver', name: $('dRegName').value.trim(), phone, password,
           driverClass: $('dRegDriverClass').value,
-          vehicleType: $('dRegVehicleType').value === 'intercity-car' ? 'intercity-car' : ({ local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' })[$('dRegDriverClass').value] || $('dRegVehicleType').value,
+          vehicleType: ({ local: 'car', intercity: 'intercity-car', tuktuk: 'tuktuk', delivery: 'motorbike' })[$('dRegDriverClass').value] || 'car', // v144 الصنف المختار يحكم، لا نوع المركبة
           car: $('dRegCar').value.trim() || ($('dRegDriverClass').value === 'intercity' ? selectedRegCarType() : ''),
           carType: $('dRegDriverClass').value === 'intercity' ? selectedRegCarType() : '',
           color: $('dRegColor').value.trim(),

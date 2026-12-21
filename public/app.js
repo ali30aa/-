@@ -454,6 +454,7 @@
   /* مركبة حية على خريطة الزبون: علامة نظيفة تتحرك بسلاسة وسهمها يدور مع الاتجاه
      بين تحديثات GPS الحقيقية فقط — لا تُرسم أي مركبة بلا موقع حقيقي من الخادم. */
   function setVehicleMarker(key, loc, vehicleType, label, heading) {
+    vehicleType = T.classVehicleType ? T.classVehicleType(vehicleType) : vehicleType; // بصنف التسجيل
     if (!S.map || typeof L === 'undefined') return null;
     if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') { clearMarker(key); return null; }
     if (!S.smooth[key]) {
@@ -528,7 +529,7 @@
       let sm = S.nearbySmooth.get(d.id);
       if (!sm) {
         sm = T.createSmoothMarker(S.map, [d.lat, d.lng],
-          T.vehicleMapIcon(false, d.vehicleType),
+          T.vehicleMapIcon(false, d),
           { heading: typeof d.heading === 'number' ? d.heading : undefined, zIndexOffset: 300 });
         S.nearbySmooth.set(d.id, sm);
       } else {
@@ -837,7 +838,7 @@
           S.order.etaMin = p.etaMin; S.order.etaAt = p.etaAt;
           S.order.routeDistanceKm = p.routeDistanceKm; S.order.etaEstimated = p.etaEstimated;
         }
-        const vt = S.order.driver && S.order.driver.vehicleType;
+        const vt = S.order.driver; // أيقونة بصنف التسجيل
         setVehicleMarker('orderDriver', S.orderDriverLoc, vt, 'الدلفري',
           typeof p.heading === 'number' ? p.heading : undefined);
         updateOrderEta();
@@ -849,7 +850,7 @@
       S.driverLoc = { lat: p.lat, lng: p.lng };
       if (typeof p.etaMin === 'number') S.etaMin = p.etaMin;
       if (typeof p.routeDistanceKm === 'number') S.ride.routeDistanceKm = p.routeDistanceKm;
-      setVehicleMarker('driver', S.driverLoc, S.ride.driver && S.ride.driver.vehicleType, null,
+      setVehicleMarker('driver', S.driverLoc, S.ride.driver, null,
         typeof p.heading === 'number' ? p.heading : undefined);
       updateEta();
       drawRideLiveRoute();
@@ -1553,7 +1554,7 @@
     if (ride.driver && typeof ride.driver.lat === 'number'
       && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
       S.driverLoc = { lat: ride.driver.lat, lng: ride.driver.lng };
-      setVehicleMarker('driver', S.driverLoc, ride.driver.vehicleType, null,
+      setVehicleMarker('driver', S.driverLoc, ride.driver, null,
         typeof ride.driver.heading === 'number' ? ride.driver.heading : undefined);
     }
     renderNearby();
@@ -3483,7 +3484,7 @@
     else clearMarker('source');
     if (home) setMarker('delivery', [home.lat, home.lng], T.destIcon(), 'بيتك');
     else clearMarker('delivery');
-    if (driver) setVehicleMarker('orderDriver', driver, d.vehicleType, 'الدلفري',
+    if (driver) setVehicleMarker('orderDriver', driver, d, 'الدلفري',
       S.order.driverLastLocation && typeof S.order.driverLastLocation.heading === 'number'
         ? S.order.driverLastLocation.heading : undefined);
     else clearMarker('orderDriver');

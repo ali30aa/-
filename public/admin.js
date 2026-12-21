@@ -340,7 +340,7 @@
     const bounds = [];
     drivers.forEach((d) => {
       if (typeof d.lat !== 'number' || typeof d.lng !== 'number') return;
-      L.marker([d.lat, d.lng], { icon: T.driverMapIcon(true, d.vehicleType) })
+      L.marker([d.lat, d.lng], { icon: T.driverMapIcon(true, d) })
         .bindPopup(`<b>${esc(d.name || 'سائق')}</b><br>${esc(T.CATEGORIES[d.category]?.name || '')}${d.plate ? ' • ' + esc(d.plate) : ''}`)
         .addTo(S.mapLayer);
       bounds.push([d.lat, d.lng]);
