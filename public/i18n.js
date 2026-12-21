@@ -4,6 +4,64 @@
 (() => {
   const KEY = 'wassalni-lang';
   const D = {
+    'وصلني إدارة':'Wassalni Admin','مركز قيادة':'Command centre','مركز قيادة وصلني':'Wassalni command centre',
+    'مباشر':'Live','غير متصل — إعادة محاولة':'Offline — retrying','غير متصل':'Offline','جارٍ الاتصال الحي…':'Connecting live…',
+    'الإيرادات اليوم':'Revenue today','الطلبات':'Orders','الرحلات':'Rides','المستخدمون':'Users',
+    'لا نشاط بعد':'No activity yet','جديد اليوم':'New today','مثل أمس':'Same as yesterday','عن أمس':'vs yesterday',
+    'طلب نشط الآن':'active orders now','مشوار نشط الآن':'active rides now','راكب':'passengers','سائق':'drivers','تاجر':'merchants',
+    'خريطة مباشرة':'Live map','عرض الكل':'View all','متاح':'Available','في رحلة':'On a trip','غير متاح':'Unavailable',
+    'سائق متصل الآن':'drivers online now','لا سائقين متصلين الآن':'No drivers online now',
+    'طلب قيد التنفيذ':'orders in progress','لا طلبات قيد التنفيذ':'No orders in progress',
+    'جارٍ تحميل حركة السائقين…':'Loading driver activity…','توسيط الخريطة على الحركة':'Centre map on activity',
+    'وُسّطت الخريطة على الحركة الحالية':'Map centred on current activity',
+    'إجراءات سريعة':'Quick actions','إدارة الطلبات':'Manage orders','السائقون':'Drivers','المدفوعات':'Payments',
+    'التقارير':'Reports','الإعدادات':'Settings','الدعم':'Support','إضافة سريعة':'Quick add',
+    'إضافة سائق':'Add driver','إضافة مطعم':'Add restaurant','إضافة متجر':'Add store','حساب تاجر':'Merchant account',
+    'التسعير':'Pricing','مؤشرات إضافية':'More indicators','عمولة المنصة اليوم':'Platform commission today',
+    'إجمالي الإيرادات':'Total revenue','سائقون متصلون الآن':'Drivers online now','سائق مسجل':'registered drivers',
+    'من أصل':'of','محلات على المنصة':'Shops on platform','مطعم':'restaurants','متجر':'stores',
+    'تذاكر دعم مفتوحة':'Open support tickets','اضغط للرد على الركاب':'Tap to reply to passengers',
+    'يحتاج انتباهك الآن':'Needs your attention now','إيرادات آخر سبعة أيام':'Last 7 days revenue',
+    'أحدث الرحلات':'Latest rides','كل الرحلات':'All rides','المجموع':'Total','رحلة':'rides',
+    'نظرة عامة حية':'Live overview','طلبات التوصيل':'Delivery orders','الركاب':'Passengers',
+    'المطاعم والقوائم':'Restaurants & menus','المتاجر والمنتجات':'Stores & products','حسابات التجار':'Merchant accounts',
+    'الدفع وسوبر كي':'Payments & SuperQi','رسائل التحقق OTP':'OTP verification messages','العروض الترويجية':'Promotions',
+    'التقارير والتسويات':'Reports & settlements','التشغيل والنسخ والمراقبة':'Operations, backup & monitoring',
+    'سجل الإجراءات الإدارية':'Admin action log','تقييمات الزبائن':'Customer ratings','تذاكر الدعم':'Support tickets',
+    'إصدارات التطبيقات':'App versions','الرئيسية':'Home','الخريطة':'Map','المزيد':'More','اليوم':'Today',
+    'كل المنصة أمامك لحظة بلحظة — مشاوير وطلبات وسائقون وإيرادات.':'The whole platform in front of you, moment by moment — rides, orders, drivers and revenue.',
+    'تصدير CSV':'Export CSV','تحديث':'Refresh','الإشعارات':'Notifications','تنقل الإدارة':'Admin navigation',
+    'كل أقسام الإدارة':'All admin sections','إضافة إلى الشاشة الرئيسية':'Add to Home Screen','تسجيل الخروج':'Log out',
+    'التشغيل الحي':'Live operations','الناس':'People','المحلات والقوائم':'Shops & menus','المال والتسعير':'Money & pricing',
+    'النظام والدعم':'System & support','لوحة التحكم':'Dashboard','نظرة عامة':'Overview','العروض':'Offers',
+    'رسائل OTP':'OTP messages','التشغيل والمراقبة':'Operations & monitoring','سجل الإجراءات':'Action log',
+    'لوحة تحكم وصلني':'Wassalni dashboard','مراقبة حية للسيارات والرحلات، وإدارة الحسابات والتسعير':'Live monitoring of cars and rides, account and pricing management',
+    'اسم المستخدم':'Username','دخول اللوحة':'Open dashboard',
+    'إضافة لوحة التحكم إلى الشاشة الرئيسية':'Add dashboard to Home Screen','تطبيق الراكب':'Passenger app','تطبيق السائق':'Driver app',
+    'سائق متصل':'drivers online','مشوار نشط':'active rides','طلب توصيل نشط':'active delivery orders','إيراد اليوم':'Revenue today',
+    'لا شيء عاجل':'Nothing urgent','بند يحتاج قرارك':'items need your decision','فتح':'Open',
+    'كل شيء تحت السيطرة':'Everything under control','لا طلبات عالقة ولا مستندات أو محلات بانتظار قرارك الآن.':'No stuck orders, documents or shops awaiting your decision now.',
+    'التشغيل سليم':'Operations healthy','لا حوادث مفتوحة ولا مستندات سائقين منتهية أو قريبة الانتهاء.':'No open incidents and no expired or soon-to-expire driver documents.',
+    'لا تذاكر دعم مفتوحة':'No open support tickets','كل رسائل الركاب معالجة حالياً.':'All passenger messages are handled.',
+    'تذكرة دعم مفتوحة':'open support ticket','راجعها من قسم تذاكر الدعم.':'Review them in Support tickets.',
+    'حادثة تشغيل مفتوحة':'open operation incidents','مستند سائق منتهٍ أو ينتهي خلال أسبوع':'driver documents expired or expiring within a week',
+    'راجع قسم التشغيل والنسخ والمراقبة.':'Check Operations, backup & monitoring.',
+    'طلب بانتظار موافقة التاجر':'orders awaiting merchant approval','تدخّل من طلبات التوصيل إن تأخر الرد':'Intervene from Delivery orders if the reply is late',
+    'مشوار يبحث عن سائق الآن':'rides searching for a driver now','راجع تشخيص الإسناد في الرحلات':'Check dispatch diagnostics in Rides',
+    'طلب جاهز بلا دلفري':'ready orders without a courier','أسنده يدوياً لسائق دراجة من الطلبات':'Assign manually to a bike driver from Orders',
+    'سائق مستنداته قيد المراجعة':'drivers with documents under review','اعتمدها أو ارفضها من قسم السائقين':'Approve or reject them in Drivers',
+    'محل بانتظار موافقة الإدارة':'shops awaiting admin approval','لن يظهر للزبائن قبل اعتمادك':'They will not appear to customers before your approval',
+    'تقييم بلا رد':'ratings without a reply','ردّك يصل الزبون صاحب التقييم':'Your reply reaches the customer who rated',
+    'طلب سحب ماستركارد بانتظار التأكيد':'Mastercard withdrawal requests awaiting confirmation','حوّل ثم أكّد من التقارير والتسويات':'Transfer then confirm in Reports & settlements',
+    'لا سائقين متصلين ولا مشاوير أو طلبات نشطة حالياً — ستظهر هنا فور بدء الحركة.':'No drivers online and no active rides or orders now — they will appear here as soon as activity starts.',
+    'تتحدث الخريطة لحظياً مع الحركة.':'The map updates live with movement.','مشوار نشط':'active rides','طلب توصيل نشط':'active delivery orders',
+    'تعذّر تحميل الخريطة الحية الآن — بقية أقسام اللوحة تعمل، وأعد تحميل الصفحة لاحقاً لاستعادتها.':'Could not load the live map now — the rest of the dashboard works; reload later to restore it.',
+    'الوقت':'Time','الراكب':'Passenger','السائق':'Driver','المسار':'Route','الفئة':'Class','الأجرة':'Fare','الحالة':'Status',
+    'لا رحلات بعد':'No rides yet','أول طلبات الركاب ستظهر هنا فور وصولها.':'First passenger requests will appear here as soon as they arrive.',
+    'لا بيانات بعد':'No data yet','ستظهر إيرادات الأيام عند اكتمال أول رحلات.':'Daily revenue will appear when the first rides complete.',
+    'د.ع':'IQD','مشاوير':'Rides','توصيل':'Delivery',
+    'الاثنين':'Monday','الثلاثاء':'Tuesday','الأربعاء':'Wednesday','الخميس':'Thursday','الجمعة':'Friday','السبت':'Saturday','الأحد':'Sunday',
+    'يناير':'January','فبراير':'February','مارس':'March','أبريل':'April','مايو':'May','يونيو':'June','يوليو':'July','أغسطس':'August','سبتمبر':'September','أكتوبر':'October','نوفمبر':'November','ديسمبر':'December',
     'متجرك يستقبل الطلبات، وكل طلب جديد سيظهر هنا فوراً مع نغمة تنبيه.':'Your store is receiving orders; every new order will appear here instantly with an alert tone.',
     'افتح متجرك من المفتاح بالأعلى حتى تصلك طلبات جديدة هنا.':'Open your store from the switch above so new orders reach you here.',
     'مفتوح لاستقبال الطلبات':'open for orders','كل متاجرك مغلقة الآن':'All your stores are closed now','مفتوح':'open','حسابي':'My account',
@@ -648,7 +706,7 @@
     try{localStorage.setItem(KEY,next);}catch{}
     document.documentElement.lang=next==='en'?'en':'ar';
     document.documentElement.dir=next==='en'?'ltr':'rtl';
-    document.title=location.pathname.includes('merchant')?(next==='en'?'Wassalni Store':'وصلني متجر'):(next==='en'?'Wassalni — Rides & Delivery':'وصلني — مشاوير وتوصيل');
+    document.title=location.pathname.includes('admin')?(next==='en'?'Wassalni Admin — Dashboard':'وصلني إدارة — لوحة التحكم'):location.pathname.includes('merchant')?(next==='en'?'Wassalni Store':'وصلني متجر'):(next==='en'?'Wassalni — Rides & Delivery':'وصلني — مشاوير وتوصيل');
     if(next==='en'){
       const dn=document.getElementById('drawerName');
       if(dn&&['زائر','راكب'].includes(dn.textContent.trim()))dn.textContent=dn.textContent.trim()==='زائر'?'Guest':'Passenger';
@@ -657,7 +715,7 @@
         observer=new MutationObserver(muts=>{
           for(const m of muts){
             if(m.type==='characterData') translateNode(m.target.parentNode||document.body);
-            m.addedNodes?.forEach(n=>{if(n.nodeType===1)translateNode(n);});
+            m.addedNodes?.forEach(n=>{if(n.nodeType===1)translateNode(n);else if(n.nodeType===3)translateNode(n.parentNode||document.body);});
           }
         });
         observer.observe(document.body,{childList:true,subtree:true,characterData:true});

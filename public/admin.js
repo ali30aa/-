@@ -85,11 +85,12 @@
       if (!S.map && typeof L !== 'undefined') {
         S.map = T.initMap('adminMap', [33.3152, 44.3661], 11);
         S.mapLayer = L.layerGroup().addTo(S.map);
+        L.control.zoom({ position: 'topright' }).addTo(S.map);
       }
     } catch { S.map = null; S.mapLayer = null; }
     if (S.map) setTimeout(() => { try { S.map.invalidateSize(); } catch { /* خريطة غير جاهزة */ } }, 120);
     else $('mapNote').textContent = 'تعذّر تحميل الخريطة الحية الآن — بقية أقسام اللوحة تعمل، وأعد تحميل الصفحة لاحقاً لاستعادتها.';
-    try { connectSocket(); } catch { $('liveDot').className = 'live-dot is-offline'; $('liveNote').textContent = 'الاتصال الحي غير متاح — استخدم زر التحديث'; }
+    try { connectSocket(); } catch { $('liveDot').className = 'live-dot is-offline'; $('liveNote').textContent = 'غير متصل'; }
     await loadOverview();
   }
   async function loadOverview() {
@@ -113,9 +114,9 @@
     S.socket = io();
     S.socket.on('connect', () => {
       S.socket.emit('register', { token: S.token });
-      $('liveDot').className = 'live-dot is-online'; $('liveNote').textContent = 'متصل — التحديثات لحظية';
+      $('liveDot').className = 'live-dot is-online'; $('liveNote').textContent = 'مباشر';
     });
-    S.socket.on('disconnect', () => { $('liveDot').className = 'live-dot is-offline'; $('liveNote').textContent = 'انقطع الاتصال الحي — جارٍ إعادة المحاولة'; });
+    S.socket.on('disconnect', () => { $('liveDot').className = 'live-dot is-offline'; $('liveNote').textContent = 'غير متصل — إعادة محاولة'; });
     /* يصل عند تغيّر المواقع مخنوقاً كل ثانيتين من الخادم */
     S.socket.on('admin:update', (payload) => {
       if (payload && payload.overview) { S.data = payload.overview; renderAll(); }
@@ -243,26 +244,77 @@
     document.querySelectorAll('#attentionList [data-goto]').forEach((el) =>
       el.addEventListener('click', () => switchSection(el.dataset.goto)));
   }
+  /* v134 نموذج 1: رسوم صغيرة من بيانات آخر 7 أيام الحقيقية فقط؛
+     إن لم يوجد نشاط تُرسم قاعدة فارغة صادقة بلا أرقام مخترعة. */
+  function sparkLine(values, color, fill) {
+    const v = values.map((x) => Number(x) || 0);
+    const max = Math.max(1, ...v);
+    const pts = v.map((x, i) => [4 + i * (92 / Math.max(1, v.length - 1)), 34 - (x / max) * 28]);
+    const line = pts.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ');
+    const area = fill ? `<polygon points="4,38 ${line} 96,38" fill="${fill}"/>` : '';
+    const last = pts[pts.length - 1] || [96, 34];
+    return `<svg class="adm-spark" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">${area}<polyline points="${line}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${last[0]}" cy="${last[1]}" r="3" fill="${color}"/></svg>`;
+  }
+  function sparkBars(values) {
+    const v = values.map((x) => Number(x) || 0);
+    const max = Math.max(1, ...v);
+    return `<span class="adm-bars" aria-hidden="true">${v.map((x, i) =>
+      `<i class="${i === v.length - 1 ? 'today' : ''}" style="height:${Math.max(8, x / max * 100)}%"></i>`).join('')}</span>`;
+  }
+  function deltaPill(today, yesterday) {
+    const t = Number(today) || 0; const y = Number(yesterday) || 0;
+    if (!t && !y) return '<span class="adm-delta is-flat">لا نشاط بعد</span>';
+    if (!y) return '<span class="adm-delta is-up">جديد اليوم</span>';
+    const pct = Math.round((t - y) / y * 1000) / 10;
+    if (!pct) return '<span class="adm-delta is-flat">مثل أمس</span>';
+    return `<span class="adm-delta ${pct > 0 ? 'is-up' : 'is-down'}">${pct > 0 ? '▲' : '▼'} ${fmtNum(Math.abs(pct))}٪ عن أمس</span>`;
+  }
   function renderKpis() {
     if (!S.data) return;
     const k = S.data.kpis || {};
+    const daily = S.data.daily || [];
+    const series = (fn) => daily.map(fn);
+    const yday = daily.length > 1 ? daily[daily.length - 2] : {};
+    const revenue = (k.revenueToday || 0) + (k.deliveryRevenueToday || 0);
     const cards = [
-      ['cash', 'إيرادات اليوم', fmt((k.revenueToday || 0) + (k.deliveryRevenueToday || 0)), 'gold', 'reports', `مشاوير ${fmt(k.revenueToday || 0)} + توصيل ${fmt(k.deliveryRevenueToday || 0)}`],
+      { ic: 'cash', lbl: 'الإيرادات اليوم', val: fmtNum(revenue) + ' <small>د.ع</small>', tone: 'gold', go: 'reports',
+        delta: deltaPill(revenue, (yday.revenue || 0) + (yday.deliveryRevenue || 0)),
+        chart: sparkLine(series((d) => (d.revenue || 0) + (d.deliveryRevenue || 0)), '#d99a16', 'rgba(245,168,0,.18)'),
+        sub: `مشاوير ${fmt(k.revenueToday || 0)} + توصيل ${fmt(k.deliveryRevenueToday || 0)}` },
+      { ic: 'bag', lbl: 'الطلبات', val: fmtNum(k.ordersToday || 0), tone: 'blue', go: 'orders',
+        delta: deltaPill(k.ordersToday || 0, yday.orders || 0),
+        chart: sparkBars(series((d) => d.orders || 0)),
+        sub: `${fmtNum(k.activeOrders ?? 0)} طلب نشط الآن` },
+      { ic: 'car', lbl: 'الرحلات', val: fmtNum(k.ridesToday || 0), tone: 'gold', go: 'rides',
+        delta: deltaPill(k.ridesToday || 0, yday.rides || 0),
+        chart: sparkLine(series((d) => d.rides || 0), '#16307a', ''),
+        sub: `${fmtNum(k.activeRides ?? 0)} مشوار نشط الآن` },
+      { ic: 'users', lbl: 'المستخدمون', val: fmtNum(k.usersTotal ?? ((S.data.passengers || []).length + (S.data.drivers || []).length + (S.data.merchants || []).length)), tone: 'lilac', go: 'passengers',
+        delta: deltaPill((daily[daily.length - 1] || {}).users || 0, yday.users || 0),
+        chart: sparkLine(series((d) => d.users || 0), '#2451c9', 'rgba(36,81,201,.16)'),
+        sub: `${fmtNum(k.passengers ?? (S.data.passengers || []).length)} راكب • ${fmtNum(k.driversTotal ?? (S.data.drivers || []).length)} سائق • ${fmtNum((S.data.merchants || []).length)} تاجر` },
+    ];
+    $('kpiGrid').innerHTML = cards.map((c) => `
+      <button type="button" class="kpi adm-kpi tone-${c.tone}" data-goto="${c.go}">
+        <span class="adm-kpi-top"><span class="kpi-ic">${icon(c.ic)}</span><span class="kpi-lbl">${c.lbl}</span></span>
+        <span class="kpi-val">${c.val}</span>
+        ${c.delta}
+        ${c.chart}
+        <span class="kpi-sub">${esc(c.sub)}</span>
+      </button>`).join('');
+    const extra = [
       ['wallet', 'عمولة المنصة اليوم', fmt(k.commissionToday || 0), 'teal', 'reports', `إجمالي الإيرادات ${fmt(k.revenueTotal || 0)}`],
       ['wheel', 'سائقون متصلون الآن', fmtNum(k.driversOnline ?? S.nearby.length), 'navy', 'drivers', `من أصل ${fmtNum(k.driversTotal ?? (S.data.drivers || []).length)} سائق مسجل`],
-      ['car', 'رحلات مكتملة اليوم', fmtNum(k.ridesToday || 0), 'blue', 'rides', `${fmtNum(k.activeRides ?? 0)} مشوار نشط الآن`],
-      ['bag', 'طلبات توصيل اليوم', fmtNum(k.ordersToday || 0), 'pink', 'orders', `${fmtNum(k.activeOrders ?? 0)} طلب نشط الآن`],
-      ['users', 'ركاب مسجلون', fmtNum(k.passengers ?? (S.data.passengers || []).length), 'violet', 'passengers', `${fmtNum(k.completedRides || 0)} رحلة مكتملة إجمالاً`],
       ['store', 'محلات على المنصة', fmtNum((S.data.restaurants || []).length + (S.data.stores || []).length), 'teal', 'stores', `${fmtNum((S.data.restaurants || []).length)} مطعم • ${fmtNum((S.data.stores || []).length)} متجر`],
       ['headset', 'تذاكر دعم مفتوحة', fmtNum(k.openTickets ?? (S.data.tickets || []).filter((t) => t.status === 'open').length), 'gold', 'tickets', 'اضغط للرد على الركاب'],
     ];
-    $('kpiGrid').innerHTML = cards.map(([ic, lbl, val, tone, go, sub]) => `
+    $('kpiExtraGrid').innerHTML = extra.map(([ic, lbl, val, tone, go, sub]) => `
       <button type="button" class="kpi tone-${tone}" data-goto="${go}">
         <span class="kpi-ic">${icon(ic)}</span>
         <span class="kpi-val">${val}</span><span class="kpi-lbl">${lbl}</span>
         <span class="kpi-sub">${esc(sub)}</span>
       </button>`).join('');
-    document.querySelectorAll('#kpiGrid [data-goto]').forEach((el) =>
+    document.querySelectorAll('#kpiGrid [data-goto], #kpiExtraGrid [data-goto]').forEach((el) =>
       el.addEventListener('click', () => switchSection(el.dataset.goto)));
   }
   function renderChart() {
@@ -330,6 +382,22 @@
           { color: '#b54708', weight: 3, opacity: .5, dashArray: '2 8' }).addTo(S.mapLayer);
       }
     });
+    const allDrivers = S.data?.drivers || [];
+    const busyIds = new Set([
+      ...active.map((r) => r.driverId || (r.driver && r.driver.id)),
+      ...activeOrders.map((o) => o.driverId),
+    ].filter(Boolean));
+    const onlineCount = allDrivers.filter((d) => d.status === 'online').length;
+    const inTrip = allDrivers.filter((d) => busyIds.has(d.id)).length;
+    $('mapAvail').textContent = fmtNum(Math.max(0, onlineCount - inTrip));
+    $('mapInTrip').textContent = fmtNum(inTrip);
+    $('mapOffline').textContent = fmtNum(Math.max(0, allDrivers.length - onlineCount));
+    $('mapSub').textContent = onlineCount
+      ? `${fmtNum(onlineCount)} سائق متصل الآن`
+      : 'لا سائقين متصلين الآن';
+    const inProgress = activeOrders.length + active.length;
+    $('mapActivePill').innerHTML = `<i></i>${inProgress
+      ? `${fmtNum(inProgress)} طلب قيد التنفيذ` : 'لا طلبات قيد التنفيذ'}`;
     $('mapNote').textContent = drivers.length || active.length || activeOrders.length
       ? `${fmtNum(drivers.length)} سائق متصل الآن • ${fmtNum(active.length)} مشوار نشط • ${fmtNum(activeOrders.length)} طلب توصيل نشط — تتحدث الخريطة لحظياً مع الحركة.`
       : 'لا سائقين متصلين ولا مشاوير أو طلبات نشطة حالياً — ستظهر هنا فور بدء الحركة.';
@@ -2282,7 +2350,7 @@
         'غيّر البحث أو التصفية، وتذكّر أن القائمة تمتلئ تدريجياً كلما فتح المستخدمون تطبيقاتهم.');
   }
 
-  const BOTTOM_MAIN = ['overview', 'rides', 'orders', 'drivers'];
+  const BOTTOM_MAIN = ['overview', 'orders', 'rides'];
   function switchSection(name) {
     S.section = name;
     document.querySelectorAll('[data-section]').forEach((el) => {
@@ -2291,6 +2359,7 @@
       else el.removeAttribute('aria-current');
     });
     $('btnAdminMore').classList.toggle('on', !BOTTOM_MAIN.includes(name));
+    $('btnAdminMapNav').classList.remove('on');
     $('adminMoreSheet').classList.add('hidden');
     Object.keys(TITLES).forEach((key) => {
       $('sec' + key.charAt(0).toUpperCase() + key.slice(1)).classList.toggle('on', key === name);
@@ -2370,6 +2439,43 @@
       });
     });
     $('btnAdminMore').addEventListener('click', () => $('adminMoreSheet').classList.remove('hidden'));
+    $('btnQuickAll').addEventListener('click', () => $('adminMoreSheet').classList.remove('hidden'));
+    $('btnAdminMapNav').addEventListener('click', () => {
+      switchSection('overview');
+      $('btnAdminMapNav').classList.add('on');
+      document.querySelector('#adminBottomNav [data-section="overview"]').classList.remove('on');
+      setTimeout(() => {
+        $('admMapCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (S.map) { S.map.invalidateSize(); renderMap(); }
+      }, 90);
+    });
+    $('btnMapLocate').addEventListener('click', () => {
+      if (S.map) { renderMap(); toast('وُسّطت الخريطة على الحركة الحالية'); }
+    });
+    const todayEl = $('admTodayDate');
+    if (todayEl) {
+      const en = window.WassalniLang && window.WassalniLang.get() === 'en';
+      if (en) {
+        todayEl.textContent = new Date().toLocaleDateString('en-GB',
+          { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Baghdad' });
+      } else {
+        const parts = new Intl.DateTimeFormat('ar-IQ-u-nu-latn',
+          { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: 'Asia/Baghdad' })
+          .formatToParts(new Date());
+        const get = (t) => (parts.find((p) => p.type === t) || {}).value || '';
+        const months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+          'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+        todayEl.textContent = window.innerWidth < 360
+          ? `${get('day')} ${months[Number(get('month')) - 1] || ''}`
+          : `${get('weekday')}، ${get('day')} ${months[Number(get('month')) - 1] || ''}`;
+      }
+    }
+    $('btnAdminLang').addEventListener('click', () => {
+      const en = window.WassalniLang && window.WassalniLang.get() === 'en';
+      try { localStorage.setItem('wassalni-lang', en ? 'ar' : 'en'); } catch { /* بلا تخزين */ }
+      location.reload();
+    });
+    if (window.WassalniLang && window.WassalniLang.get() === 'en') window.WassalniLang.apply('en');
     $('btnAdminMoreClose').addEventListener('click', () => $('adminMoreSheet').classList.add('hidden'));
     $('adminMoreSheet').addEventListener('click', (e) => {
       if (e.target === $('adminMoreSheet')) $('adminMoreSheet').classList.add('hidden');

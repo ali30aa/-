@@ -4096,3 +4096,207 @@ html[data-font="xlarge"] .orders-pro .order-action-btn{font-size:14.5px;min-heig
 @media(max-width:430px){.m-new-age{order:5;flex-basis:100%}.m-new-timer small{display:none}}
 
 .merchant-bottom-nav button span{white-space:nowrap}
+
+/* ============================================================
+   v134: داخل «وصلني إدارة» نموذج 1 — كحلي وذهبي: ترويسة مركز
+   قيادة، 4 بطاقات مؤشرات برسوم حقيقية، خريطة مباشرة بعدّادات
+   متاح/في رحلة/غير متاح، إجراءات سريعة 4×2، شريط سفلي أبيض
+   بخمسة (الرئيسية/الطلبات/الرحلات/الخريطة/المزيد).
+   محصور بـ .admin-body.
+   ============================================================ */
+.admin-body{background:linear-gradient(180deg,#f4f6fd,#eef1fa 340px)}
+.admin-body .admin-top.adm-model-head{display:block;border-radius:0 0 30px 30px;
+  padding:calc(18px + var(--safe-t)) 20px 18px;margin:0 0 16px;border-radius:28px;
+  background:radial-gradient(520px 260px at 88% -30%,rgba(36,81,201,.55),transparent 65%),
+    linear-gradient(160deg,#050f2b,#0a1c48 58%,#10265e)}
+.adm-head-row{display:flex;align-items:center;justify-content:space-between;gap:12px;position:relative;z-index:1}
+.adm-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.adm-pin{flex:none;width:44px;height:52px;display:grid;place-items:center}
+.adm-pin svg{width:40px;height:47px}
+.adm-brand-tx b{display:block;font-size:27px;font-weight:900;line-height:1.25;color:#fff;white-space:nowrap}
+.adm-brand-tx b::after{content:" •";color:var(--a-gold-2)}
+.adm-brand-tx span{display:block;font-size:13px;font-weight:800;color:#c3d2f7;white-space:nowrap}
+.adm-head-actions{display:flex;align-items:center;gap:10px;flex:none}
+.adm-lang-btn{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:#f3cd6b;
+  border:1.6px solid rgba(232,182,76,.75);background:rgba(255,255,255,.06)}
+.adm-lang-btn .ic{width:23px;height:23px}
+.admin-body .admin-top .adm-bell{position:relative;width:48px;height:48px;border-radius:15px;
+  display:grid;place-items:center;background:rgba(255,255,255,.10);border:1.4px solid rgba(195,210,247,.55);color:#fff}
+.adm-bell .ic{width:24px;height:24px}
+.adm-bell .notif-count{background:#e03131;color:#fff}
+.adm-head-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:16px;position:relative;z-index:1}
+.admin-body .admin-top .live-dot{flex:none;padding:7px 16px;border-radius:999px;font-size:13.5px;
+  background:rgba(18,183,106,.16);border:1.4px solid rgba(46,230,168,.65);color:#d9fff0}
+.admin-body .admin-top .live-dot.is-connecting{background:rgba(245,168,0,.16);border-color:rgba(245,198,66,.7);color:#fff3d1}
+.admin-body .admin-top .live-dot.is-offline{background:rgba(224,49,49,.18);border-color:rgba(255,138,122,.7);color:#ffe3de}
+.adm-date{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;color:#dbe6ff;
+  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-date .ic{width:17px;height:17px;color:#9db4ea;flex:none}
+.adm-today-chip{flex:none;display:inline-flex;align-items:center;gap:5px;padding:7px 14px;border-radius:999px;
+  font-size:13.5px;font-weight:900;color:#e8eeff;background:rgba(255,255,255,.10);
+  border:1.4px solid rgba(195,210,247,.45)}
+.adm-today-chip .ic{width:15px;height:15px}
+.adm-sec-bar{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.adm-sec-tx{min-width:0;flex:1}
+.adm-sec-bar h1{font-size:21px;font-weight:900;color:var(--a-navy);line-height:1.35}
+.adm-sec-bar .admin-subtitle{color:var(--a-muted);margin-top:2px}
+.adm-sec-bar .admin-hero-chips span{background:#fff;border:1px solid var(--a-line);color:var(--a-navy-2)}
+.adm-sec-bar .admin-hero-chips .ic{color:#b97a00}
+.adm-sec-actions{display:flex;gap:8px;flex:none}
+.adm-sec-actions .btn-ghost{background:#fff;border:1.4px solid var(--a-line);color:var(--a-navy-2)}
+.adm-sec-actions .btn-outline{background:var(--a-grad-gold);color:#3a2400;border:none;
+  box-shadow:0 8px 20px rgba(245,168,0,.35)}
+/* بطاقات المؤشرات الأربع */
+.admin-body .adm-kpis{grid-template-columns:1fr 1fr;gap:12px}
+.admin-body .adm-kpi{border-radius:22px;padding:15px 15px 12px;gap:3px;background:#fff}
+.admin-body .adm-kpi::before{display:none}
+.adm-kpi-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
+.admin-body .adm-kpi .kpi-ic{width:44px;height:44px;border-radius:14px;margin:0;flex:none}
+.admin-body .adm-kpi.tone-gold .kpi-ic{background:#fdf0d2;color:#b97a00}
+.admin-body .adm-kpi.tone-blue .kpi-ic{background:#e3ecfd;color:#2451c9}
+.admin-body .adm-kpi.tone-lilac .kpi-ic{background:#e9e6fb;color:#5b4bc4}
+.admin-body .adm-kpi .kpi-lbl{font-size:14px;color:var(--a-navy-2);text-align:end}
+.admin-body .adm-kpi .kpi-val{font-size:27px;line-height:1.25;color:var(--a-navy);white-space:nowrap}
+.adm-delta{align-self:flex-start;display:inline-flex;padding:2px 10px;border-radius:999px;
+  font-size:11.5px;font-weight:900;background:#e2f4ee;color:#067647;white-space:nowrap}
+.adm-delta.is-down{background:#fdecea;color:#b42318}
+.adm-delta.is-flat{background:#eef2fd;color:var(--a-muted)}
+.adm-spark{width:100%;height:42px;margin-top:7px;display:block}
+.adm-bars{display:flex;align-items:flex-end;gap:7px;height:42px;margin-top:7px;padding-inline:2px}
+.adm-bars i{flex:1;border-radius:4px 4px 2px 2px;background:var(--a-navy-3);min-height:4px}
+.adm-bars i.today{background:var(--a-gold)}
+.admin-body .adm-kpi .kpi-sub{margin-top:6px;font-size:11.5px}
+.adm-extra-title{font-size:16.5px;font-weight:900;color:var(--a-navy);margin:4px 0 10px}
+.admin-body .adm-kpis-extra{grid-template-columns:repeat(4,1fr)}
+/* الخريطة المباشرة */
+.adm-map-card{padding:16px}
+.adm-map-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:12px}
+.adm-map-title{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.adm-map-title>.ic{width:23px;height:23px;color:var(--a-navy-3);flex:none;margin-top:2px}
+.adm-map-title b{font-size:17px;font-weight:900;color:var(--a-navy);white-space:nowrap}
+.adm-map-sub{display:block;font-size:12.5px;font-weight:700;color:var(--a-muted);margin-top:1px}
+.adm-map-title .admin-live-badge{margin-top:2px;flex:none}
+.adm-viewall{flex:none;display:inline-flex;align-items:center;gap:3px;padding:7px 13px;border-radius:11px;
+  border:1.4px solid var(--a-line);background:#fff;font-size:13px;font-weight:900;color:var(--a-navy-2)}
+.adm-viewall .ic{width:15px;height:15px}
+html[dir="ltr"] .adm-viewall .ic{transform:scaleX(-1)}
+.adm-map-wrap{position:relative}
+.admin-body .adm-map-card .admin-map{height:330px;border-radius:18px}
+.adm-map-locate{position:absolute;bottom:16px;inset-inline-start:14px;z-index:600;width:46px;height:46px;
+  border-radius:50%;display:grid;place-items:center;background:#fff;color:var(--a-navy-2);
+  box-shadow:0 8px 22px rgba(13,33,84,.28);border:1px solid var(--a-line)}
+.adm-map-locate .ic{width:23px;height:23px}
+.adm-map-pill{position:absolute;bottom:16px;inset-inline-end:14px;z-index:600;display:inline-flex;align-items:center;gap:7px;
+  padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.96);font-size:12.5px;font-weight:900;
+  color:var(--a-navy-2);box-shadow:0 8px 22px rgba(13,33,84,.25);max-width:calc(100% - 92px);white-space:nowrap;overflow:hidden}
+.adm-map-pill i{width:9px;height:9px;border-radius:50%;background:#12b76a;flex:none}
+.adm-map-card .leaflet-control-zoom{border:none!important;box-shadow:0 8px 22px rgba(13,33,84,.25);border-radius:12px;overflow:hidden}
+.adm-map-card .leaflet-control-zoom a{width:38px;height:38px;line-height:38px;font-size:19px;color:var(--a-navy-2);border:none}
+.adm-map-legend{display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:13px;text-align:center}
+.adm-map-legend span{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px;
+  font-weight:800;color:var(--a-muted);padding:2px 4px}
+.adm-map-legend span+span{border-inline-start:1px solid var(--a-line)}
+.adm-map-legend b{font-size:17px;font-weight:900;color:var(--a-navy);font-variant-numeric:tabular-nums}
+.adm-map-legend .lg{width:9px;height:9px;border-radius:50%;display:inline-block;margin-inline-end:5px}
+.adm-map-legend span{flex-direction:row;flex-wrap:wrap;justify-content:center}
+.adm-map-legend b{flex-basis:100%}
+.lg-avail{background:#12b76a}.lg-trip{background:#d99a16}.lg-off{background:#98a2b3}
+/* إجراءات سريعة 4×2 */
+.adm-quick-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 12px}
+.adm-quick-head h3{font-size:18px;font-weight:900;color:var(--a-navy);
+  border-bottom:3px solid var(--a-gold-2);padding-bottom:4px;border-radius:2px}
+.adm-quick-head .adm-viewall{border:none;background:transparent;color:var(--a-muted)}
+.adm-quick-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:16px}
+.adm-quick-grid button{background:#fff;border:1px solid var(--a-line);border-radius:20px;
+  padding:16px 4px 13px;display:flex;flex-direction:column;align-items:center;gap:9px;
+  font-size:12.5px;font-weight:900;color:var(--a-navy-2);line-height:1.4;text-align:center;
+  box-shadow:0 8px 22px rgba(13,33,84,.07);transition:transform .15s;min-width:0}
+.adm-quick-grid button:active{transform:scale(.95)}
+.adm-quick-grid .aqc{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none}
+.adm-quick-grid .aqc .ic{width:25px;height:25px}
+.aqc-blue{background:#e3ecfd;color:#2451c9}
+.aqc-gold{background:#fdf0d2;color:#b97a00}
+.aqc-lilac{background:#e9e6fb;color:#5b4bc4}
+.aqc-cream{background:#fbf0da;color:#a8740a}
+@media (max-width:960px){
+  .admin-body .admin-side{display:none}
+  .admin-body .admin-main{padding:0 12px calc(112px + var(--safe-b))}
+  .admin-body .admin-top.adm-model-head{margin:0 -12px 14px;padding:calc(16px + var(--safe-t)) 16px 16px}
+  .admin-body .adm-kpis-extra{grid-template-columns:1fr 1fr}
+  .admin-bottom-nav{background:rgba(255,255,255,.97);border:1px solid var(--a-line);
+    box-shadow:0 18px 42px rgba(13,33,84,.22);inset-inline:10px;border-radius:26px;padding:7px}
+  .admin-bottom-nav button{color:#7a86ad;min-height:58px;border-radius:19px;font-size:11.5px}
+  .admin-bottom-nav button .ic{width:23px;height:23px}
+  .admin-bottom-nav button.on{background:var(--a-navy-2);color:#fff;
+    box-shadow:0 10px 22px rgba(13,33,84,.35)}
+  .admin-bottom-nav button.on .ic{color:#fff}
+  .admin-bottom-nav button.on::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--a-gold-2)}
+  .admin-bottom-nav .nav-count{background:#e03131;color:#fff}
+}
+@media (max-width:400px){
+  .adm-brand-tx b{font-size:24px}
+  .adm-pin{width:38px}.adm-pin svg{width:34px;height:40px}
+  .adm-lang-btn{width:42px;height:42px}
+  .admin-body .admin-top .adm-bell{width:44px;height:44px}
+  .adm-date{font-size:12px}
+  .admin-body .adm-kpi{padding:13px 12px 11px}
+  .admin-body .adm-kpi .kpi-val{font-size:22px}
+  .admin-body .adm-kpi .kpi-ic{width:38px;height:38px;border-radius:12px}
+  .adm-quick-grid{gap:8px}
+  .adm-quick-grid button{font-size:11.5px;padding:13px 2px 11px;border-radius:17px}
+  .adm-quick-grid .aqc{width:46px;height:46px}
+  .admin-body .adm-map-card .admin-map{height:280px}
+}
+@media (prefers-reduced-motion:reduce){.adm-quick-grid button{transition:none}}
+
+/* v134 إصلاحات لقطة الهاتف: شريط قسم مدمج، قيمة بلا قص، رأس خريطة بلا تداخل */
+.admin-body .admin-top.adm-model-head::after{display:none}
+.adm-sec-bar{display:block;position:relative}
+.adm-sec-bar h1{font-size:19px;padding-inline-end:196px;min-height:34px;display:flex;align-items:center}
+.adm-sec-actions{position:absolute;top:0;inset-inline-end:0}
+.adm-sec-actions .btn{min-height:38px;padding:6px 12px;font-size:12.5px;border-radius:12px;white-space:nowrap}
+.adm-sec-bar .admin-subtitle{font-size:12.5px;line-height:1.65}
+.adm-sec-bar .admin-hero-chips{flex-wrap:wrap}
+.adm-sec-bar .admin-hero-chips::-webkit-scrollbar{display:none}
+.adm-sec-bar .admin-hero-chips span{white-space:nowrap;flex:none}
+.admin-body .adm-kpi .kpi-ic{width:40px;height:40px;border-radius:13px}
+.admin-body .adm-kpi .kpi-lbl{font-size:13px;white-space:nowrap}
+.admin-body .adm-kpi .kpi-val{font-size:25px}
+.admin-body .adm-kpi .kpi-val small{font-size:13px;font-weight:900;color:var(--a-muted)}
+.adm-map-title{flex:1}
+.adm-map-tt{flex:1;min-width:0}
+.adm-map-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.adm-map-line b{font-size:16.5px}
+.adm-map-line .admin-live-badge{padding:2px 10px;font-size:11.5px}
+.adm-map-head .adm-viewall{padding:6px 11px;font-size:12.5px}
+@media (max-width:400px){
+  .adm-sec-bar h1{padding-inline-end:178px;font-size:17.5px}
+  .adm-sec-actions .btn{padding:6px 9px;font-size:12px}
+  .admin-body .adm-kpi .kpi-val{font-size:21px}
+  .admin-body .adm-kpi .kpi-lbl{font-size:12px}
+}
+.adm-bars{width:100%}
+.admin-body .adm-kpi .kpi-sub{font-size:11px;line-height:1.55}
+@media (max-width:400px){
+  .adm-date{font-size:11.5px}
+  .admin-body .admin-top .live-dot{padding:6px 12px;font-size:12.5px}
+  .adm-today-chip{padding:6px 11px;font-size:12.5px}
+}
+.admin-body .bars{gap:5px}
+.admin-body .bar-col{min-width:0}
+.admin-body .bar-val{font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.admin-body .bar-lbl{font-size:11px;text-align:center;line-height:1.5}
+.adm-bars{direction:ltr}
+.adm-sec-bar h1{display:block;line-height:1.45}
+.adm-map-line{flex-wrap:nowrap}
+.adm-map-line b,.adm-map-line .admin-live-badge{white-space:nowrap}
+@media (max-width:400px){
+  .admin-body .adm-kpi .kpi-ic{width:34px;height:34px;border-radius:11px}
+  .admin-body .adm-kpi .kpi-ic .ic{width:18px;height:18px}
+  .admin-body .adm-kpi .kpi-lbl{font-size:11.5px}
+  .adm-map-line b{font-size:15px}
+}
+@media (max-width:400px){
+  .adm-sec-bar h1{padding-inline-end:0;min-height:0}
+  .adm-sec-actions{position:static;margin-top:9px}
+}

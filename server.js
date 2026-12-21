@@ -3054,7 +3054,7 @@ const APP_RELEASES = {
   customer: { pkg: 'com.wassalni.app', versionCode: 14, versionName: '2.4' },
   driver: { pkg: 'com.wassalni.driver', versionCode: 14, versionName: '2.4' },
   merchant: { pkg: 'com.wassalni.merchant', versionCode: 18, versionName: '2.8' },
-  admin: { pkg: 'com.wassalni.admin', versionCode: 14, versionName: '2.4' },
+  admin: { pkg: 'com.wassalni.admin', versionCode: 15, versionName: '2.5' },
 };
 app.get('/api/app-version', (req, res) => {
   const q = String(req.query.app || 'customer');
@@ -6765,10 +6765,19 @@ function overview() {
   const daily = [];
   for (let d = 6; d >= 0; d--) {
     const dayStart = startToday.getTime() - d * 86400000;
-    const dayRides = done.filter((r) => r.createdAt >= dayStart && r.createdAt < dayStart + 86400000);
+    const dayEnd = dayStart + 86400000;
+    const dayRides = done.filter((r) => r.createdAt >= dayStart && r.createdAt < dayEnd);
+    const dayOrders = db.orders.filter((o) => o.createdAt >= dayStart && o.createdAt < dayEnd);
+    const dayDelivered = db.orders.filter((o) => o.status === 'delivered'
+      && (o.deliveredAt || o.updatedAt || o.createdAt) >= dayStart
+      && (o.deliveredAt || o.updatedAt || o.createdAt) < dayEnd);
     daily.push({
       day: new Date(dayStart).toLocaleDateString('ar-IQ', { weekday: 'short' }),
       rides: dayRides.length, revenue: dayRides.reduce((s, r) => s + r.total, 0),
+      orders: dayOrders.length,
+      deliveryRevenue: dayDelivered.reduce((s, o) => s + o.total, 0),
+      users: [...db.users, ...db.drivers, ...db.merchants]
+        .filter((u) => (u.createdAt || 0) < dayEnd).length,
     });
   }
   const ordersTodayList = db.orders.filter((o) => o.createdAt >= startToday.getTime());
@@ -6782,6 +6791,7 @@ function overview() {
       driversOnline: db.drivers.filter((d) => d.status === 'online').length,
       driversTotal: db.drivers.length,
       passengers: db.users.length,
+      usersTotal: db.users.length + db.drivers.length + db.merchants.length,
       activeRides: db.rides.filter((r) => ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status)).length,
       openTickets: db.tickets.filter((t) => t.status === 'open').length,
       completedRides: done.length,

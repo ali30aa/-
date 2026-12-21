@@ -10,11 +10,12 @@
 <meta name="apple-mobile-web-app-title" content="وصلني إدارة">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest-admin.webmanifest">
-<link rel="apple-touch-icon" sizes="180x180" href="/icons/admin-apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/icons/admin-192.png">
-<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/icons/admin-splash-1290x2796.png">
-<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/icons/admin-splash-1170x2532.png">
-<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/icons/admin-splash-750x1334.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/admin-apple-touch-icon.png?v=134">
+<link rel="apple-touch-icon-precomposed" sizes="180x180" href="/icons/admin-apple-touch-icon.png?v=134">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/admin-192.png?v=134">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/icons/admin-splash-1290x2796.png?v=134">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/icons/admin-splash-1170x2532.png?v=134">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/icons/admin-splash-750x1334.png?v=134">
 <style>/* v51: رسم فوري قبل أي ملف خارجي — لا شاشة سوداء أبداً */
 html,body{margin:0;background:#f4f7ff}
 .boot-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;color:#0d211b;font-family:system-ui,sans-serif;background:radial-gradient(700px 420px at 85% -10%,rgba(10,168,126,.22),transparent 60%),radial-gradient(600px 420px at 0% 110%,rgba(0,121,95,.20),transparent 55%),#f4f7ff}
@@ -32,7 +33,7 @@ html.boot-home #bootSplash{display:none!important}
 </head>
 <body class="admin-body">
 <div id="bootSplash" class="boot-splash" aria-hidden="true">
-  <div class="boot-logo"><img src="/icons/admin-192.png" alt="" width="92" height="92"></div>
+  <div class="boot-logo"><img src="/icons/admin-192.png?v=134" alt="" width="92" height="92"></div>
   <div class="boot-name">وصلني إدارة</div>
   <div class="boot-spin"></div>
   <p>لحظة… نستعيد جلستك</p>
@@ -44,7 +45,7 @@ html.boot-home #bootSplash{display:none!important}
 <section id="loginView" class="admin-login">
   <div class="admin-login-card">
     <div class="auth-hero">
-      <div class="auth-logo"><img src="/icons/admin-192.png" alt="" width="84" height="84"></div>
+      <div class="auth-logo"><img src="/icons/admin-192.png?v=134" alt="" width="84" height="84"></div>
       <h2>لوحة تحكم وصلني</h2>
       <p class="sub">مراقبة حية للسيارات والرحلات، وإدارة الحسابات والتسعير</p>
     </div>
@@ -76,7 +77,7 @@ html.boot-home #bootSplash{display:none!important}
 <div id="appView" class="admin-shell hidden">
   <aside class="admin-side">
     <div class="side-brand">
-      <span class="brand-mark"><img src="/icons/admin-192.png" alt="" width="44" height="44"></span>
+      <span class="brand-mark"><img src="/icons/admin-192.png?v=134" alt="" width="44" height="44"></span>
       <span><b>وصلني إدارة</b><span>لوحة التحكم</span></span>
     </div>
     <nav class="admin-nav" id="adminNav">
@@ -111,16 +112,30 @@ html.boot-home #bootSplash{display:none!important}
   </aside>
 
   <main class="admin-main">
-    <div class="admin-top">
-      <div class="admin-top-main">
-        <span class="admin-eyebrow"><span data-icon="shield"></span>مركز قيادة وصلني</span>
+    <div class="admin-top adm-model-head">
+      <div class="adm-head-row">
+        <div class="adm-brand">
+          <span class="adm-pin" data-no-i18n aria-hidden="true"><svg viewBox="0 0 48 56" fill="none"><path d="M24 53S6 38.5 6 23.5A18 18 0 0 1 42 23.5C42 38.5 24 53 24 53Z" stroke="#e8b64c" stroke-width="3"/><text x="24" y="31" text-anchor="middle" font-size="19" font-weight="900" fill="#e8b64c">و</text></svg></span>
+          <span class="adm-brand-tx"><b>وصلني</b><span>مركز قيادة</span></span>
+        </div>
+        <div class="adm-head-actions">
+          <button id="btnAdminLang" class="adm-lang-btn" type="button" aria-label="اللغة / Language"><span data-icon="info"></span></button>
+          <button id="btnBellA" class="fab notif-bell adm-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountA" aria-hidden="true"></span></button>
+        </div>
+      </div>
+      <div class="adm-head-meta">
+        <span id="liveDot" class="live-dot is-connecting" role="status" aria-live="polite"><i></i><span id="liveNote">جارٍ الاتصال الحي…</span></span>
+        <span class="adm-date"><span data-icon="calendar"></span><span id="admTodayDate">اليوم</span></span>
+        <span class="adm-today-chip">اليوم<span data-icon="chevD"></span></span>
+      </div>
+    </div>
+    <div class="adm-sec-bar">
+      <div class="adm-sec-tx">
         <h1 id="adminTitle">نظرة عامة حية</h1>
         <p id="adminSubtitle" class="admin-subtitle">كل المنصة أمامك لحظة بلحظة — مشاوير وطلبات وسائقون وإيرادات.</p>
         <div class="admin-hero-chips" id="adminHeroChips"></div>
       </div>
-      <div class="admin-top-actions">
-        <span id="liveDot" class="live-dot is-connecting" role="status" aria-live="polite"><i></i><span id="liveNote">جارٍ الاتصال الحي…</span></span>
-        <button id="btnBellA" class="fab notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountA" aria-hidden="true"></span></button>
+      <div class="adm-sec-actions">
         <button id="btnExportCsv" class="btn btn-ghost btn-sm" type="button"><span data-icon="download"></span>تصدير CSV</button>
         <button id="btnRefresh" class="btn btn-outline btn-sm" type="button"><span data-icon="refresh"></span>تحديث</button>
       </div>
@@ -128,7 +143,41 @@ html.boot-home #bootSplash{display:none!important}
 
     <!-- نظرة عامة -->
     <section id="secOverview" class="admin-sec on">
-      <div class="admin-quick" aria-label="إجراءات سريعة">
+      <div id="kpiGrid" class="kpi-grid adm-kpis"></div>
+      <div class="card admin-map-card adm-map-card" id="admMapCard" style="margin:0 0 16px">
+        <div class="adm-map-head">
+          <div class="adm-map-title"><span data-icon="pin"></span>
+            <span class="adm-map-tt"><span class="adm-map-line"><b>خريطة مباشرة</b><span class="admin-live-badge"><i></i>مباشر</span></span><span class="adm-map-sub" id="mapSub">جارٍ تحميل حركة السائقين…</span></span>
+          </div>
+          <button type="button" class="adm-viewall" data-goto="drivers">عرض الكل<span data-icon="back"></span></button>
+        </div>
+        <div class="adm-map-wrap">
+          <div id="adminMap" class="admin-map"></div>
+          <button type="button" id="btnMapLocate" class="adm-map-locate" aria-label="توسيط الخريطة على الحركة"><span data-icon="target"></span></button>
+          <span class="adm-map-pill" id="mapActivePill"><i></i>لا طلبات قيد التنفيذ</span>
+        </div>
+        <div class="adm-map-legend" id="mapLegend">
+          <span><i class="lg lg-avail"></i>متاح<b id="mapAvail">0</b></span>
+          <span><i class="lg lg-trip"></i>في رحلة<b id="mapInTrip">0</b></span>
+          <span><i class="lg lg-off"></i>غير متاح<b id="mapOffline">0</b></span>
+        </div>
+        <p class="small muted" id="mapNote" style="margin-top:10px"></p>
+      </div>
+      <div class="adm-quick-head">
+        <h3>إجراءات سريعة</h3>
+        <button type="button" class="adm-viewall" id="btnQuickAll">عرض الكل<span data-icon="back"></span></button>
+      </div>
+      <div class="adm-quick-grid" aria-label="إجراءات سريعة">
+        <button type="button" data-goto="orders"><span class="aqc aqc-blue" data-icon="doc"></span>إدارة الطلبات</button>
+        <button type="button" data-goto="rides"><span class="aqc aqc-gold" data-icon="car"></span>الرحلات</button>
+        <button type="button" data-goto="passengers"><span class="aqc aqc-lilac" data-icon="users"></span>المستخدمون</button>
+        <button type="button" data-goto="drivers"><span class="aqc aqc-cream" data-icon="wheel"></span>السائقون</button>
+        <button type="button" data-goto="payments"><span class="aqc aqc-blue" data-icon="wallet"></span>المدفوعات</button>
+        <button type="button" data-goto="reports"><span class="aqc aqc-cream" data-icon="chart"></span>التقارير</button>
+        <button type="button" data-goto="operations"><span class="aqc aqc-lilac" data-icon="settings"></span>الإعدادات</button>
+        <button type="button" data-goto="tickets"><span class="aqc aqc-gold" data-icon="headset"></span>الدعم</button>
+      </div>
+      <div class="admin-quick" aria-label="إضافة سريعة">
         <button type="button" data-quick="driver"><span class="aq-ic aq-navy" data-icon="wheel"></span>إضافة سائق</button>
         <button type="button" data-quick="restaurant"><span class="aq-ic aq-teal" data-icon="food"></span>إضافة مطعم</button>
         <button type="button" data-quick="store"><span class="aq-ic aq-blue" data-icon="store"></span>إضافة متجر</button>
@@ -136,29 +185,17 @@ html.boot-home #bootSplash{display:none!important}
         <button type="button" data-goto="pricing"><span class="aq-ic aq-gold" data-icon="settings"></span>التسعير</button>
         <button type="button" data-goto="reports"><span class="aq-ic aq-pink" data-icon="chart"></span>التقارير</button>
       </div>
-      <div id="kpiGrid" class="kpi-grid"></div>
+      <h3 class="adm-extra-title">مؤشرات إضافية</h3>
+      <div id="kpiExtraGrid" class="kpi-grid adm-kpis-extra"></div>
       <div class="card admin-attention" id="adminAttention">
         <div class="admin-panel-head"><h3><span data-icon="alert"></span>يحتاج انتباهك الآن</h3><span class="admin-panel-note" id="attentionNote"></span></div>
         <div id="attentionList"></div>
         <div id="overviewTicketsNote" style="margin-top:10px"></div>
         <div id="overviewOpsNote" style="margin-top:10px"></div>
       </div>
-      <div class="admin-grid">
-        <div class="card admin-map-card" style="margin:0">
-          <div class="admin-panel-head"><h3><span data-icon="map"></span>المراقبة الحية — السائقون والمشاوير والطلبات</h3><span class="admin-live-badge"><i></i>مباشر</span></div>
-          <div class="admin-map-legend">
-            <span><i class="lg lg-driver"></i>سائق متصل</span>
-            <span><i class="lg lg-from"></i>انطلاق مشوار</span>
-            <span><i class="lg lg-to"></i>وجهة</span>
-            <span><i class="lg lg-order"></i>طلب توصيل</span>
-          </div>
-          <div id="adminMap" class="admin-map"></div>
-          <p class="small muted" id="mapNote" style="margin-top:10px"></p>
-        </div>
-        <div class="card" style="margin:0">
-          <div class="admin-panel-head"><h3><span data-icon="chart"></span>إيرادات آخر سبعة أيام</h3><span class="admin-panel-note" id="chartTotal"></span></div>
-          <div id="chartDaily"></div>
-        </div>
+      <div class="card">
+        <div class="admin-panel-head"><h3><span data-icon="chart"></span>إيرادات آخر سبعة أيام</h3><span class="admin-panel-note" id="chartTotal"></span></div>
+        <div id="chartDaily"></div>
       </div>
       <div class="card">
         <div class="admin-panel-head"><h3><span data-icon="list"></span>أحدث الرحلات</h3><button type="button" class="admin-link-btn" data-goto="rides">كل الرحلات ←</button></div>
@@ -861,10 +898,10 @@ html.boot-home #bootSplash{display:none!important}
     </section>
   </main>
   <nav class="admin-bottom-nav" id="adminBottomNav" aria-label="تنقل الإدارة">
-    <button type="button" data-section="overview" class="on"><span data-icon="gauge"></span>الرئيسية</button>
+    <button type="button" data-section="overview" class="on"><span data-icon="home"></span>الرئيسية</button>
+    <button type="button" data-section="orders"><span data-icon="doc"></span>الطلبات<span class="nav-count hidden" data-count="orders"></span></button>
     <button type="button" data-section="rides"><span data-icon="car"></span>الرحلات<span class="nav-count hidden" data-count="rides"></span></button>
-    <button type="button" data-section="orders"><span data-icon="bag"></span>الطلبات<span class="nav-count hidden" data-count="orders"></span></button>
-    <button type="button" data-section="drivers"><span data-icon="wheel"></span>السائقون<span class="nav-count hidden" data-count="drivers"></span></button>
+    <button type="button" id="btnAdminMapNav"><span data-icon="pin"></span>الخريطة</button>
     <button type="button" id="btnAdminMore"><span data-icon="menu"></span>المزيد</button>
   </nav>
   <div id="adminMoreSheet" class="admin-more hidden" role="dialog" aria-label="كل أقسام الإدارة">
@@ -964,16 +1001,16 @@ html.boot-home #bootSplash{display:none!important}
   <div class="modal">
     <div class="sheet-handle"></div>
     <div class="install-head">
-      <img src="/icons/admin-192.png" alt="" width="64" height="64">
+      <img src="/icons/admin-192.png?v=134" alt="" width="64" height="64">
       <div><h2>وصلني إدارة على شاشتك</h2>
-      <p class="sub">أيقونة كحلية وذهبية مختلفة عن تطبيق الزبون، تفتح لوحة التحكم مباشرة بملء الشاشة.</p></div>
+      <p class="sub">أيقونة برتقالية بلوحة مهام وتقارير مختلفة عن تطبيق الزبون، تفتح لوحة التحكم مباشرة بملء الشاشة.</p></div>
     </div>
     <ol class="install-steps" id="installStepsIos">
       <li>تأكد أنك فتحت هذه الصفحة في متصفح <b>Safari</b> على آيفونك.</li>
       <li>اضغط زر <b>المشاركة</b> <span data-icon="share"></span> أسفل الشاشة (مربع يخرج منه سهم للأعلى).</li>
       <li>مرّر القائمة واضغط <b>«إضافة إلى الشاشة الرئيسية»</b>.</li>
       <li>اترك الاسم <b>«وصلني إدارة»</b> واضغط <b>«إضافة»</b> أعلى الشاشة.</li>
-      <li>افتح الأيقونة الكحلية الجديدة من شاشتك وسجّل دخولك مرة واحدة؛ ستبقى جلستك محفوظة داخلها.</li>
+      <li>افتح الأيقونة البرتقالية الجديدة من شاشتك وسجّل دخولك مرة واحدة؛ ستبقى جلستك محفوظة داخلها.</li>
     </ol>
     <p class="small muted hidden" id="installNoteOther" style="line-height:1.8;margin-top:12px"></p>
     <div style="display:flex;gap:10px;margin-top:16px">
@@ -987,6 +1024,7 @@ html.boot-home #bootSplash{display:none!important}
 <script defer src="/vendor/leaflet.js"></script>
 <script defer src="/socket.io/socket.io.js"></script>
 <script defer src="/common.js"></script>
+<script defer src="/i18n.js"></script>
 <script defer src="/admin.js"></script>
 <script defer src="/admin-expansions.js"></script>
 </body>
