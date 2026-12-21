@@ -4308,3 +4308,13 @@ img,video,canvas,svg{max-width:100%}
 .leaflet-container{touch-action:none}
 @media (max-width:820px){input,select,textarea{font-size:16px!important}}
 .wx-tabs,.chat-quick,.table-wrap,.home-ads-track,.home-chips,.subcat-row,.merchant-filters,#stageOptions .flag-row,#stageOrder .order-timeline{touch-action:pan-x pan-y}
+
+/* v137 مرجع ومقصد ثانٍ — خط صغير احترافي */
+.trip-extra-row{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.trip-extra-btn{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;
+  padding:7px 11px;border-radius:999px;border:1.5px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;max-width:100%}
+.trip-extra-btn .ic{width:14px;height:14px;color:var(--brand)}
+.trip-extra-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trip-extra-btn.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.trip-extra-btn.on .ic{color:#fff}
+html[data-theme="dark"] .trip-extra-btn{background:#1c2420}

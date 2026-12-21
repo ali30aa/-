@@ -426,6 +426,11 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
       <div class="grow"><h2 id="optTitle">اختر فئة الرحلة</h2><p class="sub" id="optSub">السعر ثابت — تدفع ما تراه هنا</p></div>
     </div>
     <div id="optRouteSummary" class="route-summary"></div>
+    <div id="tripExtraRow" class="trip-extra-row hidden">
+      <button id="btnRoundTrip" class="trip-extra-btn" type="button" aria-pressed="false"><span data-icon="swap"></span><span>مرجع (روحه ورجعه)</span></button>
+      <button id="btnSecondDest" class="trip-extra-btn" type="button"><span data-icon="pin"></span><span id="secondDestLabel">+ مقصد ثانٍ</span></button>
+      <button id="btnRemoveSecondDest" class="trip-extra-btn hidden" type="button" aria-label="حذف المقصد الثاني"><span>حذف</span></button>
+    </div>
     <div id="surgeBanner"></div>
     <div id="catList" class="cat-list"></div>
     <div class="flag-row" id="flagRow">

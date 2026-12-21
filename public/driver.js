@@ -543,12 +543,12 @@
         : {
           role: 'driver', name: $('dRegName').value.trim(), phone, password,
           driverClass: $('dRegDriverClass').value,
-          vehicleType: ({ local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' })[$('dRegDriverClass').value] || $('dRegVehicleType').value,
+          vehicleType: $('dRegVehicleType').value === 'intercity-car' ? 'intercity-car' : ({ local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' })[$('dRegDriverClass').value] || $('dRegVehicleType').value,
           car: $('dRegCar').value.trim() || ($('dRegDriverClass').value === 'intercity' ? selectedRegCarType() : ''),
           carType: $('dRegDriverClass').value === 'intercity' ? selectedRegCarType() : '',
           color: $('dRegColor').value.trim(),
           city: $('dRegCity').value.trim(), ...regPlate, ...regPhoto,
-          category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegVehicleType').value === 'truck' ? 'moving' : $('dRegVehicleType').value === 'tuktuk' ? 'tuktuk' : $('dRegCategory').value,
+          category: $('dRegVehicleType').value === 'motorbike' ? 'delivery' : $('dRegVehicleType').value === 'tuktuk' ? 'tuktuk' : $('dRegCategory').value,
           ...(regOtp.hasCodeFor(phone) ? regOtp.payload() : {}),
         };
       const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', { method: 'POST', body });
@@ -915,7 +915,9 @@
     $('btnAcceptOffer').textContent = ride.serviceType === 'intercity' ? 'اقبل الرحلة' : 'قبول الرحلة';
     $('btnRejectOffer').textContent = 'رفض';
     $('offerFrom').textContent = ride.from.name;
-    $('offerTo').textContent = ride.to.name;
+    $('offerTo').textContent = ride.to.name
+      + (ride.to2 ? ' ← مقصد ثانٍ: ' + ride.to2.name : '')
+      + (ride.roundTrip ? ' ← مرجع لنقطة الانطلاق' : '');
     $('offerFare').textContent = fmt(ride.total);
     $('offerPayment').textContent = ride.payment === 'wallet'
       ? 'الأجرة الثابتة — تُخصم من محفظة الراكب'
@@ -925,6 +927,8 @@
       ride.pickupDistanceKm != null ? `الراكب يبعد ${fmtKm(ride.pickupDistanceKm)}` : null,
       typeof ride.etaMin === 'number' ? `الوصول إليه نحو ${fmtNum(Math.max(1, Math.round(ride.etaMin)))} دقيقة` : null,
       `المشوار ${fmtKm(ride.distanceKm)} • ${fmtNum(ride.durationMin)} دقيقة`,
+      ride.roundTrip ? 'مرجع (روحه ورجعه)' : null,
+      ride.to2 ? 'مقصدان' : null,
       ride.airport ? 'رحلة مطار' : ride.intercity ? 'بين المحافظات' : null,
       ride.serviceType === 'intercity' && ride.serviceDetails && ride.serviceDetails.contactName
         ? 'الحجز باسم ' + ride.serviceDetails.contactName
@@ -1694,6 +1698,12 @@
       const bike = ev.target.value === 'motorbike';
       $('dRegCategory').value = bike ? 'delivery' : 'economy';
       $('dRegCategory').disabled = bike;
+      /* v137 سيارة بين المحافظات مربوطة بصنف تكسي محافظات */
+      const cls = { car: 'local', 'intercity-car': 'intercity', tuktuk: 'tuktuk', motorbike: 'delivery' }[ev.target.value];
+      if (cls) { $('dRegDriverClass').value = cls; syncRegCarType(); }
+    });
+    $('dRegDriverClass').addEventListener('change', (ev) => {
+      $('dRegVehicleType').value = ({ local: 'car', intercity: 'intercity-car', tuktuk: 'tuktuk', delivery: 'motorbike' })[ev.target.value] || 'car';
     });
     $('btnChatCloseD').addEventListener('click', () => $('chatPanelD').classList.remove('on'));
     $('chatFormD').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInputD').value); });

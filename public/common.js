@@ -520,7 +520,7 @@ window.Taxi = (() => {
     tuktuk: { name: 'تك تك', desc: 'مشوار اقتصادي قريب' },
   };
   const TAXI_CATEGORIES = ['economy', 'super', 'plus'];
-  const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : (d && d.vehicleType === 'truck') ? 'سيارة حمل' : (d && d.vehicleType === 'tuktuk') ? 'تك تك' : 'سيارة';
+  const vehicleLabel = (d) => (d && d.vehicleType === 'motorbike') ? 'دراجة نارية' : (d && (d.vehicleType === 'intercity-car' || d.driverClass === 'intercity')) ? 'سيارة بين المحافظات' : (d && d.vehicleType === 'tuktuk') ? 'تك تك' : 'سيارة';
   /* v98 أصناف السائقين */
   const DRIVER_CLASSES = { local: 'تكسي داخلي', intercity: 'تكسي محافظات', tuktuk: 'تك تك', delivery: 'دلفري' };
   const driverClassOf = (d) => (d && DRIVER_CLASSES[d.driverClass]) ? d.driverClass

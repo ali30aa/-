@@ -417,7 +417,7 @@
       <td class="num">${fmtDateTime(r.createdAt)}</td>
       <td><span class="cell-main">${esc(r.passengerName || '—')}</span>${r.phone ? `<br><span class="cell-sub num">${esc(r.phone)}</span>` : ''}</td>
       <td>${esc(r.driverName || (r.driver && r.driver.name) || '—')}</td>
-      <td><span class="cell-main">${esc(r.from?.name || '—')}</span><br><span class="cell-sub">← ${esc(r.to?.name || '—')}</span></td>
+      <td><span class="cell-main">${esc(r.from?.name || '—')}</span><br><span class="cell-sub">← ${esc(r.to?.name || '—')}${r.to2 ? '<br>← مقصد ثانٍ: ' + esc(r.to2.name || '') : ''}${r.roundTrip ? '<br>مرجع — رجوع لنقطة الانطلاق' : ''}</span></td>
       <td>${T.CATEGORIES[r.category]?.name || esc(r.category || '—')}</td>
       ${full ? `<td class="num">${fmtKm(r.distanceKm)}</td>` : ''}
       <td class="num"><b>${fmt(r.total)}</b></td>
@@ -496,7 +496,7 @@
     const drivers = (S.data.drivers || []).filter((d) => {
       const docs = T.docStatus(d);
       if (cf && (T.driverClassOf ? T.driverClassOf(d) : d.driverClass) !== cf) return false;
-      if (vf && (d.vehicleType || 'car') !== vf) return false;
+      if (vf === 'intercity-car' ? (d.driverClass !== 'intercity') : vf && (d.vehicleType || 'car') !== vf) return false;
       if (f === 'online' && d.status !== 'online') return false;
       if (f === 'suspended' && !(d.suspended || d.status === 'suspended')) return false;
       if (f === 'banned' && !d.banned) return false;
@@ -1256,7 +1256,7 @@
         },
         {
           key: 'vehicleType', label: 'نوع المركبة', type: 'select',
-          options: [['car', 'سيارة — مشاوير تكسي فقط'], ['motorbike', 'دراجة نارية — دلفري فقط (توصيل طلبات)'], ['truck', 'سيارة حمل — طرود كبيرة'], ['tuktuk', 'تك تك — مشاوير تك تك فقط']],
+          options: [['car', 'سيارة — مشاوير تكسي فقط'], ['motorbike', 'دراجة نارية — دلفري فقط (توصيل طلبات)'], ['intercity-car', 'سيارة بين المحافظات — خط ثابت من كراج إلى كراج'], ['tuktuk', 'تك تك — مشاوير تك تك فقط']],
         },
         {
           key: 'category', label: 'الفئة', type: 'select',
@@ -1294,6 +1294,7 @@
           throw new Error('أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً');
         }
         /* v98 الصنف يقود نوع المركبة والفئة */
+        if (v.vehicleType === 'intercity-car') v.driverClass = 'intercity';
         v.vehicleType = ({ local: 'car', intercity: 'car', tuktuk: 'tuktuk', delivery: 'motorbike' })[v.driverClass] || v.vehicleType;
         if (v.driverClass === 'delivery') v.category = 'delivery';
         else if (v.driverClass === 'tuktuk') v.category = 'tuktuk';

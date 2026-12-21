@@ -7,7 +7,7 @@
 
   const S = {
     token: null, user: null, socket: null, map: null,
-    from: null, to: null, myLocation: null, routeInfo: null, category: 'economy', payment: 'cash',
+    from: null, to: null, to2: null, roundTrip: false, myLocation: null, routeInfo: null, category: 'economy', payment: 'cash',
     coupon: null, flags: { scheduled: false, intercity: false, shared: false }, fulfillment: 'delivery', health: { halal: false, vegetarian: false, maxCalories: null, allergenFree: [] },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
     picking: null, pickReturn: 'stageOptions', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
@@ -520,7 +520,7 @@
     /* أثناء تعديل المبدأ/المقصد بالدبوس لا يُرسم أي مسار سابق أو واصل
        متأخراً حتى التأكيد؛ دبوس المبدأ الثابت أثناء المقصد لا يمسّه
        هذا (v80/v115) */
-    if (S.picking === 'from' || S.picking === 'to') return;
+    if (S.picking === 'from' || S.picking === 'to' || S.picking === 'to2') return;
     if (!S.routeInfo || !S.from || !S.to) return;
     const coords = S.routeInfo.coords;
     S.markers.routeCase = L.polyline(coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
@@ -762,7 +762,7 @@
     S.token = null; S.user = null; S.sessionExpiresAt = null;
     S.ride = null; S.order = null; S.activeOrder = null; S.cart = null;
     S.source = null; S.sources = []; S.sourcesLoaded = false;
-    S.from = null; S.to = null; S.routeInfo = null; S.quotes = {};
+    S.from = null; S.to = null; S.to2 = null; S.roundTrip = false; S.routeInfo = null; S.quotes = {};
     S.coupon = null; S.pendingCoupon = null; S.recent = []; S.favorites = [];
     S.deliveryPlace = null; S.nearby = []; S.driverLoc = null; S.orderDriverLoc = null;
     S.chatUnread = 0; S.orderChatUnread = 0; S.orderDismissedId = null;
@@ -895,7 +895,7 @@
      يُزال الدبوس الثابت، وبعد تأكيد المبدأ الجديد يظهر بموضعه الجديد
      فقط. قيمتا S.from/S.to تبقيان محفوظتين للتعديل. */
   function clearTripPickLayers() {
-    clearMarker('from'); clearMarker('to');
+    clearMarker('from'); clearMarker('to'); clearMarker('to2');
     clearMarker('route'); clearMarker('routeCase');
   }
   function showConfirmedOriginPin() {
@@ -948,15 +948,47 @@
     if (changed) invalidateRoute();
     maybeRoute();
   }
+  function setTo2(place) {
+    S.to2 = place;
+    if (place) setMarker('to2', [place.lat, place.lng], T.destIcon());
+    else clearMarker('to2');
+    invalidateRoute(); maybeRoute(); renderTripExtra();
+  }
+  function renderTripExtra() {
+    const row = $('tripExtraRow'); if (!row) return;
+    const show = S.service !== 'tuktuk';
+    row.classList.toggle('hidden', !show);
+    const rt = $('btnRoundTrip');
+    rt.classList.toggle('on', Boolean(S.roundTrip));
+    rt.setAttribute('aria-pressed', String(Boolean(S.roundTrip)));
+    $('secondDestLabel').textContent = S.to2
+      ? 'مقصد ثانٍ: ' + shortAddress(S.to2.name, 'المقصد الثاني') : '+ مقصد ثانٍ';
+    $('btnSecondDest').classList.toggle('on', Boolean(S.to2));
+    $('btnRemoveSecondDest').classList.toggle('hidden', !S.to2);
+  }
   let routeSeq = 0;
   async function maybeRoute() {
     if (!S.from || !S.to) { S.routeInfo = null; drawRoute(); return; }
     const from = { ...S.from }; const to = { ...S.to };
+    const to2 = S.to2 ? { ...S.to2 } : null; const roundTrip = Boolean(S.roundTrip);
     const seq = ++routeSeq;
-    const info = await T.route(from, to);
+    const points = [from, to];
+    if (to2 && S.service !== 'tuktuk') points.push(to2);
+    if (roundTrip && S.service !== 'tuktuk') points.push(from);
+    const legInfos = [];
+    for (let i = 0; i + 1 < points.length; i++) legInfos.push(await T.route(points[i], points[i + 1]));
     if (seq !== routeSeq
       || JSON.stringify(S.from) !== JSON.stringify(from)
-      || JSON.stringify(S.to) !== JSON.stringify(to)) return;
+      || JSON.stringify(S.to) !== JSON.stringify(to)
+      || JSON.stringify(S.to2) !== JSON.stringify(to2)
+      || Boolean(S.roundTrip) !== roundTrip) return;
+    const info = {
+      distanceKm: Math.round(legInfos.reduce((a, x) => a + x.distanceKm, 0) * 10) / 10,
+      durationMin: Math.round(legInfos.reduce((a, x) => a + x.durationMin, 0)),
+      coords: legInfos.flatMap((x) => x.coords),
+      estimated: legInfos.some((x) => x.estimated),
+      legs: legInfos.map((x) => ({ distanceKm: x.distanceKm, durationMin: x.durationMin })),
+    };
     S.routeInfo = info;
     drawRoute();
     if ($('stageOptions').classList.contains('on')) loadQuotes();
@@ -968,6 +1000,8 @@
        المسار الجديد وحده (يزيل أي خط قبله أولاً) (v80) */
     setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
     setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
+    if (S.to2) setMarker('to2', [S.to2.lat, S.to2.lng], T.destIcon());
+    renderTripExtra();
     showStage('stageOptions');
     if (!S.routeInfo) await maybeRoute();
     drawRoute();
@@ -1069,7 +1103,7 @@
        (تكسي وتك تك معاً). أثناء المقصد يعود دبوس المبدأ المؤكد ثابتاً
        بعد تجهيز الخريطة أدناه، وأثناء تعديل المبدأ يبقى مزالاً حتى
        التأكيد فلا يظهر بموضع قديم (v115) */
-    if (field === 'from' || field === 'to') clearTripPickLayers();
+    if (field === 'from' || field === 'to' || field === 'to2') clearTripPickLayers();
     document.body.classList.remove('map-hidden');
     document.body.classList.add('picking');
     document.documentElement.classList.remove('boot-home');
@@ -1083,9 +1117,11 @@
     showConfirmedOriginPin();
     if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
     $('pickTitle').textContent = field === 'from' ? 'حدّد نقطة الانطلاق بالدبوس'
-      : field === 'delivery' ? 'حدّد عنوان التوصيل بالدبوس' : 'حدّد المقصد بالدبوس';
+      : field === 'delivery' ? 'حدّد عنوان التوصيل بالدبوس'
+      : field === 'to2' ? 'حدّد المقصد الثاني بالدبوس' : 'حدّد المقصد بالدبوس';
     $('btnPickConfirm').textContent = field === 'from' ? 'تأكيد نقطة الانطلاق'
-      : field === 'delivery' ? 'تأكيد عنوان التوصيل' : 'تأكيد المقصد';
+      : field === 'delivery' ? 'تأكيد عنوان التوصيل'
+      : field === 'to2' ? 'تأكيد المقصد الثاني' : 'تأكيد المقصد';
     $('btnPickCancel').textContent = field === 'delivery' ? 'إلغاء' : 'رجوع';
     const pickSearch = $('pickSearchInput');
     if (pickSearch) {
@@ -1096,7 +1132,7 @@
     $('pickSearchResults').innerHTML = '';
     $('pickSearchResults').classList.add('hidden');
     $('btnPickSearchClear').classList.add('hidden');
-    const target = field === 'from' ? (S.from || S.myLocation) : field === 'delivery' ? S.deliveryPlace : S.to;
+    const target = field === 'from' ? (S.from || S.myLocation) : field === 'delivery' ? S.deliveryPlace : field === 'to2' ? (S.to2 || S.to) : S.to;
     if (target && typeof target.lat === 'number' && S.map) S.map.flyTo([target.lat, target.lng], 15);
     pickResolved = null;
     $('btnPickConfirm').disabled = !mapReady;
@@ -1246,7 +1282,8 @@
         ? 'مسافة طويلة — سعر ثابت تعرفه قبل التأكيد'
         : 'السعر ثابت — تدفع ما تراه هنا';
     $('flagRow').classList.toggle('hidden', isTuktuk);
-    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
+    renderTripExtra();
+    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}${S.to2 && !isTuktuk ? ' ← ' + esc(shortAddress(S.to2.name, 'مقصد ثانٍ')) : ''}${S.roundTrip && !isTuktuk ? ' ← مرجع لنقطة الانطلاق' : ''}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
     $('optRouteSummary').querySelectorAll('[data-edit-pin]').forEach((el) => el.addEventListener('click', () => startPicking(el.dataset.editPin, 'stageOptions', true)));
     $('catList').innerHTML = quoteCategories().map((c) => `
       <button class="cat-card ${S.category === c ? 'on' : ''}" type="button" data-cat="${c}">
@@ -1267,6 +1304,9 @@
           method: 'POST',
           body: {
             from, to,
+            to2: !isTuktuk && S.to2 ? { ...S.to2 } : undefined,
+            roundTrip: !isTuktuk && Boolean(S.roundTrip),
+            legs: r.legs,
             distanceKm: r.distanceKm, durationMin: r.durationMin, category: c,
             intercity, serviceType: isTuktuk ? 'tuktuk' : 'taxi',
             coupon: couponCode || undefined,
@@ -1320,9 +1360,14 @@
     box.classList.remove('hidden');
     const b = q.breakdown || q;
     const lines = [
+      q.roundTrip ? ['مرجع (روحه ورجعه)', 'يشمل الرجوع لنقطة الانطلاق'] : null,
+      q.secondDestination ? ['مقصد ثانٍ', esc(shortAddress(q.secondDestination.name, 'المقصد الثاني'))] : null,
+      ...(Array.isArray(q.legs) && q.legs.length > 1
+        ? q.legs.map((l, i) => [`المقطع ${i + 1}: ${esc(shortAddress(l.fromName, ''))} ← ${esc(shortAddress(l.toName, ''))}`, fmtKm(l.distanceKm)])
+        : []),
       q.intercity ? ['تسعيرة بين المحافظات', 'مفعّلة لهذه المسافة'] : null,
       q.routeFare ? [`كروة ثابتة ${q.routeFare.fromDistrict} ← ${q.routeFare.toDistrict}`, fmt(b.base)]
-        : q.districtMeteredFare ? [`كروة داخل قضاء ${q.districtMeteredFare.district} بالكيلومتر (بحد أقصى ${fmt(q.districtMeteredFare.maxFare)})`, fmt(q.total)]
+        : q.districtMeteredFare ? [`كروة داخل قضاء ${q.districtMeteredFare.district} بالكيلومتر${q.districtMeteredFare.capApplied === false ? ' على مجموع المسار' : ' (بحد أقصى ' + fmt(q.districtMeteredFare.maxFare) + ')'}`, fmt(q.total)]
         : q.fixed ? ['أجرة ثابتة داخل القضاء', fmt(b.base)] : ['أجرة الانطلاق', fmt(b.base)],
       !q.districtMeteredFare && b.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(b.distanceFare)] : null,
       b.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(b.timeFare)] : null,
@@ -1387,6 +1432,8 @@
     return `<span class="route-lines" dir="rtl">
       <span class="route-line"><i class="rf-dot from"></i><b title="${esc((ride.from && ride.from.name) || '')}">${esc(from)}</b></span>
       <span class="route-line"><i class="rf-dot to"></i><b title="${esc((ride.to && ride.to.name) || '')}">${esc(to)}</b></span>
+      ${ride.to2 ? `<span class="route-line"><i class="rf-dot to"></i><b>مقصد ثانٍ: ${esc(shortAddress(ride.to2.name, 'المقصد الثاني'))}</b></span>` : ''}
+      ${ride.roundTrip ? '<span class="route-line"><b>مرجع — رجوع لنقطة الانطلاق</b></span>' : ''}
       <span class="route-meta muted">${esc(meta)}${includeFare ? ` • <b class="route-fare">${fmt(ride.total)}</b>` : ''}</span>
     </span>`;
   }
@@ -1439,7 +1486,11 @@
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> جارٍ إرسال الطلب…';
     const payload = {
-      from: S.from, to: S.to, category: S.category, payment: S.payment,
+      from: S.from, to: S.to,
+      to2: S.service !== 'tuktuk' && S.to2 ? S.to2 : undefined,
+      roundTrip: S.service !== 'tuktuk' && Boolean(S.roundTrip),
+      legs: S.routeInfo.legs,
+      category: S.category, payment: S.payment,
       coupon: S.coupon ? S.coupon.code : undefined,
       distanceKm: S.routeInfo.distanceKm, durationMin: S.routeInfo.durationMin,
       intercity: S.service !== 'tuktuk' && (S.flags.intercity || S.routeInfo.distanceKm > 60),
@@ -5400,6 +5451,12 @@
     });
     $('btnPickFrom').addEventListener('click', () => startPicking('from', 'stageOptions', true));
     $('btnPickTo').addEventListener('click', () => startPicking('to', 'stageOptions', true));
+    $('btnRoundTrip').addEventListener('click', () => {
+      S.roundTrip = !S.roundTrip; renderTripExtra(); invalidateRoute(); maybeRoute();
+      if (S.routeInfo) loadQuotes();
+    });
+    $('btnSecondDest').addEventListener('click', () => startPicking('to2', 'stageOptions', true));
+    $('btnRemoveSecondDest').addEventListener('click', () => { setTo2(null); loadQuotes(); });
     $('btnPickCancel').addEventListener('click', pickBack);
     $('pickSearchInput').addEventListener('input', onPickSearchInput);
     $('btnPickSearchClear').addEventListener('click', () => {
@@ -5426,6 +5483,7 @@
         if (flow) { startPicking('to', 'stageOptions', true); return; }
         $('inputTo').focus();
       }
+      else if (field === 'to2') { setTo2(place); goOptions(); }
       else if (field === 'delivery') {
         S.deliveryPlace = place;
         $('deliveryAddress').value = place.name;

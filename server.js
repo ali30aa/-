@@ -544,6 +544,77 @@ function districtMeteredFareQuote(spec, { category = 'economy', distanceKm = 0, 
     total, breakdown,
     distanceKm: Math.round(distanceKm * 10) / 10, durationMin: Math.round(durationMin) };
 }
+
+/* ---------- v137 مرجع (روحه ورجعه) ومقصد ثانٍ للتكسي الداخلي ----------
+ * المسار: انطلاق ← مقصد1 ← مقصد2 (اختياري) ← انطلاق (إن مرجع).
+ * السعر على مجموع كيلومترات المسار كله. داخل قضاء مسعّر بالكيلو
+ * (الرفاعي: حد أدنى 1000 و500/كم) يُطبَّق 500/كم على المجموع مع
+ * الحد الأدنى وبلا سقف 2000 حتى لا يبتلع السقف مساراً أطول؛ السقف
+ * يبقى للرحلة المفردة العادية. الكروات الثابتة الخمس من الرفاعي
+ * تبقى للرحلة المفردة بلا مرجع/مقصد ثانٍ كما هي، والمسار المتعدد
+ * خارج القضاء المسعّر يُحسب بالتسعيرة العامة على مجموع المسافة. */
+function cleanTripPoint(v) {
+  if (!v || typeof v.lat !== 'number' || typeof v.lng !== 'number'
+    || !Number.isFinite(v.lat) || !Number.isFinite(v.lng)
+    || Math.abs(v.lat) > 90 || Math.abs(v.lng) > 180) return null;
+  return { name: String(v.name || '').slice(0, 80), lat: v.lat, lng: v.lng };
+}
+function tripLegs(from, to, to2, roundTrip, claimedLegs) {
+  const points = [from, to];
+  if (to2) points.push(to2);
+  if (roundTrip) points.push(from);
+  const legs = [];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const claimed = Array.isArray(claimedLegs) ? claimedLegs[i] : null;
+    const m = validatedRouteMetrics(points[i], points[i + 1],
+      claimed && claimed.distanceKm, claimed && claimed.durationMin);
+    legs.push({ fromName: points[i].name || '', toName: points[i + 1].name || '',
+      distanceKm: Math.round(m.distanceKm * 10) / 10,
+      durationMin: Math.round(m.durationMin) });
+  }
+  return { points, legs,
+    distanceKm: legs.reduce((a, l) => a + l.distanceKm, 0),
+    durationMin: legs.reduce((a, l) => a + l.durationMin, 0) };
+}
+async function multiLegLocalFare({ from, to, to2, roundTrip, claimedLegs, category, couponPercent = 0, zoneSpec = null }) {
+  const { points, legs, distanceKm, durationMin } = tripLegs(from, to, to2, roundTrip, claimedLegs);
+  const specs = (db.districtMeteredFares || []).filter((r) => r && r.enabled !== false
+    && r.service === 'local-taxi' && Number(r.perKm) > 0);
+  let spec = null;
+  if (specs.length) {
+    const districts = await Promise.all(points.map((pt) => resolveDhiQarDistrict(pt)));
+    if (districts.every((d) => d && d === districts[0])) {
+      spec = specs.find((r) => placeNamesMatch(r.district, districts[0])) || null;
+      if (spec) spec = { ...spec, district: districts[0] };
+    }
+  }
+  let fare;
+  if (spec) {
+    const rounded = round250(Number(spec.perKm) * distanceKm);
+    const total = Math.max(Number(spec.minFare), rounded); // بلا سقف للمسار المتعدد
+    fare = { category, intercity: false, airport: false, fixed: false,
+      districtMeteredFare: { id: spec.id, district: spec.district,
+        minFare: Number(spec.minFare), perKm: Number(spec.perKm),
+        maxFare: Number(spec.maxFare), capApplied: false, service: 'local-taxi' },
+      zoneName: `داخل قضاء ${spec.district}`,
+      base: 0, distanceFare: rounded, timeFare: 0, surge: 1, surgeAmount: 0,
+      minFare: Number(spec.minFare), maxFare: Number(spec.maxFare),
+      minApplied: total > rounded, minAdjustment: Math.max(0, total - rounded),
+      capAdjustment: 0, discount: 0, total,
+      breakdown: { base: 0, distanceFare: rounded, timeFare: 0, surgeAmount: 0,
+        minAdjustment: Math.max(0, total - rounded), capAdjustment: 0,
+        discount: 0, roundingAdjustment: 0 },
+      distanceKm: Math.round(distanceKm * 10) / 10, durationMin: Math.round(durationMin) };
+  } else {
+    fare = calculateFare(db.pricing, { distanceKm, durationMin, category,
+      intercity: false, airport: false, couponPercent, zoneSpec });
+  }
+  fare.roundTrip = Boolean(roundTrip);
+  fare.secondDestination = to2 || null;
+  fare.legs = legs;
+  fare.multiLeg = true;
+  return fare;
+}
 /* ---------- تسعيرة التوصيل حسب قضاء المحل وقضاء الزبون (v83) ----------
  * كل منطقة (قضاء/محافظة) قد تحمل delivery: { insideFee, outsideFee }:
  * insideFee توصيل داخل نفس القضاء (مطعم بالرفاعي لزبون بالرفاعي = 1000)،
@@ -1001,7 +1072,9 @@ function normalizeDb(db) {
   // لا اتصال بعد إعادة التشغيل: كل السائقين غير متصلين حتى يتصلوا فعلياً
   for (const d of db.drivers) {
     d.status = 'offline';
-    if (!['car', 'motorbike', 'truck', 'tuktuk'].includes(d.vehicleType)) d.vehicleType = 'car';
+    if (d.vehicleType === 'truck' || d.vehicleType === 'intercity-car') d.vehicleType = 'car'; // v137 حذف سيارة حمل، القديم يصير سيارة بأمان
+    if (!['car', 'motorbike', 'tuktuk'].includes(d.vehicleType)) d.vehicleType = 'car';
+    if (d.category === 'moving') d.category = 'economy';
     /* v98 تصنيف السائقين الحاليين تلقائياً بحسب مركبتهم، ومن أعلن
        رحلة بين محافظات يصير صنفه محافظات حتى لا تنكسر رحلاته */
     if (!DRIVER_CLASSES.includes(d.driverClass)) {
@@ -3446,10 +3519,17 @@ app.post('/api/quote', async (req, res) => {
      تصنيف بين المحافظات التلقائي فوق 60 كم (الرفاعي ← الناصرية) */
   const localTaxi = b.category !== 'tuktuk' && !b.airport
     && !['intercity', 'tuktuk', 'delivery'].includes(String(b.serviceType || ''));
-  const route = localTaxi ? await resolveRouteFare(b.from, b.to) : null;
-  const metered = localTaxi && !route
+  const to2 = localTaxi ? cleanTripPoint(b.to2) : null;
+  const roundTrip = localTaxi && Boolean(b.roundTrip);
+  const multiLeg = Boolean(to2 || roundTrip);
+  const route = localTaxi && !multiLeg ? await resolveRouteFare(b.from, b.to) : null;
+  const metered = localTaxi && !route && !multiLeg
     ? await resolveDistrictMeteredFare(b.from, b.to) : null;
-  const fare = route
+  const fare = multiLeg
+    ? await multiLegLocalFare({ from: cleanTripPoint(b.from), to: cleanTripPoint(b.to),
+        to2, roundTrip, claimedLegs: b.legs, category: b.category,
+        couponPercent: coupon ? coupon.percent : 0, zoneSpec: zone && zone.taxi })
+    : route
     ? routeFareQuote(route, { category: b.category, distanceKm, durationMin })
     : metered
     ? districtMeteredFareQuote(metered, { category: b.category, distanceKm, durationMin })
@@ -3474,7 +3554,7 @@ app.post('/api/quote', async (req, res) => {
 const PHONE_RE = /^07\d{9}$/;
 const cleanPhone = (p) => String(p || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\s-]/g, '');
 const CATEGORIES = ['economy', 'super', 'plus']; // فئات مشاوير الأفراد (سيارات فقط)
-const VEHICLE_TYPES = ['car', 'motorbike', 'truck', 'tuktuk'];
+const VEHICLE_TYPES = ['car', 'motorbike', 'intercity-car', 'tuktuk']; // v137 بلا سيارة حمل
 /* حدّ محاولات كلمة السر: فشل متكرر لنفس الحساب/IP يُقفل مؤقتاً. */
 const AUTH_FAIL_WINDOW_MS = Number(process.env.AUTH_FAIL_WINDOW_MS) || 15 * 60000;
 const AUTH_FAIL_MAX = Number(process.env.AUTH_FAIL_MAX) || 12;
@@ -3816,7 +3896,8 @@ app.post('/api/auth/register', async (req, res) => {
       && !DRIVER_CLASSES.includes(b.driverClass)) {
       return res.status(400).json({ error: 'اختر صنفك: تكسي داخلي، تكسي محافظات، تك تك، أو دلفري' });
     }
-    regDriverClass = DRIVER_CLASSES.includes(b.driverClass) ? b.driverClass
+    regDriverClass = b.vehicleType === 'intercity-car' ? 'intercity'
+      : DRIVER_CLASSES.includes(b.driverClass) ? b.driverClass
       : b.vehicleType === 'tuktuk' ? 'tuktuk'
       : b.vehicleType === 'motorbike' ? 'delivery' : 'local';
     driverPlate = parseIraqiPlate(b);
@@ -3856,7 +3937,7 @@ app.post('/api/auth/register', async (req, res) => {
       if (b.car) account.car = String(b.car).slice(0, 60);
       if (cleanCarType(b.carType)) { account.carType = cleanCarType(b.carType); if (!account.car) account.car = account.carType; }
       account.plate = driverPlate.plate; account.photoUrl = driverPhotoUrl;
-      if (CATEGORIES.includes(b.category) || ['moving', 'tuktuk'].includes(b.category)) account.category = b.category;
+      if (CATEGORIES.includes(b.category) || ['tuktuk'].includes(b.category)) account.category = b.category;
       if (VEHICLE_TYPES.includes(b.vehicleType)) account.vehicleType = b.vehicleType;
       syncDriverClass(account, regDriverClass);
       if (b.color) account.color = String(b.color).slice(0, 30);
@@ -3872,14 +3953,13 @@ app.post('/api/auth/register', async (req, res) => {
     };
     db.users.push(account);
   } else {
-    const vehicleType = b.vehicleType === 'truck' && !DRIVER_CLASSES.includes(b.driverClass)
-      ? 'truck' : DRIVER_CLASS_VEHICLE[regDriverClass];
+    const vehicleType = DRIVER_CLASS_VEHICLE[regDriverClass]; // intercity-car تُحفظ car مع صنف intercity
     account = {
       id: id('d'), name, phone, salt, passHash, phoneVerifiedAt,
       car: String(b.car || cleanCarType(b.carType) || '').slice(0, 60), carType: cleanCarType(b.carType), plate: driverPlate.plate, photoUrl: driverPhotoUrl,
       color: String(b.color || '').slice(0, 30), city: String(b.city || '').slice(0, 40),
       vehicleType, driverClass: regDriverClass, createdByAdmin: false,
-      category: vehicleType === 'truck' ? 'moving' : regDriverClass === 'delivery' ? 'delivery' : regDriverClass === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
+      category: regDriverClass === 'delivery' ? 'delivery' : regDriverClass === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(b.category) ? b.category : 'economy'),
       rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
       banned: false, banReason: null, bannedAt: null, bannedBy: null,
       lat: null, lng: null,
@@ -7020,7 +7100,7 @@ function parseDriverBody(b, existing) {
     out.password = password;
   }
   if (b.vehicleType !== undefined) {
-    if (!VEHICLE_TYPES.includes(b.vehicleType)) return { error: 'نوع المركبة يجب أن يكون سيارة أو دراجة أو سيارة حمل أو تك تك' };
+    if (!VEHICLE_TYPES.includes(b.vehicleType)) return { error: 'نوع المركبة يجب أن يكون سيارة أو دراجة أو سيارة بين المحافظات أو تك تك' };
     out.vehicleType = b.vehicleType;
   }
   if (b.driverClass !== undefined && b.driverClass !== '') {
@@ -7029,11 +7109,13 @@ function parseDriverBody(b, existing) {
     }
     out.driverClass = b.driverClass; out.driverClassExplicit = true;
   } else if (isNew) {
-    out.driverClass = out.vehicleType === 'tuktuk' ? 'tuktuk'
+    out.driverClass = out.vehicleType === 'intercity-car' ? 'intercity'
+      : out.vehicleType === 'tuktuk' ? 'tuktuk'
       : out.vehicleType === 'motorbike' ? 'delivery' : 'local';
   }
+  if (out.vehicleType === 'intercity-car') { out.driverClass = 'intercity'; out.driverClassExplicit = true; }
   if (b.category !== undefined) {
-    if (!CATEGORIES.includes(b.category) && !['delivery', 'moving', 'tuktuk'].includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
+    if (!CATEGORIES.includes(b.category) && !['delivery', 'tuktuk'].includes(b.category)) return { error: 'فئة المركبة غير صالحة' };
     out.category = b.category;
   }
   if (isNew || b.plate !== undefined || b.plateGovernorate !== undefined) {
@@ -7073,13 +7155,12 @@ app.post('/api/admin/drivers', (req, res) => {
   const f = parsed.fields;
   const { salt, passHash } = hashPassword(f.password);
   const driverClass = f.driverClass || 'local';
-  const vehicleType = f.vehicleType === 'truck' && !f.driverClassExplicit
-    ? 'truck' : DRIVER_CLASS_VEHICLE[driverClass];
+  const vehicleType = DRIVER_CLASS_VEHICLE[driverClass];
   const d = {
     id: id('d'), name: f.name, phone: f.phone, salt, passHash,
     car: f.car || f.carType || '', carType: cleanCarType(f.carType), color: f.color || '', plate: f.plate, photoUrl: f.photoUrl, city: f.city || '', workArea: f.workArea || null,
     vehicleType, driverClass, createdByAdmin: true,
-    category: vehicleType === 'truck' ? 'moving' : driverClass === 'delivery' ? 'delivery' : driverClass === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(f.category) ? f.category : 'economy'),
+    category: driverClass === 'delivery' ? 'delivery' : driverClass === 'tuktuk' ? 'tuktuk' : (CATEGORIES.includes(f.category) ? f.category : 'economy'),
     rating: null, ratingsCount: 0, wallet: 0, status: 'offline', suspended: false,
     banned: false, banReason: null, bannedAt: null, bannedBy: null,
     lat: null, lng: null,
@@ -7106,13 +7187,13 @@ app.put('/api/admin/drivers/:id', (req, res) => {
   }
   /* v98 تغيير الصنف من الإدارة يزامن نوع المركبة والفئة معه */
   if (f.driverClass !== undefined) syncDriverClass(d, f.driverClass);
-  else if (f.vehicleType !== undefined && f.vehicleType !== 'truck') {
-    syncDriverClass(d, f.vehicleType === 'tuktuk' ? 'tuktuk'
+  else if (f.vehicleType !== undefined) {
+    syncDriverClass(d, f.vehicleType === 'intercity-car' ? 'intercity'
+      : f.vehicleType === 'tuktuk' ? 'tuktuk'
       : f.vehicleType === 'motorbike' ? 'delivery'
       : driverClassOf(d) === 'intercity' ? 'intercity' : 'local');
   }
   if (d.vehicleType === 'motorbike') d.category = 'delivery';
-  else if (d.vehicleType === 'truck') d.category = 'moving';
   else if (d.vehicleType === 'tuktuk') d.category = 'tuktuk';
   else if (!CATEGORIES.includes(d.category)) d.category = 'economy';
   if (f.licenseNumber !== undefined) d.documents.licenseNumber = f.licenseNumber;
@@ -9267,13 +9348,19 @@ io.on('connection', (socket) => {
     const commissionRule = await resolveCommissionRule(p.from);
     /* v121: كروة المسار الثابتة للتكسي الداخلي فقط، بالاتجاهين ولكل
        الفئات، وتُثبَّت في الرحلة كما عُرضت للزبون قبل التأكيد */
-    const route = !isTuktuk && !p.airport
-      && !['intercity', 'tuktuk', 'delivery'].includes(String(p.serviceType || ''))
-      ? await resolveRouteFare(p.from, p.to) : null;
-    const metered = !isTuktuk && !p.airport && !route
-      && !['intercity', 'tuktuk', 'delivery'].includes(String(p.serviceType || ''))
+    const localTaxiRide = !isTuktuk && !p.airport
+      && !['intercity', 'tuktuk', 'delivery'].includes(String(p.serviceType || ''));
+    const to2 = localTaxiRide ? cleanTripPoint(p.to2) : null;
+    const roundTrip = localTaxiRide && Boolean(p.roundTrip);
+    const multiLeg = Boolean(to2 || roundTrip);
+    const route = localTaxiRide && !multiLeg ? await resolveRouteFare(p.from, p.to) : null;
+    const metered = localTaxiRide && !route && !multiLeg
       ? await resolveDistrictMeteredFare(p.from, p.to) : null;
-    const fare = route
+    const fare = multiLeg
+      ? await multiLegLocalFare({ from: cleanTripPoint(p.from), to: cleanTripPoint(p.to),
+          to2, roundTrip, claimedLegs: p.legs, category,
+          couponPercent: coupon ? coupon.percent : 0, zoneSpec: zone && zone.taxi })
+      : route
       ? routeFareQuote(route, { category, distanceKm, durationMin })
       : metered
       ? districtMeteredFareQuote(metered, { category, distanceKm, durationMin })
@@ -9290,7 +9377,7 @@ io.on('connection', (socket) => {
     // كوبون أول مشوار: تلقائي عند التفعيل فقط، ولا يجتمع مع رمز كوبون مدخل
     // ولا يغيّر كروة مسار ثابتة حددها صاحب المنصة نهائيةً
     let firstDiscount = 0;
-    if (!route && !metered && !coupon && passengerFirstOrderEligible(passenger.id)) {
+    if (!route && !metered && !multiLeg && !coupon && passengerFirstOrderEligible(passenger.id)) {
       firstDiscount = firstOrderDiscountFor(fare.total);
       if (firstDiscount > 0) {
         fare.total -= firstDiscount;
@@ -9337,6 +9424,7 @@ io.on('connection', (socket) => {
       driverId: null, driverName: null, driver: null,
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
+      to2: to2 || null, roundTrip: Boolean(roundTrip), legs: fare.legs || null,
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
       pricingZone: pricingZoneSnapshot(zone, commissionRule),
       discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
