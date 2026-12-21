@@ -3124,6 +3124,46 @@ app.get('/.well-known/assetlinks.json', (_req, res) => {
     res.status(404).json({ error: 'assetlinks.json غير موجود' });
   }
 });
+/* v147: مقاطع إرشاد السائق ملفات MP3 منفصلة بصوت بنية الفصحى (العينة 6).
+   المصدر نصي base64 في public/nav-voice/<id>.mp3.b64 لأن نشر GitHub
+   النصي لا يقبل ثنائيات، والخادم يفكّه ويقدّمه audio/mpeg مع Range
+   حتى يشغّله عنصر Audio على آيفون مباشرة بلا base64 داخل الصفحة. */
+const NAV_VOICE_CACHE = new Map();
+app.get('/nav-voice/:clip.mp3', (req, res) => {
+  const id = String(req.params.clip || '');
+  if (!/^[a-z0-9-]{2,32}$/.test(id)) return res.status(404).end();
+  let buf = NAV_VOICE_CACHE.get(id);
+  if (!buf) {
+    try {
+      buf = Buffer.from(fs.readFileSync(
+        path.join(__dirname, 'public', 'nav-voice', id + '.mp3.b64'), 'utf8').trim(), 'base64');
+    } catch { return res.status(404).end(); }
+    if (buf.length < 1000 || !(buf[0] === 0xff || buf.toString('ascii', 0, 3) === 'ID3')) {
+      return res.status(404).end();
+    }
+    NAV_VOICE_CACHE.set(id, buf);
+  }
+  res.set({
+    'Content-Type': 'audio/mpeg',
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Accept-Ranges': 'bytes',
+  });
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
+  if (range && (range[1] || range[2])) {
+    let start = range[1] ? parseInt(range[1], 10) : 0;
+    let end = range[2] ? parseInt(range[2], 10) : buf.length - 1;
+    if (!range[1]) { start = Math.max(0, buf.length - end); end = buf.length - 1; }
+    if (start > end || start >= buf.length) {
+      return res.status(416).set('Content-Range', 'bytes */' + buf.length).end();
+    }
+    end = Math.min(end, buf.length - 1);
+    return res.status(206).set({
+      'Content-Range': 'bytes ' + start + '-' + end + '/' + buf.length,
+      'Content-Length': end - start + 1,
+    }).send(buf.subarray(start, end + 1));
+  }
+  return res.set('Content-Length', buf.length).send(buf);
+});
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders(res, filePath) {
     if (/sw\.js$|\.html$|\.webmanifest$/.test(filePath)) {
@@ -6607,6 +6647,13 @@ app.post('/api/driver/rides/:id/status', requireAuth(['driver']), (req, res) => 
   const r = db.rides.find((x) => x.id === req.params.id && x.driverId === req.account.id);
   if (!r) return res.status(404).json({ error: 'هذه ليست خدمتك' });
   const status = (req.body || {}).status;
+  if (status === 'at_first_stop' || status === 'at_second_stop') {
+    const err = confirmRideStop(r, status);
+    if (err) return res.status(400).json({ error: err });
+    return res.json({ ok: true, ride: publicRide(r, { role: 'driver', id: req.account.id }) });
+  }
+  const stopErr = rideStopError(r, status);
+  if (stopErr) return res.status(400).json({ error: stopErr });
   const order = ['accepted', 'arriving', 'arrived', 'in_progress', 'completed'];
   if (!order.includes(status) || order.indexOf(status) <= order.indexOf(r.status)) {
     return res.status(400).json({ error: 'انتقال حالة غير صالح' });
@@ -8655,6 +8702,37 @@ function completeRide(r) {
   }
 }
 
+
+/* v147: مراحل مقصدين/مرجع حقيقية محفوظة على الرحلة (stopStage):
+   0 نحو المقصد الأول، 1 نحو الثاني/المرجع، 2 نحو المرجع بعد الثاني.
+   لا إنهاء قبل تأكيد كل مرحلة وسيطة، وتظهر للزبون/الإدارة. */
+function rideStopCount(r) { return (r && r.to2 ? 1 : 0) + (r && r.roundTrip ? 1 : 0); }
+function rideStopError(r, status) {
+  if (status === 'completed' && r.status === 'in_progress'
+    && (Number(r.stopStage) || 0) < rideStopCount(r)) {
+    return r.to2 && (Number(r.stopStage) || 0) < 1
+      ? 'أكّد الوصول للمقصد الأول أولاً ثم تابع للمقصد الثاني'
+      : 'أكّد الوصول للمقصد أولاً ثم تابع مرحلة المرجع';
+  }
+  return null;
+}
+function confirmRideStop(r, status) {
+  const stage = Number(r.stopStage) || 0;
+  if (r.status !== 'in_progress') return 'الرحلة لم تبدأ بعد';
+  if (status === 'at_first_stop') {
+    if (!r.to2 && !r.roundTrip) return 'لا مقصد ثانٍ ولا مرجع في هذه الرحلة';
+    if (stage !== 0) return 'مرحلة المقصد الأول مؤكدة أصلاً';
+    r.stopStage = 1;
+  } else if (status === 'at_second_stop') {
+    if (!r.to2 || !r.roundTrip) return 'لا مرحلة ثانية وسيطة في هذه الرحلة';
+    if (stage !== 1) return 'أكّد المقصد الأول أولاً';
+    r.stopStage = 2;
+  } else return 'انتقال حالة غير صالح';
+  r.updatedAt = Date.now(); r.etaMin = rideEta(r);
+  saveDb(); pushRide(r); broadcastNearby();
+  return null;
+}
+
 function setStatus(r, status) {
   r.status = status;
   if (status === 'cancelled' || status === 'no_driver') releaseIntercitySeats(r);
@@ -9546,6 +9624,13 @@ io.on('connection', (socket) => {
     }
     const drv = db.drivers.find((x) => x.id === s.id);
     if (drv && drv.banned) return reply({ ok: false, error: BAN_MSG, status: 403 });
+    if (p.status === 'at_first_stop' || p.status === 'at_second_stop') {
+      const err = confirmRideStop(r, p.status);
+      if (err) return reply({ ok: false, error: err });
+      return reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
+    }
+    const stopErr = rideStopError(r, p.status);
+    if (stopErr) return reply({ ok: false, error: stopErr });
     const order = ['accepted', 'arriving', 'arrived', 'in_progress', 'completed'];
     if (!order.includes(p.status) || order.indexOf(p.status) <= order.indexOf(r.status)) {
       return reply({ ok: false, error: 'انتقال حالة غير صالح' });

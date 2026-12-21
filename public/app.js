@@ -492,6 +492,13 @@
   }
   /* خط مسار حي من التكسي إلى الزبون، ثم إلى الوجهة بعد الركوب */
   let rideRouteSeq = 0; let rideRouteThrottle = 0;
+  /* v147: مرحلة المقصد الحالية فقط خطاً ودبوساً عند الزبون */
+  function rideCurrentStop(ride) {
+    const stops = [{ ...ride.to, label: ride.to2 ? 'المقصد الأول' : 'الوجهة', key: 'to' }];
+    if (ride.to2) stops.push({ ...ride.to2, label: 'المقصد الثاني', key: 'to2' });
+    if (ride.roundTrip) stops.push({ ...ride.from, label: 'مرجع لنقطة الانطلاق', key: 'from' });
+    return stops[Math.min(Number(ride.stopStage) || 0, stops.length - 1)];
+  }
   async function drawRideLiveRoute(force = false) {
     const ride = S.ride;
     if (!ride || !S.driverLoc || !['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
@@ -500,7 +507,7 @@
     const now = Date.now();
     if (!force && now - rideRouteThrottle < 9000) return;
     rideRouteThrottle = now;
-    const target = ride.status === 'in_progress' ? ride.to : ride.from;
+    const target = ride.status === 'in_progress' ? rideCurrentStop(ride) : ride.from;
     const seq = ++rideRouteSeq;
     const r = await T.route(S.driverLoc, target);
     if (seq !== rideRouteSeq || !S.ride || S.ride.id !== ride.id || !r) return;
@@ -1537,7 +1544,7 @@
   async function updateEta() {
     const ride = S.ride;
     if (!ride || !S.driverLoc) return;
-    const target = ride.status === 'in_progress' ? ride.to : ride.from;
+    const target = ride.status === 'in_progress' ? rideCurrentStop(ride) : ride.from;
     const straight = typeof ride.routeDistanceKm === 'number'
       ? ride.routeDistanceKm : T.haversineKm(S.driverLoc, target) * 1.35;
     const etaMin = typeof S.etaMin === 'number'
@@ -1605,7 +1612,8 @@
         const d = ride.driver || {};
         $('trackStatusTitle').textContent = {
           accepted: 'قبل سائق رحلتك', arriving: 'سائقك في الطريق إليك',
-          arrived: 'سائقك وصل', in_progress: 'رحلتك جارية، طريق السلامة',
+          arrived: 'سائقك وصل',
+          in_progress: (ride.to2 || ride.roundTrip) ? 'رحلتك جارية — إلى ' + rideCurrentStop(ride).label : 'رحلتك جارية، طريق السلامة',
         }[ride.status];
         $('driverAvatar').outerHTML = T.driverAvatarHtml({ name: d.name || ride.driverName, photoUrl: d.photoUrl }).replace('class="avatar', 'id="driverAvatar" class="avatar');
         $('driverName').textContent = d.name || ride.driverName || 'السائق';
@@ -1633,10 +1641,16 @@
           if (ride.status === 'arrived') { toast('سائقك وصل إلى نقطة الانطلاق'); T.beep(2); }
           if (ride.status === 'accepted') toast('قبل سائق رحلتك، تابع موقعه على الخريطة');
         }
-        if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon());
-        if (ride.to) setMarker('to', [ride.to.lat, ride.to.lng], T.destIcon());
-        if (ride.to2) setMarker('to2', [ride.to2.lat, ride.to2.lng], T.dest2Icon());
-        else clearMarker('to2');
+        if (ride.status === 'in_progress') {
+          const cur = rideCurrentStop(ride);
+          clearMarker('from'); clearMarker('to'); clearMarker('to2');
+          setMarker(cur.key, [cur.lat, cur.lng],
+            cur.key === 'to2' ? T.dest2Icon() : cur.key === 'from' ? T.originIcon() : T.destIcon());
+        } else {
+          if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon());
+          if (ride.to) setMarker('to', [ride.to.lat, ride.to.lng], T.destIcon());
+          clearMarker('to2'); // الثاني يظهر بعد تأكيد الأول
+        }
         showStage('stageTracking');
         updateEta();
         drawRideLiveRoute(true);

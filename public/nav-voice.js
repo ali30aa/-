@@ -1,7 +1,8 @@
 'use strict';
-/* وصلني v145 — إرشاد صوتي بمقاطع مضمّنة بصوت بنية الفصحى نفسه (العينة 6 التي اختارها علي):
-   علي سمع صوت رجل من نطق هاتفه فأُلغي نطق الجهاز نهائياً؛ المقاطع في nav-voice-clips.js
-   مولّدة بصوت العينة نفسه وتُشغَّل بالتتابع من التطبيق على أي هاتف. */
+/* وصلني v147 — إرشاد صوتي بملفات MP3 منفصلة بصوت بنية الفصحى نفسه (العينة 6):
+   علي سمع صوت رجل من نطق هاتفه فأُلغي نطق الجهاز نهائياً، ثم لم يعمل
+   زر التجربة لأن مستمعاته كانت داخل ضغطة زر الموقع. الآن كل مقطع ملف
+   /nav-voice/<id>.mp3 يقدّمه الخادم ويُشغَّل بعنصر Audio مباشرة. */
 (function (root) {
   function distM(a, b) {
     const R = 6371000, dLat = (b.lat - a.lat) * Math.PI / 180, dLng = (b.lng - a.lng) * Math.PI / 180;
@@ -159,37 +160,58 @@
     return { startLeg, stop, update, get leg() { return leg; } };
   }
 
-  /* ---------- تشغيل المقاطع المضمّنة (لا نطق جهاز أبداً) ----------
-     v146: علي ما سمع شيئاً على آيفونه لأن iOS يمنع تشغيل صوت لم
-     يبدأ بلمسة، والإعلانات تأتي بعد رد الخادم. الحل: مشغّل واحد
-     مشترك يُفتح قفله داخل لمسة قبول الطلب/تجربة الصوت نفسها
-     بتشغيل مقطع قصير، ثم تُشغَّل كل المقاطع عليه بالتتابع. */
+  /* ---------- تشغيل ملفات MP3 المنفصلة (لا نطق جهاز أبداً) ----------
+     v147: سبب فشل زر التجربة عند علي أن مستمعات الصوت كانت مسجلة
+     داخل معالج ضغطة زر الموقع في driver.js فلا تُربط أبداً قبلها.
+     الآن الربط مباشر عند بدء التطبيق، وكل مقطع ملف MP3 منفصل من
+     الخادم يُشغَّل بعنصر Audio واحد مشترك فُتح بلمسة حقيقية. */
+  const CLIP_IDS = new Set(('accepted-customer accepted-store trip-start picked-up trip-end second-stop voice-on '
+    + 'near-customer near-store near-destination near-second near-pickup arrived-customer arrived-store '
+    + 'arrived-destination arrived-second arrived-pickup reroute d50 d100 d200 d300 d400 d500 d700 d1000 d2000 '
+    + 'now right left sharp-right sharp-left slight-right slight-left uturn fork-right fork-left merge '
+    + 'end-right end-left roundabout exit1 exit2 exit3 exit4 exit5 straight then-straight').split(' '));
+  function clipUrl(id) { return '/nav-voice/' + id + '.mp3?v=147'; }
   let enabled = true;
   try { enabled = localStorage.getItem('wassalni-nav-voice') !== '0'; } catch (_) { /* */ }
   let queue = [], playing = false, player = null, unlocked = false, onError = null;
-  function clips() { return root.WassalniNavClips || {}; }
   function ensurePlayer() {
     if (player || typeof Audio === 'undefined') return player;
     player = new Audio();
     player.preload = 'auto';
     player.volume = 1;
+    player.setAttribute('playsinline', '');
     player.addEventListener('ended', () => { playing = false; playNext(); });
     player.addEventListener('error', () => {
+      if (!playing) return;
       playing = false;
       if (onError) onError();
       playNext();
     });
     return player;
   }
-  /* يُستدعى داخل حدث لمس/ضغط حقيقي (قبول الطلب أو تجربة الصوت) */
+  function playClipNow(id) {
+    const p = ensurePlayer();
+    if (!p || !CLIP_IDS.has(id)) return Promise.resolve(false);
+    try {
+      playing = true;
+      p.muted = false;
+      p.volume = 1;
+      p.src = clipUrl(id);
+      const pr = p.play();
+      if (pr && pr.then) return pr.then(() => { unlocked = true; return true; })
+        .catch(() => { playing = false; return false; });
+      unlocked = true;
+      return Promise.resolve(true);
+    } catch (_) { playing = false; return Promise.resolve(false); }
+  }
+  /* يُستدعى داخل لمسة قبول الطلب نفسها: يشغّل مقطعاً صامتاً قصيراً
+     على العنصر نفسه فيسمح iOS بتشغيل الإعلانات التالية عليه */
   function unlock() {
     const p = ensurePlayer();
     if (!p) return Promise.resolve(false);
     if (unlocked) return Promise.resolve(true);
-    const src = clips()['voice-on'] || Object.values(clips())[0];
-    if (!src) return Promise.resolve(false);
     try {
-      p.src = src;
+      p.src = clipUrl('now');
       p.muted = true;
       const pr = p.play();
       const finish = (ok) => {
@@ -205,37 +227,24 @@
   function playNext() {
     if (playing || !queue.length) return;
     const id = queue.shift();
-    const src = clips()[id];
-    const p = ensurePlayer();
-    if (!src || !p) { playNext(); return; } // مقطع مفقود: صمت، لا صوت بديل
-    try {
-      playing = true;
-      p.muted = false;
-      p.src = src;
-      const pr = p.play();
-      if (pr && pr.catch) pr.catch(() => {
-        playing = false;
-        if (onError) onError();
-        playNext();
-      });
-    } catch (_) { playing = false; if (onError) onError(); playNext(); }
-  }
-  /* تجربة صوت عند الضغط: تفتح القفل وتشغّل مقطعاً مسموعاً فعلاً */
-  function test() {
-    const wasEnabled = enabled;
-    enabled = true;
-    return unlock().then((ok) => {
-      enabled = wasEnabled;
-      if (!ok) { if (onError) onError(); return false; }
-      queue.unshift('voice-on');
-      playNext();
-      return true;
+    playClipNow(id).then((ok) => {
+      if (!ok) { if (onError) onError(); playNext(); }
     });
   }
-  /* speak(['accepted-customer']) أو speak('voice-on') — مقاطع بصوت العينة 6 فقط */
+  /* تجربة صوت عند الضغط: تشغيل مباشر مسموع داخل اللمسة نفسها،
+     بلا انتظار فتح قفل وبلا احترام كتم قديم — الزر للتجربة أصلاً */
+  function test() {
+    queue = [];
+    playing = false;
+    return playClipNow('voice-on').then((ok) => {
+      if (!ok && onError) onError();
+      return ok;
+    });
+  }
+  /* speak(['accepted-customer']) أو speak('voice-on') — ملفات العينة 6 فقط */
   function speak(ids) {
     if (!enabled || !ids) return false;
-    const list = (Array.isArray(ids) ? ids : [ids]).filter((id) => clips()[id]);
+    const list = (Array.isArray(ids) ? ids : [ids]).filter((id) => CLIP_IDS.has(id));
     if (!list.length) return false;
     queue.push(...list);
     playNext();
@@ -252,10 +261,10 @@
     if (!enabled) cancel();
     return enabled;
   }
-  function hasArabicVoice() { return Object.keys(clips()).length > 0; }
+  function hasArabicVoice() { return CLIP_IDS.size > 0; }
 
   const api = { distM, distanceWords, maneuverPhrase, maneuverClip, distanceClip, isTurn, distToLineM,
-    createGuide, speak, setEnabled, cancel, hasArabicVoice, unlock, test,
+    createGuide, speak, setEnabled, cancel, hasArabicVoice, unlock, test, clipUrl, clipIds: CLIP_IDS,
     set onError(fn) { onError = fn; },
     get unlocked() { return unlocked; },
     get enabled() { return enabled; } };

@@ -4387,3 +4387,70 @@ html[data-theme="dark"] .trip-extra-btn{background:#1c2420}
 /* v141 بلاطات OSM بتنسيق قريب لأسلوب ويز + بطاقة سفلية لا تخرج عن الشاشة */
 .leaflet-tile.wassalni-tiles{filter:saturate(1.35) contrast(1.06) brightness(1.03)}
 .sheet{max-width:100vw}
+
+/* v147: بطاقة رحلة/طلب السائق صغيرة لطيفة، كلها ظاهرة مرة واحدة
+   بلا سحب فوك وجوه وبلا تمرير داخلها (طلب علي 2026-12-22) */
+body[data-driver-stage="stageRideD"] .sheet,
+body[data-driver-stage="stageOrderD"] .sheet{
+  max-height:none;overflow:visible;transform:none!important;
+  padding:8px 12px calc(8px + var(--safe-b));border-radius:22px 22px 0 0}
+body[data-driver-stage="stageRideD"] .sheet-drag-handle,
+body[data-driver-stage="stageOrderD"] .sheet-drag-handle,
+body[data-driver-stage="stageRideD"] .sheet-peek-d,
+body[data-driver-stage="stageOrderD"] .sheet-peek-d{display:none!important}
+#stageRideD h2,#stageOrderD h2{font-size:15px;line-height:1.25}
+#stageRideD .sub,#stageOrderD .sub{font-size:11.5px;margin-top:0;line-height:1.35}
+#stageRideD .driver-card,#stageOrderD .driver-card{padding:6px 10px;gap:8px;margin:6px 0;border-radius:14px}
+#stageRideD .avatar,#stageOrderD .avatar{width:32px;height:32px;font-size:14px;border-radius:11px}
+#stageRideD .driver-name,#stageOrderD .driver-name{font-size:13.5px;line-height:1.3}
+#stageRideD .driver-car,#stageOrderD .driver-car{font-size:11px;line-height:1.35}
+#stageRideD .confirm-price .lbl,#stageOrderD .confirm-price .lbl{font-size:10px}
+#stageRideD .confirm-price .val,#stageOrderD .confirm-price .val{font-size:14.5px}
+#stageRideD .offer-route,#stageOrderD .offer-route{padding:6px 10px;margin:0 0 6px!important;border-radius:14px}
+#stageRideD .or-row,#stageOrderD .or-row{gap:7px;padding:2px 0;line-height:1.35}
+#stageRideD .or-row .small,#stageOrderD .or-row .small{font-size:10.5px}
+#stageRideD .or-row b,#stageOrderD .or-row b{font-size:12px}
+#stageRideD .action-row,#stageOrderD .action-row{gap:6px;margin-bottom:6px}
+#stageRideD .action-btn,#stageOrderD .action-btn{padding:6px 2px;font-size:11px;gap:2px;border-radius:12px}
+#stageRideD .action-btn .ic,#stageOrderD .action-btn .ic{width:17px;height:17px}
+#stageRideD .btn,#stageOrderD .btn{min-height:42px;font-size:14px;border-radius:13px}
+#stageRideD #btnRideAction{margin-bottom:6px!important}
+#stageRideD #btnCancelRideD{min-height:36px;font-size:12.5px}
+#stageOrderD .steps{margin:5px 0}
+#stageOrderD .order-items-box{padding:6px 9px;margin-bottom:6px;font-size:12px;line-height:1.45}
+#stageOrderD .maps-box{padding:6px 9px;margin-bottom:6px}
+#stageOrderD .maps-title{font-size:11.5px;margin-bottom:5px}
+#stageOrderD .map-app-btn{padding:6px 4px;font-size:11.5px;border-radius:10px}
+@media (max-height:700px){
+  #stageRideD .sub,#stageOrderD .sub{display:none}
+  #stageOrderD .maps-box{display:none}
+}
+
+/* v147 نموذج 4 المعتمد: بطاقة بيضاء صغيرة مدوّرة، أجرة/راكب/مسافة،
+   من/إلى سطران قصيران، حبوب مراسلة/اتصال/ملاحة، زر مرحلة برتقالي واسع.
+   بيانات حقيقية فقط، كلها ظاهرة بلا سحب ولا تمرير. */
+#stageRideD{background:#fff;border-radius:24px;padding:12px 14px calc(10px + var(--safe-b));
+ box-shadow:0 10px 34px rgba(15,23,42,.16)}
+#stageRideD h2{font-size:15px;margin:0}
+#stageRideD .sub{font-size:11.5px;margin:2px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageRideD .driver-card{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:8px;
+ padding:0 0 9px;margin:0 0 9px;border:0;border-bottom:1px solid #f1f5f9;border-radius:0;background:none;box-shadow:none}
+#stageRideD .avatar{width:40px;height:40px;font-size:16px}
+#stageRideD .driver-name{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageRideD .driver-car{font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#stageRideD .confirm-price{text-align:center;min-width:52px}
+#stageRideD .confirm-price .lbl{font-size:10.5px;color:#94a3b8}
+#stageRideD .confirm-price .val{font-size:16px;font-weight:900;color:#0f172a;white-space:nowrap}
+#stageRideD .offer-route{margin:0 0 9px!important;padding:0;background:none;border:0}
+#stageRideD .or-row{display:flex;align-items:center;gap:8px;padding:2px 0;font-size:13px}
+#stageRideD .or-row b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:78vw}
+#stageRideD .or-row .muted{font-size:10.5px}
+#stageRideD .action-row{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:0 0 9px}
+#stageRideD .action-btn{min-height:40px;border-radius:999px;border:1px solid #e2e8f0;background:#fff;
+ font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:5px;padding:6px 2px}
+#stageRideD #btnRideAction{width:100%;min-height:50px;border-radius:999px;border:0;margin:0 0 7px;
+ background:linear-gradient(180deg,#ff7a1a,#f95d04);color:#fff;font-size:16px;font-weight:900;
+ box-shadow:0 8px 20px rgba(249,93,4,.32)}
+#stageRideD #btnCancelRideD{min-height:34px;border-radius:999px;font-size:12.5px}
+@media (max-width:360px){#stageRideD .confirm-price{min-width:44px}#stageRideD .confirm-price .val{font-size:14px}
+ #stageRideD .action-btn{font-size:11px}}

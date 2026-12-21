@@ -54,7 +54,7 @@ html.boot-home #bootSplash{display:none!important}
 <button id="btnGpsD" class="fab gps-fab driver-gps-fab" type="button" aria-label="إعادة تمركز الخريطة على موقعي" title="موقعي الحالي"><span data-icon="target"></span></button>
 
 <main id="sheetD" class="sheet">
-  <button id="sheetDragHandleD" class="sheet-drag-handle" type="button" aria-label="اسحب للأسفل لإخفاء معلومات الرحلة، وللأعلى لإظهارها" aria-expanded="true">
+  <button id="sheetDragHandleD" class="sheet-drag-handle" type="button" aria-label="معلومات الرحلة" aria-expanded="true">
     <span class="sheet-handle" aria-hidden="true"></span>
   </button>
   <div id="sheetPeekD" class="sheet-peek sheet-peek-d" aria-hidden="true">
@@ -257,10 +257,11 @@ html.boot-home #bootSplash{display:none!important}
         <div class="driver-car" id="rideMetaD">—</div>
       </div>
       <div class="confirm-price"><div class="lbl">الأجرة</div><div class="val" id="rideFareD">—</div></div>
+      <div class="confirm-price ride-dist-cell"><div class="lbl">المسافة</div><div class="val" id="rideDistD">—</div></div>
     </div>
     <div class="offer-route" style="margin:0 0 13px">
-      <div class="or-row"><span class="rf-dot from" style="margin-top:5px"></span><span><span class="muted small">نقطة الانطلاق</span><br><b id="rideFrom">—</b></span></div>
-      <div class="or-row"><span class="rf-dot to" style="margin-top:5px"></span><span><span class="muted small">الوجهة</span><br><b id="rideTo">—</b></span></div>
+      <div class="or-row"><span class="rf-dot from" style="margin-top:5px"></span><span><span class="muted small">من</span><br><b id="rideFrom">—</b></span></div>
+      <div class="or-row"><span class="rf-dot to" style="margin-top:5px"></span><span><span class="muted small">إلى</span><br><b id="rideTo">—</b></span></div>
     </div>
     <div class="action-row" style="grid-template-columns:repeat(4,1fr)">
       <a id="btnNav" class="action-btn" href="#" target="_blank" rel="noopener"><span data-icon="nav"></span>ملاحة</a>
@@ -409,7 +410,6 @@ html.boot-home #bootSplash{display:none!important}
 <script defer src="/vendor/leaflet.js"></script>
 <script defer src="/socket.io/socket.io.js"></script>
 <script defer src="/common.js"></script>
-<script defer src="/nav-voice-clips.js"></script>
 <script defer src="/nav-voice.js"></script>
 <script defer src="/driver.js"></script>
 <script defer src="/ic-car-art.js"></script>

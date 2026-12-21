@@ -259,6 +259,29 @@
     }
   }
   let navSeq = 0;
+  /* v147: مراحل مقصدين/مرجع — الهدف الحالي فقط خطاً ودبوساً وصوتاً */
+  function rideStops(ride) {
+    if (!ride) return [];
+    const stops = [{ ...ride.to, label: ride.to2 ? 'المقصد الأول' : 'الوجهة', voice: 'المقصد', key: 'dropoff' }];
+    if (ride.to2) stops.push({ ...ride.to2, label: 'المقصد الثاني', voice: 'المقصد الثاني', key: 'dropoff2' });
+    if (ride.roundTrip) stops.push({ ...ride.from, label: 'مرجع لنقطة الانطلاق', voice: 'نقطة الانطلاق', key: 'pickup' });
+    return stops;
+  }
+  function currentStop(ride) {
+    const stops = rideStops(ride);
+    return stops[Math.min(Number(ride && ride.stopStage) || 0, stops.length - 1)] || null;
+  }
+  function nextRideAction(ride) {
+    if (!ride) return null;
+    if (ride.status !== 'in_progress') return NEXT_ACTION[ride.status] || null;
+    const stops = rideStops(ride);
+    const stage = Number(ride.stopStage) || 0;
+    if (stage < stops.length - 1) {
+      return [stage === 0 ? 'at_first_stop' : 'at_second_stop',
+        stage === 0 ? 'وصلت للمقصد الأول' : 'وصلت للمقصد الثاني'];
+    }
+    return ['completed', stops.length > 1 ? 'إنهاء الرحلة عند ' + stops[stops.length - 1].label : 'إنهاء الرحلة عند الوجهة'];
+  }
   function navTarget() {
     if (S.order && T.ORDER_ACTIVE.includes(S.order.status)) {
       return ['picked_up', 'on_the_way', 'at_customer'].includes(S.order.status)
@@ -266,8 +289,8 @@
         : { lat: S.order.sourceLat, lng: S.order.sourceLng, label: S.order.sourceName || 'المصدر', kind: 'source' };
     }
     if (S.ride) {
-      const t = S.ride.status === 'in_progress' ? S.ride.to : S.ride.from;
-      return { ...t, label: S.ride.status === 'in_progress' ? 'الوجهة' : 'الراكب' };
+      if (S.ride.status === 'in_progress') { const t = currentStop(S.ride); return { ...t, label: t.label }; }
+      return { ...S.ride.from, label: 'الراكب' };
     }
     return null;
   }
@@ -291,7 +314,7 @@
         : `إلى ${target.label}: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة لاستلام الطلب`;
     } else if (ride) {
       $('rideStageSub').textContent = ride.status === 'in_progress'
-        ? `إلى الوجهة: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`
+        ? `إلى ${currentStop(ride).label}: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`
         : ride.status === 'arrived'
           ? 'بانتظار الراكب عند نقطة الانطلاق'
           : `إلى الراكب: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`;
@@ -314,10 +337,8 @@
     }
     if (S.ride && S.ride.serviceType !== 'intercity') {
       if (S.ride.status !== 'in_progress') return [{ ...S.ride.from, label: 'الزبون' }];
-      const legs = [{ ...S.ride.to, label: 'المقصد' }];
-      if (S.ride.to2) legs.push({ ...S.ride.to2, label: 'المقصد الثاني' });
-      if (S.ride.roundTrip) legs.push({ ...S.ride.from, label: 'نقطة الانطلاق' });
-      return legs;
+      const t = currentStop(S.ride); // مرحلة واحدة فقط: لا إرشاد للثاني قبل تأكيد الأول
+      return [{ ...t, label: t.voice }];
     }
     return [];
   }
@@ -349,14 +370,7 @@
     if (!navGuide || !navGuide.leg) { navStartLeg(null); return; }
     const ev = navGuide.update(S.loc);
     if (ev === 'reroute') { navLegKey = ''; navStartLeg(null); }
-    else if (ev === 'arrived') {
-      const legs = navLegs();
-      if (navLegAdvance < legs.length - 1) {
-        navLegAdvance += 1; navLegKey = '';
-        navSay(['second-stop']);
-        navStartLeg(null);
-      }
-    }
+    /* الوصول GPS لا يقدّم المرحلة وحده: زر «وصلت للمقصد الأول» يؤكدها */
   }
   function navReset() { navLegKey = ''; navLegAdvance = 0; if (navGuide) navGuide.stop(); if (NV) NV.cancel(); }
   function renderNavVoiceBtn() {
@@ -1007,8 +1021,7 @@
     $('offerDur').textContent = fmtNum(ride.durationMin) + ' دقيقة';
     setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon());
     setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
-    if (ride.to2) setMarker('dropoff2', [ride.to2.lat, ride.to2.lng], T.dest2Icon());
-    else clearMarker('dropoff2');
+    clearMarker('dropoff2'); // v147: دبوس الثاني يظهر بعد تأكيد الأول فقط
     startOfferCountdown(ride);
   }
   function showOrderOffer(order) {
@@ -1119,47 +1132,56 @@
       return;
     }
     const prev = S.ride && S.ride.id === ride.id ? S.ride.status : null;
+    const prevStop = S.ride && S.ride.id === ride.id ? (Number(S.ride.stopStage) || 0) : 0;
     S.ride = ride;
     if (['accepted', 'arriving', 'arrived', 'in_progress'].includes(ride.status)) {
       hideOffer();
       $('rideStageTitle').textContent = {
         accepted: 'قبلت الرحلة', arriving: 'في الطريق إلى الراكب',
-        arrived: 'وصلت — بانتظار الراكب', in_progress: 'الرحلة جارية',
+        arrived: 'وصلت — بانتظار الراكب',
+        in_progress: rideStops(ride).length > 1 ? 'الرحلة جارية — إلى ' + currentStop(ride).label : 'الرحلة جارية',
       }[ride.status];
       $('ridePassenger').textContent = ride.passengerName || 'الراكب';
       $('ridePassengerAvatar').textContent = (ride.passengerName || 'ر').trim().charAt(0);
       $('rideFareD').textContent = fmt(ride.total);
+      if ($('rideDistD')) $('rideDistD').textContent = fmtKm(ride.distanceKm);
       $('rideMetaD').textContent = [
         T.CATEGORIES[ride.category]?.name,
         ride.payment === 'wallet' ? 'الدفع: محفظة' : 'الدفع: نقداً',
         fmtKm(ride.distanceKm),
       ].filter(Boolean).join(' • ');
       $('rideFrom').textContent = ride.from.name;
-      $('rideTo').textContent = ride.to.name + (ride.to2 ? ' ← مقصد ثانٍ: ' + ride.to2.name : '') + (ride.roundTrip ? ' ← مرجع لنقطة الانطلاق' : '');
-      const target = ride.status === 'in_progress' ? ride.to : ride.from;
+      $('rideTo').textContent = ride.status === 'in_progress'
+        ? currentStop(ride).label + ': ' + currentStop(ride).name
+        : ride.to.name + (ride.to2 ? ' ← مقصد ثانٍ: ' + ride.to2.name : '') + (ride.roundTrip ? ' ← مرجع لنقطة الانطلاق' : '');
+      const target = ride.status === 'in_progress' ? currentStop(ride) : ride.from;
       $('btnNav').href = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
       const call = $('btnCallPassenger');
       if (ride.phone) { call.href = 'tel:' + ride.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
       else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
-      const next = NEXT_ACTION[ride.status];
+      const next = nextRideAction(ride);
       $('btnRideAction').textContent = next ? next[1] : '—';
       syncPeekD(ride.passengerName || 'الراكب', `الأجرة ${fmt(ride.total)}`, next ? next[1] : '—');
       $('btnCancelRideD').classList.toggle('hidden', ride.status === 'in_progress');
       if (ride.status === 'in_progress') {
-        clearMarker('pickup'); // ركب الزبون: تبقى الوجهة بدبوس مميز
+        /* v147: دبوس المرحلة الحالية فقط — الثاني بعد تأكيد الأول */
+        const cur = currentStop(ride);
+        clearMarker('pickup'); clearMarker('dropoff'); clearMarker('dropoff2');
+        setMarker(cur.key, [cur.lat, cur.lng],
+          cur.key === 'dropoff2' ? T.dest2Icon() : cur.key === 'pickup' ? T.customerMapIcon() : T.destIcon());
       } else {
         setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon());
+        setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
+        clearMarker('dropoff2');
       }
-      setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
-      if (ride.to2) setMarker('dropoff2', [ride.to2.lat, ride.to2.lng], T.dest2Icon());
-      else clearMarker('dropoff2');
       showStage('stageRideD');
       navThrottle = 0;
       drawNavRoute();
-      if (prev !== ride.status) {
-        if (ride.status === 'accepted') { navLegAdvance = 0; navLegKey = ''; }
-        if (ride.status === 'in_progress') { navLegAdvance = 0; navLegKey = ''; }
+      if (prev !== ride.status || prevStop !== (Number(ride.stopStage) || 0)) {
+        navLegAdvance = 0; navLegKey = '';
         const opening = ride.status === 'accepted' ? ['accepted-customer']
+          : ride.status === 'in_progress' && prevStop !== (Number(ride.stopStage) || 0)
+            ? [currentStop(ride).key === 'dropoff2' ? 'second-stop' : 'trip-start']
           : ride.status === 'in_progress' ? ['trip-start']
           : ride.status === 'arrived' ? ['arrived-customer'] : null;
         navStartLeg(opening);
@@ -1744,29 +1766,31 @@
       });
     });
     $('btnPanelCloseD').addEventListener('click', closePanel);
+    /* v147: ربط أزرار الصوت مباشرة عند بدء التطبيق — كانت مسجلة
+       داخل ضغطة زر الموقع فلا تعمل أبداً قبل ضغطه (سبب فشل علي) */
+    if ($('btnNavVoiceD')) $('btnNavVoiceD').addEventListener('click', () => {
+      if (!NV) { toast('الصوت غير جاهز بعد'); return; }
+      const on = NV.setEnabled(!NV.enabled);
+      renderNavVoiceBtn();
+      toast(on ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت');
+      if (on && NV.test) NV.test();
+    });
+    if ($('btnNavVoiceTestD')) $('btnNavVoiceTestD').addEventListener('click', async () => {
+      if (!NV || !NV.test) { toast('الصوت غير جاهز بعد'); return; }
+      const ok = await NV.test();
+      toast(ok ? 'هذا صوت الإرشاد' : 'تعذّر تشغيل الصوت — تأكد أن الهاتف ليس صامتاً');
+    });
+    if (NV) {
+      let navVoiceErrShown = false;
+      NV.onError = () => {
+        if (navVoiceErrShown) return;
+        navVoiceErrShown = true;
+        toast('تعذّر تشغيل صوت الإرشاد — جرّب زر تجربة الصوت');
+      };
+    }
+    renderNavVoiceBtn();
     $('btnGpsD').addEventListener('click', async () => {
       S.followMe = true;
-  if ($('btnNavVoiceD')) $('btnNavVoiceD').addEventListener('click', () => {
-    const on = NV.setEnabled(!NV.enabled);
-    renderNavVoiceBtn();
-    toast(on ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت');
-    if (on && NV.test) NV.test();
-  });
-  /* v146: تجربة الصوت بضغطة — تفتح قفل iOS وتشغّل مقطعاً مسموعاً */
-  if ($('btnNavVoiceTestD')) $('btnNavVoiceTestD').addEventListener('click', async () => {
-    if (!NV || !NV.test) { toast('الصوت غير جاهز بعد'); return; }
-    const ok = await NV.test();
-    toast(ok ? 'هذا صوت الإرشاد' : 'تعذّر تشغيل الصوت — تأكد أن الهاتف ليس صامتاً');
-  });
-  if (NV) {
-    let navVoiceErrShown = false;
-    NV.onError = () => {
-      if (navVoiceErrShown) return;
-      navVoiceErrShown = true;
-      toast('تعذّر تشغيل صوت الإرشاد — جرّب زر تجربة الصوت');
-    };
-  }
-  renderNavVoiceBtn();
       const p = await locateOnce(15);
       if (!p) toast('تعذّر تحديد موقعك — فعّل إذن الموقع');
       else emitLocation(true);
@@ -1794,8 +1818,11 @@
     $('btnRejectOffer').addEventListener('click', rejectOffer);
     $('btnRideAction').addEventListener('click', () => {
       if (!S.ride) return;
-      const next = NEXT_ACTION[S.ride.status];
-      if (next) S.socket.emit('ride:status', { rideId: S.ride.id, status: next[0] });
+      const next = nextRideAction(S.ride);
+      if (next) S.socket.emit('ride:status', { rideId: S.ride.id, status: next[0] }, (ack) => {
+        if (ack && ack.ok === false) toast(ack.error || 'تعذّر تحديث مرحلة الرحلة');
+        else if (ack && ack.ride) onRideUpdate(ack.ride);
+      });
     });
     $('btnCancelRideD').addEventListener('click', async () => {
       if (!S.ride) return;
@@ -1840,7 +1867,7 @@
     document.addEventListener('visibilitychange', resumeLocation);
     window.addEventListener('pageshow', resumeLocation);
     window.addEventListener('focus', resumeLocation);
-    initSheetDragD();
+    /* v147: لا سحب للبطاقة — كلها ظاهرة دائماً بطلب علي */
     if (window.ResizeObserver) new ResizeObserver(updateSheetHeight).observe($('sheetD'));
   }
   async function init() {

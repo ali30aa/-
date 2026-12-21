@@ -425,7 +425,7 @@
       <td class="num">${fmtDateTime(r.createdAt)}</td>
       <td><span class="cell-main">${esc(r.passengerName || '—')}</span>${r.phone ? `<br><span class="cell-sub num">${esc(r.phone)}</span>` : ''}</td>
       <td>${esc(r.driverName || (r.driver && r.driver.name) || '—')}</td>
-      <td><span class="cell-main">${esc(r.from?.name || '—')}</span><br><span class="cell-sub">← ${esc(r.to?.name || '—')}${r.to2 ? '<br>← مقصد ثانٍ: ' + esc(r.to2.name || '') : ''}${r.roundTrip ? '<br>مرجع — رجوع لنقطة الانطلاق' : ''}</span></td>
+      <td><span class="cell-main">${esc(r.from?.name || '—')}</span><br><span class="cell-sub">← ${esc(r.to?.name || '—')}${r.to2 ? '<br>← مقصد ثانٍ: ' + esc(r.to2.name || '') : ''}${r.roundTrip ? '<br>مرجع — رجوع لنقطة الانطلاق' : ''}${r.status === 'in_progress' && (r.to2 || r.roundTrip) ? '<br><b>المرحلة الحالية: ' + ((Number(r.stopStage) || 0) === 0 ? 'إلى المقصد الأول' : (Number(r.stopStage) || 0) === 1 && r.to2 ? 'إلى المقصد الثاني' : 'مرجع لنقطة الانطلاق') + '</b>' : ''}</span></td>
       <td>${T.CATEGORIES[r.category]?.name || esc(r.category || '—')}</td>
       ${full ? `<td class="num">${fmtKm(r.distanceKm)}</td>` : ''}
       <td class="num"><b>${fmt(r.total)}</b></td>
