@@ -298,13 +298,13 @@
     }
   }
 
-  /* v140: إرشاد صوتي عراقي حماسي خطوة بخطوة (تكسي/تك تك/دلفري) */
+  /* v145: إرشاد صوتي بمقاطع مضمّنة بصوت بنية الفصحى (العينة 6) — تكسي/تك تك/دلفري */
   const NV = window.WassalniNavVoice;
   let navGuide = null, navLegKey = '', navLegAdvance = 0, navFetchSeq = 0;
-  function navSay(text) {
+  function navSay(clips) {
     if (!NV) return;
     if (document.querySelector('.call-overlay:not(.hidden), .call-mini:not(.hidden)')) return; // لا يقطع المكالمة
-    NV.speak(text, () => toast('صوت الإرشاد يحتاج صوتاً عربياً في إعدادات هاتفك', 5200));
+    NV.speak(clips); // مقاطع مضمّنة بصوت العينة 6، بلا نطق جهاز
   }
   function navLegs() {
     if (S.order && T.ORDER_ACTIVE.includes(S.order.status)) {
@@ -353,7 +353,7 @@
       const legs = navLegs();
       if (navLegAdvance < legs.length - 1) {
         navLegAdvance += 1; navLegKey = '';
-        navSay('توجه الآن إلى المقصد الثاني.');
+        navSay(['second-stop']);
         navStartLeg(null);
       }
     }
@@ -1002,6 +1002,9 @@
         : null,
     ].filter(Boolean);
     $('offerMeta').textContent = bits.join(' • ');
+    $('offerTopSub').textContent = ride.serviceType === 'intercity' ? 'طلب حجز كرسي بين المحافظات' : 'طلب مشوار جديد قريب منك';
+    $('offerDist').textContent = fmtKm(ride.distanceKm);
+    $('offerDur').textContent = fmtNum(ride.durationMin) + ' دقيقة';
     setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon());
     setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
     if (ride.to2) setMarker('dropoff2', [ride.to2.lat, ride.to2.lng], T.dest2Icon());
@@ -1038,6 +1041,9 @@
     if (typeof order.etaMin === 'number') distBits.push(`زمن الطريق نحو ${fmtNum(order.etaMin)} دقيقة`);
     distBits.push(`${fmtNum((order.items || []).reduce((sum, i) => sum + (i.qty || 1), 0))} أصناف`);
     $('offerMeta').textContent = distBits.join(' • ');
+    $('offerTopSub').textContent = 'طلب توصيل جديد قريب منك';
+    $('offerDist').textContent = typeof order.deliveryDistanceKm === 'number' ? fmtKm(order.deliveryDistanceKm) : '—';
+    $('offerDur').textContent = typeof order.etaMin === 'number' ? fmtNum(order.etaMin) + ' دقيقة' : '—';
     const box = $('offerItems');
     box.innerHTML = orderItemsHtml(order);
     box.classList.toggle('hidden', !box.innerHTML);
@@ -1150,14 +1156,14 @@
       if (prev !== ride.status) {
         if (ride.status === 'accepted') { navLegAdvance = 0; navLegKey = ''; }
         if (ride.status === 'in_progress') { navLegAdvance = 0; navLegKey = ''; }
-        const opening = ride.status === 'accepted' ? 'تم قبول الطلب. توجه إلى الزبون.'
-          : ride.status === 'in_progress' ? 'بدأت الرحلة. توجه إلى المقصد.'
-          : ride.status === 'arrived' ? 'لقد وصلت إلى الزبون.' : null;
+        const opening = ride.status === 'accepted' ? ['accepted-customer']
+          : ride.status === 'in_progress' ? ['trip-start']
+          : ride.status === 'arrived' ? ['arrived-customer'] : null;
         navStartLeg(opening);
       } else navStartLeg(null);
       if (prev !== ride.status && ride.status === 'accepted') toast('توجه إلى نقطة انطلاق الراكب');
     } else if (ride.status === 'completed') {
-      navSay('انتهت الرحلة. لقد وصلت إلى وجهتك.');
+      navSay(['trip-end']);
       navReset();
       clearNav();
       S.ride = null;
@@ -1275,10 +1281,10 @@
     drawNavRoute();
     if (prev !== order.status) {
       navLegAdvance = 0; navLegKey = '';
-      const opening = order.status === 'assigned' ? 'تم قبول الطلب. توجه إلى المتجر لاستلام الطلب.'
-        : order.status === 'at_source' ? 'لقد وصلت إلى المتجر.'
-        : order.status === 'picked_up' ? 'تم استلام الطلب. توجه إلى الزبون.'
-        : order.status === 'at_customer' ? 'لقد وصلت إلى الزبون.' : null;
+      const opening = order.status === 'assigned' ? ['accepted-store']
+        : order.status === 'at_source' ? ['arrived-store']
+        : order.status === 'picked_up' ? ['picked-up']
+        : order.status === 'at_customer' ? ['arrived-customer'] : null;
       navStartLeg(opening);
     } else navStartLeg(null);
     emitLocation(true);
@@ -1741,7 +1747,7 @@
     const on = NV.setEnabled(!NV.enabled);
     renderNavVoiceBtn();
     toast(on ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت');
-    if (on) navSay('تم تشغيل الإرشاد الصوتي.');
+    if (on) navSay(['voice-on']);
   });
   renderNavVoiceBtn();
       const p = await locateOnce(15);

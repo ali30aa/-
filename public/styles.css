@@ -529,27 +529,41 @@ select.input{appearance:none}
 .banner-info{background:var(--brand-soft);color:var(--brand-dark)}
 .banner b{display:block;font-size:15px}
 .banner .btn{margin-top:10px}
-.offer-wrap{z-index:950;place-items:center;padding:16px}
-.offer-card{background:var(--card);width:100%;max-width:480px;border-radius:26px;padding:22px;
-  box-shadow:var(--shadow-pop);transform:scale(.92) translateY(24px);transition:transform .34s cubic-bezier(.25,1.3,.4,1);
-  max-height:92dvh;overflow-y:auto}
+.offer-wrap{z-index:950;padding:0;background:transparent;backdrop-filter:none}
+.offer-wrap.on{display:flex;flex-direction:column}
+.offer-top{background:linear-gradient(135deg,#ff8a1e,#f96d00 55%,#e85d00);color:#fff;
+  padding:calc(14px + var(--safe-t,0px)) 20px 18px;border-radius:0 0 26px 26px;box-shadow:0 10px 28px rgba(232,93,0,.35)}
+.offer-brand{font-weight:900;font-size:19px}
+.offer-brand span{font-size:12.5px;font-weight:700;opacity:.85}
+.offer-top-title{font-size:25px;font-weight:900;margin:8px 0 2px}
+.offer-top-sub{margin:0;font-size:13.5px;font-weight:700;opacity:.92}
+.offer-map-space{flex:1;min-height:90px}
+.offer-card{background:var(--card);width:100%;max-width:560px;margin-inline:auto;border-radius:26px 26px 0 0;
+  padding:18px 20px calc(16px + var(--safe-b,0px));box-shadow:0 -12px 34px rgba(3,46,38,.22);
+  transform:translateY(40px);transition:transform .34s cubic-bezier(.3,1,.3,1);
+  max-height:68dvh;overflow-y:auto}
 .modal-wrap.on .offer-card{transform:none}
 .offer-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}
-.offer-head h2{font-size:21px;font-weight:800;flex:1}
+.offer-head h2{font-size:22px;font-weight:900;flex:1;color:#12263a}
 .count-ring{width:56px;height:56px;position:relative;flex:none}
 .count-ring svg{transform:rotate(-90deg)}
 .count-ring .ring-bg{stroke:var(--line)}
-.count-ring .ring-fg{stroke:var(--brand-2);stroke-linecap:round;transition:stroke-dashoffset 1s linear}
+.count-ring .ring-fg{stroke:#f96d00;stroke-linecap:round;transition:stroke-dashoffset 1s linear}
 .count-ring.urgent .ring-fg{stroke:var(--danger)}
 .count-num{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:18px;
   font-variant-numeric:tabular-nums}
-.offer-fare{text-align:center;padding:12px 0 4px}
-.offer-fare .amount{font-size:38px;font-weight:800;color:var(--brand-dark);font-variant-numeric:tabular-nums;line-height:1.15}
-.offer-fare .lbl{color:var(--muted);font-size:13px;font-weight:700}
-.offer-route{background:var(--brand-softer);border-radius:16px;padding:14px 15px;margin:13px 0}
+.offer-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:12px 0 4px}
+.offer-stat{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:11px 6px;text-align:center}
+.offer-stat .os-val{font-size:17px;font-weight:900;color:#12263a;font-variant-numeric:tabular-nums;white-space:nowrap}
+.offer-stat .os-lbl{font-size:11.5px;color:var(--muted);font-weight:700;margin-top:2px}
+.offer-payment{text-align:center;color:var(--muted);font-size:12.5px;font-weight:700;margin:6px 0 0}
+.offer-route{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px 15px;margin:11px 0}
 .offer-route .or-row{display:flex;gap:11px;align-items:flex-start;padding:5px 0;font-size:15px}
 .offer-route .or-row b{font-weight:700}
-.offer-actions{display:grid;grid-template-columns:1fr 1.6fr;gap:11px;margin-top:16px}
+.offer-actions{display:grid;grid-template-columns:1fr 2.2fr;gap:11px;margin-top:14px}
+.offer-actions .btn-primary{background:linear-gradient(135deg,#ff8a1e,#f96d00 60%,#e85d00);border:none;
+  color:#fff;font-size:18px;font-weight:900;padding:16px 10px;border-radius:18px;box-shadow:0 10px 24px rgba(249,109,0,.38)}
+.offer-actions .btn-danger{background:#fff;border:1.5px solid #f3c2c2;color:#c62828;font-weight:800;border-radius:18px}
 .bars{display:flex;align-items:flex-end;gap:8px;height:130px;padding-top:18px}
 .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;height:100%;justify-content:flex-end}
 .bar{width:100%;max-width:42px;border-radius:9px 9px 4px 4px;background:linear-gradient(180deg,var(--brand-3),var(--brand));

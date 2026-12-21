@@ -308,6 +308,12 @@ html.boot-home #bootSplash{display:none!important}
 
 <!-- طلب وارد -->
 <div id="offerModal" class="modal-wrap offer-wrap" role="dialog" aria-label="طلب رحلة جديد">
+  <div class="offer-top">
+    <div class="offer-brand">وصلني <span>للسائق</span></div>
+    <h2 class="offer-top-title">لديك طلب جديد</h2>
+    <p class="offer-top-sub" id="offerTopSub">طلب مشوار جديد قريب منك</p>
+  </div>
+  <div class="offer-map-space" aria-hidden="true"></div>
   <div class="offer-card">
     <div class="offer-head">
       <div><span class="offer-kind hidden" id="offerKind"></span><h2 id="offerTitle">طلب رحلة جديد</h2></div>
@@ -321,10 +327,12 @@ html.boot-home #bootSplash{display:none!important}
       </div>
     </div>
     <p class="sub" id="offerMeta">—</p>
-    <div class="offer-fare">
-      <div class="amount" id="offerFare">—</div>
-      <div class="lbl" id="offerPayment">الأجرة الثابتة</div>
+    <div class="offer-stats">
+      <div class="offer-stat"><div class="os-val" id="offerFare">—</div><div class="os-lbl">الأجرة</div></div>
+      <div class="offer-stat"><div class="os-val" id="offerDist">—</div><div class="os-lbl">مسافة المشوار</div></div>
+      <div class="offer-stat"><div class="os-val" id="offerDur">—</div><div class="os-lbl">مدة المشوار</div></div>
     </div>
+    <p class="offer-payment" id="offerPayment">الأجرة الثابتة</p>
     <div class="offer-route">
       <div class="or-row"><span class="rf-dot from" style="margin-top:5px"></span>
         <span><span class="muted small" id="offerFromLabel">نقطة انطلاق الراكب</span><br><b id="offerFrom">—</b></span></div>
@@ -400,6 +408,7 @@ html.boot-home #bootSplash{display:none!important}
 <script defer src="/vendor/leaflet.js"></script>
 <script defer src="/socket.io/socket.io.js"></script>
 <script defer src="/common.js"></script>
+<script defer src="/nav-voice-clips.js"></script>
 <script defer src="/nav-voice.js"></script>
 <script defer src="/driver.js"></script>
 <script defer src="/ic-car-art.js"></script>

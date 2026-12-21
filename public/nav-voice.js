@@ -1,7 +1,7 @@
 'use strict';
-/* وصلني v140 — إرشاد صوتي بالفصحى الهادئة للسائق بأسلوب العينة 6 التي اختارها علي (صوت وصلني الخاص،
-   بأسلوب إرشاد خطوة بخطوة، بلا أي صوت أو شعار لغيرنا).
-   منطق نقي قابل للاختبار + نطق Web Speech بصوت عربي نسائي إن توفر. */
+/* وصلني v145 — إرشاد صوتي بمقاطع مضمّنة بصوت بنية الفصحى نفسه (العينة 6 التي اختارها علي):
+   علي سمع صوت رجل من نطق هاتفه فأُلغي نطق الجهاز نهائياً؛ المقاطع في nav-voice-clips.js
+   مولّدة بصوت العينة نفسه وتُشغَّل بالتتابع من التطبيق على أي هاتف. */
 (function (root) {
   function distM(a, b) {
     const R = 6371000, dLat = (b.lat - a.lat) * Math.PI / 180, dLng = (b.lng - a.lng) * Math.PI / 180;
@@ -47,6 +47,36 @@
     const p = maneuverPhrase(step);
     return p !== 'استمر مباشرة' && p !== 'لقد وصلت';
   }
+  /* مقطع صوتي لكل مناورة/مسافة/هدف — كلها بصوت العينة 6 المضمّن */
+  function maneuverClip(step) {
+    const man = (step && step.maneuver) || {};
+    const type = man.type || '', mod = man.modifier || '';
+    if (type === 'roundabout' || type === 'rotary') return man.exit >= 1 && man.exit <= 5 ? 'exit' + man.exit : 'roundabout';
+    if (type === 'fork') return mod.includes('left') ? 'fork-left' : 'fork-right';
+    if (type === 'merge') return 'merge';
+    if (type === 'end of road') return mod.includes('left') ? 'end-left' : 'end-right';
+    if (mod === 'uturn') return 'uturn';
+    if (mod.includes('sharp left')) return 'sharp-left';
+    if (mod.includes('sharp right')) return 'sharp-right';
+    if (mod.includes('slight left')) return 'slight-left';
+    if (mod.includes('slight right')) return 'slight-right';
+    if (mod.includes('left')) return 'left';
+    if (mod.includes('right')) return 'right';
+    return 'straight';
+  }
+  function distanceClip(m) {
+    if (m < 75) return 'd50';
+    if (m < 150) return 'd100';
+    if (m < 250) return 'd200';
+    if (m < 350) return 'd300';
+    if (m < 450) return 'd400';
+    if (m < 650) return 'd500';
+    if (m < 900) return 'd700';
+    if (m < 1400) return 'd1000';
+    return 'd2000';
+  }
+  const LABEL_CLIP = { 'الزبون': 'customer', 'المتجر': 'store', 'المقصد': 'destination',
+    'المقصد الثاني': 'second', 'نقطة الانطلاق': 'pickup' };
   /* أقرب مسافة من نقطة لخط المسار (متر) — لكشف الخروج عن المسار */
   function distToLineM(pt, coords) {
     if (!coords || coords.length < 2) return 0;
@@ -83,19 +113,19 @@
       const toTarget = distM(loc, leg.target);
       if (!leg.arrived && toTarget <= 45) {
         leg.arrived = true;
-        say(leg.label === 'المقصد' || leg.label === 'المقصد الثاني' || leg.label === 'نقطة الانطلاق' ? 'لقد وصلت إلى وجهتك.' : `لقد وصلت إلى ${leg.label}.`);
+        say(['arrived-' + (LABEL_CLIP[leg.label] || 'destination')]);
         return 'arrived';
       }
       if (!leg.nearSaid && toTarget <= 320 && toTarget > 45) {
         leg.nearSaid = true;
-        say(`لقد أصبحت قريباً جداً من ${leg.label}.`);
+        say(['near-' + (LABEL_CLIP[leg.label] || 'destination')]);
       }
       /* الخروج عن المسار: مرتين متتاليتين أبعد من 70م */
       if (leg.coords.length > 1 && distToLineM(loc, leg.coords) > 70) {
         offCount += 1;
         if (offCount >= 2 && now - lastRerouteAt > 45000) {
           lastRerouteAt = now; offCount = 0;
-          say('لقد خرجت عن المسار. جارٍ إعادة حساب الطريق.');
+          say(['reroute']);
           return 'reroute';
         }
       } else offCount = 0;
@@ -108,7 +138,7 @@
         if (d <= 35) { // عند المنعطف
           if (isTurn(step) && !leg.announced.has(leg.idx + ':at')) {
             leg.announced.add(leg.idx + ':at');
-            say(`الآن ${maneuverPhrase(step)}، ثم استمر مباشرة.`);
+            say(['now', maneuverClip(step), 'then-straight']);
           }
           leg.idx += 1;
           continue;
@@ -116,10 +146,10 @@
         if (isTurn(step)) {
           if (d <= 230 && !leg.announced.has(leg.idx + ':200')) {
             leg.announced.add(leg.idx + ':200');
-            say(`بعد ${distanceWords(d)} ${maneuverPhrase(step)}، ثم استمر مباشرة.`);
+            say([distanceClip(d), maneuverClip(step), 'then-straight']);
           } else if (d <= 550 && d > 230 && !leg.announced.has(leg.idx + ':500')) {
             leg.announced.add(leg.idx + ':500');
-            say(`بعد ${distanceWords(d)} ${maneuverPhrase(step)}.`);
+            say([distanceClip(d), maneuverClip(step)]);
           }
         }
         break;
@@ -129,56 +159,48 @@
     return { startLeg, stop, update, get leg() { return leg; } };
   }
 
-  /* ---------- النطق ---------- */
+  /* ---------- تشغيل المقاطع المضمّنة (لا نطق جهاز أبداً) ---------- */
   let enabled = true;
   try { enabled = localStorage.getItem('wassalni-nav-voice') !== '0'; } catch (_) { /* */ }
-  let voiceCache = null, warnedNoArabic = false;
-  function pickVoice() {
-    if (!('speechSynthesis' in root)) return null;
-    const voices = root.speechSynthesis.getVoices() || [];
-    if (!voices.length) return null;
-    const arabic = voices.filter((v) => /^ar([-_]|$)/i.test(v.lang || ''));
-    if (!arabic.length) return null;
-    const female = /(female|salma|hoda|amira|layla|laila|zeina|mariam|noura|zira)/i;
-    return arabic.find((v) => /^ar[-_]IQ/i.test(v.lang) && female.test(v.name))
-      || arabic.find((v) => female.test(v.name))
-      || arabic.find((v) => /^ar[-_]IQ/i.test(v.lang))
-      || arabic[0];
-  }
-  function hasArabicVoice() { return Boolean(pickVoice()); }
-  function speak(text, onNoArabic) {
-    if (!enabled || !text) return false;
-    if (!('speechSynthesis' in root)) {
-      if (!warnedNoArabic) { warnedNoArabic = true; if (onNoArabic) onNoArabic(); }
-      return false;
-    }
-    const voice = voiceCache || (voiceCache = pickVoice());
-    if (!voice) {
-      if (!warnedNoArabic) { warnedNoArabic = true; if (onNoArabic) onNoArabic(); }
-      return false;
-    }
+  let queue = [], playing = null;
+  function clips() { return root.WassalniNavClips || {}; }
+  function playNext() {
+    if (playing || !queue.length) return;
+    const id = queue.shift();
+    const src = clips()[id];
+    if (!src || typeof Audio === 'undefined') { playNext(); return; } // مقطع مفقود: صمت، لا صوت بديل
     try {
-      const u = new SpeechSynthesisUtterance(text);
-      u.voice = voice; u.lang = voice.lang || 'ar-IQ';
-      u.rate = 0.98; u.pitch = 1.0; u.volume = 1; // بنية هادئة واضحة بالفصحى، أسلوب العينة 6
-      root.speechSynthesis.speak(u);
-      return true;
-    } catch (_) { return false; }
+      playing = new Audio(src);
+      playing.volume = 1;
+      const done = () => { playing = null; playNext(); };
+      playing.addEventListener('ended', done);
+      playing.addEventListener('error', done);
+      const pr = playing.play();
+      if (pr && pr.catch) pr.catch(done);
+    } catch (_) { playing = null; playNext(); }
+  }
+  /* speak(['accepted-customer']) أو speak('voice-on') — مقاطع بصوت العينة 6 فقط */
+  function speak(ids) {
+    if (!enabled || !ids) return false;
+    const list = (Array.isArray(ids) ? ids : [ids]).filter((id) => clips()[id]);
+    if (!list.length) return false;
+    queue.push(...list);
+    playNext();
+    return true;
+  }
+  function cancel() {
+    queue = [];
+    if (playing) { try { playing.pause(); } catch (_) { /* */ } playing = null; }
   }
   function setEnabled(on) {
     enabled = Boolean(on);
     try { localStorage.setItem('wassalni-nav-voice', enabled ? '1' : '0'); } catch (_) { /* */ }
-    if (!enabled && 'speechSynthesis' in root) { try { root.speechSynthesis.cancel(); } catch (_) { /* */ } }
+    if (!enabled) cancel();
     return enabled;
   }
-  function cancel() {
-    if ('speechSynthesis' in root) { try { root.speechSynthesis.cancel(); } catch (_) { /* */ } }
-  }
-  if ('speechSynthesis' in root && root.speechSynthesis.addEventListener) {
-    root.speechSynthesis.addEventListener('voiceschanged', () => { voiceCache = null; });
-  }
+  function hasArabicVoice() { return Object.keys(clips()).length > 0; }
 
-  const api = { distM, distanceWords, maneuverPhrase, isTurn, distToLineM,
+  const api = { distM, distanceWords, maneuverPhrase, maneuverClip, distanceClip, isTurn, distToLineM,
     createGuide, speak, setEnabled, cancel, hasArabicVoice,
     get enabled() { return enabled; } };
   root.WassalniNavVoice = api;
