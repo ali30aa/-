@@ -3700,3 +3700,70 @@ html[data-theme="dark"] .notif-item{background:var(--card);border-color:var(--li
   .home-hero-copy h1{font-size:21px}
   .home-hero-copy p{font-size:11.5px}
 }
+
+/* v127: محفظة الزبون الاحترافية — رصيد واضح، شحن «قريباً» معطّل بصدق،
+   معاملات بأيقونات حسب النوع وفواتير بلا فيض ولا قص. */
+.wallet-pro{display:flex;flex-direction:column;gap:14px;margin-bottom:14px}
+.wallet-pro .wallet-hero{margin:0;border-radius:26px;padding:22px 20px 24px;
+  background:linear-gradient(145deg,#00a6a6,#007d7d 58%,#045e5e);
+  box-shadow:0 18px 38px rgba(0,125,125,.28)}
+.wallet-pro .wallet-hero::after{height:5px;background:linear-gradient(90deg,#f96d00,#ffc61a,#00a6a6)}
+.wallet-hero-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.wallet-pro .wallet-hero .lbl{color:#d9f7f2;font-size:14px;font-weight:900}
+.wallet-pro .wallet-hero .lbl .ic{width:20px;height:20px}
+.wallet-hero-badge{display:inline-flex;align-items:center;gap:5px;flex:none;
+  background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);
+  color:#fff;border-radius:999px;padding:5px 10px;font-size:11.5px;font-weight:900}
+.wallet-hero-badge .ic{width:14px;height:14px}
+.wallet-pro .wallet-hero .amount{font-size:40px;font-weight:900;line-height:1.25;margin:8px 0 12px;
+  overflow-wrap:anywhere}
+.wallet-balance-meta{display:flex;flex-wrap:wrap;gap:8px}
+.wallet-balance-meta span{display:inline-flex;align-items:center;gap:6px;
+  background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.22);
+  border-radius:999px;padding:7px 11px;font-size:12.5px;font-weight:800;color:#e6fffa}
+.wallet-balance-meta .ic{width:15px;height:15px}
+.wallet-balance-meta b{font-variant-numeric:tabular-nums;color:#fff}
+.wallet-topup-card{display:flex;align-items:center;gap:12px;margin:0;padding:16px;
+  border:1.5px solid #ffe1c2;border-radius:22px;box-shadow:0 10px 26px rgba(249,109,0,.10)}
+.wallet-topup-ic{flex:none;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;
+  background:#ffedd5;color:#e85d00}
+.wallet-topup-ic .ic{width:23px;height:23px}
+.wallet-topup-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.wallet-topup-main b{font-size:16px;font-weight:900;color:var(--ink)}
+.wallet-topup-main small{font-size:12.5px;font-weight:700;line-height:1.55;color:var(--muted)}
+.wallet-topup-btn{flex:none;display:inline-flex;align-items:center;gap:6px;border:none;
+  border-radius:999px;padding:11px 14px;background:#f1f5f4;color:#7a8a86;
+  font:inherit;font-size:13.5px;font-weight:900;cursor:not-allowed;opacity:.82}
+.wallet-topup-btn .ic{width:16px;height:16px}
+.wallet-soon{background:#fff1df;color:#c2410c;border-radius:999px;padding:3px 8px;font-size:11px}
+.wallet-card{margin:0;border-radius:22px;padding:16px;border:1px solid var(--line);
+  box-shadow:0 8px 24px rgba(4,63,52,.06)}
+.wallet-card h3{font-size:17px;margin:0 0 6px}
+.tx-row,.invoice-row{gap:11px;padding:12px 2px;min-width:0}
+.tx-row .row-main,.invoice-row .row-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tx-row .row-title,.invoice-row .row-title{display:block;max-width:100%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx-row .row-sub,.invoice-row .row-sub{display:block;max-width:100%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx-ic{flex:none}
+.tx-ic.tone-topup{background:#dcfce7;color:#15803d}
+.tx-ic.tone-ride{background:#ffe9e6;color:#d64541}
+.tx-ic.tone-order{background:#e2f4ec;color:#0a8a6a}
+.tx-ic.tone-refund{background:#e0f2fe;color:#0369a1}
+.tx-ic.tone-adjust{background:#e2e8f0;color:#475569}
+.tx-ic.tone-bonus{background:#fef3c7;color:#b45309}
+.tx-amount{flex:none;white-space:nowrap}
+.invoices-card{margin-bottom:14px}
+.invoice-row{width:100%;background:transparent;border-inline:0;border-top:0;
+  font:inherit;color:inherit;cursor:pointer}
+.invoice-row .row-end{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+.invoice-number{unicode-bidi:isolate;direction:ltr;display:inline-block;max-width:100%;
+  overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+@media (max-width:380px){
+  .wallet-pro .wallet-hero{padding:19px 16px 21px}
+  .wallet-pro .wallet-hero .amount{font-size:34px}
+  .wallet-topup-card{flex-wrap:wrap;padding:14px}
+  .wallet-topup-btn{width:100%;justify-content:center}
+  .wallet-card{padding:14px}
+  .tx-row,.invoice-row{gap:9px}
+}

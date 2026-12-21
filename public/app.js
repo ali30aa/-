@@ -1791,6 +1791,43 @@
       <span class="row-end"><b class="num">${fmt(r.total)}</b><br><span class="status-pill st-${esc(r.status)}"><i></i>${T.statusLabel(r.status)}</span></span>
     </div>`;
   }
+
+  /* v127: محفظة الزبون الاحترافية — رصيد واضح وشحن «قريباً» معطّل بصدق */
+  function walletPanelHtml(list, txError) {
+    const typeLabel = { topup: 'شحن محفظة', ride: 'أجرة رحلة', order: 'طلب توصيل', refund: 'استرداد', adjust: 'تعديل من الإدارة', bonus: 'مكافأة' };
+    const typeIcon = { topup: 'plus', ride: 'car', order: 'bag', refund: 'refresh', adjust: 'sliders', bonus: 'star' };
+    const reserved = S.user.walletReserved || 0;
+    const available = S.user.walletAvailable ?? S.user.wallet ?? 0;
+    return `
+      <section class="wallet-pro">
+        <div class="wallet-hero">
+          <div class="wallet-hero-top"><span class="lbl">${icon('wallet')} رصيد محفظتك</span><span class="wallet-hero-badge">${icon('shield')} وصلني</span></div>
+          <div class="amount">${fmt(S.user.wallet || 0)}</div>
+          <div class="wallet-balance-meta">
+            <span>${icon('check')} المتاح <b>${fmt(available)}</b></span>
+            ${reserved ? `<span>${icon('clock')} محجوز <b>${fmt(reserved)}</b></span>` : ''}
+          </div>
+        </div>
+        <div class="card wallet-topup-card">
+          <span class="wallet-topup-ic">${icon('plus')}</span>
+          <span class="wallet-topup-main"><b>شحن المحفظة</b><small>الشحن الحالي عبر إدارة وصلني.</small></span>
+          <button class="wallet-topup-btn" type="button" disabled aria-disabled="true" data-wallet-topup-soon>${icon('plus')} شحن المحفظة <span class="wallet-soon">قريباً</span></button>
+        </div>
+        <div class="card wallet-card"><h3>سجل المعاملات</h3>
+        ${list.length ? list.map((t) => `
+          <div class="list-row tx-row" style="cursor:default">
+            <span class="row-ic tx-ic tone-${esc(t.type || 'adjust')}">${icon(typeIcon[t.type] || (Number(t.amount) >= 0 ? 'plus' : 'wallet'))}</span>
+            <span class="row-main"><span class="row-title">${esc(t.reason || typeLabel[t.type] || 'معاملة')}</span>
+            <span class="row-sub">${fmtDateTime(t.createdAt)}</span></span>
+            <span class="tx-amount ${Number(t.amount) >= 0 ? 'plus' : 'minus'}">${Number(t.amount) >= 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</span>
+          </div>`).join('')
+          : txError
+            ? T.emptyState('alert', 'تعذّر تحميل سجل المعاملات', 'هذا لا يعني أنه فارغ — حاول مجدداً بعد قليل.')
+            : T.emptyState('wallet', 'لا معاملات بعد', 'أي شحن أو خصم أجرة من محفظتك سيظهر هنا فور حدوثه.')}
+        </div>
+      </section>`;
+  }
+
   const PANELS = {
     account(body) {
       const u = S.user || {};
@@ -1858,26 +1895,7 @@
         const user = me.user || me.passenger || me;
         if (user && typeof user.wallet === 'number') applyUser({ ...S.user, ...user });
         const list = tx.transactions || [];
-        const typeLabel = { topup: 'شحن محفظة', ride: 'أجرة رحلة', refund: 'استرداد', adjust: 'تعديل من الإدارة', bonus: 'مكافأة' };
-        body.innerHTML = `
-          <div class="wallet-hero">
-            <div class="lbl">${icon('wallet')} رصيد محفظتك</div>
-            <div class="amount">${fmt(S.user.wallet || 0)}</div>
-            ${S.user.walletReserved ? `<p class="note">منه محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير محفظة جارية — المتاح الآن ${fmt(S.user.walletAvailable ?? S.user.wallet ?? 0)}.</p>` : ''}
-            <p class="note">المحفظة تبدأ من صفر. الشحن يتم عبر إدارة وصلني، وسيُتاح الدفع بالبطاقة هنا عند تفعيل بوابة الدفع — لا توجد وسيلة شحن ذاتي حالياً.</p>
-          </div>
-          <div class="card"><h3>سجل المعاملات</h3>
-          ${list.length ? list.map((t) => `
-            <div class="list-row" style="cursor:default">
-              <span class="row-ic ${Number(t.amount) >= 0 ? '' : 'yellow'}">${icon(Number(t.amount) >= 0 ? 'plus' : 'car')}</span>
-              <span class="row-main"><span class="row-title">${esc(t.reason || typeLabel[t.type] || 'معاملة')}</span>
-              <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span></span>
-              <span class="tx-amount ${Number(t.amount) >= 0 ? 'plus' : 'minus'}">${Number(t.amount) >= 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</span>
-            </div>`).join('')
-            : tx.__error
-              ? T.emptyState('alert', 'تعذّر تحميل سجل المعاملات', 'هذا لا يعني أنه فارغ — حاول مجدداً بعد قليل.')
-              : T.emptyState('wallet', 'لا معاملات بعد', 'أي شحن أو خصم أجرة من محفظتك سيظهر هنا فور حدوثه.')}
-          </div>`;
+        body.innerHTML = walletPanelHtml(list, tx.__error);
       } catch (e) { body.innerHTML = `<div class="card">${T.emptyState('alert', 'تعذّر تحميل المحفظة', e.message)}</div>`; }
     },
     favorites(body) {
@@ -4249,14 +4267,14 @@
   }
   function invoicesCardHtml(invoices) {
     if (!invoices || !invoices.length) {
-      return `<div class="card"><h3>فواتيري</h3>
+      return `<div class="card wallet-card invoices-card"><h3>فواتيري</h3>
         ${T.emptyState('doc', 'لا فواتير بعد', 'فواتير مشاويرك وطلباتك المكتملة ستظهر هنا لعرضها وتنزيلها ومشاركتها.')}</div>`;
     }
-    return `<div class="card"><h3>فواتيري</h3>${invoices.map((inv) => `
-      <button class="list-row" type="button" data-invoice-row="${esc(inv.kind)}:${esc(inv.id || inv.entityId)}">
+    return `<div class="card wallet-card invoices-card"><h3>فواتيري</h3>${invoices.map((inv) => `
+      <button class="list-row invoice-row" type="button" data-invoice-row="${esc(inv.kind)}:${esc(inv.id || inv.entityId)}">
         <span class="row-ic">${icon(inv.kind === 'ride' ? 'car' : 'bag')}</span>
         <span class="row-main"><span class="row-title">${invoiceKindLabel(inv.kind)}${inv.sourceName ? ' — ' + esc(inv.sourceName) : ''}</span>
-        <br><span class="row-sub">${fmtDateTime(inv.createdAt || inv.issuedAt || inv.at)}${inv.number ? ' • رقم ' + esc(inv.number) : ''}</span></span>
+        <br><span class="row-sub">${fmtDateTime(inv.createdAt || inv.issuedAt || inv.at)}${inv.number ? ' • رقم <bdi class="invoice-number">' + esc(inv.number) + '</bdi>' : ''}</span></span>
         <span class="row-end"><b class="num">${fmt(inv.total)}</b></span>
       </button>`).join('')}</div>`;
   }
@@ -4560,26 +4578,7 @@
       const user = me.user || me.passenger || me;
       if (user && typeof user.wallet === 'number') applyUser({ ...S.user, ...user });
       const list = tx.transactions || [];
-      const typeLabel = { topup: 'شحن محفظة', ride: 'أجرة رحلة', refund: 'استرداد', adjust: 'تعديل من الإدارة', bonus: 'مكافأة' };
-      body.innerHTML = `
-        <div class="wallet-hero">
-          <div class="lbl">${icon('wallet')} رصيد محفظتك</div>
-          <div class="amount">${fmt(S.user.wallet || 0)}</div>
-          ${S.user.walletReserved ? `<p class="note">منه محجوز ${fmt(S.user.walletReserved)} لطلبات/مشاوير محفظة جارية — المتاح الآن ${fmt(S.user.walletAvailable ?? S.user.wallet ?? 0)}.</p>` : ''}
-          <p class="note">المحفظة تبدأ من صفر. الشحن يتم عبر إدارة وصلني، وسيُتاح الدفع بالبطاقة هنا عند تفعيل بوابة الدفع — لا توجد وسيلة شحن ذاتي حالياً.</p>
-        </div>
-        <div class="card"><h3>سجل المعاملات</h3>
-        ${list.length ? list.map((t) => `
-          <div class="list-row" style="cursor:default">
-            <span class="row-ic ${Number(t.amount) >= 0 ? '' : 'yellow'}">${icon(Number(t.amount) >= 0 ? 'plus' : 'car')}</span>
-            <span class="row-main"><span class="row-title">${esc(t.reason || typeLabel[t.type] || 'معاملة')}</span>
-            <br><span class="row-sub">${fmtDateTime(t.createdAt)}</span></span>
-            <span class="tx-amount ${Number(t.amount) >= 0 ? 'plus' : 'minus'}">${Number(t.amount) >= 0 ? '+' : '−'}${fmt(Math.abs(t.amount))}</span>
-          </div>`).join('')
-          : tx.__error
-            ? T.emptyState('alert', 'تعذّر تحميل سجل المعاملات', 'هذا لا يعني أنه فارغ — حاول مجدداً بعد قليل.')
-            : T.emptyState('wallet', 'لا معاملات بعد', 'أي شحن أو خصم أجرة من محفظتك سيظهر هنا فور حدوثه.')}
-        </div>`
+      body.innerHTML = walletPanelHtml(list, tx.__error)
         + invoicesCardHtml((S.plus && S.plus.invoices) || [])
         + `<button class="btn btn-ghost" type="button" data-export-csv>${icon('download')} تصدير سجلّي كاملاً (CSV)</button>`;
       bindInvoiceRows(body);

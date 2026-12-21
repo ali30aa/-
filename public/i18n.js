@@ -142,7 +142,7 @@
     'لا معاملات بعد':'No transactions yet','أي شحن أو خصم أجرة من محفظتك سيظهر هنا فور حدوثه.':'Any wallet top-up or fare deduction will appear here as soon as it happens.',
     'رصيد المحفظة':'Wallet balance','سجل المعاملات':'Transaction history','شحن محفظة':'Wallet top-up','استرداد':'Refund',
     'أجرة رحلة':'Ride fare','مكافأة':'Bonus','خصم الكوبون':'Promo discount','تعديل من الإدارة':'Admin adjustment','معاملة':'Transaction',
-    'المحفظة تبدأ من صفر. الشحن يتم عبر إدارة وصلني، وسيُتاح الدفع بالبطاقة هنا عند تفعيل بوابة الدفع — لا توجد وسيلة شحن ذاتي حالياً.':'Your wallet starts at zero. Top-ups are handled by Wassalni admin, and card payment will be available here once the payment gateway is enabled — there is no self top-up yet.',
+    'شحن المحفظة':'Top up wallet','قريباً':'Coming soon','الشحن الحالي عبر إدارة وصلني.':'Top-ups are currently handled by Wassalni admin.','رصيد محفظتك':'Your wallet balance','المتاح':'Available','محجوز':'Reserved','معاملة':'Transaction','أجرة رحلة':'Ride fare','طلب توصيل':'Delivery order','تعديل من الإدارة':'Admin adjustment','مكافأة':'Bonus',
     'أماكنك المحفوظة':'Your saved places','لا أماكن مفضلة بعد':'No favourite places yet',
     'احفظ بيتك وعملك وأماكنك المتكررة لتطلب بلمسة واحدة.':'Save home, work and frequent places to order in one tap.',
     'إضافة مكان':'Add a place','اسم مختصر (اختياري)':'Short name (optional)','مثال: البيت، العمل، بيت الأهل':'e.g. Home, Work, Parents’ house',
