@@ -1,5 +1,5 @@
 'use strict';
-/* وصلني v147 — إرشاد صوتي بملفات MP3 منفصلة بصوت بنية الفصحى نفسه (العينة 6):
+/* وصلني v148 — إرشاد صوتي بملفات MP3 منفصلة بصوت بنية الفصحى نفسه (العينة 6):
    علي سمع صوت رجل من نطق هاتفه فأُلغي نطق الجهاز نهائياً، ثم لم يعمل
    زر التجربة لأن مستمعاته كانت داخل ضغطة زر الموقع. الآن كل مقطع ملف
    /nav-voice/<id>.mp3 يقدّمه الخادم ويُشغَّل بعنصر Audio مباشرة. */
@@ -94,20 +94,60 @@
     }
     return best;
   }
-  /* آلة إعلانات: كل إعلان مرة عند عتبته، أولوية للأقرب، بلا تداخل */
+  /* آلة إعلانات v148: التقدم على خط المسار نفسه لا المسافة المستقيمة.
+     سبب صمت المنعطفات عند علي: خطوة depart الأولى عند نقطة الانطلاق،
+     فإن بدأت المرحلة والسائق أبعد من 35م عنها علق المؤشر عليها للأبد
+     ولم يصل لأي منعطف. الآن نتخطى depart/arrive وكل خطوة تجاوزناها
+     على الخط، ونعلن قبل المنعطف وعنده مرة واحدة بلا تكرار. */
+  function projectOnRoute(pt, coords, cum) {
+    if (!coords || coords.length < 2) return null;
+    const kx = 111320 * Math.cos(pt.lat * Math.PI / 180), ky = 110540;
+    const px = pt.lng * kx, py = pt.lat * ky;
+    let best = null;
+    for (let i = 0; i < coords.length - 1; i++) {
+      const ax = coords[i][1] * kx, ay = coords[i][0] * ky;
+      const bx = coords[i + 1][1] * kx, by = coords[i + 1][0] * ky;
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+      const ex = ax + t * dx - px, ey = ay + t * dy - py;
+      const d = Math.hypot(ex, ey);
+      if (!best || d < best.dist) best = { dist: d, along: cum[i] + t * Math.sqrt(len2) };
+    }
+    return best;
+  }
   function createGuide(opts) {
     const say = (opts && opts.say) || function () {};
-    let leg = null; // {key,label,steps,coords,target,announced:Set,nearSaid,arrived}
+    let leg = null;
     let offCount = 0, lastRerouteAt = 0;
-    function startLeg(key, label, steps, coords, target, opening) {
-      leg = { key, label, steps: steps || [], coords: coords || [], target,
-        announced: new Set(), nearSaid: false, arrived: false, idx: 0 };
+    function prepareHazards(list) {
+      if (!leg) return [];
+      return (list || []).filter((h) => h && isFinite(h.lat) && isFinite(h.lng)).map((h) => {
+        const pr = projectOnRoute(h, leg.coords, leg.cum);
+        return { id: String(h.id || (h.lat + ',' + h.lng)), lat: h.lat, lng: h.lng,
+          along: pr ? pr.along : null, off: pr ? pr.dist : Infinity, said: false };
+      }).filter((h) => h.along !== null && h.off <= 30);
+    }
+    function startLeg(key, label, steps, coords, target, opening, hazards) {
+      const cum = [0];
+      (coords || []).forEach((c, i) => {
+        if (i) cum.push(cum[i - 1] + distM({ lat: coords[i - 1][0], lng: coords[i - 1][1] }, { lat: c[0], lng: c[1] }));
+      });
+      leg = { key, label, steps: steps || [], coords: coords || [], cum, target,
+        announced: new Set(), nearSaid: false, arrived: false, idx: 0, hazards: [] };
+      leg.stepAlong = leg.steps.map((step) => {
+        const l = step.maneuver && step.maneuver.location;
+        if (!l) return null;
+        const pr = projectOnRoute({ lat: l[1], lng: l[0] }, leg.coords, cum);
+        return pr ? pr.along : null;
+      });
+      leg.hazards = prepareHazards(hazards);
       offCount = 0;
       if (opening) say(opening);
       return leg;
     }
+    function setHazards(list) { if (leg) leg.hazards = prepareHazards(list); }
     function stop() { leg = null; }
-    /* يعيد: null أو 'arrived' أو 'reroute' */
     function update(loc, now) {
       if (!leg || !loc) return null;
       now = now || Date.now();
@@ -121,8 +161,8 @@
         leg.nearSaid = true;
         say(['near-' + (LABEL_CLIP[leg.label] || 'destination')]);
       }
-      /* الخروج عن المسار: مرتين متتاليتين أبعد من 70م */
-      if (leg.coords.length > 1 && distToLineM(loc, leg.coords) > 70) {
+      const proj = projectOnRoute(loc, leg.coords, leg.cum);
+      if (leg.coords.length > 1 && proj && proj.dist > 70) {
         offCount += 1;
         if (offCount >= 2 && now - lastRerouteAt > 45000) {
           lastRerouteAt = now; offCount = 0;
@@ -130,34 +170,47 @@
           return 'reroute';
         }
       } else offCount = 0;
-      /* المناورات القادمة */
+      /* مطبات حقيقية من OSM على المسار فقط: تنبيه قبلها بنحو 100م */
+      if (proj) leg.hazards.forEach((h) => {
+        const rem = h.along - proj.along;
+        if (!h.said && rem >= 55 && rem <= 165) { h.said = true; say(['d100', 'speed-bump']); }
+        else if (rem < 55) h.said = true;
+      });
       while (leg.idx < leg.steps.length) {
         const step = leg.steps[leg.idx];
+        const type = (step.maneuver && step.maneuver.type) || '';
+        if (type === 'depart' || type === 'arrive') { leg.idx += 1; continue; }
         const locStep = step.maneuver && step.maneuver.location;
         if (!locStep) { leg.idx += 1; continue; }
-        const d = distM(loc, { lat: locStep[1], lng: locStep[0] });
-        if (d <= 35) { // عند المنعطف
-          if (isTurn(step) && !leg.announced.has(leg.idx + ':at')) {
+        const along = leg.stepAlong[leg.idx];
+        const rem = (proj && along !== null) ? along - proj.along
+          : distM(loc, { lat: locStep[1], lng: locStep[0] });
+        if (rem < -35) { leg.idx += 1; continue; } // تجاوزناها: لا تعليق ولا إعلان متأخر
+        const turn = isTurn(step);
+        const longStraight = !turn && (step.distance || 0) >= 400;
+        if (rem <= 35) {
+          if ((turn || longStraight) && !leg.announced.has(leg.idx + ':at')) {
             leg.announced.add(leg.idx + ':at');
-            say(['now', maneuverClip(step), 'then-straight']);
+            say(turn ? ['now', maneuverClip(step), 'then-straight'] : ['straight']);
           }
           leg.idx += 1;
           continue;
         }
-        if (isTurn(step)) {
-          if (d <= 230 && !leg.announced.has(leg.idx + ':200')) {
+        if (turn || longStraight) {
+          if (rem <= 230 && !leg.announced.has(leg.idx + ':200')) {
             leg.announced.add(leg.idx + ':200');
-            say([distanceClip(d), maneuverClip(step), 'then-straight']);
-          } else if (d <= 550 && d > 230 && !leg.announced.has(leg.idx + ':500')) {
+            say(turn ? [distanceClip(rem), maneuverClip(step), 'then-straight']
+              : [distanceClip(rem), 'straight']);
+          } else if (rem <= 550 && rem > 230 && !leg.announced.has(leg.idx + ':500')) {
             leg.announced.add(leg.idx + ':500');
-            say([distanceClip(d), maneuverClip(step)]);
+            say([distanceClip(rem), maneuverClip(step)]);
           }
         }
         break;
       }
       return null;
     }
-    return { startLeg, stop, update, get leg() { return leg; } };
+    return { startLeg, setHazards, stop, update, get leg() { return leg; } };
   }
 
   /* ---------- تشغيل ملفات MP3 المنفصلة (لا نطق جهاز أبداً) ----------
@@ -169,8 +222,8 @@
     + 'near-customer near-store near-destination near-second near-pickup arrived-customer arrived-store '
     + 'arrived-destination arrived-second arrived-pickup reroute d50 d100 d200 d300 d400 d500 d700 d1000 d2000 '
     + 'now right left sharp-right sharp-left slight-right slight-left uturn fork-right fork-left merge '
-    + 'end-right end-left roundabout exit1 exit2 exit3 exit4 exit5 straight then-straight').split(' '));
-  function clipUrl(id) { return '/nav-voice/' + id + '.mp3?v=147'; }
+    + 'end-right end-left roundabout exit1 exit2 exit3 exit4 exit5 straight then-straight speed-bump').split(' '));
+  function clipUrl(id) { return '/nav-voice/' + id + '.mp3?v=148'; }
   let enabled = true;
   try { enabled = localStorage.getItem('wassalni-nav-voice') !== '0'; } catch (_) { /* */ }
   let queue = [], playing = false, player = null, unlocked = false, onError = null;
@@ -264,7 +317,7 @@
   function hasArabicVoice() { return CLIP_IDS.size > 0; }
 
   const api = { distM, distanceWords, maneuverPhrase, maneuverClip, distanceClip, isTurn, distToLineM,
-    createGuide, speak, setEnabled, cancel, hasArabicVoice, unlock, test, clipUrl, clipIds: CLIP_IDS,
+    createGuide, projectOnRoute, speak, setEnabled, cancel, hasArabicVoice, unlock, test, clipUrl, clipIds: CLIP_IDS,
     set onError(fn) { onError = fn; },
     get unlocked() { return unlocked; },
     get enabled() { return enabled; } };

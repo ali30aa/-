@@ -3007,7 +3007,7 @@ app.use((req, res, next) => {
       "style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' ws: wss: https://nominatim.openstreetmap.org https://router.project-osrm.org",
+      "connect-src 'self' ws: wss: https://nominatim.openstreetmap.org https://router.project-osrm.org https://overpass-api.de https://maps.mail.ru",
       "frame-src 'none'",
       "media-src 'self' blob:",
       "worker-src 'self'",

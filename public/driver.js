@@ -323,7 +323,7 @@
 
   /* v145: إرشاد صوتي بمقاطع مضمّنة بصوت بنية الفصحى (العينة 6) — تكسي/تك تك/دلفري */
   const NV = window.WassalniNavVoice;
-  let navGuide = null, navLegKey = '', navLegAdvance = 0, navFetchSeq = 0;
+  let navGuide = null, navLegKey = '', navLegAdvance = 0, navFetchSeq = 0, navRetryAt = 0;
   function navSay(clips) {
     if (!NV) return;
     if (document.querySelector('.call-overlay:not(.hidden), .call-mini:not(.hidden)')) return; // لا يقطع المكالمة
@@ -364,10 +364,42 @@
     if (seq !== navFetchSeq) return;
     if (!navGuide) navGuide = NV.createGuide({ say: navSay });
     navGuide.startLeg(key, leg.label, steps, coords, leg, opening || null);
+    if (!steps.length) navRetryAt = Date.now() + 20000; // OSRM تعثر: إعادة محاولة لا صمت دائم
+    if (S.loc) navGuide.update(S.loc); // إعلان فوري إن كان منعطف قريباً عند بدء المرحلة
+    fetchNavHazards(coords, seq);
+  }
+  /* مطبات حقيقية من OpenStreetMap على المسار فقط (traffic_calming) —
+     لا اختراع أبداً: إن لم توجد بيانات أو تعذر المصدر فلا تنبيه */
+  async function fetchNavHazards(coords, seq) {
+    if (!coords || coords.length < 2 || !navGuide) return;
+    const lats = coords.map((c) => c[0]), lngs = coords.map((c) => c[1]);
+    const bbox = [Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)];
+    if (bbox[2] - bbox[0] > 0.35 || bbox[3] - bbox[1] > 0.35) return; // مسار طويل: لا إغراق للمصدر
+    try {
+      const q = `[out:json][timeout:12];node["traffic_calming"~"^(bump|hump|table|choker|chicane)$"](${bbox.join(',')});out body 200;`;
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 14000) : null;
+      let res = await fetch('https://maps.mail.ru/osm/tools/overpass/api/interpreter', {
+        method: 'POST', body: 'data=' + encodeURIComponent(q),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (!res.ok) res = await fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST', body: 'data=' + encodeURIComponent(q),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+      if (timer) clearTimeout(timer);
+      if (!res.ok || seq !== navFetchSeq || !navGuide || !navGuide.leg) return;
+      const data = await res.json();
+      const hazards = (data.elements || []).map((e) => ({ id: e.id, lat: e.lat, lng: e.lon }));
+      if (hazards.length) navGuide.setHazards(hazards);
+    } catch (_) { /* بلا بيانات مطبات: صمت صادق */ }
   }
   function navOnLocation() {
     if (!NV || (!S.ride && !S.order)) return;
     if (!navGuide || !navGuide.leg) { navStartLeg(null); return; }
+    if (!navGuide.leg.steps.length && Date.now() > navRetryAt) { navLegKey = ''; navStartLeg(null); return; }
     const ev = navGuide.update(S.loc);
     if (ev === 'reroute') { navLegKey = ''; navStartLeg(null); }
     /* الوصول GPS لا يقدّم المرحلة وحده: زر «وصلت للمقصد الأول» يؤكدها */
