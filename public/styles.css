@@ -4822,9 +4822,8 @@ body.has-app-update-banner[data-driver-stage="stageHomeD"]:not(.driver-intercity
 .driver-home-avatar{width:42px;height:42px}
 .driver-home-logo{position:relative;display:flex;align-items:flex-start;justify-content:center;
   font-size:31px;font-weight:950;line-height:1;letter-spacing:0;padding-bottom:11px}
-.driver-home-logo .logo-w{color:#f96d00}
-.driver-home-logo .logo-s{color:#f59e0b}
-.driver-home-logo .logo-n{color:#06a8b8}
+.driver-home-logo .logo-word{background:linear-gradient(90deg,#06a8b8,#f59e0b 55%,#f96d00);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
 .driver-home-logo .logo-pin{width:9px;height:9px;margin-top:2px;border-radius:50% 50% 50% 0;
   background:#06a8b8;transform:rotate(-45deg)}
 .driver-home-logo small{position:absolute;bottom:0;inset-inline:0;text-align:center;
@@ -4878,3 +4877,12 @@ body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-gps-
 #mapD.nav-heading{width:185vmax;height:185vmax;transform-origin:50% 50%;
   transition:transform .45s linear;will-change:transform}
 body.nav-heading-up .leaflet-marker-icon>*{transition:transform .45s linear}
+
+/* ===== v154: شعار متصل + زر موقعي ظاهر فوق البطاقة =====
+   «وصلني» نص واحد متصل بتدرج على الكلمة كاملة (فصل الحروف بألوان
+   منفصلة كان يكسر الاتصال العربي فيظهر «و صل ني»). زر موقعي فوق
+   البطاقة السفلية دائماً بطبقة أعلى منها، في الرئيسية والملاحة. */
+.driver-gps-fab{z-index:670;bottom:calc(var(--sheet-h,280px) + 14px)}
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-gps-fab{
+  bottom:calc(var(--sheet-h,150px) + 14px)}
+@media (min-width:900px){.driver-gps-fab{bottom:calc(var(--sheet-h,0px) + 14px)}}

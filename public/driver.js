@@ -45,7 +45,7 @@
     const sheet = $('sheetD');
     if (!sheet) return 0;
     if (jobStageActive() && sheet.classList.contains('sheet-collapsed')) return SHEET_PEEK_D;
-    return sheet.offsetHeight;
+    return Math.ceil(sheet.getBoundingClientRect().height);
   }
   function updateSheetHeight() {
     const sheet = $('sheetD');
