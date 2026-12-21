@@ -4886,3 +4886,33 @@ body.nav-heading-up .leaflet-marker-icon>*{transition:transform .45s linear}
 body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-gps-fab{
   bottom:calc(var(--sheet-h,150px) + 14px)}
 @media (min-width:900px){.driver-gps-fab{bottom:calc(var(--sheet-h,0px) + 14px)}}
+
+/* ===== v155: ملاحة MapLibre باستيل نموذج 3 ولمسات ستيكر وصلني =====
+   خريطة ملاحة السائق فقط؛ Leaflet احتياطاً لبقية الشاشات وغياب WebGL.
+   ستيكر ماسكوت الدبوس البرتقالي صغير بزاوية فوق البطاقة لا يغطي
+   المسار، وشعار وصلني متصل بجانبه. */
+.nav-maplibre{position:fixed;inset:0;z-index:120;background:#f7f1e3}
+.nav-maplibre.hidden{display:none}
+.nav-maplibre .maplibregl-canvas{outline:none}
+.nav-maplibre .maplibregl-ctrl-attrib{font-size:9px;background:rgba(255,249,238,.82)}
+.nav-sticker{position:fixed;z-index:660;inset-inline-start:12px;
+  bottom:calc(var(--sheet-h,280px) + 14px);display:none;align-items:center;gap:5px;
+  pointer-events:none;filter:drop-shadow(0 5px 10px rgba(13,33,27,.25))}
+body.nav-maplibre-on .nav-sticker{display:flex}
+.nav-sticker img{width:44px;height:44px;border-radius:14px;border:2.5px solid #fff;
+  transform:rotate(-6deg);background:#fff}
+.nav-sticker span{background:#fff;color:#0d211b;font-size:12px;font-weight:950;
+  padding:3px 9px;border-radius:999px;border:1.5px solid #ffe1c2;transform:rotate(-3deg)}
+.nav-ml-pin{pointer-events:none}
+.nav-ml-vehicle{position:relative;width:52px;height:52px;display:grid;place-items:center;pointer-events:none}
+.nav-ml-veh-arrow{position:absolute;top:-7px;left:50%;transform:translateX(-50%);
+  border-left:8px solid transparent;border-right:8px solid transparent;
+  border-bottom:13px solid #f96d00;filter:drop-shadow(0 2px 3px rgba(13,33,27,.35))}
+.nav-ml-veh-badge{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+  background:linear-gradient(145deg,#ffffff,#fff3e4);border:3px solid #f96d00;color:#0a8a6a;
+  box-shadow:0 6px 16px rgba(13,33,27,.30),0 0 0 5px rgba(14,165,183,.18)}
+.nav-ml-veh-badge .ic{width:22px;height:22px}
+body.nav-maplibre-on .nav-banner{background:rgba(255,251,244,.96);color:#0d211b;
+  border:1.5px solid #ffe1c2}
+body.nav-maplibre-on .nav-banner-arrow{background:linear-gradient(145deg,#ffb066,#f96d00);color:#fff}
+@media (max-width:360px){.nav-sticker img{width:38px;height:38px}.nav-sticker span{font-size:11px}}

@@ -42,6 +42,12 @@ html.boot-home #bootSplash{display:none!important}
 <script>/* bootFailsafe v51 */setTimeout(function(){var b=document.getElementById('bootSplash');if(b)b.remove();},6000);</script>
 
 <div id="mapD" class="map-full" aria-label="خريطة"></div>
+<!-- v155 ملاحة MapLibre باستيل نموذج 3 ولمسات ستيكر وصلني -->
+<div id="navMapD" class="nav-maplibre hidden" aria-label="خريطة ملاحة وصلني"></div>
+<div id="navStickerD" class="nav-sticker" aria-hidden="true">
+  <img src="/icons/icon-192.png?v=135" alt="">
+  <span>وصلني</span>
+</div>
 
 <header class="topbar">
   <button id="btnMenuD" class="fab" aria-label="القائمة"><span data-icon="menu"></span></button>
@@ -426,6 +432,7 @@ html.boot-home #bootSplash{display:none!important}
 <script defer src="/socket.io/socket.io.js"></script>
 <script defer src="/common.js"></script>
 <script defer src="/nav-voice.js"></script>
+<script defer src="/nav-maplibre.js"></script>
 <script defer src="/driver.js"></script>
 <script defer src="/ic-car-art.js"></script>
 <script defer src="/driver-vehicle-art.js"></script>

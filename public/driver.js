@@ -276,6 +276,7 @@
       }
       S.smooth.me.moveTo({ lat: latlng[0], lng: latlng[1] }, heading);
     }
+    if (window.WassalniNavMap) window.WassalniNavMap.setVehicle(latlng, heading, vt);
   }
   let navSeq = 0;
   /* v147: مراحل مقصدين/مرجع — الهدف الحالي فقط خطاً ودبوساً وصوتاً */
@@ -325,6 +326,14 @@
     if (S.markers.nav) S.map.removeLayer(S.markers.nav);
     if (S.markers.navCase) S.map.removeLayer(S.markers.navCase);
     S.markers.nav = T.gradientRouteLayer(r.coords, { estimated: r.estimated }).addTo(S.map);
+    /* v155: نفس المسار الحقيقي والهدف الحالي على MapLibre */
+    if (window.WassalniNavMap) {
+      window.WassalniNavMap.setRoute(r.coords, r.estimated);
+      const mlKind = order ? (target.kind === 'customer' ? 'to' : 'from')
+        : ride.status === 'in_progress' ? (currentStop(ride).key === 'dropoff2' ? 'to2'
+          : currentStop(ride).key === 'pickup' ? 'from' : 'to') : 'from';
+      window.WassalniNavMap.setTarget(target, mlKind);
+    }
     /* v150: دبوس الهدف الحالي ظاهر دائماً فوق الخط، والإطار يراعي
        الشريط العلوي والبطاقة السفلية فلا يختفي الدبوس خلفهما */
     const tKey = order ? (target.kind === 'customer' ? 'delivery' : 'source')
@@ -453,15 +462,41 @@
   const NAV_ARROWS = { right: '➡', left: '⬅', 'sharp-right': '↪', 'sharp-left': '↩',
     'slight-right': '↗', 'slight-left': '↖', uturn: '↩', 'fork-right': '↗', 'fork-left': '↖',
     'end-right': '➡', 'end-left': '⬅', roundabout: '⟳', merge: '↗', straight: '⬆', arrived: '📍' };
+  /* v155 MapLibre لشاشة الملاحة فقط: إن جهزت ظهرت فوق Leaflet
+     بدوران وميلان أصليين، وإن تعذر WebGL/التحميل بقيت ملاحة
+     Leaflet الحالية احتياطاً بلا شاشة فارغة. */
+  let navMapFailed = false;
+  function navMapWanted() {
+    const cls = S.driver && T.driverClassOf ? T.driverClassOf(S.driver) : 'local';
+    return Boolean(window.WassalniNavMap && !navMapFailed && cls !== 'intercity');
+  }
   function setNavMode(on) {
     const mapEl = $('mapD'); const banner = $('navBannerD');
     if (!mapEl) return;
-    const was = mapEl.classList.contains('nav-heading');
-    mapEl.classList.toggle('nav-heading', Boolean(on));
-    document.body.classList.toggle('nav-heading-up', Boolean(on));
     if (banner) banner.classList.toggle('hidden', !on);
-    if (!on) { mapEl.style.removeProperty('--nav-rot'); document.body.style.removeProperty('--nav-counter'); }
-    if (was !== Boolean(on) && S.map) setTimeout(() => { S.map.invalidateSize(); if (on) navCamera(true); }, 60);
+    if (!on) {
+      if (window.WassalniNavMap) window.WassalniNavMap.hide();
+      mapEl.classList.remove('nav-heading');
+      document.body.classList.remove('nav-heading-up');
+      mapEl.style.removeProperty('--nav-rot'); document.body.style.removeProperty('--nav-counter');
+      if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
+      return;
+    }
+    if (navMapWanted()) {
+      window.WassalniNavMap.setDragHandler(() => setNavFollow(false));
+      window.WassalniNavMap.ensure(() => {
+        if (!jobActive() || !S.followMe) return;
+        mapEl.classList.remove('nav-heading');
+        document.body.classList.remove('nav-heading-up');
+        window.WassalniNavMap.show();
+        navCamera(true);
+      }, () => { navMapFailed = true; setNavMode(true); });
+      if (window.WassalniNavMap.active()) return; // MapLibre ظاهرة: لا تدوير Leaflet تحتها
+    }
+    const was = mapEl.classList.contains('nav-heading');
+    mapEl.classList.toggle('nav-heading', true);
+    document.body.classList.toggle('nav-heading-up', true);
+    if (!was && S.map) setTimeout(() => { S.map.invalidateSize(); navCamera(true); }, 60);
   }
   function setNavFollow(on) {
     S.followMe = Boolean(on);
@@ -474,7 +509,19 @@
     return v < 15 ? 17 : v < 35 ? 16.5 : v < 60 ? 16 : v < 90 ? 15 : 14.5;
   }
   function navCamera(force) {
-    if (!S.map || !S.loc || !jobActive() || !S.followMe) return;
+    if (!S.loc || !jobActive() || !S.followMe) return;
+    if (window.WassalniNavMap && window.WassalniNavMap.active()) {
+      const h = typeof S.heading === 'number' && Number.isFinite(S.heading) ? S.heading
+        : (typeof S.navHeading === 'number' ? S.navHeading : 0);
+      S.navHeading = NV && NV.continuousHeading
+        ? NV.continuousHeading(S.navHeading, h, force ? 1 : 0.65) : h;
+      window.WassalniNavMap.camera({ loc: S.loc, heading: S.navHeading,
+        zoom: navZoomForSpeed(), speedKmh: S.speedKmh,
+        sheetH: sheetVisibleHeightD(), force });
+      updateNavBanner();
+      return;
+    }
+    if (!S.map) return;
     setNavMode(true);
     const h = typeof S.heading === 'number' && Number.isFinite(S.heading) ? S.heading
       : (typeof S.navHeading === 'number' ? S.navHeading : 0);
@@ -514,6 +561,7 @@
   }
   function clearNav() {
     ['nav', 'navCase', 'pickup', 'dropoff', 'dropoff2', 'source', 'delivery'].forEach(clearMarker);
+    if (window.WassalniNavMap) window.WassalniNavMap.clear();
   }
 
   /* ---------- جلسة ومصادقة ---------- */
@@ -844,7 +892,7 @@
     S.token = null; S.driver = null; S.ride = null; S.order = null; S.orders = [];
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     closeDrawer(); closePanel();
-    stopWatch(); clearRadar();
+    stopWatch(); clearRadar(); navReset(); clearNav();
     $('statusPill').classList.add('hidden');
     showStage('stageAuthD');
   }
