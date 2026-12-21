@@ -3876,3 +3876,60 @@ html[data-font="xlarge"] .orders-pro .order-action-btn{font-size:14.5px;min-heig
   .customer-app #homeScreen .service-grid-lux .svc-art{height:78px}
   .customer-app #homeScreen .service-grid-lux .svc-clay{height:78px;border-radius:15px}
 }
+
+/* ---------- v131: نموذج «هادئة 1» المعتمد داخل وصلني متجر ----------
+   لافندر وباستيل قليلة التشبع مريحة للعين على كل شاشات المتجر:
+   ترويسة فاتحة، بطاقة أرباح لافندر، حالة طلبات باستيل، طلب جديد
+   وردي هادئ بقبول أخضر نعناعي ورفض وردي، قائمة وشريط سفلي فاتحان. */
+.merchant-body{background:linear-gradient(180deg,#f3effc,#fbf9f6 55%,#f6f3fb);color:#3d3157}
+.merchant-hero{background:linear-gradient(140deg,#e9e2f8,#f6eef6 60%,#e8f0f7);color:#3d3157;
+  box-shadow:0 14px 34px rgba(120,100,170,.16);border:1px solid #e3daf3}
+.merchant-hero::after{background:radial-gradient(circle,rgba(196,181,232,.5),rgba(196,181,232,0) 68%)}
+.merchant-hero-glow{background:radial-gradient(circle,rgba(173,216,230,.45),rgba(173,216,230,0) 70%)}
+.merchant-avatar{background:linear-gradient(145deg,#d9cdf2,#f3d9e6);color:#5b4a86;
+  box-shadow:0 8px 20px rgba(140,120,190,.25)}
+.merchant-hello{color:#8a7aa8}.merchant-sources-line{color:#9788b5}
+.merchant-icon-btn{background:rgba(255,255,255,.75);color:#6d5b99;border-color:#e3daf3}
+.merchant-hero .live-dot{background:rgba(255,255,255,.75);color:#5f7a6a;border-color:#dcebe2}
+.merchant-open-chip{background:#e2f2e7;color:#4c7a5e;border-color:#cbe6d4}
+.merchant-cta,.merchant-body .btn-primary{background:linear-gradient(140deg,#a8c8b8,#8fb8a4);
+  color:#234536;box-shadow:0 10px 24px rgba(120,170,145,.35)}
+.m-sales-hero{background:linear-gradient(145deg,#e6def7,#f3e9f4 65%,#e9f1f8);color:#3d3157;
+  box-shadow:0 14px 32px rgba(120,100,170,.15);border:1px solid #e3daf3}
+.m-sales-hero::after{background:radial-gradient(circle,rgba(196,181,232,.45),rgba(196,181,232,0) 68%)}
+.m-sales-lbl{color:#8a7aa8}.m-sales-lbl .ic{color:#a58fd0}
+.m-sales-sub span{background:rgba(255,255,255,.7);border-color:#e3daf3;color:#5b4a86}
+.m-sales-sub .up{color:#4c7a5e}.m-sales-sub .down{color:#b06a72}
+.m-kpi{border-color:#eae3f5;box-shadow:0 8px 20px rgba(120,100,170,.08)}
+.m-kpi:nth-child(1){background:#fbeef2}.m-kpi:nth-child(2){background:#fdeedd}
+.m-kpi:nth-child(3){background:#e8f0fa}.m-kpi:nth-child(4){background:#e6f3ea}
+.m-kpi .m-kpi-ic{background:rgba(255,255,255,.8);color:#7a68a8}
+.m-kpi.hot{border-color:#f0d9de;background:#fdf1f3}
+.m-kpi.hot .m-kpi-ic{background:#f6d9de;color:#a85d6b;animation:none}
+.m-panel,.merchant-body .card{border-color:#eae3f5;box-shadow:0 8px 22px rgba(120,100,170,.07)}
+.m-panel-head h3,.merchant-sec-head h3{color:#463a66}
+.m-chart-bar{background:linear-gradient(180deg,#c4b5e8,#a58fd0)}
+.m-chart-col.today .m-chart-bar{background:linear-gradient(180deg,#f2c9d4,#e3a7b8)}
+.m-quick button{border-color:#eae3f5;color:#463a66;box-shadow:0 8px 20px rgba(120,100,170,.07)}
+.m-q-violet{background:#e6def7;color:#6d5b99!important}
+.m-q-gold{background:#fdeedd;color:#9a6b4f!important}
+.m-q-teal{background:#e2f2e7;color:#4c7a5e!important}
+.m-q-pink{background:#fbeef2;color:#a85d6b!important}
+.merchant-filters button{border-color:#eae3f5;color:#8a7aa8}
+.merchant-filters button.on{background:#d9cdf2;border-color:#d9cdf2;color:#463a66;box-shadow:none}
+.merchant-body .merchant-order{border-color:#eae3f5;border-inline-start-color:#c4b5e8;
+  box-shadow:0 8px 22px rgba(120,100,170,.07)}
+.merchant-body .merchant-order.is-pending{border-color:#f0d9de;border-inline-start-color:#e3a7b8;
+  background:linear-gradient(165deg,#fffafa,#fdf1f3);box-shadow:0 10px 26px rgba(210,150,165,.18)}
+.merchant-order-actions .btn-danger{background:#f6d9de;color:#9c4a58;box-shadow:none}
+.m-item-chip{background:#f3effc;border-color:#eae3f5;color:#463a66}
+.m-item-chip .m-qty{background:#c4b5e8;color:#463a66}
+.merchant-body .merchant-alert{background:linear-gradient(135deg,#fdf1f3,#fbeef2);
+  border-color:#f0d9de;color:#8a5560;box-shadow:0 10px 24px rgba(210,150,165,.18)}
+.merchant-bottom-nav{background:rgba(255,255,255,.92);border-top:1px solid #eae3f5;
+  box-shadow:0 -8px 24px rgba(120,100,170,.08)}
+.merchant-bottom-nav button{color:#9788b5}
+.merchant-bottom-nav button.on{background:#e6def7;color:#5b4a86}
+.merchant-login-card{border-color:#eae3f5;box-shadow:0 18px 44px rgba(120,100,170,.14)}
+@media(max-width:560px){.m-kpis{grid-template-columns:repeat(2,1fr)}
+  .m-sales-val{font-size:30px}}

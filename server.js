@@ -3053,7 +3053,7 @@ app.get('/healthz', (_req, res) => res.json({
 const APP_RELEASES = {
   customer: { pkg: 'com.wassalni.app', versionCode: 14, versionName: '2.4' },
   driver: { pkg: 'com.wassalni.driver', versionCode: 14, versionName: '2.4' },
-  merchant: { pkg: 'com.wassalni.merchant', versionCode: 16, versionName: '2.6' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 17, versionName: '2.7' },
   admin: { pkg: 'com.wassalni.admin', versionCode: 14, versionName: '2.4' },
 };
 app.get('/api/app-version', (req, res) => {
@@ -3472,7 +3472,7 @@ app.post('/api/quote', async (req, res) => {
 
 /* ---------- الدخول برقم هاتف + كلمة سر ---------- */
 const PHONE_RE = /^07\d{9}$/;
-const cleanPhone = (p) => String(p || '').replace(/[\s-]/g, '');
+const cleanPhone = (p) => String(p || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\s-]/g, '');
 const CATEGORIES = ['economy', 'super', 'plus']; // فئات مشاوير الأفراد (سيارات فقط)
 const VEHICLE_TYPES = ['car', 'motorbike', 'truck', 'tuktuk'];
 /* حدّ محاولات كلمة السر: فشل متكرر لنفس الحساب/IP يُقفل مؤقتاً. */

@@ -1,11 +1,11 @@
 'use strict';
-/* وصلني — حساب التاجر: موافقة الطلبات أولاً، تحضير، قائمة وصور من الاستوديو */
+/* وصلني — حساب المتجر: موافقة الطلبات أولاً، تحضير، قائمة وصور من الاستوديو */
 (() => {
   const T = window.Taxi;
   const { $, esc, fmt, fmtNum, fmtDateTime, icon, toast, api, session } = T;
   T.hydrateIcons();
   T.bindInstallGuide({
-    appName: 'وصلني تاجر', icon: '/icons/merchant-192.png',
+    appName: 'وصلني متجر', icon: '/icons/merchant-192.png',
     colorDesc: 'بنفسجية بحقيبة ذهبية', buttonSelector: '.install-merchant-btn',
   });
 
@@ -29,10 +29,15 @@
     err.classList.remove('on');
     const btn = $('btnMerchantLogin');
     btn.disabled = true;
+    const btnLabel = btn.textContent;
+    btn.textContent = 'جارٍ تسجيل الدخول…';
     try {
+      const phone = $('merchantPhone').value.trim()
+        .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+        .replace(/[\s-]/g, '');
       const data = await api('/api/auth/login', {
         method: 'POST',
-        body: { role: 'merchant', phone: $('merchantPhone').value.trim(), password: $('merchantPassword').value },
+        body: { role: 'merchant', phone, password: $('merchantPassword').value },
       });
       S.token = data.token;
       session.set('merchant', { token: S.token, sessionExpiresAt: data.sessionExpiresAt || null });
@@ -40,7 +45,9 @@
     } catch (e) {
       err.textContent = e.message;
       err.classList.add('on');
-    } finally { btn.disabled = false; }
+      toast(e.message);
+      err.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    } finally { btn.disabled = false; btn.textContent = btnLabel; }
   }
   function logout(callServer = true) {
     if (callServer && S.token) api('/api/auth/logout', { method: 'POST', token: S.token }).catch(() => {});
@@ -132,7 +139,7 @@
 
   function renderAll() {
     if (!S.merchant) return;
-    const name = S.merchant.name || 'حساب التاجر';
+    const name = S.merchant.name || 'حساب المتجر';
     $('merchantName').textContent = name;
     $('merchantHello').textContent = greeting();
     $('merchantAvatar').textContent = (name.trim()[0] || 'و');

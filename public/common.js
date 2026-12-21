@@ -171,7 +171,7 @@ window.Taxi = (() => {
   function brandArt(cls = '') {
     const body = document.body ? document.body.className : '';
     const src = body.includes('driver-body') ? '/icons/driver-192.png'
-      : body.includes('merchant-body') ? '/icons/merchant-192.png?v=85'
+      : body.includes('merchant-body') ? '/icons/merchant-192.png?v=131'
       : body.includes('admin-body') ? '/icons/admin-192.png'
       : '/icons/icon-192.png';
     return `<img class="brand-art ${cls}" src="${src}" alt="" aria-hidden="true">`;
@@ -666,16 +666,25 @@ window.Taxi = (() => {
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
     let res;
+    /* v131: بلا مهلة كان طلب الدخول يعلّق للأبد على شبكة ضعيفة/VPN
+       أو خادم نائم، فيبدو أن الزر لا يعمل ولا رسالة تظهر. مهلة 25
+       ثانية ثم خطأ واضح قابل لإعادة المحاولة. */
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
     try {
       res = await fetch(path, {
         method, headers, credentials: 'same-origin',
+        signal: ctrl ? ctrl.signal : undefined,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-    } catch {
-      const e = new Error('تعذّر الاتصال بالخادم، تحقق من الإنترنت وحاول مجدداً');
+    } catch (err) {
+      const timedOut = err && err.name === 'AbortError';
+      const e = new Error(timedOut
+        ? 'تأخر رد الخادم — تحقق من الإنترنت واضغط مجدداً'
+        : 'تعذّر الاتصال بالخادم، تحقق من الإنترنت وحاول مجدداً');
       e.status = 0; e.transient = true; // شبكة/نوم خادم: لا تُمسح الجلسة أبداً
       throw e;
-    }
+    } finally { if (timer) clearTimeout(timer); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const e = new Error(data.error || data.message || 'حدث خطأ، حاول مرة أخرى');
@@ -2867,8 +2876,8 @@ window.Taxi = (() => {
     const armRetry = (ms) => setTimeout(() => {
       btn.disabled = false;
       btn.textContent = en ? 'Update now' : 'تحديث الآن';
-      setStatus('إن لم يظهر التنزيل أو التثبيت، اضغط تحديث الآن مجدداً',
-        'If no download or install prompt appeared, tap Update now again');
+      setStatus('إن لم يظهر التنزيل أو التثبيت، اضغط تحديث الآن مجدداً لفتح التنزيل مباشرة',
+        'If no download or install prompt appeared, tap Update now again to open the download directly');
     }, ms);
     const openDirectDownload = () => {
       const url = directUpdateUrl(release.downloadUrl);
@@ -2882,10 +2891,16 @@ window.Taxi = (() => {
       armRetry(25000);
       return true;
     };
+    let updateAttempts = 0;
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       btn.textContent = en ? 'Starting…' : 'جارٍ البدء…';
+      updateAttempts += 1;
       const bridge = target.bridge;
+      /* v131: إن علّق تنزيل الجسر (مدير تنزيلات متوقف على شبكة/VPN)
+         فالضغطة التالية تفتح رابط APK الرسمي خارجياً مباشرة بدل
+         إعادة المسار العالق نفسه، فلا تعليق أبدي عند «جارٍ التنزيل». */
+      if (updateAttempts > 1 && openDirectDownload()) return;
       if (bridge && bridge.startUpdateDownload && release.downloadUrl) {
         let started = false;
         try { started = bridge.startUpdateDownload(release.downloadUrl) !== false; }
