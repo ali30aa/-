@@ -2621,6 +2621,122 @@ window.Taxi = (() => {
     refresh();
   }
 
+  /* ---------- v112: تنبيه تحديث ثابت لتطبيق أندرويد القديم ----------
+   * بطلب صاحب المنصة: من إصدار APK عنده أقدم من المعلن يبقى شريط
+   * «تحديث الآن» ظاهراً بكل فتحة، بلا زر «لاحقاً» ولا أي تأجيل، حتى
+   * يحدّث فعلاً — خصوصاً السائق والتاجر حتى توصلهم الإشعارات والتطبيق
+   * مغلق. الشريط نحيف أعلى الشاشة ويزيح المحتوى (styles.css) فلا يحجب
+   * الشاشة ولا يمنع الاستخدام. المتصفح والآيفون بلا جسر أصلي فلا يظهر
+   * لهما شيء، والمحدّث لا يظهر له شيء. لا إعادة بناء APK: الشريط من
+   * طبقة الويب المشتركة فيصل للإصدارات القديمة نفسها. */
+  const APP_UPDATE_BY_PACKAGE = {
+    'com.wassalni.app': 'customer', 'com.wassalni.driver': 'driver',
+    'com.wassalni.merchant': 'merchant', 'com.wassalni.admin': 'admin',
+  };
+  function appUpdateDecision({ hasNative, currentCode, latestCode } = {}) {
+    const current = Number(currentCode) || 0;
+    const latest = Number(latestCode) || 0;
+    return Boolean(hasNative && current > 0 && latest > current);
+  }
+  function nativeAppUpdateTarget() {
+    const bridge = window.WassalniNative;
+    if (!bridge || !bridge.getAppVersionCode) return null;
+    let currentCode = 0;
+    try { currentCode = Number(bridge.getAppVersionCode()) || 0; } catch { currentCode = 0; }
+    if (!currentCode) return null;
+    let app = null;
+    for (const getter of ['getPackageName', 'getAppPackage', 'getAppKey']) {
+      try {
+        const value = bridge[getter] ? String(bridge[getter]() || '') : '';
+        if (APP_UPDATE_BY_PACKAGE[value]) { app = APP_UPDATE_BY_PACKAGE[value]; break; }
+        if (['customer', 'driver', 'merchant', 'admin'].includes(value)) { app = value; break; }
+      } catch { /* جرّب التالي */ }
+    }
+    if (!app) {
+      const path = window.location.pathname || '/';
+      app = path.includes('driver') ? 'driver'
+        : path.includes('merchant') ? 'merchant'
+          : path.includes('admin') ? 'admin' : 'customer';
+    }
+    return { bridge, app, currentCode };
+  }
+  let appUpdateBannerEl = null;
+  let appUpdateCheckInFlight = null;
+  function removeAppUpdateBanner() {
+    if (appUpdateBannerEl) appUpdateBannerEl.remove();
+    appUpdateBannerEl = null;
+    if (document.body && document.body.classList) {
+      document.body.classList.remove('has-app-update-banner');
+    }
+  }
+  function showAppUpdateBanner(target, release) {
+    const en = (() => { try { return localStorage.getItem('wassalni-lang') === 'en'; } catch { return false; } })();
+    if (!appUpdateBannerEl) {
+      appUpdateBannerEl = document.createElement('div');
+      appUpdateBannerEl.id = 'appUpdateBanner';
+      appUpdateBannerEl.className = 'app-update-banner';
+      appUpdateBannerEl.setAttribute('role', 'status');
+      document.body.appendChild(appUpdateBannerEl);
+    }
+    const urgent = target.app === 'driver' || target.app === 'merchant';
+    appUpdateBannerEl.innerHTML = `
+      <span class="app-update-ic">${icon('download')}</span>
+      <span class="app-update-tx">
+        <b>${en ? `Update available — version ${esc(release.versionName || '')}` : `يتوفر تحديث مهم — الإصدار ${esc(release.versionName || '')}`}</b>
+        <span>${en
+          ? 'Update so notifications reach you while the app is closed'
+          : (urgent
+            ? 'حدّث حتى توصلك إشعارات الطلبات والتطبيق مغلق'
+            : 'حدّث حتى توصلك الإشعارات والتطبيق مغلق')}</span>
+      </span>
+      <button class="app-update-btn" type="button" data-app-update-now>${en ? 'Update now' : 'تحديث الآن'}</button>`;
+    document.body.classList.add('has-app-update-banner');
+    const btn = appUpdateBannerEl.querySelector('[data-app-update-now]');
+    btn.addEventListener('click', () => {
+      btn.disabled = true;
+      btn.textContent = en ? 'Starting…' : 'جارٍ البدء…';
+      let started = false;
+      try {
+        if (target.bridge.checkForUpdate) { target.bridge.checkForUpdate(); started = true; }
+      } catch { started = false; }
+      if (!started && release.downloadUrl) {
+        window.location.href = release.downloadUrl;
+        return;
+      }
+      /* الشريط يبقى ثابتاً حتى يكتمل التحديث فعلاً ويُفتح الإصدار الجديد */
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = en ? 'Update now' : 'تحديث الآن';
+      }, 4000);
+    });
+  }
+  async function checkAppUpdate() {
+    const target = nativeAppUpdateTarget();
+    if (!target) { removeAppUpdateBanner(); return false; }
+    if (!appUpdateCheckInFlight) {
+      appUpdateCheckInFlight = (async () => {
+        const release = await api('/api/app-version?app=' + encodeURIComponent(target.app));
+        const needed = appUpdateDecision({
+          hasNative: true, currentCode: target.currentCode, latestCode: release.versionCode,
+        });
+        if (needed) showAppUpdateBanner(target, release);
+        else removeAppUpdateBanner();
+        return needed;
+      })().finally(() => { appUpdateCheckInFlight = null; });
+    }
+    return appUpdateCheckInFlight;
+  }
+  /* فحص عند كل فتحة وعودة للتطبيق، وإعادة دورية أثناء بقائه مفتوحاً */
+  checkAppUpdate().catch(() => { /* شبكة/نوم خادم: يُعاد عند العودة */ });
+  window.addEventListener('focus', () => checkAppUpdate().catch(() => {}));
+  window.addEventListener('online', () => checkAppUpdate().catch(() => {}));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkAppUpdate().catch(() => {});
+  });
+  if (typeof setInterval === 'function') {
+    setInterval(() => checkAppUpdate().catch(() => {}), 5 * 60 * 1000);
+  }
+
   /* روابط واتساب الثابتة في القوائم تُحدَّث برقم الإدارة المضبوط */
   if (typeof document.querySelector === 'function'
     && document.querySelector('[data-support-whatsapp]')) hydrateSupportLinks();
@@ -2753,6 +2869,7 @@ window.Taxi = (() => {
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
     hydrateSupportLinks, legalLinksHtml, supportContactHtml, mountSupportContact,
+    appUpdateDecision, checkAppUpdate,
     createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported, pushState, openNotifications, bindNotificationBell, refreshNotificationBadge,
   };
 })();
