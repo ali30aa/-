@@ -651,6 +651,7 @@ function emptyDb() {
     merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
     smsSettings: defaultSmsSettings(), pushSubscriptions: [], fcmTokens: [], pushSettings: {}, notifications: [],
+    appVersionReports: [],
     settings: defaultGeneralSettings(), opsSettings: defaultOpsSettings(),
     backups: [], fraudEvents: [], incidents: [], settlements: [], payoutRequests: [],
     marketingRewards: [], docAlerts: [], cancelLog: [],
@@ -740,7 +741,7 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications',
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications', 'appVersionReports',
     'backups', 'fraudEvents', 'incidents', 'settlements', 'payoutRequests', 'marketingRewards', 'docAlerts', 'cancelLog',
     'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
     'tableReservations', 'smartOffers', 'smartOfferDeliveries', 'intercityTrips', 'intercitySeatAlerts']) {
@@ -2860,6 +2861,105 @@ app.get('/api/app-version', (req, res) => {
   return res.json({ ok: true, app: key, package: r.pkg, versionCode: r.versionCode,
     versionName: r.versionName, downloadUrl,
     notes: 'تحديث وصلني — يثبت فوق النسخة الحالية دون حذف ودون فقدان تسجيل الدخول' });
+});
+/* v113: من حدّث التطبيق ومن بعده قديم — كل تطبيق أندرويد يفتح يبلّغ
+   الخادم بإصدار APK المثبت مربوطاً بحسابه المسجل، والمتصفح/الآيفون
+   يبلّغ حضوره فقط بلا رقم إصدار مخترع. العرض للإدارة وحدها. */
+const APP_ROLE = { customer: 'passenger', driver: 'driver', merchant: 'merchant', admin: 'admin' };
+function appVersionStatus(versionCode, app) {
+  const code = Number(versionCode) || 0;
+  if (!code || !APP_RELEASES[app]) return 'unknown';
+  return code >= APP_RELEASES[app].versionCode ? 'updated' : 'old';
+}
+function recordAppVersion(session, app, platform, versionCode) {
+  if (!Array.isArray(db.appVersionReports)) db.appVersionReports = [];
+  const now = Date.now();
+  let rec = db.appVersionReports.find((x) => x.app === app && x.accountId === session.id);
+  if (!rec) {
+    rec = { id: id('appver'), app, kind: session.kind, accountId: session.id,
+      versionCode: null, androidLastSeenAt: null, webLastSeenAt: null,
+      firstSeenAt: now, updatedAt: now };
+    db.appVersionReports.push(rec);
+  }
+  if (platform === 'android') {
+    rec.versionCode = versionCode;
+    rec.androidLastSeenAt = now;
+  } else {
+    rec.webLastSeenAt = now;
+  }
+  rec.updatedAt = now;
+  saveDb();
+  return rec;
+}
+app.post('/api/app-version/report',
+  requireAuth(['passenger', 'driver', 'merchant', 'admin']), (req, res) => {
+    const b = req.body || {};
+    const app = String(b.app || '');
+    const platform = b.platform === 'web' ? 'web' : 'android';
+    if (!APP_RELEASES[app]) return res.status(400).json({ error: 'تطبيق غير معروف' });
+    if (APP_ROLE[app] !== req.session.kind) {
+      return res.status(403).json({ error: 'هذا التطبيق لا يطابق حسابك' });
+    }
+    const code = Math.floor(Number(b.versionCode) || 0);
+    if (platform === 'android' && (code < 1 || code > 100000)) {
+      return res.status(400).json({ error: 'رقم إصدار غير صالح' });
+    }
+    const rec = recordAppVersion(req.session, app, platform, platform === 'android' ? code : null);
+    return res.json({ ok: true, app, platform,
+      versionCode: rec.versionCode,
+      status: appVersionStatus(rec.versionCode, app),
+      latestCode: APP_RELEASES[app].versionCode,
+      latestName: APP_RELEASES[app].versionName });
+  });
+function appVersionsAdminView() {
+  const accountsByApp = {
+    customer: db.users.map((u) => ({ accountId: u.id, name: u.name || 'زبون', phone: u.phone || '' })),
+    driver: db.drivers.map((d) => ({ accountId: d.id, name: d.name || 'سائق', phone: d.phone || '' })),
+    merchant: db.merchants.map((m) => ({ accountId: m.id, name: m.name || 'تاجر', phone: m.phone || '' })),
+    admin: [{ accountId: 'admin', name: 'الإدارة', phone: '' }],
+  };
+  const reports = new Map((db.appVersionReports || [])
+    .map((x) => [`${x.app}:${x.accountId}`, x]));
+  const rows = [];
+  const summary = {};
+  for (const app of Object.keys(APP_RELEASES)) {
+    const latest = APP_RELEASES[app];
+    const counts = { app, total: 0, updated: 0, old: 0, unknown: 0,
+      latestCode: latest.versionCode, latestName: latest.versionName };
+    for (const acc of accountsByApp[app]) {
+      const rec = reports.get(`${app}:${acc.accountId}`) || null;
+      const code = rec && rec.versionCode ? Number(rec.versionCode) : null;
+      const status = appVersionStatus(code, app);
+      const lastSeenAt = rec
+        ? Math.max(rec.androidLastSeenAt || 0, rec.webLastSeenAt || 0) || null : null;
+      counts.total += 1;
+      counts[status] += 1;
+      rows.push({
+        app, accountId: acc.accountId, name: acc.name, phone: acc.phone,
+        status, versionCode: code,
+        versionName: code && code >= latest.versionCode ? latest.versionName : null,
+        latestCode: latest.versionCode, latestName: latest.versionName,
+        platform: code ? 'android' : (rec && rec.webLastSeenAt ? 'web' : null),
+        lastSeenAt,
+        androidLastSeenAt: rec ? rec.androidLastSeenAt : null,
+        webLastSeenAt: rec ? rec.webLastSeenAt : null,
+      });
+    }
+    const pct = (n) => (counts.total ? Math.round((n / counts.total) * 100) : 0);
+    counts.updatedPct = pct(counts.updated);
+    counts.oldPct = pct(counts.old);
+    counts.unknownPct = pct(counts.unknown);
+    summary[app] = counts;
+  }
+  const rank = { old: 0, unknown: 1, updated: 2 };
+  rows.sort((a, b) => rank[a.status] - rank[b.status]
+    || (b.lastSeenAt || 0) - (a.lastSeenAt || 0)
+    || String(a.name).localeCompare(String(b.name), 'ar'));
+  return { summary, rows };
+}
+app.get('/api/admin/app-versions', requireAuth(['admin']), (_req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  return res.json({ ok: true, ...appVersionsAdminView() });
 });
 /* v65 استضافة APK ذاتية مستدامة: الملفات مضمّنة نصياً (gzip+base64)
    في updates-data/ لأن نشر GitHub النصي لا يقبل ثنائيات، والخادم

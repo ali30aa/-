@@ -11,13 +11,14 @@
     entityCtx: null, entityMap: null, entityMarker: null, banCtx: null,
     report: null, opsDirty: false,
     ratings: null, ratingsLoading: false, ratingsError: '', ratingsKindSig: '',
+    appVersions: null, appVersionsLoading: false,
     ratingDrafts: {}, ticketDrafts: {},
     selectedRestaurant: null, selectedStore: null, menuCache: {}, productsCache: {},
   };
   const TITLES = {
     overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
     passengers: 'الركاب', restaurants: 'المطاعم والقوائم', stores: 'المتاجر والمنتجات', merchants: 'حسابات التجار',
-    pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', reports: 'التقارير والتسويات', operations: 'التشغيل والنسخ والمراقبة', actions: 'سجل الإجراءات الإدارية', ratings: 'تقييمات الزبائن', tickets: 'تذاكر الدعم',
+    pricing: 'التسعير', payments: 'الدفع وسوبر كي', sms: 'رسائل التحقق OTP', coupons: 'العروض الترويجية', reports: 'التقارير والتسويات', operations: 'التشغيل والنسخ والمراقبة', actions: 'سجل الإجراءات الإدارية', ratings: 'تقييمات الزبائن', tickets: 'تذاكر الدعم', appversions: 'إصدارات التطبيقات',
   };
   const ACTIVE = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
   const SUBTITLES = {
@@ -38,6 +39,7 @@
     actions: 'كل إجراء إداري حساس مسجل بوقته وسببه.',
     ratings: 'تقييمات الزبائن الحقيقية وردود الإدارة عليها.',
     tickets: 'محادثات دعم الركاب مع الإدارة حتى الإغلاق.',
+    appversions: 'من حدّث تطبيق الأندرويد ومن بعده على إصدار قديم، خصوصاً السائقين والتجار.',
   };
   T.installBackGuard(() => {
     if (S.section && S.section !== 'overview') switchSection('overview');
@@ -70,7 +72,7 @@
   function logout(callServer = true) {
     if (callServer && S.token) api('/api/auth/logout', { method: 'POST', token: S.token }).catch(() => {});
     session.clear('admin');
-    S.token = null; S.data = null; S.ratings = null; S.ratingsError = '';
+    S.token = null; S.data = null; S.ratings = null; S.ratingsError = ''; S.appVersions = null;
     S.ratingDrafts = {}; S.ticketDrafts = {};
     if (S.socket) { S.socket.disconnect(); S.socket = null; }
     $('appView').classList.add('hidden');
@@ -2219,6 +2221,67 @@
     } catch (e) { toast(e.message); }
   }
 
+  /* ---------- v113: إصدارات التطبيقات — من حدّث ومن بعده قديم ---------- */
+  const APP_VERSION_LABELS = { customer: 'الزبون', driver: 'السائق', merchant: 'التاجر', admin: 'الإدارة' };
+  async function loadAppVersions() {
+    if (S.appVersionsLoading || !S.token) return;
+    S.appVersionsLoading = true;
+    try {
+      S.appVersions = await api('/api/admin/app-versions', { token: S.token });
+    } catch (e) {
+      toast(e.message || 'تعذّر تحميل إصدارات التطبيقات');
+    } finally {
+      S.appVersionsLoading = false;
+      renderAppVersions();
+    }
+  }
+  function renderAppVersions() {
+    const summaryEl = $('appVersionsSummary');
+    const bodyEl = $('appVersionsTableBody');
+    if (!summaryEl || !bodyEl) return;
+    const data = S.appVersions;
+    if (!data) {
+      summaryEl.innerHTML = '<p class="small muted">جارٍ تحميل إصدارات التطبيقات…</p>';
+      bodyEl.innerHTML = '';
+      $('appVersionsEmpty').innerHTML = '';
+      return;
+    }
+    summaryEl.innerHTML = `<div class="kpi-grid">${Object.keys(APP_VERSION_LABELS).map((app) => {
+      const s = (data.summary && data.summary[app]) || { total: 0, updated: 0, old: 0, unknown: 0, updatedPct: 0, oldPct: 0, unknownPct: 0, latestName: '' };
+      return `<div class="kpi">
+        <span class="kpi-ic">${icon('download')}</span>
+        <span class="kpi-val">${fmtNum(s.updated)}/${fmtNum(s.total)}</span>
+        <span class="kpi-lbl">${APP_VERSION_LABELS[app]} — الأحدث ${esc(s.latestName || '')}</span>
+        <span class="kpi-sub">محدّث ${fmtNum(s.updatedPct)}٪ • قديم ${fmtNum(s.old)} (${fmtNum(s.oldPct)}٪) • غير معروف ${fmtNum(s.unknown)} (${fmtNum(s.unknownPct)}٪)</span>
+      </div>`;
+    }).join('')}</div>`;
+    const q = ($('appVersionsSearch').value || '').trim();
+    const appFilter = $('appVersionsAppFilter').value;
+    const statusFilter = $('appVersionsStatusFilter').value;
+    const rows = (data.rows || []).filter((r) =>
+      (!appFilter || r.app === appFilter)
+      && (!statusFilter || r.status === statusFilter)
+      && (!q || String(r.name || '').includes(q) || String(r.phone || '').includes(q)));
+    const statusHtml = (r) => r.status === 'updated'
+      ? '<span class="status-pill st-completed"><i></i>محدّث</span>'
+      : r.status === 'old'
+        ? '<span class="status-pill st-cancelled"><i></i>إصدار قديم</span>'
+        : `<span class="status-pill st-searching"><i></i>${r.platform === 'web' ? 'متصفح/آيفون' : 'غير معروف'}</span>`;
+    bodyEl.innerHTML = rows.map((r) => `<tr>
+      <td>${esc(r.name)}</td>
+      <td class="num">${esc(r.phone || '—')}</td>
+      <td>${APP_VERSION_LABELS[r.app] || esc(r.app)}</td>
+      <td>${r.versionCode
+        ? `${r.versionName ? esc(r.versionName) + ' ' : ''}<span class="num">(${fmtNum(r.versionCode)})</span>${r.status === 'old' ? ` <span class="small muted">الأحدث ${esc(r.latestName)}</span>` : ''}`
+        : '—'}</td>
+      <td>${statusHtml(r)}</td>
+      <td>${r.lastSeenAt ? fmtDateTime(r.lastSeenAt) : 'لم يظهر بعد'}</td>
+    </tr>`).join('');
+    $('appVersionsEmpty').innerHTML = rows.length ? ''
+      : T.emptyState('download', 'لا نتائج مطابقة',
+        'غيّر البحث أو التصفية، وتذكّر أن القائمة تمتلئ تدريجياً كلما فتح المستخدمون تطبيقاتهم.');
+  }
+
   const BOTTOM_MAIN = ['overview', 'rides', 'orders', 'drivers'];
   function switchSection(name) {
     S.section = name;
@@ -2238,6 +2301,7 @@
     if (name === 'overview' && S.map) setTimeout(() => { S.map.invalidateSize(); renderMap(); }, 80);
     if (name === 'reports') loadReport();
     if (name === 'ratings') loadRatings(true);
+    if (name === 'appversions') loadAppVersions();
   }
 
   /* ---------- إضافة اللوحة إلى الشاشة الرئيسية (آيفون أولاً) ---------- */
@@ -2317,7 +2381,14 @@
         else openInstallGuide();
       });
     });
-    $('btnRefresh').addEventListener('click', () => { loadOverview(); loadRatings(true); });
+    $('btnRefresh').addEventListener('click', () => {
+      loadOverview(); loadRatings(true);
+      if (S.section === 'appversions') loadAppVersions();
+    });
+    $('btnRefreshAppVersions').addEventListener('click', loadAppVersions);
+    $('appVersionsSearch').addEventListener('input', renderAppVersions);
+    $('appVersionsAppFilter').addEventListener('change', renderAppVersions);
+    $('appVersionsStatusFilter').addEventListener('change', renderAppVersions);
     T.bindNotificationBell($('btnBellA'), { getToken: () => S.token, app: 'admin', badge: $('bellCountA') });
     $('btnRefreshRatings').addEventListener('click', () => loadRatings(true));
     ['ratingsKindFilter', 'ratingsStarsFilter', 'ratingsReplyFilter']

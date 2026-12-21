@@ -88,6 +88,7 @@ html.boot-home #bootSplash{display:none!important}
       <button type="button" data-section="drivers"><span data-icon="wheel"></span><span class="lbl">السائقون</span><span class="nav-count hidden" id="navPendingDocs"></span></button>
       <button type="button" data-section="passengers"><span data-icon="users"></span><span class="lbl">الركاب</span></button>
       <button type="button" data-section="merchants"><span data-icon="briefcase"></span><span class="lbl">حسابات التجار</span><span class="nav-count hidden" id="navPendingMerchant"></span></button>
+      <button type="button" data-section="appversions"><span data-icon="download"></span><span class="lbl">إصدارات التطبيقات</span></button>
       <div class="admin-nav-group">المحلات والقوائم</div>
       <button type="button" data-section="restaurants"><span data-icon="food"></span><span class="lbl">المطاعم والقوائم</span></button>
       <button type="button" data-section="stores"><span data-icon="store"></span><span class="lbl">السوبر ماركت</span></button>
@@ -367,6 +368,43 @@ html.boot-home #bootSplash{display:none!important}
         <div id="merchantsList"></div>
         <div id="merchantsEmpty"></div>
         <p class="small muted" style="margin-top:12px;line-height:1.7">يدخل التاجر من <a href="/merchant.html" target="_blank" rel="noopener">صفحة حساب التاجر</a> برقم هاتفه وكلمة السر التي تنشئها له هنا، فيوافق على الطلبات ويدير قائمته وصورها من الاستوديو.</p>
+      </div>
+    </section>
+
+    <!-- إصدارات التطبيقات: من حدّث ومن بعده قديم -->
+    <section id="secAppversions" class="admin-sec">
+      <div class="card">
+        <h3>من حدّث التطبيق ومن بعده على إصدار قديم</h3>
+        <p class="muted small" style="line-height:1.8;margin-bottom:12px">
+          كل تطبيق أندرويد يفتح يبلّغ إصداره المثبت مربوطاً بحسابه، فتمتلئ
+          القائمة تدريجياً كلما فتح المستخدمون تطبيقاتهم. «غير معروف» يعني
+          لم يفتح تطبيق الأندرويد بعد، أو يستخدم المتصفح/الآيفون فقط.
+        </p>
+        <div id="appVersionsSummary"></div>
+        <div class="toolbar" style="margin-top:14px">
+          <div class="input-wrap"><span data-icon="search"></span>
+            <input id="appVersionsSearch" class="input" type="search" placeholder="ابحث بالاسم أو رقم الهاتف…"></div>
+          <select id="appVersionsAppFilter" class="input" aria-label="تصفية حسب التطبيق">
+            <option value="">كل التطبيقات</option>
+            <option value="customer">الزبون</option>
+            <option value="driver">السائق</option>
+            <option value="merchant">التاجر</option>
+            <option value="admin">الإدارة</option>
+          </select>
+          <select id="appVersionsStatusFilter" class="input" aria-label="تصفية حسب حالة التحديث">
+            <option value="">كل الحالات</option>
+            <option value="updated">محدّث</option>
+            <option value="old">إصدار قديم</option>
+            <option value="unknown">غير معروف/متصفح</option>
+          </select>
+          <button id="btnRefreshAppVersions" class="btn btn-outline btn-sm" type="button" style="min-height:50px">
+            <span data-icon="refresh"></span>تحديث القائمة</button>
+        </div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>الاسم</th><th>الهاتف</th><th>التطبيق</th><th>الإصدار</th><th>الحالة</th><th>آخر ظهور</th></tr></thead>
+          <tbody id="appVersionsTableBody"></tbody>
+        </table></div>
+        <div id="appVersionsEmpty"></div>
       </div>
     </section>
 
@@ -840,6 +878,7 @@ html.boot-home #bootSplash{display:none!important}
           <button type="button" data-section="drivers"><span data-icon="wheel"></span>السائقون</button>
           <button type="button" data-section="passengers"><span data-icon="users"></span>الركاب</button>
           <button type="button" data-section="merchants"><span data-icon="briefcase"></span>حسابات التجار</button>
+          <button type="button" data-section="appversions"><span data-icon="download"></span>إصدارات التطبيقات</button>
           <button type="button" data-section="restaurants"><span data-icon="food"></span>المطاعم والقوائم</button>
           <button type="button" data-section="stores"><span data-icon="store"></span>المتاجر والمنتجات</button>
           <button type="button" data-section="pricing"><span data-icon="settings"></span>التسعير</button>

@@ -2638,6 +2638,12 @@ window.Taxi = (() => {
     const latest = Number(latestCode) || 0;
     return Boolean(hasNative && current > 0 && latest > current);
   }
+  function currentAppKey() {
+    const path = window.location.pathname || '/';
+    return path.includes('driver') ? 'driver'
+      : path.includes('merchant') ? 'merchant'
+        : path.includes('admin') ? 'admin' : 'customer';
+  }
   function nativeAppUpdateTarget() {
     const bridge = window.WassalniNative;
     if (!bridge || !bridge.getAppVersionCode) return null;
@@ -2652,13 +2658,32 @@ window.Taxi = (() => {
         if (['customer', 'driver', 'merchant', 'admin'].includes(value)) { app = value; break; }
       } catch { /* جرّب التالي */ }
     }
-    if (!app) {
-      const path = window.location.pathname || '/';
-      app = path.includes('driver') ? 'driver'
-        : path.includes('merchant') ? 'merchant'
-          : path.includes('admin') ? 'admin' : 'customer';
-    }
+    if (!app) app = currentAppKey();
     return { bridge, app, currentCode };
+  }
+  /* v113: إبلاغ الخادم بإصدار APK المثبت مربوطاً بالحساب المسجل حتى
+     ترى الإدارة من حدّث ومن بعده قديم. المتصفح/الآيفون يبلّغ حضوره
+     فقط بلا رقم إصدار. بلا جلسة لا إبلاغ، وبخنق خمس دقائق. */
+  const APP_ROLE_BY_KEY = { customer: 'passenger', driver: 'driver', merchant: 'merchant', admin: 'admin' };
+  let lastAppVersionReport = { key: '', at: 0 };
+  async function reportAppVersion(target) {
+    const app = target ? target.app : currentAppKey();
+    const role = APP_ROLE_BY_KEY[app];
+    const saved = role ? session.get(role) : null;
+    const token = saved && saved.token;
+    if (!token) return false;
+    const platform = target ? 'android' : 'web';
+    const versionCode = target ? target.currentCode : null;
+    const key = `${app}|${platform}|${versionCode || ''}|${token}`;
+    const now = Date.now();
+    if (lastAppVersionReport.key === key && now - lastAppVersionReport.at < 5 * 60 * 1000) {
+      return false;
+    }
+    lastAppVersionReport = { key, at: now };
+    await api('/api/app-version/report', {
+      method: 'POST', token, body: { app, platform, versionCode },
+    });
+    return true;
   }
   let appUpdateBannerEl = null;
   let appUpdateCheckInFlight = null;
@@ -2712,6 +2737,7 @@ window.Taxi = (() => {
   }
   async function checkAppUpdate() {
     const target = nativeAppUpdateTarget();
+    reportAppVersion(target).catch(() => { /* يُعاد عند العودة للتطبيق */ });
     if (!target) { removeAppUpdateBanner(); return false; }
     if (!appUpdateCheckInFlight) {
       appUpdateCheckInFlight = (async () => {
@@ -2869,7 +2895,7 @@ window.Taxi = (() => {
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
     hydrateSupportLinks, legalLinksHtml, supportContactHtml, mountSupportContact,
-    appUpdateDecision, checkAppUpdate,
+    appUpdateDecision, checkAppUpdate, reportAppVersion,
     createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported, pushState, openNotifications, bindNotificationBell, refreshNotificationBadge,
   };
 })();
