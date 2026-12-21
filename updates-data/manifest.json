@@ -1,8 +1,8 @@
 {
   "customer": {
     "file": "wassalni-customer.apk",
-    "size": 181690,
-    "sha256": "fbe97eeeaed7417f7d5d8dae90a46806dd4930086afc427889bfaf65734def95"
+    "size": 3150449,
+    "sha256": "d27f4ea225612e911457dac75ee748e8d95201260f46199b2e6dd04117c0cbd9"
   },
   "driver": {
     "file": "wassalni-driver.apk",
