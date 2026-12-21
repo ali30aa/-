@@ -2497,8 +2497,55 @@ window.Taxi = (() => {
    * الضغط على الجرس يفتح قائمة إشعارات حقيقية من الخادم (طلبات وحالتها
    * وعروض وتحديثات) مع عدّاد غير المقروء وتمييز كمقروء، ولا علاقة له
    * بدعم المتصفح لإشعارات الدفع: تفعيل الدفع يبقى بزرّه في القائمة. */
-  const NOTIF_ICONS = { request: 'bell', order: 'bag', offer: 'ticket',
-    update: 'download', support: 'headset', wallet: 'wallet', alert: 'bell' };
+  /* v125 نموذج 1: أيقونة كل إشعار حسب نوعه الحقيقي من وسمه،
+     فالمشوار سيارة لا حقيبة تسوق، وطلب التوصيل حقيبة، وهكذا. */
+  const NOTIF_ICONS = { ride: 'car', request: 'car', order: 'bag', seat: 'ticket',
+    offer: 'ticket', update: 'bell', support: 'headset', wallet: 'wallet',
+    rating: 'star', document: 'doc', table: 'calendar', alert: 'alert' };
+  function notifKind(n) {
+    const tag = String((n && n.tag) || '');
+    if (/^intercity-seat-/.test(tag)) return 'seat';
+    if (/^(ride-offer|ride|shared|recurring|moving)-/.test(tag)) return 'ride';
+    if (/^(order-offer|merchant-order|order)-/.test(tag)) return 'order';
+    if (/^table-/.test(tag)) return 'table';
+    if (/^(smart-offer|coupon|offer)-/.test(tag)) return 'offer';
+    if (/^update-/.test(tag)) return 'update';
+    if (/^support-/.test(tag)) return 'support';
+    if (/^(referral|early-bonus|payout|family)-/.test(tag)) return 'wallet';
+    if (/^doc-/.test(tag)) return 'document';
+    if (/تقييم|نجوم/.test(String((n && n.title) || ''))) return 'rating';
+    const k = n && n.kind;
+    if (k === 'request') return 'ride';
+    if (k === 'order') return 'order';
+    return NOTIF_ICONS[k] ? k : 'alert';
+  }
+  function notifLang() {
+    try { return localStorage.getItem('wassalni-lang') === 'en'
+      || document.documentElement.lang === 'en' ? 'en' : 'ar'; } catch { return 'ar'; }
+  }
+  function notifRelativeTime(t, lang) {
+    const diff = Date.now() - Number(t || 0);
+    const min = Math.floor(diff / 60000);
+    if (lang === 'en') {
+      if (min < 1) return 'Just now';
+      if (min < 60) return min + (min === 1 ? ' minute ago' : ' minutes ago');
+      const h = Math.floor(min / 60);
+      if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+      const d = Math.floor(h / 24);
+      if (d === 1) return 'Yesterday';
+      if (d < 7) return d + ' days ago';
+      return fmtDate(t);
+    }
+    if (min < 1) return 'الآن';
+    if (min < 60) return 'قبل ' + min + (min === 1 ? ' دقيقة' : min === 2 ? ' دقيقتين' : ' دقيقة');
+    const h = Math.floor(min / 60);
+    if (h < 24) return 'قبل ' + h + (h === 1 ? ' ساعة' : h === 2 ? ' ساعتين' : ' ساعة');
+    const d = Math.floor(h / 24);
+    if (d === 1) return 'أمس';
+    if (d === 2) return 'قبل يومين';
+    if (d < 7) return 'قبل ' + d + ' أيام';
+    return fmtDate(t);
+  }
   function notifAppQuery(app) {
     const bridge = window.WassalniNative;
     let code = 0;
@@ -2529,15 +2576,19 @@ window.Taxi = (() => {
     wrap.className = 'modal-wrap notif-center-wrap';
     wrap.setAttribute('role', 'dialog');
     wrap.setAttribute('aria-label', 'الإشعارات');
+    const lang = notifLang();
+    const L = (ar, en) => (lang === 'en' ? en : ar);
+    wrap.setAttribute('aria-label', L('الإشعارات', 'Notifications'));
     wrap.innerHTML = `<div class="modal notif-center">
       <div class="sheet-handle"></div>
       <div class="notif-head">
-        <h2>${icon('bell')} الإشعارات</h2>
-        <span class="notif-head-actions">
-          <button class="btn btn-ghost btn-sm" type="button" data-notif-read-all>تمييز الكل كمقروء</button>
-          <button class="icon-btn" type="button" data-notif-close aria-label="إغلاق">${icon('x')}</button>
-        </span>
+        <div class="notif-head-tx">
+          <h2>${L('الإشعارات', 'Notifications')}</h2>
+          <p class="notif-unread-line" data-notif-unread-line></p>
+        </div>
+        <button class="icon-btn notif-close" type="button" data-notif-close aria-label="${L('إغلاق', 'Close')}">${icon('x')}</button>
       </div>
+      <button class="notif-read-all" type="button" data-notif-read-all>${icon('check')} ${L('تمييز الكل كمقروء', 'Mark all as read')}</button>
       <div class="notif-list" data-notif-list>${skeleton(4)}</div>
     </div>`;
     document.body.appendChild(wrap);
@@ -2548,21 +2599,45 @@ window.Taxi = (() => {
     const listEl = wrap.querySelector('[data-notif-list]');
     let items = [];
     function render() {
+      const unread = items.filter((n) => n.unread).length;
+      const line = wrap.querySelector('[data-notif-unread-line]');
+      if (line) {
+        line.innerHTML = unread
+          ? `<i class="notif-unread-dot"></i>${lang === 'en'
+            ? `You have ${unread} unread notification${unread === 1 ? '' : 's'}`
+            : `لديك ${unread} ${unread === 1 ? 'إشعار غير مقروء' : 'إشعارات غير مقروءة'}`}`
+          : L('لا إشعارات غير مقروءة', 'No unread notifications');
+      }
+      const readAllBtn = wrap.querySelector('[data-notif-read-all]');
+      if (readAllBtn) readAllBtn.disabled = !unread;
       if (!items.length) {
-        listEl.innerHTML = emptyState('bell', 'لا إشعارات بعد',
-          'طلباتك وحالتها والعروض والتحديثات ستظهر هنا أولاً بأول.');
+        listEl.innerHTML = `<div class="notif-empty">
+          <span class="notif-empty-ic">${icon('bell')}</span>
+          <b>${L('لا إشعارات بعد', 'No notifications yet')}</b>
+          <p>${L('طلباتك وحالتها والعروض والتحديثات ستظهر هنا أولاً بأول.',
+            'Your rides, orders, offers and updates will appear here.')}</p>
+        </div>`;
         return;
       }
-      listEl.innerHTML = items.map((n) => `
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const groups = [
+        { label: L('اليوم', 'Today'), list: items.filter((n) => Number(n.createdAt) >= today.getTime()) },
+        { label: L('سابقاً', 'Earlier'), list: items.filter((n) => Number(n.createdAt) < today.getTime()) },
+      ].filter((g) => g.list.length);
+      listEl.innerHTML = groups.map((g) => `
+        <div class="notif-group">${g.label}</div>
+        ${g.list.map((n) => { const kind = notifKind(n); return `
         <button class="notif-item${n.unread ? ' unread' : ''}" type="button" data-notif-id="${esc(n.id)}">
-          <span class="notif-ic tone-${esc(n.kind || 'alert')}">${icon(NOTIF_ICONS[n.kind] || 'bell')}</span>
+          <span class="notif-ic tone-${esc(kind)}">${icon(NOTIF_ICONS[kind] || 'bell')}</span>
           <span class="notif-main">
-            <span class="notif-title">${esc(n.title)}${n.unread ? '<i class="notif-unread-dot" aria-label="غير مقروء"></i>' : ''}</span>
+            <span class="notif-title">${esc(n.title)}</span>
             ${n.body ? `<span class="notif-body">${esc(n.body)}</span>` : ''}
-            <span class="notif-time">${fmtDateTime(n.createdAt)}</span>
           </span>
-          <span class="chev">${icon('back')}</span>
-        </button>`).join('');
+          <span class="notif-meta">
+            <span class="notif-time">${esc(notifRelativeTime(n.createdAt, lang))}</span>
+            ${n.unread ? `<i class="notif-unread-dot" aria-label="${L('غير مقروء', 'Unread')}"></i>` : ''}
+          </span>
+        </button>`; }).join('')}`).join('');
       listEl.querySelectorAll('[data-notif-id]').forEach((el) => {
         el.addEventListener('click', async () => {
           const n = items.find((x) => x.id === el.dataset.notifId);
@@ -2577,7 +2652,7 @@ window.Taxi = (() => {
           }
           close();
           if (onOpen) { onOpen(n); return; }
-          if (n.kind === 'update') {
+          if (notifKind(n) === 'update') {
             const bridge = window.WassalniNative;
             if (bridge && bridge.startUpdateDownload && n.url) {
               try {
@@ -2605,7 +2680,7 @@ window.Taxi = (() => {
         renderNotifBadge(badge, data.unreadCount);
         render();
       } catch (e) {
-        listEl.innerHTML = emptyState('alert', 'تعذّر تحميل الإشعارات', e.message)
+        listEl.innerHTML = emptyState('alert', L('تعذّر تحميل الإشعارات', 'Could not load notifications'), e.message)
           + '<button class="btn btn-ghost" type="button" data-notif-retry>حاول مجدداً</button>';
         const retry = listEl.querySelector('[data-notif-retry]');
         if (retry) retry.addEventListener('click', () => { close(); openNotifications({ getToken, app, badge, onOpen }); });

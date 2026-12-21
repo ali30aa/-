@@ -1276,10 +1276,14 @@ async function sendPush(role, userId, payload) {
  * الضغط على الجرس حتى لو كان المتصفح لا يدعم الدفع أو التطبيق مغلقاً
  * وقت الحدث. نفس الوسم (مشوار/طلب واحد) يحدّث الإشعار نفسه بأحدث حالة
  * بدل إغراق القائمة، والمكالمة الواردة لحظية لا تُحفظ. */
-function notificationKind(tag) {
+function notificationKind(tag, title) {
   const t = String(tag || '');
-  if (/^(ride-offer|order-offer|merchant-order|table)-/.test(t)) return 'request';
-  if (/^(ride|order|shared|moving|recurring)-/.test(t)) return 'order';
+  if (/^intercity-seat-/.test(t)) return 'seat';
+  if (/^(ride-offer|ride|shared|moving|recurring)-/.test(t)) return 'ride';
+  if (/^(order-offer|merchant-order|order)-/.test(t)) return 'order';
+  if (/^table-/.test(t)) return 'table';
+  if (/^doc-/.test(t)) return 'document';
+  if (/تقييم|نجوم/.test(String(title || ''))) return 'rating';
   if (/^(smart-offer|coupon|offer)-/.test(t)) return 'offer';
   if (/^update-/.test(t)) return 'update';
   if (/^support-/.test(t)) return 'support';
@@ -1287,7 +1291,7 @@ function notificationKind(tag) {
   return 'alert';
 }
 function notificationView(n) {
-  return { id: n.id, kind: n.kind || notificationKind(n.tag), title: n.title,
+  return { id: n.id, kind: notificationKind(n.tag, n.title) === 'alert' && n.kind ? n.kind : notificationKind(n.tag, n.title), title: n.title,
     body: n.body || '', url: n.url || '/', tag: n.tag || '',
     createdAt: n.createdAt, readAt: n.readAt || null, unread: !n.readAt };
 }
@@ -1306,10 +1310,10 @@ function recordNotification(role, userId, payload, opts = {}) {
     n.title = String(payload.title).slice(0, 160);
     n.body = String(payload.body || '').slice(0, 500);
     n.url = String(payload.url || '/').slice(0, 300);
-    n.kind = payload.kind || notificationKind(tag);
+    n.kind = payload.kind || notificationKind(tag, payload.title);
     n.createdAt = now; n.readAt = opts.readAt || null;
   } else {
-    n = { id: id('ntf'), role, userId, kind: payload.kind || notificationKind(tag),
+    n = { id: id('ntf'), role, userId, kind: payload.kind || notificationKind(tag, payload.title),
       title: String(payload.title).slice(0, 160), body: String(payload.body || '').slice(0, 500),
       url: String(payload.url || '/').slice(0, 300), tag, createdAt: now, readAt: opts.readAt || null };
     db.notifications.push(n);
