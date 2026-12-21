@@ -1718,7 +1718,7 @@
     T.bindPushButton($('btnPushD'), () => S.token);
     T.bindNotificationBell($('btnBellD'), { getToken: () => S.token, app: 'driver', badge: $('bellCountD') });
     T.bindInstallGuide({
-      appName: 'وصلني سائق', icon: '/icons/driver-192.png',
+      appName: 'وصلني سائق', icon: '/icons/driver-192.png?v=135',
       colorDesc: 'برتقالية داكنة بعجلة قيادة ذهبية', buttonSelector: '.install-driver-btn',
     });
     loadOtpConfig();

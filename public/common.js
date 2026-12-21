@@ -166,14 +166,14 @@ window.Taxi = (() => {
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.dot}</svg>`;
   const starIcon = (filled, cls = '') =>
     `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${P.star}</svg>`;
-  /* شعار «وصلني» داخل الواجهة: أيقونة الزبون القديمة (دبوس ذهبي
-     بحرف «و» على زمردي)، وللسائق والتاجر والإدارة أيقوناتهم المميزة */
+  /* شعار «وصلني» داخل الواجهة: أيقونة الشخصية المعتمدة لكل تطبيق
+     (زبون برتقالية، سائق فيروزية، متجر، إدارة) */
   function brandArt(cls = '') {
     const body = document.body ? document.body.className : '';
-    const src = body.includes('driver-body') ? '/icons/driver-192.png'
+    const src = body.includes('driver-body') ? '/icons/driver-192.png?v=135'
       : body.includes('merchant-body') ? '/icons/merchant-192.png?v=133'
       : body.includes('admin-body') ? '/icons/admin-192.png?v=134'
-      : '/icons/icon-192.png';
+      : '/icons/icon-192.png?v=135';
     return `<img class="brand-art ${cls}" src="${src}" alt="" aria-hidden="true">`;
   }
   function hydrateIcons(root = document) {

@@ -1,15 +1,15 @@
 'use strict';
 /* وصلني — عامل خدمة v58: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
-const CACHE = 'taxi-iraq-v134';
+const CACHE = 'taxi-iraq-v135';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
   '/font.css', '/styles.css', '/expansions.css', '/common.js', '/i18n.js', '/service-art.js', '/ic-car-art.js', '/driver-vehicle-art.js', '/app.js', '/expansions.js', '/driver.js', '/driver-expansions.js', '/admin.js', '/admin-expansions.js', '/merchant.js', '/merchant-expansions.js', '/legal.js',
   '/manifest.webmanifest', '/manifest-admin.webmanifest',
   '/manifest-driver.webmanifest', '/manifest-merchant.webmanifest',
-  '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
+  '/icons/icon-192.png?v=135', '/icons/icon-512.png?v=135', '/icons/apple-touch-icon.png?v=135',
   '/icons/admin-192.png?v=134', '/icons/admin-512.png?v=134', '/icons/admin-apple-touch-icon.png?v=134',
-  '/icons/driver-192.png?v=86', '/icons/driver-512.png?v=86', '/icons/driver-apple-touch-icon.png?v=86',
+  '/icons/driver-192.png?v=135', '/icons/driver-512.png?v=135', '/icons/driver-apple-touch-icon.png?v=135',
   '/icons/merchant-192.png?v=133', '/icons/merchant-512.png?v=133', '/icons/merchant-apple-touch-icon.png?v=133',
   '/socket.io/socket.io.js',
   '/vendor/leaflet.css',
@@ -64,8 +64,8 @@ self.addEventListener('push', (e) => {
   try { data = e.data ? e.data.json() : {}; } catch { data = {}; }
   const title = data.title || 'وصلني';
   const url = data.url || '/';
-  const icon = url.includes('driver') ? '/icons/driver-192.png'
-    : url.includes('merchant') ? '/icons/merchant-192.png' : '/icons/icon-192.png';
+  const icon = url.includes('driver') ? '/icons/driver-192.png?v=135'
+    : url.includes('merchant') ? '/icons/merchant-192.png' : '/icons/icon-192.png?v=135';
   e.waitUntil(self.registration.showNotification(title, {
     body: data.body || '',
     icon,

@@ -5572,7 +5572,7 @@
     });
     $('btnSkipRate').addEventListener('click', resetToHome);
     T.bindInstallGuide({
-      appName: 'وصلني', icon: '/icons/icon-192.png',
+      appName: 'وصلني', icon: '/icons/icon-192.png?v=135',
       colorDesc: 'خضراء زمردية بدبوس ذهبي', buttonSelector: '#btnInstall',
     });
     window.addEventListener('resize', () => {
