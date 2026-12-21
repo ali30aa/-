@@ -719,27 +719,17 @@ window.Taxi = (() => {
     setTimeout(() => el.remove(), 400);
   }
 
-  /* ---------- خريطة بأسلوب ويز بلا أي شعار/صورة ويز (v139) ----------
-     بلاطات CARTO Voyager المجانية على بيانات OpenStreetMap: طرق
-     واضحة صفراء/بيضاء وحدائق خضراء ومياه زرقاء قريبة من أسلوب ويز،
-     بلا مفاتيح مدفوعة وبلا ازدحام وهمي. عند تعذر البلاطات ترجع
-     تلقائياً لبلاطات OSM القياسية. */
-  const MAP_TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-  const MAP_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
+  /* ---------- خريطة بأسلوب ويز بلا أي شعار/صورة ويز (v141) ----------
+     بلاطات OpenStreetMap القياسية المجانية بلا مفتاح (CARTO صارت
+     تطلب API KEY وتظهر رسالتها على الخريطة، فأزيلت نهائياً)، مع
+     تنسيق CSS خفيف يقرب الألوان لأسلوب ويز: طرق أوضح وتشبع أعلى.
+     بلا ازدحام وهمي. */
+  const MAP_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const MAP_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
   function addMapTiles(map) {
-    const layer = L.tileLayer(MAP_TILE_URL, {
-      maxZoom: 20, subdomains: 'abcd', attribution: MAP_ATTRIBUTION,
+    return L.tileLayer(MAP_TILE_URL, {
+      maxZoom: 19, attribution: MAP_ATTRIBUTION, className: 'wassalni-tiles',
     }).addTo(map);
-    let fellBack = false;
-    layer.on('tileerror', () => {
-      if (fellBack) return; fellBack = true;
-      try { map.removeLayer(layer); } catch { /* أزيلت أصلاً */ }
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-      }).addTo(map);
-    });
-    return layer;
   }
   function initMap(id, center = [33.3152, 44.3661], zoom = 12) {
     if (typeof L === 'undefined') throw new Error('تعذّر تحميل الخريطة — تحقق من اتصالك ثم حدّث الصفحة');
