@@ -1408,9 +1408,14 @@ async function sendFcm(role, userId, payload) {
         body: JSON.stringify({ message: {
           token: t.token,
           notification: { title: String(payload.title || 'وصلني'), body: String(payload.body || '') },
-          data: { url: String(payload.url || '/'), tag: String(payload.tag || '') },
+          data: { url: String(payload.url || '/'), tag: String(payload.tag || ''),
+            kind: String(payload.kind || ''), channel_id: String(payload.channelId || 'wassalni_requests') },
           android: { priority: 'high', ttl: ttl + 's', notification: {
-            channel_id: 'wassalni_requests', sound: 'default',
+            channel_id: String(payload.channelId || 'wassalni_requests'),
+            sound: String(payload.sound || 'default'),
+            tag: String(payload.tag || ''),
+            default_vibrate_timings: false,
+            vibrate_timings: ['0s', '0.4s', '0.2s', '0.4s', '0.2s', '0.6s'],
             notification_priority: 'PRIORITY_MAX', visibility: 'PUBLIC',
           } },
         } }),
@@ -3048,7 +3053,7 @@ app.get('/healthz', (_req, res) => res.json({
 const APP_RELEASES = {
   customer: { pkg: 'com.wassalni.app', versionCode: 14, versionName: '2.4' },
   driver: { pkg: 'com.wassalni.driver', versionCode: 14, versionName: '2.4' },
-  merchant: { pkg: 'com.wassalni.merchant', versionCode: 15, versionName: '2.5' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 16, versionName: '2.6' },
   admin: { pkg: 'com.wassalni.admin', versionCode: 14, versionName: '2.4' },
 };
 app.get('/api/app-version', (req, res) => {
@@ -8030,6 +8035,8 @@ const answeredCalls = new Map(); // callId -> at
 const offerTimers = new Map(); // rideId -> timer عرض على سائق
 const orderOfferTimers = new Map(); // orderId -> timer عرض طلب توصيل على سائق
 const merchantApprovalTimers = new Map(); // orderId -> timer مهلة موافقة التاجر
+const merchantOrderAlertTimers = new Map(); // orderId -> timer تكرار نغمة طلب التاجر (v130)
+const MERCHANT_ORDER_ALERT_REPEAT_MS = Number(process.env.MERCHANT_ORDER_ALERT_REPEAT_MS) || 30000;
 const deadlineTimers = new Map(); // rideId -> timer مهلة البحث
 const scheduledTimers = new Map(); // rideId -> timer رحلة مجدولة
 const ACTIVE_STATUSES = ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'];
@@ -8354,13 +8361,8 @@ function pushOrder(o) {
   }
   if (o.status === 'pending_merchant' && !o.pushNotifiedMerchant) {
     o.pushNotifiedMerchant = true;
-    for (const m of merchantsOfSource(o.type, o.sourceId)) {
-      notifyPush('merchant', m.id, {
-        title: 'طلب جديد بانتظار موافقتك',
-        body: `طلب من ${o.passengerName || 'زبون'} — المجموع ${o.total} د.ع`,
-        url: '/merchant.html', tag: 'merchant-order-' + o.id,
-      });
-    }
+    notifyMerchantOrder(o, false);
+    armMerchantOrderAlert(o);
   }
   emitTo('passenger', o.passengerId, 'order:update',
     { order: publicOrder(o, { role: 'passenger', id: o.passengerId }) });
@@ -8375,6 +8377,44 @@ function pushOrder(o) {
   }
   io.to('admins').emit('order:update', { order: publicOrder(o, { role: 'admin' }) });
   broadcastAdmin();
+}
+/* v130: نغمة بيانو طلب التاجر الجديد (اختارها صاحب المنصة، نغمة 11).
+   أندرويد: قناة خاصة بصوت merchant_order_piano داخل APK التاجر، فتصل
+   والتطبيق مغلق عبر FCM عالي الأولوية مع اهتزاز. آيفون اختصار الشاشة:
+   Web Push بصوت النظام فقط، لا نغمة مخصصة. التكرار كل 30 ثانية ما دام
+   الطلب بانتظار الموافقة وداخل مهلته، ويتوقف فور القبول/الرفض/الإلغاء/
+   انتهاء المهلة (يُمسح المؤقّت في كل مسار خروج من pending_merchant). */
+function merchantOrderPayload(o) {
+  return {
+    title: 'طلب جديد بانتظار موافقتك',
+    body: `طلب من ${o.passengerName || 'زبون'} — المجموع ${o.total} د.ع`,
+    url: '/merchant.html', tag: 'merchant-order-' + o.id, kind: 'merchant-order',
+    channelId: 'wassalni_merchant_orders', sound: 'merchant_order_piano',
+    ttlSeconds: 60,
+  };
+}
+function notifyMerchantOrder(o, repeat) {
+  for (const m of merchantsOfSource(o.type, o.sourceId)) {
+    const payload = merchantOrderPayload(o);
+    if (repeat) {
+      sendPush('merchant', m.id, payload).catch(() => {});
+      sendFcm('merchant', m.id, payload).catch(() => {});
+    } else notifyPush('merchant', m.id, payload);
+  }
+}
+function stopMerchantOrderAlert(orderId) { clearTimer(merchantOrderAlertTimers, orderId); }
+function armMerchantOrderAlert(o) {
+  stopMerchantOrderAlert(o.id);
+  if (o.status !== 'pending_merchant') return;
+  const t = setInterval(() => {
+    if (o.status !== 'pending_merchant'
+      || (o.approvalDeadline && Date.now() >= o.approvalDeadline)) {
+      stopMerchantOrderAlert(o.id); return;
+    }
+    notifyMerchantOrder(o, true);
+  }, MERCHANT_ORDER_ALERT_REPEAT_MS);
+  if (t.unref) t.unref();
+  merchantOrderAlertTimers.set(o.id, t);
 }
 function merchantApprovalTimeoutMs() {
   const min = Number(db.merchantSettings && db.merchantSettings.approvalTimeoutMin);
@@ -8394,6 +8434,7 @@ function armMerchantApproval(o) {
   merchantApprovalTimers.set(o.id, t);
 }
 function expireMerchantApproval(o) {
+  stopMerchantOrderAlert(o.id);
   if (o.status !== 'pending_merchant') return;
   o.merchantStatus = 'expired';
   o.merchantDecisionAt = Date.now();
@@ -8404,6 +8445,7 @@ function expireMerchantApproval(o) {
 function merchantDecideOrder(o, decision, reason, byAdmin) {
   if (o.status !== 'pending_merchant') return 'الطلب لم يعد بانتظار الموافقة';
   clearTimer(merchantApprovalTimers, o.id);
+  stopMerchantOrderAlert(o.id);
   o.merchantDecisionAt = Date.now();
   o.approvalDeadline = null;
   if (decision === 'accept') {
@@ -8432,6 +8474,7 @@ function restoreOrderStock(o) {
 function cancelOrder(o, reason) {
   clearTimer(orderOfferTimers, o.id);
   clearTimer(merchantApprovalTimers, o.id);
+  stopMerchantOrderAlert(o.id);
   o.offeredTo = null;
   o.cancelReason = reason || '';
   setOrderStatus(o, 'cancelled', o.cancelReason);
@@ -8819,6 +8862,7 @@ function adminSetOrderStatus(o, status) {
     if (!['pending_merchant', 'accepted', 'new'].includes(o.status)) return 'لا يمكن بدء التحضير إلا بعد موافقة المطعم/المتجر';
     if (o.status === 'pending_merchant') {
       clearTimer(merchantApprovalTimers, o.id);
+      stopMerchantOrderAlert(o.id);
       o.merchantStatus = 'accepted'; o.merchantDecisionAt = Date.now(); o.approvalDeadline = null;
     }
   } else if (status === 'ready') {
@@ -9688,7 +9732,7 @@ for (const r of db.rides) {
 }
 for (const o of db.orders) {
   if (o.status === 'ready' && !o.driverId) offerNextOrder(o);
-  if (o.status === 'pending_merchant') armMerchantApproval(o);
+  if (o.status === 'pending_merchant') { armMerchantApproval(o); armMerchantOrderAlert(o); }
 }
 if (!recoverState.intervalsStarted) {
   recoverState.intervalsStarted = true;

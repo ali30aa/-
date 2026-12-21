@@ -1502,17 +1502,20 @@ window.Taxi = (() => {
         if (opts.onBlocked) opts.onBlocked();
       } else {
         audioUnlocked = true;
-        [988, 1319, 988, 1568].forEach((freq, i) => {
+        /* v130: نغمات قابلة للتخصيص — التاجر بيانو (نغمة 11 المعتمدة) */
+        const notes = opts.notes || [988, 1319, 988, 1568];
+        const step = opts.step || 0.22;
+        notes.forEach((freq, i) => {
           const o = ctx.createOscillator(); const g = ctx.createGain();
           o.type = 'triangle'; o.frequency.value = freq;
-          const t0 = ctx.currentTime + i * 0.22;
+          const t0 = ctx.currentTime + i * step;
           g.gain.setValueAtTime(0.0001, t0);
           g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.03);
-          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.2);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + step + 0.25);
           o.connect(g).connect(ctx.destination);
           activeNodes.add(o); activeNodes.add(g);
           o.onended = () => { activeNodes.delete(o); activeNodes.delete(g); };
-          o.start(t0); o.stop(t0 + 0.22);
+          o.start(t0); o.stop(t0 + step + 0.3);
         });
       }
       if (navigator.vibrate) navigator.vibrate([350, 120, 350, 120, 500]);
@@ -1522,7 +1525,7 @@ window.Taxi = (() => {
         if (ringing) return;
         ringing = true; muted = false;
         burst();
-        timer = setInterval(burst, 1800);
+        timer = setInterval(burst, opts.interval || 1800);
       },
       stop() {
         ringing = false; muted = false;

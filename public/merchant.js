@@ -9,7 +9,10 @@
     colorDesc: 'بنفسجية بحقيبة ذهبية', buttonSelector: '.install-merchant-btn',
   });
 
-  const merchantRing = T.createAlertRingtone();
+  /* v130: نغمة البيانو 11 المعتمدة لطلب التاجر الجديد داخل التطبيق أيضاً */
+  const merchantRing = T.createAlertRingtone({
+    notes: [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5], step: 0.2, interval: 2200,
+  });
   const S = { token: null, merchant: null, sources: [], orders: [], sales: null, socket: null, seenPending: new Set(), itemCtx: null, sourceCtx: null, orderFilter: 'all', reportPeriod: 'week', report: null, reportLoading: false };
   T.installBackGuard(() => {
     const active = document.querySelector('[data-mtab].on');
