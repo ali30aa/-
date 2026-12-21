@@ -790,6 +790,7 @@
   /* ---------- سوكيت ---------- */
   function connectSocket() {
     if (S.socket) { if (!S.socket.connected) S.socket.connect(); return; }
+    if (typeof io === 'undefined') return; // مكتبة السوكت لم تُحمَّل بعد
     S.socket = io();
     S.socket.on('connect', () => { if (S.token) S.socket.emit('register', { token: S.token }); });
     S.socket.on('drivers:nearby', (payload) => {
@@ -1370,9 +1371,33 @@
       <span class="route-meta muted">${esc(meta)}${includeFare ? ` • <b class="route-fare">${fmt(ride.total)}</b>` : ''}</span>
     </span>`;
   }
+  /* v114: إن انقطع السوكت (خلفية آيفون/نوم خادم/تبديل شبكة) لا نرفض
+     الطلب فوراً برسالة ميتة: نعيد الاتصال وننتظر حتى ٧ ثوانٍ، فإن عاد
+     مضى الطلب طبيعياً، وإن بقي منقطعاً ظهر سبب صادق محدد. */
+  function ensureSocketConnected(timeoutMs = 7000) {
+    if (S.socket && S.socket.connected) return Promise.resolve(true);
+    connectSocket();
+    if (!S.socket) return Promise.resolve(false);
+    if (!S.socket.connected) S.socket.connect();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (ok) => {
+        if (done) return; done = true;
+        clearTimeout(timer);
+        if (S.socket && S.socket.off) S.socket.off('connect', onConnect);
+        resolve(ok);
+      };
+      const onConnect = () => finish(true);
+      const timer = setTimeout(() => finish(Boolean(S.socket && S.socket.connected)), timeoutMs);
+      S.socket.once('connect', onConnect);
+    });
+  }
   async function confirmRide() {
     if (!requireAccount('طلب المشوار')) return;
-    if (!S.socket || !S.socket.connected) { toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }
+    if (!(await ensureSocketConnected())) {
+      toast('تعذّر الاتصال بالخادم الآن — تحقق من الإنترنت وحاول مجدداً', 5200);
+      return;
+    }
     let scheduledAt = null;
     if (S.flags.scheduled) {
       const v = $('scheduleInput').value;

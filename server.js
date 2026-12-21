@@ -2736,6 +2736,8 @@ const io = new Server(server, {
         const host = new URL(origin).host;
         const allowed = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
           || host === 'taxi-iraq.onrender.com'
+          || host === 'wassalni.cv'
+          || host === 'www.wassalni.cv'
           || (process.env.PUBLIC_BASE_URL && host === new URL(process.env.PUBLIC_BASE_URL).host);
         return cb(allowed ? null : new Error('origin not allowed'), allowed);
       } catch { return cb(new Error('origin not allowed'), false); }
