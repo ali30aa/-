@@ -93,6 +93,7 @@
   let map = null, ready = false, loading = false, failed = false, shown = false;
   let routeCoords = null, routeEstimated = false, target = null, vehicle = null;
   let targetMarker = null, vehicleMarker = null, dragHandler = null, styleFallbackTried = false;
+  let waiters = [], lastError = '', attempts = 0;
 
   function supported() {
     try {
@@ -125,15 +126,18 @@
     }
     return rasterFallbackStyle();
   }
+  function settle(ok) { const w = waiters; waiters = []; w.forEach((x) => { try { ok ? x[0] && x[0]() : x[1] && x[1](lastError); } catch (_) {} }); }
   function ensure(onReady, onFail) {
     if (ready && map) return onReady && onReady();
-    if (failed || !supported()) { failed = true; return onFail && onFail(); }
+    waiters.push([onReady, onFail]);
     if (loading) return;
-    loading = true;
+    if (!supported()) { lastError = 'webgl-unsupported'; failed = true; return settle(false); }
+    failed = false; loading = true; attempts++;
     loadVendor(async (ok) => {
-      if (!ok) { loading = false; failed = true; return onFail && onFail(); }
+      if (!ok) { loading = false; failed = true; lastError = 'vendor-load-failed'; return settle(false); }
       const el = document.getElementById('navMapD');
-      if (!el) { loading = false; failed = true; return onFail && onFail(); }
+      if (!el) { loading = false; failed = true; lastError = 'container-missing'; return settle(false); }
+      el.classList.remove('hidden'); // v156: حاوية ظاهرة قبل الإنشاء فلا canvas بارتفاع صفر على iOS
       const style = await fetchStyle();
       try {
         map = new window.maplibregl.Map({
@@ -144,10 +148,10 @@
           dragRotate: false, pitchWithRotate: false, touchPitch: false,
           fadeDuration: 120,
         });
-      } catch (_) { loading = false; failed = true; return onFail && onFail(); }
+      } catch (e) { loading = false; failed = true; lastError = 'map-create:' + (e && e.message || e); return settle(false); }
       map.on('dragstart', () => { if (dragHandler) dragHandler(); });
       map.on('zoomstart', (e) => { if (e && e.originalEvent && dragHandler) dragHandler(); });
-      map.on('error', () => {
+      map.on('error', (e) => { lastError = 'map-error:' + ((e && e.error && e.error.message) || 'tile/style');
         if (!ready && !styleFallbackTried) {
           styleFallbackTried = true;
           try { map.setStyle(rasterFallbackStyle()); } catch (_) { /* Leaflet احتياطاً */ }
@@ -155,13 +159,13 @@
       });
       map.on('style.load', () => {
         addRouteLayers();
-        ready = true; loading = false;
+        ready = true; loading = false; lastError = '';
         applyRoute(); applyTarget(); applyVehicle();
-        if (onReady) onReady();
+        settle(true);
       });
       /* مهلة صدق: إن لم يجهز الأسلوب رجعنا Leaflet بلا شاشة فارغة */
       setTimeout(() => {
-        if (!ready) { loading = false; failed = true; hide(); if (onFail) onFail(); }
+        if (!ready) { loading = false; failed = true; lastError = lastError || 'style-timeout'; if (map) { try { map.remove(); } catch (_) {} map = null; } hide(); settle(false); }
       }, 12000);
     });
   }
@@ -277,7 +281,7 @@
   }
   window.WassalniNavMap = {
     supported, ensure, show, hide, camera,
-    active: () => Boolean(ready && shown),
+    active: () => Boolean(ready && shown), status: () => ({ ready, shown, loading, failed, attempts, lastError }),
     isReady: () => ready,
     setDragHandler: (fn) => { dragHandler = fn; },
     setRoute: (coords, estimated) => { routeCoords = coords; routeEstimated = Boolean(estimated); applyRoute(); },

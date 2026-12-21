@@ -485,12 +485,14 @@
     if (navMapWanted()) {
       window.WassalniNavMap.setDragHandler(() => setNavFollow(false));
       window.WassalniNavMap.ensure(() => {
-        if (!jobActive() || !S.followMe) return;
+        if (!jobActive()) return;
         mapEl.classList.remove('nav-heading');
         document.body.classList.remove('nav-heading-up');
         window.WassalniNavMap.show();
         navCamera(true);
-      }, () => { navMapFailed = true; setNavMode(true); });
+      }, (reason) => { console.warn('[wassalni] MapLibre fallback:', reason || 'unknown');
+        navMapFailed = true; setNavMode(true);
+        setTimeout(() => { navMapFailed = false; if (jobActive()) setNavMode(true); }, 20000); });
       if (window.WassalniNavMap.active()) return; // MapLibre ظاهرة: لا تدوير Leaflet تحتها
     }
     const was = mapEl.classList.contains('nav-heading');
@@ -502,6 +504,7 @@
     S.followMe = Boolean(on);
     const b = $('btnNavFollowD'); if (b) b.classList.toggle('hidden', Boolean(on));
     if (on) { setNavMode(jobActive()); navCamera(true); }
+    else if (jobActive()) { setNavMode(true); const b2 = $('btnNavFollowD'); if (b2) b2.classList.remove('hidden'); }
     else setNavMode(false);
   }
   function navZoomForSpeed() {
@@ -1390,7 +1393,7 @@
         setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
         clearMarker('dropoff2');
       }
-      showStage('stageRideD');
+      showStage('stageRideD'); setNavMode(true);
       navThrottle = 0;
       drawNavRoute();
       if (prev !== ride.status || prevStop !== (Number(ride.stopStage) || 0)) {
@@ -1517,7 +1520,7 @@
       setMarker('delivery', [order.deliveryLat, order.deliveryLng], T.destIcon(),
         order.passengerName || 'الزبون');
     } else clearMarker('delivery');
-    showStage('stageOrderD');
+    showStage('stageOrderD'); setNavMode(true);
     navThrottle = 0;
     drawNavRoute();
     if (prev !== order.status) {
