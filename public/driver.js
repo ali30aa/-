@@ -280,11 +280,7 @@
     if (!order && ride && (!S.ride || S.ride.id !== ride.id)) return;
     if (S.markers.nav) S.map.removeLayer(S.markers.nav);
     if (S.markers.navCase) S.map.removeLayer(S.markers.navCase);
-    S.markers.navCase = L.polyline(r.coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
-    S.markers.nav = L.polyline(r.coords, {
-      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
-      dashArray: r.estimated ? '2 9' : null,
-    }).addTo(S.map);
+    S.markers.nav = T.gradientRouteLayer(r.coords, { estimated: r.estimated }).addTo(S.map);
     S.map.fitBounds(L.latLngBounds(r.coords).pad(0.2), { animate: true });
     const eta = ride && typeof ride.etaMin === 'number' ? Math.max(1, Math.round(ride.etaMin)) : Math.max(1, r.durationMin);
     if (order) {
@@ -300,7 +296,7 @@
     }
   }
   function clearNav() {
-    ['nav', 'navCase', 'pickup', 'dropoff', 'source', 'delivery'].forEach(clearMarker);
+    ['nav', 'navCase', 'pickup', 'dropoff', 'dropoff2', 'source', 'delivery'].forEach(clearMarker);
   }
 
   /* ---------- جلسة ومصادقة ---------- */
@@ -936,8 +932,10 @@
         : null,
     ].filter(Boolean);
     $('offerMeta').textContent = bits.join(' • ');
-    setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon(), 'الراكب بانتظارك');
+    setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon());
     setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
+    if (ride.to2) setMarker('dropoff2', [ride.to2.lat, ride.to2.lng], T.dest2Icon());
+    else clearMarker('dropoff2');
     startOfferCountdown(ride);
   }
   function showOrderOffer(order) {
@@ -984,7 +982,7 @@
     clearTimeout(S.offerTimer);
     $('offerModal').classList.remove('on');
     S.offer = null;
-    if (!S.ride) { clearMarker('pickup'); clearMarker('dropoff'); }
+    if (!S.ride) { clearMarker('pickup'); clearMarker('dropoff'); clearMarker('dropoff2'); }
     if (!S.order) { clearMarker('source'); clearMarker('delivery'); }
   }
   function acceptOffer() {
@@ -1058,7 +1056,7 @@
         fmtKm(ride.distanceKm),
       ].filter(Boolean).join(' • ');
       $('rideFrom').textContent = ride.from.name;
-      $('rideTo').textContent = ride.to.name;
+      $('rideTo').textContent = ride.to.name + (ride.to2 ? ' ← مقصد ثانٍ: ' + ride.to2.name : '') + (ride.roundTrip ? ' ← مرجع لنقطة الانطلاق' : '');
       const target = ride.status === 'in_progress' ? ride.to : ride.from;
       $('btnNav').href = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
       const call = $('btnCallPassenger');
@@ -1071,9 +1069,11 @@
       if (ride.status === 'in_progress') {
         clearMarker('pickup'); // ركب الزبون: تبقى الوجهة بدبوس مميز
       } else {
-        setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon(), 'الراكب بانتظارك');
+        setMarker('pickup', [ride.from.lat, ride.from.lng], T.customerMapIcon());
       }
-      setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon(), 'الوجهة');
+      setMarker('dropoff', [ride.to.lat, ride.to.lng], T.destIcon());
+      if (ride.to2) setMarker('dropoff2', [ride.to2.lat, ride.to2.lng], T.dest2Icon());
+      else clearMarker('dropoff2');
       showStage('stageRideD');
       navThrottle = 0;
       drawNavRoute();

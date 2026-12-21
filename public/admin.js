@@ -358,9 +358,17 @@
           .bindPopup(`<b>وجهة:</b> ${esc(r.to.name)}`)
           .addTo(S.mapLayer);
       }
+      if (r.to2) {
+        L.marker([r.to2.lat, r.to2.lng], { icon: T.dest2Icon() })
+          .bindPopup(`<b>مقصد ثانٍ:</b> ${esc(r.to2.name)}`)
+          .addTo(S.mapLayer);
+        bounds.push([r.to2.lat, r.to2.lng]);
+      }
       if (r.from && r.to) {
-        L.polyline([[r.from.lat, r.from.lng], [r.to.lat, r.to.lng]],
-          { color: '#00795f', weight: 3, opacity: .55, dashArray: '2 8' }).addTo(S.mapLayer);
+        const pts = [[r.from.lat, r.from.lng], [r.to.lat, r.to.lng]];
+        if (r.to2) pts.push([r.to2.lat, r.to2.lng]);
+        if (r.roundTrip) pts.push([r.from.lat, r.from.lng]);
+        T.gradientRouteLayer(pts, { estimated: true }).addTo(S.mapLayer);
       }
     });
     const activeOrders = (S.data?.orders || []).filter((o) => T.ORDER_ACTIVE.includes(o.status));

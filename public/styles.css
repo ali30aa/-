@@ -4318,3 +4318,19 @@ img,video,canvas,svg{max-width:100%}
 .trip-extra-btn.on{background:var(--brand);border-color:var(--brand);color:#fff}
 .trip-extra-btn.on .ic{color:#fff}
 html[data-theme="dark"] .trip-extra-btn{background:#1c2420}
+
+/* v138 دبوس شخصية وصلني 8ب: ناعم على الخريطة، تسمية صغيرة، ظهور خفيف */
+.pin-mascot{width:72px;height:90px;pointer-events:none;display:flex;flex-direction:column;align-items:center;
+  animation:mascot-pin-in .45s cubic-bezier(.2,1.5,.4,1);filter:drop-shadow(0 6px 8px rgba(13,33,27,.28))}
+.pin-mascot svg{width:64px;height:64px;flex:none}
+.pin-mascot-label{margin-top:-3px;background:#fff;color:#12312a;font-size:11px;font-weight:800;line-height:1.25;
+  padding:2px 9px;border-radius:999px;box-shadow:0 3px 10px rgba(13,33,27,.22);white-space:nowrap;border-bottom:3px solid #f97316}
+.pin-mascot-to .pin-mascot-label{border-bottom-color:#14b8a6}
+.pin-mascot-to2 .pin-mascot-label{border-bottom-color:#1e3a8a}
+@keyframes mascot-pin-in{from{transform:translateY(-14px) scale(.85);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.pin-mascot{animation:none}}
+/* v138 دبوس الاختيار وسط الشاشة بشخصية النقطة نفسها */
+.center-pin{transform:translate(-50%,-70%);filter:none}
+.center-pin.pin-lifted{transform:translate(-50%,-82%)}
+.center-pin .pin-mascot{animation:none}
+.center-pin::after{display:none}

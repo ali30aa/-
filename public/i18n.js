@@ -9,7 +9,7 @@
     'تأكيد المقصد الثاني':'Confirm second destination','مرجع لنقطة الانطلاق':'back to pickup point',
     'مرجع — رجوع لنقطة الانطلاق':'Round trip — back to pickup point','يشمل الرجوع لنقطة الانطلاق':'Includes return to pickup point',
     'سيارة بين المحافظات':'Intercity car','سيارة بين المحافظات — خط ثابت من كراج إلى كراج':'Intercity car — fixed garage-to-garage line',
-    'مقصدان':'Two destinations','حذف':'Remove',
+    'مقصدان':'Two destinations','حذف':'Remove','مبدأ':'Pickup','مقصد':'Destination',
     'وصلني إدارة':'Wassalni Admin','مركز قيادة':'Command centre','مركز قيادة وصلني':'Wassalni command centre',
     'مباشر':'Live','غير متصل — إعادة محاولة':'Offline — retrying','غير متصل':'Offline','جارٍ الاتصال الحي…':'Connecting live…',
     'الإيرادات اليوم':'Revenue today','الطلبات':'Orders','الرحلات':'Rides','المستخدمون':'Users',

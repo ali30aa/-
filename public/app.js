@@ -504,31 +504,19 @@
     const r = await T.route(S.driverLoc, target);
     if (seq !== rideRouteSeq || !S.ride || S.ride.id !== ride.id || !r) return;
     clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
-    S.markers.rideLiveCase = L.polyline(r.coords, {
-      color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round',
-    }).addTo(S.map);
-    S.markers.rideLiveRoute = L.polyline(r.coords, {
-      color: '#f5b301', weight: 5, opacity: .98, lineJoin: 'round',
-      dashArray: r.estimated ? '2 9' : null,
-    }).addTo(S.map);
+    S.markers.rideLiveRoute = T.gradientRouteLayer(r.coords, { estimated: r.estimated }).addTo(S.map);
     if (S.smooth.driver) S.smooth.driver.marker.bringToFront();
   }
   function drawRoute() {
     if (!S.map || typeof L === 'undefined') return;
     if (S.markers.route) { S.map.removeLayer(S.markers.route); delete S.markers.route; }
     if (S.markers.routeCase) { S.map.removeLayer(S.markers.routeCase); delete S.markers.routeCase; }
-    /* أثناء تعديل المبدأ/المقصد بالدبوس لا يُرسم أي مسار سابق أو واصل
-       متأخراً حتى التأكيد؛ دبوس المبدأ الثابت أثناء المقصد لا يمسّه
-       هذا (v80/v115) */
-    if (S.picking === 'from' || S.picking === 'to' || S.picking === 'to2') return;
+    /* v138: أثناء اختيار أي نقطة يبقى خط المسار المؤكد ظاهراً ثابتاً
+       مع باقي الدبابيس، ولا يختفي حتى يحدّد الزبون النقطة الجديدة */
     if (!S.routeInfo || !S.from || !S.to) return;
     const coords = S.routeInfo.coords;
-    S.markers.routeCase = L.polyline(coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
-    S.markers.route = L.polyline(coords, {
-      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
-      dashArray: S.routeInfo.estimated ? '2 9' : null,
-    }).addTo(S.map);
-    fitVisible(coords);
+    S.markers.route = T.gradientRouteLayer(coords, { estimated: S.routeInfo.estimated }).addTo(S.map);
+    if (!S.picking) fitVisible(coords);
   }
   function renderNearby() {
     const seen = new Set();
@@ -887,22 +875,18 @@
   }
 
   /* ---------- نقاط الرحلة ---------- */
-  /* v80/v115: عند بدء اختيار المبدأ أو المقصد (تكسي/تك تك) تُزال
-     علامتا النقطتين وخط المسار السابقين حتى لا يبقى أثر قديم، ثم
-     أثناء تحديد المقصد وحده يعود دبوس المبدأ المؤكد ثابتاً بمكانه
-     (علامة خضراء دائرية مميزة عن دبوس المقصد الأحمر المتحرك وسط
-     الشاشة، بلا كلمات) طوال الخطوة. عند الرجوع لتعديل المبدأ نفسه
-     يُزال الدبوس الثابت، وبعد تأكيد المبدأ الجديد يظهر بموضعه الجديد
-     فقط. قيمتا S.from/S.to تبقيان محفوظتين للتعديل. */
-  function clearTripPickLayers() {
-    clearMarker('from'); clearMarker('to'); clearMarker('to2');
-    clearMarker('route'); clearMarker('routeCase');
+  /* v138: أثناء اختيار أي نقطة (مبدأ/مقصد/مقصد ثانٍ) بالتحريك أو
+     البحث تبقى باقي الدبابيس المؤكدة وخط المسار ظاهرة ثابتة في
+     أماكنها (تكسي وتك تك)؛ النقطة الجاري تحديدها وحدها يمثلها
+     دبوس الشخصية وسط الشاشة حتى التأكيد. */
+  function showConfirmedPins() {
+    if (!S.map) return;
+    if (S.picking !== 'from' && S.from) setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
+    if (S.picking !== 'to' && S.to) setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
+    if (S.picking !== 'to2' && S.to2) setMarker('to2', [S.to2.lat, S.to2.lng], T.dest2Icon());
+    if (S.routeInfo && S.from && S.to && !S.markers.route) drawRoute();
   }
-  function showConfirmedOriginPin() {
-    if (S.picking === 'to' && S.from) {
-      setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
-    }
-  }
+  function showConfirmedOriginPin() { showConfirmedPins(); }
   function invalidateRoute() {
     routeSeq++;
     S.routeInfo = null;
@@ -932,7 +916,8 @@
     /* تأكيد المبدأ يعيد علامة المقصد المحفوظة إن وُجدت (أُزيلت أثناء
        الاختيار) — ثم startPicking للمقصد يزيل المقصد والمسار ويبقي
        دبوس هذا المبدأ ثابتاً بموضعه الجديد أثناء التحديد (v115) */
-    if (S.to && !S.picking) setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
+    if (S.to && S.picking !== 'to') setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
+    if (S.to2 && S.picking !== 'to2') setMarker('to2', [S.to2.lat, S.to2.lng], T.dest2Icon());
     if (place && move && S.map) S.map.flyTo([place.lat, place.lng], Math.max(S.map.getZoom(), 14));
     if (changed) invalidateRoute();
     maybeRoute();
@@ -944,20 +929,24 @@
     if (place) setMarker('to', [place.lat, place.lng], T.destIcon()); else clearMarker('to');
     /* تأكيد المقصد يبقي علامة المبدأ الثابتة كما هي أثناء الاختيار
        (v115)، فيظهر المسار الجديد وحده بعلامتيه الجديدتين */
-    if (S.from && !S.picking) setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
+    if (S.from && S.picking !== 'from') setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
+    if (S.to2 && S.picking !== 'to2') setMarker('to2', [S.to2.lat, S.to2.lng], T.dest2Icon());
     if (changed) invalidateRoute();
     maybeRoute();
   }
   function setTo2(place) {
     S.to2 = place;
-    if (place) setMarker('to2', [place.lat, place.lng], T.destIcon());
+    if (place) setMarker('to2', [place.lat, place.lng], T.dest2Icon());
     else clearMarker('to2');
+    if (S.from) setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
+    if (S.to) setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
     invalidateRoute(); maybeRoute(); renderTripExtra();
   }
   function renderTripExtra() {
     const row = $('tripExtraRow'); if (!row) return;
-    const show = S.service !== 'tuktuk';
-    row.classList.toggle('hidden', !show);
+    row.classList.remove('hidden');
+    /* v138: مقصد ثانٍ للتك تك مثل التكسي؛ مرجع للتكسي الداخلي فقط */
+    $('btnRoundTrip').classList.toggle('hidden', S.service === 'tuktuk');
     const rt = $('btnRoundTrip');
     rt.classList.toggle('on', Boolean(S.roundTrip));
     rt.setAttribute('aria-pressed', String(Boolean(S.roundTrip)));
@@ -970,10 +959,10 @@
   async function maybeRoute() {
     if (!S.from || !S.to) { S.routeInfo = null; drawRoute(); return; }
     const from = { ...S.from }; const to = { ...S.to };
-    const to2 = S.to2 ? { ...S.to2 } : null; const roundTrip = Boolean(S.roundTrip);
+    const to2 = S.to2 ? { ...S.to2 } : null; const roundTrip = S.service !== 'tuktuk' && Boolean(S.roundTrip);
     const seq = ++routeSeq;
     const points = [from, to];
-    if (to2 && S.service !== 'tuktuk') points.push(to2);
+    if (to2) points.push(to2);
     if (roundTrip && S.service !== 'tuktuk') points.push(from);
     const legInfos = [];
     for (let i = 0; i + 1 < points.length; i++) legInfos.push(await T.route(points[i], points[i + 1]));
@@ -981,7 +970,7 @@
       || JSON.stringify(S.from) !== JSON.stringify(from)
       || JSON.stringify(S.to) !== JSON.stringify(to)
       || JSON.stringify(S.to2) !== JSON.stringify(to2)
-      || Boolean(S.roundTrip) !== roundTrip) return;
+      || (S.service !== 'tuktuk' && Boolean(S.roundTrip)) !== roundTrip) return;
     const info = {
       distanceKm: Math.round(legInfos.reduce((a, x) => a + x.distanceKm, 0) * 10) / 10,
       durationMin: Math.round(legInfos.reduce((a, x) => a + x.durationMin, 0)),
@@ -1000,7 +989,7 @@
        المسار الجديد وحده (يزيل أي خط قبله أولاً) (v80) */
     setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
     setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
-    if (S.to2) setMarker('to2', [S.to2.lat, S.to2.lng], T.destIcon());
+    if (S.to2) setMarker('to2', [S.to2.lat, S.to2.lng], T.dest2Icon());
     renderTripExtra();
     showStage('stageOptions');
     if (!S.routeInfo) await maybeRoute();
@@ -1099,22 +1088,24 @@
     S.picking = field;
     S.pickReturn = returnStage;
     S.pickFlow = flow;
-    /* تعديل المبدأ/المقصد: لا أثر قديم ولا خط مسار سابق على الخريطة
-       (تكسي وتك تك معاً). أثناء المقصد يعود دبوس المبدأ المؤكد ثابتاً
-       بعد تجهيز الخريطة أدناه، وأثناء تعديل المبدأ يبقى مزالاً حتى
-       التأكيد فلا يظهر بموضع قديم (v115) */
-    if (field === 'from' || field === 'to' || field === 'to2') clearTripPickLayers();
+    /* v138: لا مسح لأي دبوس مؤكد ولا لخط المسار عند بدء الاختيار؛
+       النقطة الجاري تحديدها وحدها تُزال علامتها الثابتة لأن دبوس
+       الشخصية وسط الشاشة يمثلها حتى التأكيد */
+    if (field === 'from' || field === 'to' || field === 'to2') clearMarker(field);
     document.body.classList.remove('map-hidden');
     document.body.classList.add('picking');
     document.documentElement.classList.remove('boot-home');
     $('homeScreen').classList.add('hidden');
-    /* الدبوس يظهر فوراً فوق كل شيء حتى لو الخريطة لم تجهز بعد */
+    /* الدبوس يظهر فوراً فوق كل شيء حتى لو الخريطة لم تجهز بعد،
+       وبشخصية النقطة نفسها: مبدأ برتقالي/مقصد فيروزي/ثانٍ كحلي */
+    $('centerPin').innerHTML = '<span class="center-pin-label">حرّك الخريطة تحت الدبوس</span>'
+      + T.mascotPinHtml(field === 'from' ? 'from' : field === 'to2' ? 'to2' : 'to');
     $('centerPin').classList.remove('hidden');
     $('pickBar').classList.remove('hidden');
     $('sheet').classList.add('hidden');
     const mapReady = ensureMapForPicking();
-    /* دبوس المبدأ المؤكد ثابت بمكانه طوال تحديد المقصد (v115) */
-    showConfirmedOriginPin();
+    /* باقي الدبابيس المؤكدة والخط ثابتة طوال التحديد (v138) */
+    showConfirmedPins();
     if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
     $('pickTitle').textContent = field === 'from' ? 'حدّد نقطة الانطلاق بالدبوس'
       : field === 'delivery' ? 'حدّد عنوان التوصيل بالدبوس'
@@ -1283,7 +1274,7 @@
         : 'السعر ثابت — تدفع ما تراه هنا';
     $('flagRow').classList.toggle('hidden', isTuktuk);
     renderTripExtra();
-    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}${S.to2 && !isTuktuk ? ' ← ' + esc(shortAddress(S.to2.name, 'مقصد ثانٍ')) : ''}${S.roundTrip && !isTuktuk ? ' ← مرجع لنقطة الانطلاق' : ''}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
+    $('optRouteSummary').innerHTML = `${icon('nav')}<span><b>${fmtKm(r.distanceKm)}</b> • نحو <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' • تقريبي' : ''} <span class="muted">— ${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}${S.to2 ? ' ← ' + esc(shortAddress(S.to2.name, 'مقصد ثانٍ')) : ''}${S.roundTrip && !isTuktuk ? ' ← مرجع لنقطة الانطلاق' : ''}</span><br><button class="mini-btn" type="button" data-edit-pin="from">${icon('pin')} تعديل الانطلاق</button> <button class="mini-btn" type="button" data-edit-pin="to">${icon('pin')} تعديل المقصد</button></span>`;
     $('optRouteSummary').querySelectorAll('[data-edit-pin]').forEach((el) => el.addEventListener('click', () => startPicking(el.dataset.editPin, 'stageOptions', true)));
     $('catList').innerHTML = quoteCategories().map((c) => `
       <button class="cat-card ${S.category === c ? 'on' : ''}" type="button" data-cat="${c}">
@@ -1304,7 +1295,7 @@
           method: 'POST',
           body: {
             from, to,
-            to2: !isTuktuk && S.to2 ? { ...S.to2 } : undefined,
+            to2: S.to2 ? { ...S.to2 } : undefined,
             roundTrip: !isTuktuk && Boolean(S.roundTrip),
             legs: r.legs,
             distanceKm: r.distanceKm, durationMin: r.durationMin, category: c,
@@ -1487,7 +1478,7 @@
     btn.innerHTML = '<span class="spinner"></span> جارٍ إرسال الطلب…';
     const payload = {
       from: S.from, to: S.to,
-      to2: S.service !== 'tuktuk' && S.to2 ? S.to2 : undefined,
+      to2: S.to2 ? S.to2 : undefined,
       roundTrip: S.service !== 'tuktuk' && Boolean(S.roundTrip),
       legs: S.routeInfo.legs,
       category: S.category, payment: S.payment,
@@ -1631,6 +1622,8 @@
         }
         if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon());
         if (ride.to) setMarker('to', [ride.to.lat, ride.to.lng], T.destIcon());
+        if (ride.to2) setMarker('to2', [ride.to2.lat, ride.to2.lng], T.dest2Icon());
+        else clearMarker('to2');
         showStage('stageTracking');
         updateEta();
         drawRideLiveRoute(true);

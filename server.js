@@ -176,7 +176,28 @@ function specFare(spec, { distanceKm = 0, durationMin = 0, couponPercent = 0, mu
 function tuktukFare(settings, opts = {}, zoneSpec = null) {
   const t = zoneSpec || (settings && settings.tuktuk)
     || { mode: 'fixed', fixedFare: 1000, base: 750, perKm: 300, perMin: 35, minFare: 1500 };
+  /* v138 مقصد ثانٍ للتك تك: السعر على مجموع كيلومترات المسار كله
+     بصيغة التك تك المحسوبة (أساس + كم + دقيقة) حتى لو كانت المفردة
+     كروة ثابتة داخل القضاء؛ وإن لم تحمل المواصفة قيماً محسوبة
+     فالكروة الثابتة لكل مقطع. */
+  if (opts.multiLeg && t.mode === 'fixed') {
+    if (Number(t.perKm) > 0 || Number(t.base) > 0) {
+      return specFare({ ...t, mode: 'metered' }, opts);
+    }
+    return specFare(t, { ...opts, mult: Math.max(1, Number(opts.legCount) || 1) });
+  }
   return specFare(t, opts);
+}
+/* مقصد ثانٍ للتك تك (v138): مسار مبدأ←مقصد1←مقصد2، بلا مرجع */
+function multiLegTuktukFare({ from, to, to2, claimedLegs, couponPercent = 0, zoneSpec = null }) {
+  const { legs, distanceKm, durationMin } = tripLegs(from, to, to2, false, claimedLegs);
+  const fare = tuktukFare(db.expansionSettings,
+    { distanceKm, durationMin, couponPercent, multiLeg: true, legCount: legs.length }, zoneSpec);
+  fare.roundTrip = false;
+  fare.secondDestination = to2 || null;
+  fare.legs = legs;
+  fare.multiLeg = true;
+  return fare;
 }
 function rideCommissionRate(r) {
   /* عمولة المنطقة المحفوظة لقطةً في الرحلة عند إنشائها تغلّب العامة */
@@ -3519,13 +3540,18 @@ app.post('/api/quote', async (req, res) => {
      تصنيف بين المحافظات التلقائي فوق 60 كم (الرفاعي ← الناصرية) */
   const localTaxi = b.category !== 'tuktuk' && !b.airport
     && !['intercity', 'tuktuk', 'delivery'].includes(String(b.serviceType || ''));
-  const to2 = localTaxi ? cleanTripPoint(b.to2) : null;
+  const isTuktukQuote = b.category === 'tuktuk' || String(b.serviceType || '') === 'tuktuk';
+  const to2 = (localTaxi || isTuktukQuote) ? cleanTripPoint(b.to2) : null;
   const roundTrip = localTaxi && Boolean(b.roundTrip);
   const multiLeg = Boolean(to2 || roundTrip);
   const route = localTaxi && !multiLeg ? await resolveRouteFare(b.from, b.to) : null;
   const metered = localTaxi && !route && !multiLeg
     ? await resolveDistrictMeteredFare(b.from, b.to) : null;
-  const fare = multiLeg
+  const fare = multiLeg && isTuktukQuote
+    ? multiLegTuktukFare({ from: cleanTripPoint(b.from), to: cleanTripPoint(b.to),
+        to2, claimedLegs: b.legs, couponPercent: coupon ? coupon.percent : 0,
+        zoneSpec: zone && zone.tuktuk })
+    : multiLeg
     ? await multiLegLocalFare({ from: cleanTripPoint(b.from), to: cleanTripPoint(b.to),
         to2, roundTrip, claimedLegs: b.legs, category: b.category,
         couponPercent: coupon ? coupon.percent : 0, zoneSpec: zone && zone.taxi })
@@ -6155,9 +6181,12 @@ async function expansionQuote(b) {
   }
   if (serviceType === 'tuktuk') {
     const zone = await resolvePricingZone(from);
-    const fare = tuktukFare(cfg, metrics, zone && zone.tuktuk);
+    const to2 = cleanTripPoint(b.to2);
+    const fare = to2
+      ? multiLegTuktukFare({ from, to, to2, claimedLegs: b.legs, zoneSpec: zone && zone.tuktuk })
+      : tuktukFare(cfg, metrics, zone && zone.tuktuk);
     if (zone) fare.zoneName = zone.name;
-    return { serviceType, from, to, category: 'tuktuk', total: fare.total, fare,
+    return { serviceType, from, to, to2: fare.secondDestination || null, category: 'tuktuk', total: fare.total, fare,
       pricingZone: pricingZoneSnapshot(zone, commissionRule),
       distanceKm: fare.distanceKm, durationMin: fare.durationMin, vehicleTypes: ['tuktuk'],
       breakdown: fare.breakdown };
@@ -9350,13 +9379,17 @@ io.on('connection', (socket) => {
        الفئات، وتُثبَّت في الرحلة كما عُرضت للزبون قبل التأكيد */
     const localTaxiRide = !isTuktuk && !p.airport
       && !['intercity', 'tuktuk', 'delivery'].includes(String(p.serviceType || ''));
-    const to2 = localTaxiRide ? cleanTripPoint(p.to2) : null;
+    const to2 = (localTaxiRide || isTuktuk) ? cleanTripPoint(p.to2) : null;
     const roundTrip = localTaxiRide && Boolean(p.roundTrip);
     const multiLeg = Boolean(to2 || roundTrip);
     const route = localTaxiRide && !multiLeg ? await resolveRouteFare(p.from, p.to) : null;
     const metered = localTaxiRide && !route && !multiLeg
       ? await resolveDistrictMeteredFare(p.from, p.to) : null;
-    const fare = multiLeg
+    const fare = multiLeg && isTuktuk
+      ? multiLegTuktukFare({ from: cleanTripPoint(p.from), to: cleanTripPoint(p.to),
+          to2, claimedLegs: p.legs, couponPercent: coupon ? coupon.percent : 0,
+          zoneSpec: zone && zone.tuktuk })
+      : multiLeg
       ? await multiLegLocalFare({ from: cleanTripPoint(p.from), to: cleanTripPoint(p.to),
           to2, roundTrip, claimedLegs: p.legs, category,
           couponPercent: coupon ? coupon.percent : 0, zoneSpec: zone && zone.taxi })

@@ -729,14 +729,71 @@ window.Taxi = (() => {
     }).addTo(map);
     return map;
   }
-  const originIcon = () => L.divIcon({
-    className: 'pin-wrap', html: '<div class="pin-origin"><span></span></div>',
-    iconSize: [26, 26], iconAnchor: [13, 13],
+  /* v138 نموذج 8ب المعتمد: دبوس شخصية وصلني الناعم بالوشاح يلوّح —
+     مبدأ برتقالي بوشاح فيروزي، مقصد فيروزي بوشاح برتقالي، مقصد ثانٍ
+     كحلي بوشاح برتقالي، وتسمية صغيرة تحت كل شخصية. استثناء صريح من
+     علي لشخصية وصلني على الخريطة. الارتكاز عند نقطة الأرض تحت القدمين. */
+  const MASCOT_PINS = {
+    from: { body: '#f97316', light: '#fdba74', scarf: '#0d9488', label: 'مبدأ', labelEn: 'Pickup' },
+    to: { body: '#14b8a6', light: '#5eead4', scarf: '#f97316', label: 'مقصد', labelEn: 'Destination' },
+    to2: { body: '#1e3a8a', light: '#60a5fa', scarf: '#f97316', label: 'مقصد ثانٍ', labelEn: 'Second stop' },
+  };
+  function mascotPinHtml(kind) {
+    const c = MASCOT_PINS[kind] || MASCOT_PINS.to;
+    const en = (() => { try { return localStorage.getItem('wassalni-lang') === 'en'; } catch { return false; } })();
+    return `<div class="pin-mascot pin-mascot-${kind}">`
+      + `<svg viewBox="0 0 64 64" aria-hidden="true">`
+      + `<ellipse cx="32" cy="59" rx="14" ry="3.4" fill="rgba(13,33,27,.22)"/>`
+      + `<path d="M42 33c8-5 14-4 18-9-1 9-7 14-16 14z" fill="${c.scarf}"/>`
+      + `<path d="M17 38C10 35 6 29 7 21" fill="none" stroke="${c.body}" stroke-width="7" stroke-linecap="round"/>`
+      + `<circle cx="7.5" cy="19" r="4.6" fill="${c.body}"/>`
+      + `<path d="M47 40c5 2 8 6 9 10" fill="none" stroke="${c.body}" stroke-width="7" stroke-linecap="round"/>`
+      + `<ellipse cx="24" cy="56" rx="6" ry="3.4" fill="${c.body}"/><ellipse cx="41" cy="56" rx="6" ry="3.4" fill="${c.body}"/>`
+      + `<path d="M32 5c11 0 17 9 16.4 22C47.8 42 41.5 55 32 55S16.2 42 15.6 27C15 14 21 5 32 5z" fill="${c.body}"/>`
+      + `<ellipse cx="32" cy="44" rx="9.5" ry="8" fill="${c.light}" opacity=".55"/>`
+      + `<path d="M29 6c1-3 4-4 6-3-1 2-3 3-6 3z" fill="${c.body}"/>`
+      + `<circle cx="25.5" cy="23" r="2.7" fill="#12211c"/><circle cx="38.5" cy="23" r="2.7" fill="#12211c"/>`
+      + `<circle cx="26.4" cy="22.1" r=".9" fill="#fff"/><circle cx="39.4" cy="22.1" r=".9" fill="#fff"/>`
+      + `<path d="M28.5 28.5c2 2.2 5 2.2 7 0" fill="none" stroke="#12211c" stroke-width="2" stroke-linecap="round"/>`
+      + `<ellipse cx="20.5" cy="28" rx="3" ry="1.8" fill="#fda4af" opacity=".8"/><ellipse cx="43.5" cy="28" rx="3" ry="1.8" fill="#fda4af" opacity=".8"/>`
+      + `<path d="M15.8 33.5c10 4.6 22.4 4.6 32.4 0l.4 6.4c-10.4 4.8-22.8 4.8-33.2 0z" fill="${c.scarf}"/>`
+      + `<circle cx="44" cy="38" r="3.4" fill="${c.scarf}"/>`
+      + `</svg><span class="pin-mascot-label">${en ? c.labelEn : c.label}</span></div>`;
+  }
+  const mascotPinIcon = (kind) => L.divIcon({
+    className: 'pin-wrap', html: mascotPinHtml(kind),
+    iconSize: [72, 90], iconAnchor: [36, 63],
   });
-  const destIcon = () => L.divIcon({
-    className: 'pin-wrap', html: `<div class="pin-dest">${icon('pin')}</div>`,
-    iconSize: [40, 48], iconAnchor: [20, 44],
-  });
+  const originIcon = () => mascotPinIcon('from');
+  const destIcon = () => mascotPinIcon('to');
+  const dest2Icon = () => mascotPinIcon('to2');
+  /* v138 خط مسار ناعم متدرج برتقالي←فيروزي←كحلي بإطار أبيض وظل
+     خفيف وأطراف دائرية، مقسّماً على إحداثيات الطريق الحقيقي نفسه. */
+  function gradientRouteLayer(coords, opts = {}) {
+    const pts = (coords || []).filter((c) => c && isFinite(c[0]) && isFinite(c[1]));
+    const group = L.layerGroup();
+    if (pts.length < 2) return group;
+    const stops = opts.stops || [[249, 115, 22], [20, 184, 166], [30, 58, 138]];
+    const colorAt = (t) => {
+      const x = Math.min(1, Math.max(0, t)) * (stops.length - 1);
+      const i = Math.min(stops.length - 2, Math.floor(x)); const f = x - i;
+      const rgb = stops[i].map((v, k) => Math.round(v + (stops[i + 1][k] - v) * f));
+      return `rgb(${rgb.join(',')})`;
+    };
+    L.polyline(pts, { color: 'rgba(13,33,27,.18)', weight: 11, opacity: .5,
+      lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(group);
+    L.polyline(pts, { color: '#ffffff', weight: 9, opacity: .95,
+      lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(group);
+    const segCount = Math.min(48, Math.max(8, pts.length - 1));
+    for (let sIdx = 0; sIdx < segCount; sIdx++) {
+      const a = Math.floor(sIdx * (pts.length - 1) / segCount);
+      const b = Math.max(a + 1, Math.floor((sIdx + 1) * (pts.length - 1) / segCount));
+      L.polyline(pts.slice(a, b + 1), { color: colorAt(segCount === 1 ? 0 : sIdx / (segCount - 1)),
+        weight: 5.5, opacity: .98, lineJoin: 'round', lineCap: 'round',
+        dashArray: opts.estimated ? '2 9' : null, interactive: false }).addTo(group);
+    }
+    return group;
+  }
   const meIcon = () => L.divIcon({
     className: 'pin-wrap', html: '<div class="pin-me"><span></span></div>',
     iconSize: [24, 24], iconAnchor: [12, 12],
@@ -772,11 +829,7 @@ window.Taxi = (() => {
   });
   const driverMapIcon = vehicleMapIcon;
   /* الزبون عند السائق: دبوس انطلاق واضح بهوية وصلني، بعد التعيين فقط. */
-  const customerMapIcon = () => L.divIcon({
-    className: 'pin-wrap',
-    html: `<div class="pin-pickup"><span class="pickup-pulse"></span><span class="pickup-badge">${icon('user')}</span></div>`,
-    iconSize: [44, 52], iconAnchor: [22, 48],
-  });
+  const customerMapIcon = () => mascotPinIcon('from');
   /* علامة مركبة تتحرك بسلاسة بين تحديثات GPS: استيفاء موضع ودوران، بلا قفزات.
      قفزة GPS بعيدة (>2كم) أو تقليل الحركة = انتقال فوري صادق. */
   function createSmoothMarker(map, latlng, ic, opts = {}) {
@@ -3078,7 +3131,7 @@ window.Taxi = (() => {
     $, esc, fmt, fmtNum, fmtKm, fmtDate, fmtTime, fmtDateTime, itemPricing, itemPriceHtml,
     icon, starIcon, hydrateIcons, brandArt, carArt, bikeArt, serviceArt, CATEGORIES, TAXI_CATEGORIES, vehicleLabel, DRIVER_CLASSES, driverClassOf, driverClassLabel, SALOON_CAR_TYPES,
     statusLabel, orderStatusLabel, ORDER_ACTIVE, orderTypeLabel, paymentLabel, ratingText,
-    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
+    toast, confirmDialog, promptDialog, alertDialog, installBackGuard, session, api, isTransientError, verifyWithRetry, hideBootSplash, initMap, originIcon, destIcon, dest2Icon, mascotPinIcon, mascotPinHtml, gradientRouteLayer, meIcon, driverMapIcon, vehicleMapIcon, customerMapIcon, createSmoothMarker, bearingDeg, lerpAngle, prefersReducedMotion, sourceMapIcon, homeMapIcon, mapLinks,
     haversineKm, route, routeThrough, searchPlaces, reverseName, reverseArea, geolocate, geolocateIfGranted, geolocationPermissionState, beep, horn, shareText, hornStart, hornStop,
     skeleton, emptyState, docStatus, isOpenNow, hoursLabel, onBanned,
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
