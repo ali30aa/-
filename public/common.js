@@ -2740,17 +2740,24 @@ window.Taxi = (() => {
       document.body.style.removeProperty('--app-update-banner-h');
     }
   }
-  /* v118/v119: زر واحد فقط «تحديث الآن» بلا أزرار نسخ مكررة.
-     الجسر الجديد ينزّل مباشرة بمدير تنزيلات أندرويد المرئي، والجسر
-     القديم يُرشَد صراحة لزر الشريط الأخضر الأصلي، والقديم بلا جسر
-     ينسخ الرابط الرسمي بنفس الزر ويرشد لChrome — حالة صادقة دائماً،
-     بلا تعليق على «جارٍ البدء» وبلا نص مقصوص بعرض الهاتف. */
+  /* v120: ضغطة واحدة تحدّث مباشرة بلا نسخ رابط في كل المسارات.
+     الجسر الجديد ينزّل بمدير تنزيلات أندرويد. الجسر القديم والقديم
+     بلا جسر: فحص كود WebView في أقدم APK (1.3) أظهر أنه بلا مستمع
+     تنزيل وبلا جسر، لكن shouldOverrideUrlLoading فيه يفتح خارجياً
+     (ACTION_VIEW) أي رابط يحوي «google.com/maps» — كان مخصصاً لروابط
+     الخرائط. نلحق تلك العلامة بجزء الرابط بعد # (لا يصل للخادم ولا
+     يغيّر ملف APK) فيفتح أندرويد رابط التحديث الرسمي نفسه خارج
+     WebView ويبدأ المتصفح/مدير التنزيلات تنزيله مرئياً، ثم يطلب
+     موافقة التثبيت فوق الحالي. لا نسخ ولا لصق ولا ضغطة ثانية. */
+  function directUpdateUrl(url) {
+    const raw = String(url || '');
+    if (!raw) return '';
+    return raw.includes('#') ? raw : `${raw}#google.com/maps`;
+  }
   function showAppUpdateBanner(target, release) {
     const en = (() => { try { return localStorage.getItem('wassalni-lang') === 'en'; } catch { return false; } })();
     const shownKey = `${target.app}|${release.versionCode}|${release.downloadUrl || ''}`;
     if (appUpdateBannerEl && appUpdateShownKey === shownKey) {
-      /* فحص دوري/عودة للتطبيق: لا نعيد رسم الشريط نفسه حتى لا نمسح
-         حالة «جارٍ التنزيل» أو إرشاداً يقرأه المستخدم الآن */
       document.body.classList.add('has-app-update-banner');
       return;
     }
@@ -2779,20 +2786,28 @@ window.Taxi = (() => {
       if (statusEl) statusEl.textContent = en ? enText : ar;
       syncAppUpdateBannerHeight();
     };
-    const copyLink = async () => {
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(release.downloadUrl);
-          return true;
-        }
-      } catch { /* النسخ غير متاح داخل بعض WebView القديمة */ }
-      return false;
+    const armRetry = (ms) => setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = en ? 'Update now' : 'تحديث الآن';
+      setStatus('إن لم يظهر التنزيل أو التثبيت، اضغط تحديث الآن مجدداً',
+        'If no download or install prompt appeared, tap Update now again');
+    }, ms);
+    const openDirectDownload = () => {
+      const url = directUpdateUrl(release.downloadUrl);
+      if (!url) return false;
+      btn.textContent = en ? 'Downloading…' : 'جارٍ التنزيل…';
+      setStatus('بدأ التنزيل — وافق على التثبيت فوق الحالي دون حذف',
+        'Download started — approve installing over the current app');
+      /* تنقّل يلتقطه WebView القديم ويحوّله لفتح خارجي مباشر،
+         فتبقى صفحة التطبيق كما هي ويبدأ تنزيل APK خارجها */
+      window.location.href = url;
+      armRetry(25000);
+      return true;
     };
     btn.addEventListener('click', async () => {
       btn.disabled = true;
       btn.textContent = en ? 'Starting…' : 'جارٍ البدء…';
       const bridge = target.bridge;
-      /* الجسر الجديد (v118+): تنزيل مرئي مباشر من ضغطة واحدة */
       if (bridge && bridge.startUpdateDownload && release.downloadUrl) {
         let started = false;
         try { started = bridge.startUpdateDownload(release.downloadUrl) !== false; }
@@ -2801,47 +2816,18 @@ window.Taxi = (() => {
           btn.textContent = en ? 'Downloading…' : 'جارٍ التنزيل…';
           setStatus('بدأ التنزيل — وافق على التثبيت فوق الحالي دون حذف',
             'Download started — approve installing over the current app');
-          setTimeout(() => {
-            btn.disabled = false;
-            btn.textContent = en ? 'Update now' : 'تحديث الآن';
-            setStatus('إن لم يظهر التنزيل أو التثبيت، اضغط تحديث الآن مجدداً',
-              'If no download or install prompt appeared, tap Update now again');
-          }, 25000);
+          armRetry(25000);
           return;
         }
       }
-      /* الجسر القديم: checkForUpdate يفحص ويبين الشريط الأخضر الأصلي
-         أعلى الشاشة، وزرّه هو الذي ينزّل — نقول ذلك صراحة بدل وعد
-         كاذب، وننسخ الرابط الرسمي بنفس الزر احتياطاً لChrome */
-      if (bridge && bridge.checkForUpdate) {
-        let called = false;
-        try { bridge.checkForUpdate(); called = true; } catch { called = false; }
-        const copied = await copyLink();
-        setStatus(called
-          ? 'اضغط «تحديث الآن» في الشريط الأخضر أعلى الشاشة'
-          : (copied
-            ? 'نُسخ الرابط، الصقه في Chrome ونزّل التحديث'
-            : 'افتح Chrome واكتب wassalni.cv ثم نزّل التحديث'),
-        called
-          ? 'Tap “Update now” in the green bar at the top'
-          : (copied
-            ? 'Link copied — paste it in Chrome and download the update'
-            : 'Open Chrome, go to wassalni.cv and download the update'));
+      /* جسر قديم أو بلا جسر أو فشل الجسر الجديد: تنزيل مباشر خارجي
+         بضغطة واحدة، بلا checkForUpdate وبلا نسخ رابط */
+      if (!openDirectDownload()) {
         btn.disabled = false;
         btn.textContent = en ? 'Update now' : 'تحديث الآن';
-        return;
+        setStatus('تعذّر بدء التنزيل — تحقق من الإنترنت واضغط تحديث الآن مجدداً',
+          'Could not start the download — check your connection and tap Update now again');
       }
-      /* القديم بلا جسر: تنقّل WebView لرابط APK ميت صامتاً، فلا نفعله.
-         ننسخ الرابط الرسمي ونرشد لChrome حيث التنزيل والتثبيت يعملان */
-      const copied = await copyLink();
-      setStatus(copied
-        ? 'نُسخ الرابط، الصقه في Chrome ونزّل التحديث'
-        : 'افتح Chrome واكتب wassalni.cv ثم نزّل التحديث',
-      copied
-        ? 'Link copied — paste it in Chrome and download the update'
-        : 'Open Chrome, go to wassalni.cv and download the update');
-      btn.disabled = false;
-      btn.textContent = en ? 'Update now' : 'تحديث الآن';
     });
   }
   async function checkAppUpdate() {
@@ -3005,7 +2991,7 @@ window.Taxi = (() => {
     changePasswordHtml, bindChangePassword, thumbHtml, compressImageFile, uploadImageFile, imageFieldHtml, bindImageFields,
     DEFAULT_SUPPORT_WHATSAPP, whatsappParts, normalizePublicSettings, loadPublicSettings,
     hydrateSupportLinks, legalLinksHtml, supportContactHtml, mountSupportContact,
-    appUpdateDecision, checkAppUpdate, reportAppVersion, isLegacyAndroidApp,
+    appUpdateDecision, checkAppUpdate, reportAppVersion, isLegacyAndroidApp, directUpdateUrl,
     createOtpController, otpChannelLabel, PLATE_GOVERNORATES, parsePlate, plateHtml, driverAvatarHtml, plateFieldsHtml, readPlateFields, validPlateParts, bindPlateFields, driverPhotoFieldHtml, bindDriverPhotoField, readDriverPhoto, cropSquareDataUrl, bindInstallGuide, createAlertRingtone, createVoiceCall, enablePush, bindPushButton, pushSupported, pushState, openNotifications, bindNotificationBell, refreshNotificationBadge,
   };
 })();
