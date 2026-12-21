@@ -1776,7 +1776,41 @@ function passengerView(u) {
     emergencyContact: u.emergencyContact || null,
   };
 }
+/* v153 ساعات عمل حقيقية: زمن بقاء السائق «متصلاً» اليوم بتوقيت
+   بغداد (UTC+3)، متراكماً عبر جلسات الاتصال/الإيقاف، بسقف 12 ساعة
+   للجلسة المفتوحة حتى لا تتضخم من تطبيق مغلق منسي. */
+const WORK_DAY_OFFSET_MS = 3 * 3600000;
+function workDayKey(now = Date.now()) { return Math.floor((now + WORK_DAY_OFFSET_MS) / 86400000); }
+function workDayStart(now = Date.now()) { return workDayKey(now) * 86400000 - WORK_DAY_OFFSET_MS; }
+function driverWorkTodayMs(d, now = Date.now()) {
+  if (!d) return 0;
+  let ms = d.workDay === workDayKey(now) ? Math.max(0, Number(d.workTodayMs) || 0) : 0;
+  if (d.status === 'online' && typeof d.onlineSince === 'number') {
+    const from = Math.max(d.onlineSince, workDayStart(now));
+    const to = Math.min(now, d.onlineSince + 12 * 3600000);
+    if (to > from) ms += to - from;
+  }
+  return Math.round(ms);
+}
+function stopDriverWorkSession(d, now = Date.now()) {
+  if (!d) return;
+  d.workTodayMs = driverWorkTodayMs(d, now);
+  d.workDay = workDayKey(now);
+  d.onlineSince = null;
+}
+function startDriverWorkSession(d, now = Date.now()) {
+  if (!d) return;
+  const fresh = d.status === 'online' && typeof d.onlineSince === 'number'
+    && now - d.onlineSince < 12 * 3600000;
+  if (fresh) { // إعادة إعلان اتصال: لا تصفير لبداية الجلسة
+    if (d.workDay !== workDayKey(now)) { d.workDay = workDayKey(now); d.workTodayMs = 0; }
+    return;
+  }
+  stopDriverWorkSession(d, now);
+  d.onlineSince = now;
+}
 function driverEarnings(driverId) {
+  const drv = db.drivers.find((x) => x.id === driverId);
   const done = db.rides.filter((r) => r.driverId === driverId && r.status === 'completed');
   const delivered = (db.orders || []).filter((o) => o.driverId === driverId && o.status === 'delivered');
   const startToday = new Date(); startToday.setHours(0, 0, 0, 0);
@@ -1805,6 +1839,8 @@ function driverEarnings(driverId) {
     jobsToday: done.filter((r) => r.createdAt >= startToday.getTime()).length
       + delivered.filter((o) => orderAt(o) >= startToday.getTime()).length,
     daily,
+    workTodayMs: driverWorkTodayMs(drv),
+    onlineSince: drv && drv.status === 'online' ? (drv.onlineSince || null) : null,
   };
 }
 
@@ -1898,6 +1934,7 @@ function driverView(d) {
     wallet: d.wallet || 0, status: d.status, suspended: Boolean(d.suspended),
     lat: d.lat != null ? d.lat : null, lng: d.lng != null ? d.lng : null,
     documents: d.documents, earningsToday: e.today, earningsWeek: e.week, createdAt: d.createdAt,
+    workTodayMs: e.workTodayMs, onlineSince: e.onlineSince,
     canReceive: readiness.canReceive, receiveBlockers: readiness.blockers,
     socketOpen: readiness.socketOpen, pushEnabled: readiness.pushEnabled,
     locationAt: readiness.locationAt, locationStale: readiness.locationStale,
@@ -4925,11 +4962,11 @@ app.get('/api/driver/history', requireAuth(['driver']), (req, res) => {
   const e = driverEarnings(req.account.id);
   const transactions = db.transactions.filter((t) => t.userId === req.account.id)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
-  res.json({ rides, earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders, ridesToday: e.ridesToday, ordersToday: e.ordersToday, jobsToday: e.jobsToday }, daily: e.daily, transactions });
+  res.json({ rides, earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders, ridesToday: e.ridesToday, ordersToday: e.ordersToday, jobsToday: e.jobsToday, workTodayMs: e.workTodayMs, onlineSince: e.onlineSince }, daily: e.daily, transactions });
 });
 app.get('/api/driver/earnings', requireAuth(['driver']), (req, res) => {
   const e = driverEarnings(req.account.id);
-  res.json({ earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders, ridesToday: e.ridesToday, ordersToday: e.ordersToday, jobsToday: e.jobsToday }, daily: e.daily, wallet: req.account.wallet || 0 });
+  res.json({ earnings: { today: e.today, week: e.week, total: e.total, rides: e.rides, orders: e.orders, ridesToday: e.ridesToday, ordersToday: e.ordersToday, jobsToday: e.jobsToday, workTodayMs: e.workTodayMs, onlineSince: e.onlineSince }, daily: e.daily, wallet: req.account.wallet || 0 });
 });
 app.get('/api/driver/report', requireAuth(['driver']), (req, res) => {
   const range = reportRange(req.query.period, req.query.from, req.query.to);
@@ -9402,7 +9439,7 @@ io.on('connection', (socket) => {
           : 'وثائقك قيد مراجعة الإدارة، ستتمكن من استقبال الرحلات بعد اعتمادها',
       });
     }
-    d.status = 'online'; d.lastSeenAt = Date.now();
+    startDriverWorkSession(d); d.status = 'online'; d.lastSeenAt = Date.now();
     if (typeof p.lat === 'number' && typeof p.lng === 'number') { d.lat = p.lat; d.lng = p.lng; d.locationAt = Date.now(); }
     saveDb(); broadcastNearby(); broadcastAdmin();
     reply({ ok: true, driver: driverView(d) });
@@ -9415,11 +9452,12 @@ io.on('connection', (socket) => {
     if (!s || s.role !== 'driver') return reply({ ok: false, error: 'سجّل الدخول كسائق أولاً' });
     const d = db.drivers.find((x) => x.id === s.id);
     if (d) {
+      stopDriverWorkSession(d);
       d.status = 'offline';
       saveDb(); broadcastNearby(); broadcastAdmin();
       advanceOffersFrom(d.id);
     }
-    reply({ ok: true });
+    reply({ ok: true, driver: d ? driverView(d) : null });
   });
   socket.on('driver:location', (p = {}, ack) => {
     const reply = replyOf(ack);
@@ -9970,7 +10008,7 @@ io.on('connection', (socket) => {
         d.lastSeenAt = Date.now();
         // أغلق التطبيق وهو متصل وعنده إشعارات دفع: يبقى قابلاً للعروض بنغمة الإشعار،
         // لكنه لا يظهر على خريطة الزبون حتى يتصل فعلياً. بلا اشتراك يصبح غير متصل.
-        if (!hasPushSub('driver', d.id)) d.status = 'offline';
+        if (!hasPushSub('driver', d.id)) { stopDriverWorkSession(d); d.status = 'offline'; }
         saveDb(); broadcastNearby(); broadcastAdmin();
       }
       if (!hasPushSub('driver', s.id)) advanceOffersFrom(s.id);

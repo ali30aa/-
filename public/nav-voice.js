@@ -1,5 +1,5 @@
 'use strict';
-/* وصلني v148 — إرشاد صوتي بملفات MP3 منفصلة بصوت بنية الفصحى نفسه (العينة 6):
+/* وصلني v153 — إرشاد صوتي بملفات MP3 منفصلة بصوت بنية الفصحى نفسه (العينة 6):
    علي سمع صوت رجل من نطق هاتفه فأُلغي نطق الجهاز نهائياً، ثم لم يعمل
    زر التجربة لأن مستمعاته كانت داخل ضغطة زر الموقع. الآن كل مقطع ملف
    /nav-voice/<id>.mp3 يقدّمه الخادم ويُشغَّل بعنصر Audio مباشرة. */
@@ -8,6 +8,34 @@
     const R = 6371000, dLat = (b.lat - a.lat) * Math.PI / 180, dLng = (b.lng - a.lng) * Math.PI / 180;
     const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(s));
+  }
+  /* v153: رياضيات heading-up. الزاوية المعروضة مستمرة غير مطبّعة:
+     359←1 تصبح 359←361 فتدور الخريطة درجتين فقط، لا لفّة 358 درجة. */
+  function normalizeHeading(deg) {
+    const n = Number(deg);
+    return Number.isFinite(n) ? ((n % 360) + 360) % 360 : 0;
+  }
+  function shortestAngleDelta(fromDeg, toDeg) {
+    return ((normalizeHeading(toDeg) - normalizeHeading(fromDeg) + 540) % 360) - 180;
+  }
+  function continuousHeading(previousContinuous, targetDeg, factor) {
+    const prev = Number.isFinite(Number(previousContinuous)) ? Number(previousContinuous) : normalizeHeading(targetDeg);
+    const f = Math.max(0, Math.min(1, Number.isFinite(Number(factor)) ? Number(factor) : 1));
+    return prev + shortestAngleDelta(prev, targetDeg) * f;
+  }
+  function mapRotationDeg(continuous) { return -Number(continuous || 0); }
+  function counterRotationDeg(continuous) { return Number(continuous || 0); }
+  function bearingDeg(a, b) {
+    if (!a || !b) return null;
+    const lat1 = a.lat * Math.PI / 180, lat2 = b.lat * Math.PI / 180;
+    const dLng = (b.lng - a.lng) * Math.PI / 180;
+    const y = Math.sin(dLng) * Math.cos(lat2);
+    const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+    return normalizeHeading(Math.atan2(y, x) * 180 / Math.PI);
+  }
+  function headingFromMovement(previous, next, minDistanceM) {
+    if (!previous || !next || distM(previous, next) < (minDistanceM || 10)) return null;
+    return bearingDeg(previous, next);
   }
   /* مسافة منطوقة بالفصحى */
   function distanceWords(m) {
@@ -354,7 +382,7 @@
   }
   function hasArabicVoice() { return CLIP_IDS.size > 0; }
 
-  const api = { distM, distanceWords, maneuverPhrase, maneuverClip, distanceClip, isTurn, distToLineM,
+  const api = { normalizeHeading, shortestAngleDelta, continuousHeading, mapRotationDeg, counterRotationDeg, bearingDeg, headingFromMovement, distM, distanceWords, maneuverPhrase, maneuverClip, distanceClip, isTurn, distToLineM,
     createGuide, projectOnRoute, speak, setEnabled, cancel, hasArabicVoice, unlock, test, clipUrl, clipIds: CLIP_IDS,
     set onError(fn) { onError = fn; },
     get unlocked() { return unlocked; },

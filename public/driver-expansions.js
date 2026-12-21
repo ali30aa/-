@@ -1021,19 +1021,7 @@
         if (icCard) { icCard.remove(); icCard = null; }
         if (icDrawerBtn) { icDrawerBtn.remove(); icDrawerBtn = null; }
       }
-      if (homeEl && isSaloon() && !(icCard && homeEl.contains(icCard))) {
-        icCard = document.createElement('button');
-        icCard.type = 'button'; icCard.className = 'dx-ic-card'; icCard.dataset.dxIntercity = '1';
-        icCard.setAttribute('aria-label', 'بين المحافظات — رحلاتك وكراسي سيارتك');
-        icCard.innerHTML = `<span class="dx-ic-card-ic">${icon('road')}</span>
-          <span class="dx-ic-card-tx"><b>بين المحافظات</b><span data-dx-ic-sub>حدّد خطّك من كراج إلى كراج وعلّم كراسيك واستلم الحجوزات</span></span>
-          <span class="dx-ic-card-badge" style="display:none">0</span>
-          <span class="dx-ic-card-chev">${icon('back')}</span>`;
-        icCard.addEventListener('click', openIntercity);
-        const chipsEl = document.getElementById('driverHomeChips');
-        if (chipsEl && homeEl.contains(chipsEl)) homeEl.insertBefore(icCard, chipsEl);
-        else homeEl.appendChild(icCard);
-      }
+      /* v153 نموذج 5: لا بطاقة محافظات على الرئيسية */
       /* ومدخل مرتب في القائمة الجانبية لسيارات الصالون */
       const navEl = document.querySelector('#drawerD nav');
       if (navEl && isSaloon() && !(icDrawerBtn && navEl.contains(icDrawerBtn))) {
@@ -1051,20 +1039,7 @@
         if (logoutEl && navEl.contains(logoutEl)) navEl.insertBefore(icDrawerBtn, logoutEl);
         else navEl.appendChild(icDrawerBtn);
       }
-      /* الزر داخل بطاقة العمل في الرئيسية (بعد زر بدء العمل وقبل الإشعارات)
-         ضمن التدفق الطبيعي — لا يطفو فوق أي نص ولا يغطي الكتابة */
-      const home = document.getElementById('stageHomeD');
-      if (home && !(fab && home.contains(fab))) {
-        fab = document.createElement('button');
-        fab.type = 'button'; fab.className = 'dx-fab'; fab.dataset.dxServices = '1';
-        fab.innerHTML = `${icon('box')}خدماتي الإضافية<span class="dx-count" style="display:none">0</span>`;
-        fab.addEventListener('click', () => { const body = openPanel(''); loadAndRender(body); });
-        const chips = document.getElementById('driverHomeChips');
-        const anchor = document.getElementById('btnPushD');
-        if (chips && anchor && chips.contains(anchor)) chips.insertBefore(fab, anchor);
-        else if (anchor && home.contains(anchor)) home.insertBefore(fab, anchor);
-        else home.appendChild(fab);
-      }
+      /* v153 نموذج 5: خدماتي الإضافية في القائمة فقط */
       /* ومدخل ثانٍ مرتب في القائمة الجانبية بجانب بقية الأقسام */
       const nav = document.querySelector('#drawerD nav');
       if (nav && !(drawerBtn && nav.contains(drawerBtn))) {

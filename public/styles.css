@@ -4801,3 +4801,80 @@ body.nav-heading-up .leaflet-control-attribution{display:none}
 .nav-follow-btn{flex:none;border:none;border-radius:999px;padding:8px 13px;font:inherit;
   font-size:12.5px;font-weight:900;background:#fff;color:#0a8a6a;cursor:pointer}
 .nav-follow-btn.hidden{display:none}
+
+/* ===== v153: نموذج 5 حرفياً + دوران heading-up مصحح =====
+   ترويسة بيضاء نظيفة لا بطاقة عائمة، شعار كبير وسطاً، لا لوحة/أزرار
+   كبيرة/حبوب فوق الخريطة على الرئيسية (وظائفها في القائمة)، بطاقة
+   سفلية: أرباح/رحلات/ساعات عمل حقيقية/التفاصيل، كتابة صغيرة. */
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-home-top{
+  top:0;inset-inline:0;max-width:none;margin:0;background:#fff;
+  padding:calc(8px + var(--safe-t)) 12px 10px;border-bottom:1px solid #e7efec;
+  box-shadow:0 8px 24px rgba(3,46,38,.10)}
+body.has-app-update-banner[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-home-top{
+  top:var(--app-update-banner-h)}
+.driver-home-top .driver-home-head{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:center;gap:6px;background:transparent;border-radius:0;padding:0;margin:0 0 9px;box-shadow:none}
+.driver-home-profile{display:flex;align-items:center;gap:8px;min-width:0;border:0;background:transparent;
+  padding:0;font:inherit;text-align:start;cursor:pointer;color:var(--ink)}
+.driver-home-profile .grow{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.driver-home-name{font-size:14px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.driver-home-profile .sub{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.driver-home-avatar{width:42px;height:42px}
+.driver-home-logo{position:relative;display:flex;align-items:flex-start;justify-content:center;
+  font-size:31px;font-weight:950;line-height:1;letter-spacing:0;padding-bottom:11px}
+.driver-home-logo .logo-w{color:#f96d00}
+.driver-home-logo .logo-s{color:#f59e0b}
+.driver-home-logo .logo-n{color:#06a8b8}
+.driver-home-logo .logo-pin{width:9px;height:9px;margin-top:2px;border-radius:50% 50% 50% 0;
+  background:#06a8b8;transform:rotate(-45deg)}
+.driver-home-logo small{position:absolute;bottom:0;inset-inline:0;text-align:center;
+  font-size:8.5px;font-weight:800;letter-spacing:2.6px;color:#8aa39b}
+.driver-home-top .notif-bell{justify-self:end;width:42px;height:42px;background:#f4f8f7}
+.driver-home-top .driver-online-cta{min-height:58px;border-radius:18px;box-shadow:0 6px 18px rgba(3,46,38,.10)}
+.driver-home-top .driver-online-cta .os-title{font-size:15px}
+.driver-home-top .driver-online-cta .os-sub{font-size:11px}
+body[data-driver-stage="stageHomeD"] .driver-home-statusline,
+body[data-driver-stage="stageHomeD"] #btnNavVoiceD,
+body[data-driver-stage="stageHomeD"] #btnNavVoiceTestD,
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) #vehicleCard,
+body[data-driver-stage="stageHomeD"] .dx-ic-card,
+body[data-driver-stage="stageHomeD"] .dx-fab{display:none!important}
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) #sheetD{
+  max-height:none;overflow:visible;padding:8px 14px calc(6px + var(--safe-b))}
+.driver-home .driver-today-strip{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.78fr) minmax(0,.95fr) auto;
+  align-items:center;gap:0;border-top:0;padding:5px 0 7px;min-height:58px;width:100%}
+.driver-home .today-main,.driver-home .today-jobs,.driver-home .today-work{
+  display:flex;flex-direction:column;align-items:center;gap:1px;line-height:1.25;min-width:0;
+  font-size:11px;color:var(--muted);text-align:center}
+.driver-home .today-main{align-items:flex-start;text-align:start}
+.driver-home .today-main b{font-size:19px;color:var(--ink);white-space:nowrap}
+.driver-home .today-jobs,.driver-home .today-work{border-inline-start:1px solid var(--line);padding-inline:6px}
+.driver-home .today-jobs b,.driver-home .today-work b{font-size:16px;color:var(--ink)}
+.driver-home .today-ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center}
+.driver-home .today-ic .ic{width:14px;height:14px}
+.driver-home .today-ic-car{background:#e6f7f5;color:#0891b2}
+.driver-home .today-ic-clock{background:#fff1e6;color:#ea580c}
+.driver-home .today-details{margin-inline-start:8px;color:#0891b2;font-size:12px}
+.driver-bottom-nav{margin-top:2px;padding-top:6px}
+.driver-bottom-nav button{font-size:11px;padding:5px 2px}
+.driver-bottom-nav button.on{background:#fff1e6;color:#ea580c;border-radius:999px}
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-gps-fab{
+  inset-inline-start:auto;inset-inline-end:14px;bottom:calc(var(--sheet-h,150px) + 18px);
+  width:46px;height:46px;background:#fff;color:#0891b2}
+@media (max-width:360px){
+  .driver-home-logo{font-size:26px}
+  .driver-home-name{font-size:13px}
+  .driver-home-profile .sub{font-size:10.5px}
+  .driver-home-avatar,.driver-home-top .notif-bell{width:38px;height:38px}
+  .driver-home .today-main b{font-size:16px}
+  .driver-home .today-jobs b,.driver-home .today-work b{font-size:14px}
+  .driver-home .driver-today-strip{grid-template-columns:minmax(0,1.25fr) minmax(0,.72fr) minmax(0,.9fr) auto}
+}
+@media (min-width:760px){
+  body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-home-top{
+    inset-inline:0;width:auto;margin:0}
+}
+/* دوران ناعم بزاوية مستمرة، خريطة أكبر بلا فراغات زوايا */
+#mapD.nav-heading{width:185vmax;height:185vmax;transform-origin:50% 50%;
+  transition:transform .45s linear;will-change:transform}
+body.nav-heading-up .leaflet-marker-icon>*{transition:transform .45s linear}

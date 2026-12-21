@@ -10,7 +10,7 @@
     loc: null, locAt: 0, locError: null, locTimer: null, watchId: null, lastEmit: 0, ride: null, offer: null, offerKind: 'ride',
     offerTimer: null, chatUnread: 0, markers: {}, smooth: {}, heading: null, earnings: null,
     order: null, orders: [], orderChatUnread: 0, chatCtx: 'ride',
-    otpRequired: false, otpChannel: 'sms', followMe: true, speedKmh: 0, navHeading: null, radar: null, radarTimer: null,
+    otpRequired: false, otpChannel: 'sms', followMe: true, speedKmh: 0, navHeading: null, headingAnchor: null, workTodayMs: 0, onlineSince: null, workTimer: null, radar: null, radarTimer: null,
     accuracyCircle: null, socketConnected: false, onlineIntent: false,
   };
   const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
@@ -478,14 +478,13 @@
     setNavMode(true);
     const h = typeof S.heading === 'number' && Number.isFinite(S.heading) ? S.heading
       : (typeof S.navHeading === 'number' ? S.navHeading : 0);
-    if (S.navHeading === null) S.navHeading = h;
-    else { // تنعيم الدوران بلا قفزات
-      let d = ((h - S.navHeading + 540) % 360) - 180;
-      S.navHeading = (S.navHeading + d * 0.45 + 360) % 360;
-    }
+    /* v153: زاوية مستمرة لا تُطبّع — 359←1 تصبح 359←361 فتدور
+       الخريطة درجتين فقط. التطبيع القديم كان يلفّها 358 درجة عكساً. */
+    S.navHeading = NV && NV.continuousHeading
+      ? NV.continuousHeading(S.navHeading, h, force ? 1 : 0.65) : h;
     const mapEl = $('mapD');
-    mapEl.style.setProperty('--nav-rot', (-S.navHeading) + 'deg');
-    document.body.style.setProperty('--nav-counter', S.navHeading + 'deg');
+    mapEl.style.setProperty('--nav-rot', (NV ? NV.mapRotationDeg(S.navHeading) : -S.navHeading) + 'deg');
+    document.body.style.setProperty('--nav-counter', (NV ? NV.counterRotationDeg(S.navHeading) : S.navHeading) + 'deg');
     const zoom = navZoomForSpeed();
     if (!S.map.options.zoomSnap || S.map.options.zoomSnap > 0.25) S.map.options.zoomSnap = 0.25;
     /* السيارة أسفل الوسط: مركز الكاميرا أمامها باتجاه حركتها */
@@ -494,7 +493,8 @@
     const pt = S.map.project([S.loc.lat, S.loc.lng], zoom)
       .add([Math.sin(rad) * offsetPx, -Math.cos(rad) * offsetPx]);
     const center = S.map.unproject(pt, zoom);
-    S.map.setView(center, zoom, { animate: !force, duration: 0.6 });
+    /* بلا تحريك Leaflet مركّب فوق انتقال CSS — كان يخلق تأخراً واهتزازاً */
+    S.map.setView(center, zoom, { animate: false });
     updateNavBanner();
   }
   function updateNavBanner() {
@@ -521,14 +521,18 @@
   function docsOf() { return (S.driver && S.driver.documents) || {}; }
   function applyDriver(driver) {
     S.driver = driver;
-    /* v151 نموذج 5: صورة واسم وسيارة حقيقية في الترويسة العلوية */
+    /* v153 نموذج 5 حرفياً: صورة واسم و«سائق • سيارة» حقيقية */
     $('driverGreeting').textContent = driver.name || 'أهلاً بك';
     const homeAvatar = $('driverHomeAvatar');
     if (homeAvatar) homeAvatar.outerHTML = T.driverAvatarHtml(driver)
       .replace('class="avatar', 'id="driverHomeAvatar" class="avatar driver-home-avatar');
     const homeCar = $('driverHomeCar');
-    if (homeCar) homeCar.textContent = [T.driverClassLabel ? T.driverClassLabel(driver) : 'سائق',
-      driver.car, driver.color].filter(Boolean).join(' • ') || 'سائق وصلني';
+    const dClassHome = T.driverClassOf ? T.driverClassOf(driver) : 'local';
+    if (homeCar) homeCar.textContent = [(dClassHome === 'local' || dClassHome === 'intercity') ? 'سائق'
+      : (T.driverClassLabel ? T.driverClassLabel(driver) : 'سائق'), driver.car].filter(Boolean).join(' • ') || 'سائق وصلني';
+    if (typeof driver.workTodayMs === 'number') S.workTodayMs = driver.workTodayMs;
+    if ('onlineSince' in driver) S.onlineSince = driver.onlineSince || null;
+    renderWorkToday();
     $('ratingBadge').innerHTML = T.ratingText(driver.rating);
     $('dDrawerName').textContent = driver.name || 'سائق';
     $('dDrawerAvatar').outerHTML = T.driverAvatarHtml(driver).replace('class="avatar', 'id="dDrawerAvatar" class="avatar');
@@ -540,14 +544,9 @@
     document.body.classList.toggle('driver-intercity-primary',
       dClass === 'intercity' && driverStage === 'stageHomeD');
     window.dispatchEvent(new CustomEvent('wassalni:driver-account', { detail: { driverClass: dClass } }));
-    $('jobsTodayLabel').textContent = dClass === 'delivery' ? 'طلبات اليوم' : 'رحلات اليوم';
+    $('jobsTodayLabel').textContent = dClass === 'delivery' ? 'طلبات' : 'رحلات';
     const brandSub = $('driverBrandSub');
     if (brandSub) brandSub.textContent = dClass === 'tuktuk' ? 'تك تك جاهز للعمل' : dClass === 'delivery' ? 'دلفري جاهز للعمل' : '';
-    const classTile = $('classTileD');
-    if (classTile) {
-      classTile.classList.toggle('hidden', dClass !== 'delivery');
-      $('classTileValueD').textContent = 'دلفري';
-    }
     const vehicleArt = dClass === 'tuktuk' ? window.WASSALNI_TUKTUK_ART
       : dClass === 'delivery' ? window.WASSALNI_DELIVERY_ART : '';
     $('vehicleCard').innerHTML = `<div class="vehicle-strip">
@@ -891,13 +890,28 @@
     if (!navigator.geolocation || S.watchId !== null) return;
     S.watchId = navigator.geolocation.watchPosition((p) => {
       const firstFix = !S.loc;
+      const prevLoc = S.loc; const prevAt = S.locAt;
       S.loc = { lat: p.coords.latitude, lng: p.coords.longitude }; S.locAt = Date.now(); S.locError = null;
       if (typeof p.coords.speed === 'number' && Number.isFinite(p.coords.speed) && p.coords.speed >= 0) {
         S.speedKmh = p.coords.speed * 3.6;
+      } else if (prevLoc && prevAt && NV) {
+        const dt = (S.locAt - prevAt) / 1000;
+        if (dt > 0) S.speedKmh = NV.distM(prevLoc, S.loc) / dt * 3.6;
       }
-      if (typeof p.coords.heading === 'number' && Number.isFinite(p.coords.heading) && p.coords.heading >= 0
-        && (S.speedKmh > 5 || S.heading == null)) {
-        S.heading = p.coords.heading;
+      /* v153: heading GPS قد يكون فارغاً/قديماً خصوصاً بسرعة منخفضة،
+         فكانت الخريطة تثبت أو تدور عكس الحركة. الاتجاه الحقيقي
+         يُحسب أيضاً من إزاحة ≥10م، ويُفضّل عند غياب/تناقض GPS. */
+      if (!S.headingAnchor) S.headingAnchor = S.loc;
+      const moveHeading = NV && NV.headingFromMovement
+        ? NV.headingFromMovement(S.headingAnchor, S.loc, 10) : null;
+      if (moveHeading !== null) S.headingAnchor = S.loc;
+      const gpsHeading = (typeof p.coords.heading === 'number' && Number.isFinite(p.coords.heading)
+        && p.coords.heading >= 0) ? p.coords.heading : null;
+      if (moveHeading !== null && (gpsHeading === null || S.speedKmh <= 12
+        || Math.abs(NV.shortestAngleDelta(gpsHeading, moveHeading)) > 60)) {
+        S.heading = moveHeading;
+      } else if (gpsHeading !== null && (S.speedKmh > 3 || S.heading == null)) {
+        S.heading = gpsHeading;
       }
       setMyVehicle([S.loc.lat, S.loc.lng], S.heading);
       setAccuracyCircle(p.coords.accuracy);
@@ -964,14 +978,18 @@
       : S.online
       ? (S.socketConnected ? 'بانتظار طلب قريب منك' : 'انقطع الاتصال مؤقتاً — جارٍ إعادة المحاولة')
       : approved ? 'جاهز للعمل' : 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك';
+    renderWorkToday();
     requestAnimationFrame(updateSheetHeight);
     syncRadar();
     renderReadiness();
   }
   async function setOnline(on) {
     if (!on) {
-      if (S.socket && S.socket.connected) S.socket.emit('driver:offline');
-      S.online = false; S.onlineIntent = false; saveSession(); renderOnline();
+      if (S.socket && S.socket.connected) S.socket.emit('driver:offline', {}, (ack) => {
+        if (ack && ack.driver) applyDriver({ ...S.driver, ...ack.driver });
+        loadEarnings();
+      });
+      S.online = false; S.onlineIntent = false; S.onlineSince = null; saveSession(); renderOnline();
       toast('أصبحت غير متصل');
       return;
     }
@@ -1476,6 +1494,14 @@
   }
 
   /* ---------- أرباح ---------- */
+  /* v153 ساعات عمل حقيقية من جلسة الاتصال على الخادم */
+  function renderWorkToday() {
+    const el = $('workTodayD'); if (!el) return;
+    let ms = Math.max(0, Number(S.workTodayMs) || 0);
+    if (S.online && S.onlineSince) ms += Math.max(0, Math.min(Date.now() - S.onlineSince, 12 * 3600 * 1000));
+    const hours = ms / 3600000;
+    el.textContent = hours < 0.05 ? '0' : (Math.round(hours * 10) / 10).toLocaleString('ar-IQ-u-nu-latn');
+  }
   async function loadEarnings() {
     try {
       const data = await api('/api/driver/history', { token: S.token });
@@ -1488,6 +1514,9 @@
       const ordersToday = (S.orders || []).filter((o) => o.status === 'delivered'
         && (o.deliveredAt || o.updatedAt || o.createdAt) >= startToday.getTime()).length;
       $('jobsToday').textContent = fmtNum(typeof e.jobsToday === 'number' ? e.jobsToday : ridesToday + ordersToday);
+      if (typeof e.workTodayMs === 'number') S.workTodayMs = e.workTodayMs;
+      if ('onlineSince' in e) S.onlineSince = e.onlineSince || null;
+      renderWorkToday();
     } catch { /* الأرباح تُحدّث لاحقاً */ }
   }
 
@@ -1907,6 +1936,8 @@
       updateOtpUi();
     });
     $('btnMenuD').addEventListener('click', () => { if (S.driver) openDrawer(); else toast('سجّل دخولك أولاً'); });
+    if ($('btnDriverProfileD')) $('btnDriverProfileD').addEventListener('click', () => { if (S.driver) openDrawer(); else toast('سجّل دخولك أولاً'); });
+    if (!S.workTimer) S.workTimer = setInterval(renderWorkToday, 60000);
     $('drawerOverlayD').addEventListener('click', closeDrawer);
     $('btnLogoutD').addEventListener('click', () => logout());
     document.querySelectorAll('[data-panel-d]').forEach((el) => {

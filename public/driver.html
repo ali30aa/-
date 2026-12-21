@@ -61,12 +61,14 @@ html.boot-home #bootSplash{display:none!important}
 <!-- v151 نموذج 5: ترويسة وبطاقة حالة أعلى الخريطة -->
 <div id="driverHomeTop" class="driver-home-top" aria-label="حالة السائق">
   <div class="driver-home-head">
-    <span id="driverHomeAvatar" class="avatar driver-home-avatar">س</span>
-    <div class="grow">
-      <h2 id="driverGreeting">أهلاً بك</h2>
-      <p class="sub" id="driverHomeCar">سائق وصلني</p>
-    </div>
-    <span class="driver-home-logo"><span data-icon="brand"></span><b>وصلني</b></span>
+    <button id="btnDriverProfileD" class="driver-home-profile" type="button" aria-label="حسابي وقائمة السائق">
+      <span id="driverHomeAvatar" class="avatar driver-home-avatar">س</span>
+      <span class="grow">
+        <span class="driver-home-name" id="driverGreeting">أهلاً بك</span>
+        <span class="sub" id="driverHomeCar">سائق وصلني</span>
+      </span>
+    </button>
+    <span class="driver-home-logo" aria-label="وصلني"><span class="logo-w">و</span><span class="logo-s">صل</span><span class="logo-n">ني</span><span class="logo-pin" aria-hidden="true"></span><small>Wassalni</small></span>
     <button id="btnBellD" class="fab notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountD" aria-hidden="true"></span></button>
   </div>
   <button id="onlineSwitch" class="online-switch driver-online-cta" type="button" role="switch" aria-checked="false" aria-label="ابدأ العمل">
@@ -245,18 +247,11 @@ html.boot-home #bootSplash{display:none!important}
     <div id="readinessBanner"></div>
     <div id="vehicleCard"></div>
     <button id="todayStripD" class="driver-today-strip" type="button" aria-label="عرض أرباحي ورحلاتي">
-      <span class="today-main"><span data-icon="wallet"></span><span>أرباح اليوم</span><b id="earnToday">—</b></span>
-      <span class="today-sep" aria-hidden="true"></span>
-      <span class="today-jobs"><b id="jobsToday">—</b><span id="jobsTodayLabel">رحلات اليوم</span></span>
-      <span class="today-class-tile hidden" id="classTileD"><span id="classTileLabelD">الصنف</span><b id="classTileValueD">دلفري</b></span>
+      <span class="today-main"><span>أرباح اليوم</span><b id="earnToday">—</b></span>
+      <span class="today-jobs"><span class="today-ic today-ic-car" data-icon="car"></span><b id="jobsToday">—</b><span id="jobsTodayLabel">رحلات</span></span>
+      <span class="today-work"><span class="today-ic today-ic-clock" data-icon="clock"></span><b id="workTodayD">0</b><span>ساعات العمل</span></span>
       <span class="today-details">التفاصيل<span data-icon="back"></span></span>
     </button>
-    <div class="driver-home-chips" id="driverHomeChips">
-      <button id="btnPushD" class="driver-home-chip" type="button">
-        <span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات</span>
-      </button>
-    </div>
-    <p class="small muted hidden" data-push-hint style="line-height:1.7;margin-top:8px">فعّل الإشعارات وابقَ «متصلاً» حتى تصلك نغمة الطلب الجديد والتطبيق مغلق. على آيفون أضف التطبيق للشاشة الرئيسية أولاً.</p>
     <nav class="driver-bottom-nav" aria-label="تنقل السائق">
       <button type="button" class="on" data-driver-nav="home"><span data-icon="home"></span>الرئيسية</button>
       <button type="button" data-driver-nav="orders"><span data-icon="bag"></span>الطلبات</button>
@@ -391,6 +386,8 @@ html.boot-home #bootSplash{display:none!important}
     <a class="drawer-item" href="/cancellation.html"><span data-icon="refresh"></span>سياسة الإلغاء والاسترداد<span class="chev" data-icon="back"></span></a>
     <a class="drawer-item" href="/privacy.html"><span data-icon="shield"></span>سياسة الخصوصية<span class="chev" data-icon="back"></span></a>
     <a class="drawer-item" href="/"><span data-icon="car"></span>تطبيق الراكب<span class="chev" data-icon="back"></span></a>
+    <button id="btnPushD" class="drawer-item" type="button"><span data-icon="volume"></span><span data-push-label>تفعيل إشعارات الطلبات</span><span class="chev" data-icon="back"></span></button>
+    <p class="small muted hidden" data-push-hint style="line-height:1.7;margin:4px 14px 10px">فعّل الإشعارات وابقَ «متصلاً» حتى تصلك نغمة الطلب الجديد والتطبيق مغلق. على آيفون أضف التطبيق للشاشة الرئيسية أولاً.</p>
     <button id="btnLogoutD" class="drawer-item danger" type="button"><span data-icon="logout"></span>تسجيل الخروج</button>
   </nav>
   <div class="drawer-foot">وصلني — قيادة آمنة ورزق وفير</div>
