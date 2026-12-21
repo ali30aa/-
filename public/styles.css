@@ -4350,3 +4350,12 @@ html[data-theme="dark"] .trip-extra-btn{background:#1c2420}
 .center-pin{transform:translate(-28px,-71px)}
 .center-pin.pin-lifted{transform:translate(-28px,-86px)}
 .center-pin .pin-glossy{animation:none}
+
+/* v140 زر صوت الإرشاد للسائق */
+.nav-voice-fab{position:fixed;inset-inline-end:16px;bottom:calc(var(--sheet-h,280px) + 92px);z-index:640;
+  width:54px;height:54px;border-radius:50%;color:var(--brand-dark);background:#fff;
+  border:1px solid rgba(4,63,52,.10);box-shadow:0 10px 26px rgba(4,63,52,.24)}
+.nav-voice-fab.is-off{color:#9aa7a1}
+.nav-voice-fab.is-off::after{content:"";position:absolute;inset:50% auto auto 50%;width:34px;height:3px;
+  background:#e5484d;border-radius:2px;transform:translate(-50%,-50%) rotate(-45deg)}
+@media (min-width:900px){.nav-voice-fab{inset-inline-end:22px;bottom:96px}}

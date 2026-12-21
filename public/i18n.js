@@ -168,7 +168,7 @@
     'أضف':'Add','حذف من السلة':'Remove from cart','السلة':'Cart','السلة فارغة':'Your cart is empty',
     'راجع طلبك وأكّده':'Review and confirm your order','عنوان التوصيل':'Delivery address',
     'العنوان بالتفصيل: الحي، الشارع، أقرب نقطة دالة':'Detailed address: area, street, nearest landmark',
-    'اختر على الخريطة':'Pick on map','موقعي الحالي':'My current location','ملاحظة عامة للطلب (اختيارية)':'General order note (optional)',
+    'اختر على الخريطة':'Pick on map','موقعي الحالي':'My current location','صوت الإرشاد':'Voice guidance','صوت الإرشاد يعمل':'Voice guidance on','صوت الإرشاد صامت':'Voice guidance muted','ملاحظة عامة للطلب (اختيارية)':'General order note (optional)',
     'مثال: اتصل عند الوصول':'e.g. Call on arrival','مجموع الأصناف':'Items subtotal','رسم التوصيل':'Delivery fee',
     'المجموع':'Total','تأكيد الطلب':'Confirm order','نقداً عند الاستلام':'Cash on delivery',
     'تفاصيل الطلب والمبلغ والدفع':'Order, amount and payment details','دليل الخريطة':'Map legend',

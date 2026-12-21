@@ -295,6 +295,74 @@
           : `إلى الراكب: ${fmtKm(r.distanceKm)} • نحو ${fmtNum(eta)} دقيقة`;
     }
   }
+
+  /* v140: إرشاد صوتي عراقي حماسي خطوة بخطوة (تكسي/تك تك/دلفري) */
+  const NV = window.WassalniNavVoice;
+  let navGuide = null, navLegKey = '', navLegAdvance = 0, navFetchSeq = 0;
+  function navSay(text) {
+    if (!NV) return;
+    if (document.querySelector('.call-overlay:not(.hidden), .call-mini:not(.hidden)')) return; // لا يقطع المكالمة
+    NV.speak(text, () => toast('صوت الإرشاد يحتاج صوتاً عربياً في إعدادات هاتفك', 5200));
+  }
+  function navLegs() {
+    if (S.order && T.ORDER_ACTIVE.includes(S.order.status)) {
+      const src = { lat: S.order.sourceLat, lng: S.order.sourceLng, label: 'المتجر' };
+      const cust = { lat: S.order.deliveryLat, lng: S.order.deliveryLng, label: 'الزبون' };
+      return ['picked_up', 'on_the_way', 'at_customer'].includes(S.order.status) ? [cust] : [src]; // دلفري بلا مقصد ثانٍ
+    }
+    if (S.ride && S.ride.serviceType !== 'intercity') {
+      if (S.ride.status !== 'in_progress') return [{ ...S.ride.from, label: 'الزبون' }];
+      const legs = [{ ...S.ride.to, label: 'المقصد' }];
+      if (S.ride.to2) legs.push({ ...S.ride.to2, label: 'المقصد الثاني' });
+      if (S.ride.roundTrip) legs.push({ ...S.ride.from, label: 'نقطة الانطلاق' });
+      return legs;
+    }
+    return [];
+  }
+  async function navStartLeg(opening) {
+    const legs = navLegs();
+    if (!NV || !legs.length || !S.loc) { if (navGuide) navGuide.stop(); navLegKey = ''; return; }
+    const leg = legs[Math.min(navLegAdvance, legs.length - 1)];
+    const jobId = (S.ride && S.ride.id) || (S.order && S.order.id) || '';
+    const key = jobId + ':' + leg.label + ':' + leg.lat + ',' + leg.lng;
+    if (key === navLegKey && navGuide && navGuide.leg) return;
+    navLegKey = key;
+    const seq = ++navFetchSeq;
+    let steps = [], coords = [];
+    try {
+      const url = `https://router.project-osrm.org/route/v1/driving/${S.loc.lng},${S.loc.lat};${leg.lng},${leg.lat}?overview=full&geometries=geojson&steps=true`;
+      const data = await (await fetch(url)).json();
+      const r = data.routes && data.routes[0];
+      if (r) {
+        coords = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+        steps = (r.legs || []).flatMap((l) => l.steps || []);
+      }
+    } catch (_) { /* بلا خطوات: إعلانات القرب والوصول فقط، بلا اختراع منعطفات */ }
+    if (seq !== navFetchSeq) return;
+    if (!navGuide) navGuide = NV.createGuide({ say: navSay });
+    navGuide.startLeg(key, leg.label, steps, coords, leg, opening || null);
+  }
+  function navOnLocation() {
+    if (!NV || (!S.ride && !S.order)) return;
+    if (!navGuide || !navGuide.leg) { navStartLeg(null); return; }
+    const ev = navGuide.update(S.loc);
+    if (ev === 'reroute') { navLegKey = ''; navStartLeg(null); }
+    else if (ev === 'arrived') {
+      const legs = navLegs();
+      if (navLegAdvance < legs.length - 1) {
+        navLegAdvance += 1; navLegKey = '';
+        navSay('يلا نكمل للمقصد الثاني، انت قدها بطل');
+        navStartLeg(null);
+      }
+    }
+  }
+  function navReset() { navLegKey = ''; navLegAdvance = 0; if (navGuide) navGuide.stop(); if (NV) NV.cancel(); }
+  function renderNavVoiceBtn() {
+    const b = $('btnNavVoiceD'); if (!b || !NV) return;
+    b.classList.toggle('is-off', !NV.enabled);
+    b.setAttribute('aria-pressed', NV.enabled ? 'true' : 'false');
+    b.title = NV.enabled ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت';
+  }
   function clearNav() {
     ['nav', 'navCase', 'pickup', 'dropoff', 'dropoff2', 'source', 'delivery'].forEach(clearMarker);
   }
@@ -684,7 +752,7 @@
         }
       }
       emitLocation();
-      if (S.ride || S.order) drawNavRouteThrottled();
+      if (S.ride || S.order) { drawNavRouteThrottled(); navOnLocation(); }
     }, (e) => { S.locError = (e && e.code) || 2; renderReadiness(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
   function stopWatch() {
@@ -1077,8 +1145,18 @@
       showStage('stageRideD');
       navThrottle = 0;
       drawNavRoute();
+      if (prev !== ride.status) {
+        if (ride.status === 'accepted') { navLegAdvance = 0; navLegKey = ''; }
+        if (ride.status === 'in_progress') { navLegAdvance = 0; navLegKey = ''; }
+        const opening = ride.status === 'accepted' ? 'يلا بطل، قبلت الطلب، روح للزبون'
+          : ride.status === 'in_progress' ? 'بدت الرحلة، يلا بينا للمقصد'
+          : ride.status === 'arrived' ? 'وصلت يم الزبون، عاشت ايدك بطل' : null;
+        navStartLeg(opening);
+      } else navStartLeg(null);
       if (prev !== ride.status && ride.status === 'accepted') toast('توجه إلى نقطة انطلاق الراكب');
     } else if (ride.status === 'completed') {
+      navSay('خلصت الرحلة، عاشت ايدك بطل!');
+      navReset();
       clearNav();
       S.ride = null;
       toast(`اكتملت الرحلة — أجرتها ${fmt(ride.total)}`);
@@ -1086,6 +1164,7 @@
       loadEarnings();
       refreshMe();
     } else if (ride.status === 'cancelled') {
+      navReset();
       clearNav();
       if (prev && prev !== 'cancelled') toast('أُلغيت الرحلة');
       S.ride = null;
@@ -1113,6 +1192,8 @@
     const prev = S.order && S.order.id === order.id ? S.order.status : null;
     if (!T.ORDER_ACTIVE.includes(order.status)) {
       if (S.order && S.order.id === order.id) {
+        if (order.status === 'delivered') navSay('تم التسليم، عاشت ايدك بطل!');
+        navReset();
         clearNav();
         S.order = null;
         if (order.status === 'delivered') {
@@ -1190,6 +1271,14 @@
     showStage('stageOrderD');
     navThrottle = 0;
     drawNavRoute();
+    if (prev !== order.status) {
+      navLegAdvance = 0; navLegKey = '';
+      const opening = order.status === 'assigned' ? 'يلا بطل، قبلت الطلب، روح للمتجر تستلم الطلب'
+        : order.status === 'at_source' ? 'وصلت للمتجر، عاشت ايدك بطل'
+        : order.status === 'picked_up' ? 'استلمت الطلب، يلا بينا للزبون'
+        : order.status === 'at_customer' ? 'وصلت يم الزبون، عاشت ايدك بطل' : null;
+      navStartLeg(opening);
+    } else navStartLeg(null);
     emitLocation(true);
   }
   async function loadDriverOrders(restoreActive) {
@@ -1646,6 +1735,13 @@
     $('btnPanelCloseD').addEventListener('click', closePanel);
     $('btnGpsD').addEventListener('click', async () => {
       S.followMe = true;
+  if ($('btnNavVoiceD')) $('btnNavVoiceD').addEventListener('click', () => {
+    const on = NV.setEnabled(!NV.enabled);
+    renderNavVoiceBtn();
+    toast(on ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت');
+    if (on) navSay('يلا بطل، صوت الإرشاد وياك خطوة بخطوة');
+  });
+  renderNavVoiceBtn();
       const p = await locateOnce(15);
       if (!p) toast('تعذّر تحديد موقعك — فعّل إذن الموقع');
       else emitLocation(true);
