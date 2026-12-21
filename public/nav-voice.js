@@ -116,6 +116,13 @@
     }
     return best;
   }
+  /* v152: سجل إعلانات دائم لكل مرحلة — إعادة رسم المسار أو إعادة
+     الحساب أو تحديث GPS لا تعيد أي إعلان قيل من قبل أبداً */
+  const spokenRegistry = new Map();
+  function registryFor(key) {
+    if (!spokenRegistry.has(key)) spokenRegistry.set(key, { announced: new Set(), near: false, arrived: false, hazards: new Set(), reroutes: 0 });
+    return spokenRegistry.get(key);
+  }
   function createGuide(opts) {
     const say = (opts && opts.say) || function () {};
     let leg = null;
@@ -124,8 +131,9 @@
       if (!leg) return [];
       return (list || []).filter((h) => h && isFinite(h.lat) && isFinite(h.lng)).map((h) => {
         const pr = projectOnRoute(h, leg.coords, leg.cum);
-        return { id: String(h.id || (h.lat + ',' + h.lng)), lat: h.lat, lng: h.lng,
-          along: pr ? pr.along : null, off: pr ? pr.dist : Infinity, said: false };
+        const hid = String(h.id || (h.lat + ',' + h.lng));
+        return { id: hid, lat: h.lat, lng: h.lng,
+          along: pr ? pr.along : null, off: pr ? pr.dist : Infinity, said: leg.reg.hazards.has(hid) };
       }).filter((h) => h.along !== null && h.off <= 30);
     }
     function startLeg(key, label, steps, coords, target, opening, hazards) {
@@ -133,8 +141,9 @@
       (coords || []).forEach((c, i) => {
         if (i) cum.push(cum[i - 1] + distM({ lat: coords[i - 1][0], lng: coords[i - 1][1] }, { lat: c[0], lng: c[1] }));
       });
+      const reg = registryFor(key);
       leg = { key, label, steps: steps || [], coords: coords || [], cum, target,
-        announced: new Set(), nearSaid: false, arrived: false, idx: 0, hazards: [] };
+        announced: reg.announced, nearSaid: reg.near, arrived: reg.arrived, idx: 0, hazards: [], reg, maxAlong: -Infinity };
       leg.stepAlong = leg.steps.map((step) => {
         const l = step.maneuver && step.maneuver.location;
         if (!l) return null;
@@ -146,22 +155,51 @@
       if (opening) say(opening);
       return leg;
     }
+    function stepSig(step) {
+      const l = (step && step.maneuver && step.maneuver.location) || [0, 0];
+      return maneuverClip(step) + '@' + Number(l[1]).toFixed(4) + ',' + Number(l[0]).toFixed(4);
+    }
     function setHazards(list) { if (leg) leg.hazards = prepareHazards(list); }
+    /* المنعطف القادم لشريط الملاحة العلوي: سهم ومسافة حقيقيان */
+    function nextManeuver(loc) {
+      if (!leg || !loc) return null;
+      const proj = projectOnRoute(loc, leg.coords, leg.cum);
+      for (let i = leg.idx; i < leg.steps.length; i++) {
+        const step = leg.steps[i];
+        const type = (step.maneuver && step.maneuver.type) || '';
+        if (type === 'depart') continue;
+        const l = step.maneuver && step.maneuver.location;
+        if (!l) continue;
+        const along = leg.stepAlong[i];
+        const rem = (proj && along !== null) ? along - proj.along
+          : distM(loc, { lat: l[1], lng: l[0] });
+        if (rem < -35) continue;
+        if (type === 'arrive') return { clip: 'arrived', phrase: 'الوصول إلى ' + leg.label, distanceM: Math.max(0, Math.round(rem)) };
+        if (!isTurn(step) && (step.distance || 0) < 400) continue;
+        return { clip: maneuverClip(step), phrase: maneuverPhrase(step), distanceM: Math.max(0, Math.round(rem)) };
+      }
+      return { clip: 'straight', phrase: 'استمر مباشرة إلى ' + leg.label,
+        distanceM: Math.round(distM(loc, leg.target)) };
+    }
     function stop() { leg = null; }
     function update(loc, now) {
       if (!leg || !loc) return null;
       now = now || Date.now();
       const toTarget = distM(loc, leg.target);
       if (!leg.arrived && toTarget <= 45) {
-        leg.arrived = true;
+        leg.arrived = true; leg.reg.arrived = true;
         say(['arrived-' + (LABEL_CLIP[leg.label] || 'destination')]);
         return 'arrived';
       }
       if (!leg.nearSaid && toTarget <= 320 && toTarget > 45) {
-        leg.nearSaid = true;
+        leg.nearSaid = true; leg.reg.near = true;
         say(['near-' + (LABEL_CLIP[leg.label] || 'destination')]);
       }
-      const proj = projectOnRoute(loc, leg.coords, leg.cum);
+      let proj = projectOnRoute(loc, leg.coords, leg.cum);
+      if (proj) { // تقدم لا يرجع للخلف باهتزاز GPS فلا يتكرر إعلان
+        if (proj.along < leg.maxAlong - 15 && proj.dist <= 70) proj = { ...proj, along: leg.maxAlong };
+        else leg.maxAlong = Math.max(leg.maxAlong, proj.along);
+      }
       if (leg.coords.length > 1 && proj && proj.dist > 70) {
         offCount += 1;
         if (offCount >= 2 && now - lastRerouteAt > 45000) {
@@ -173,8 +211,8 @@
       /* مطبات حقيقية من OSM على المسار فقط: تنبيه قبلها بنحو 100م */
       if (proj) leg.hazards.forEach((h) => {
         const rem = h.along - proj.along;
-        if (!h.said && rem >= 55 && rem <= 165) { h.said = true; say(['d100', 'speed-bump']); }
-        else if (rem < 55) h.said = true;
+        if (!h.said && rem >= 55 && rem <= 165) { h.said = true; leg.reg.hazards.add(h.id); say(['d100', 'speed-bump']); }
+        else if (rem < 55) { h.said = true; leg.reg.hazards.add(h.id); }
       });
       while (leg.idx < leg.steps.length) {
         const step = leg.steps[leg.idx];
@@ -189,20 +227,20 @@
         const turn = isTurn(step);
         const longStraight = !turn && (step.distance || 0) >= 400;
         if (rem <= 35) {
-          if ((turn || longStraight) && !leg.announced.has(leg.idx + ':at')) {
-            leg.announced.add(leg.idx + ':at');
+          if ((turn || longStraight) && !leg.announced.has(stepSig(step) + ':at')) {
+            leg.announced.add(stepSig(step) + ':at');
             say(turn ? ['now', maneuverClip(step), 'then-straight'] : ['straight']);
           }
           leg.idx += 1;
           continue;
         }
         if (turn || longStraight) {
-          if (rem <= 230 && !leg.announced.has(leg.idx + ':200')) {
-            leg.announced.add(leg.idx + ':200');
+          if (rem <= 230 && !leg.announced.has(stepSig(step) + ':200')) {
+            leg.announced.add(stepSig(step) + ':200');
             say(turn ? [distanceClip(rem), maneuverClip(step), 'then-straight']
               : [distanceClip(rem), 'straight']);
-          } else if (rem <= 550 && rem > 230 && !leg.announced.has(leg.idx + ':500')) {
-            leg.announced.add(leg.idx + ':500');
+          } else if (rem <= 550 && rem > 230 && !leg.announced.has(stepSig(step) + ':500')) {
+            leg.announced.add(stepSig(step) + ':500');
             say([distanceClip(rem), maneuverClip(step)]);
           }
         }
@@ -210,7 +248,7 @@
       }
       return null;
     }
-    return { startLeg, setHazards, stop, update, get leg() { return leg; } };
+    return { startLeg, setHazards, stop, update, nextManeuver, get leg() { return leg; } };
   }
 
   /* ---------- تشغيل ملفات MP3 المنفصلة (لا نطق جهاز أبداً) ----------

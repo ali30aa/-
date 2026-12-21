@@ -10,7 +10,7 @@
     loc: null, locAt: 0, locError: null, locTimer: null, watchId: null, lastEmit: 0, ride: null, offer: null, offerKind: 'ride',
     offerTimer: null, chatUnread: 0, markers: {}, smooth: {}, heading: null, earnings: null,
     order: null, orders: [], orderChatUnread: 0, chatCtx: 'ride',
-    otpRequired: false, otpChannel: 'sms', followMe: true, radar: null, radarTimer: null,
+    otpRequired: false, otpChannel: 'sms', followMe: true, speedKmh: 0, navHeading: null, radar: null, radarTimer: null,
     accuracyCircle: null, socketConnected: false, onlineIntent: false,
   };
   const STAGES = ['stageAuthD', 'stageHomeD', 'stageRideD', 'stageOrderD'];
@@ -164,7 +164,7 @@
       S.map = T.initMap('mapD', [33.3152, 44.3661], 12);
     } catch (_) { S.map = null; }
     if (S.map) {
-      S.map.on('dragstart', () => { S.followMe = false; });
+      S.map.on('dragstart', () => { if (jobActive()) setNavFollow(false); else S.followMe = false; });
       S.map.on('zoomstart', () => { /* التكبير اليدوي لا يلغي ظهور العلامة */ });
       return;
     }
@@ -336,9 +336,14 @@
     } else S.markers[tKey].setLatLng([target.lat, target.lng]);
     if (S.markers[tKey].bringToFront) S.markers[tKey].bringToFront();
     clearRadar();
-    const bounds = L.latLngBounds([...r.coords, [S.loc.lat, S.loc.lng], [target.lat, target.lng]]);
-    S.map.fitBounds(bounds, { animate: true, paddingTopLeft: [28, 118],
-      paddingBottomRight: [28, sheetVisibleHeightD() + 28] });
+    /* v152 وضع ملاحة: لا fitBounds يعيد تأطير الخريطة كل تحديث؛
+       الكاميرا تلحق السيارة مدوّرة باتجاه حركتها */
+    if (S.followMe) navCamera(true);
+    else {
+      const bounds = L.latLngBounds([...r.coords, [S.loc.lat, S.loc.lng], [target.lat, target.lng]]);
+      S.map.fitBounds(bounds, { animate: true, paddingTopLeft: [28, 118],
+        paddingBottomRight: [28, sheetVisibleHeightD() + 28] });
+    }
     /* v150: مصدر واحد للمسافة/الوقت هو مسار الطريق الحالي، بحد
        واقعي للسرعة فلا يظهر 2.7كم في دقيقة واحدة */
     const eta = Math.max(1, r.durationMin, Math.ceil(r.distanceKm / 45 * 60));
@@ -438,7 +443,69 @@
     if (ev === 'reroute') { navLegKey = ''; navStartLeg(null); }
     /* الوصول GPS لا يقدّم المرحلة وحده: زر «وصلت للمقصد الأول» يؤكدها */
   }
-  function navReset() { navLegKey = ''; navLegAdvance = 0; if (navGuide) navGuide.stop(); if (NV) NV.cancel(); }
+  function navReset() { navLegKey = ''; navLegAdvance = 0; if (navGuide) navGuide.stop(); if (NV) NV.cancel(); setNavMode(false); }
+  /* v152 وضع ملاحة داخل وصلني (طريقة علي 2): خريطة تلحق السيارة
+     وتدور باتجاه حركتها heading-up، السيارة أسفل الوسط، تقريب حسب
+     السرعة، وشريط منعطف قادم أعلى الشاشة. التدوير بغلاف خريطة
+     مكبّر خاص بنا (إضافة leaflet-rotate رخصتها GPL فلا تُضمّن)،
+     والدبابيس تبقى قائمة بتدوير معاكس. السحب يوقف التتبع وزر
+     «تتبّعني» يعيده. */
+  const NAV_ARROWS = { right: '➡', left: '⬅', 'sharp-right': '↪', 'sharp-left': '↩',
+    'slight-right': '↗', 'slight-left': '↖', uturn: '↩', 'fork-right': '↗', 'fork-left': '↖',
+    'end-right': '➡', 'end-left': '⬅', roundabout: '⟳', merge: '↗', straight: '⬆', arrived: '📍' };
+  function setNavMode(on) {
+    const mapEl = $('mapD'); const banner = $('navBannerD');
+    if (!mapEl) return;
+    const was = mapEl.classList.contains('nav-heading');
+    mapEl.classList.toggle('nav-heading', Boolean(on));
+    document.body.classList.toggle('nav-heading-up', Boolean(on));
+    if (banner) banner.classList.toggle('hidden', !on);
+    if (!on) { mapEl.style.removeProperty('--nav-rot'); document.body.style.removeProperty('--nav-counter'); }
+    if (was !== Boolean(on) && S.map) setTimeout(() => { S.map.invalidateSize(); if (on) navCamera(true); }, 60);
+  }
+  function setNavFollow(on) {
+    S.followMe = Boolean(on);
+    const b = $('btnNavFollowD'); if (b) b.classList.toggle('hidden', Boolean(on));
+    if (on) { setNavMode(jobActive()); navCamera(true); }
+    else setNavMode(false);
+  }
+  function navZoomForSpeed() {
+    const v = S.speedKmh || 0;
+    return v < 15 ? 17 : v < 35 ? 16.5 : v < 60 ? 16 : v < 90 ? 15 : 14.5;
+  }
+  function navCamera(force) {
+    if (!S.map || !S.loc || !jobActive() || !S.followMe) return;
+    setNavMode(true);
+    const h = typeof S.heading === 'number' && Number.isFinite(S.heading) ? S.heading
+      : (typeof S.navHeading === 'number' ? S.navHeading : 0);
+    if (S.navHeading === null) S.navHeading = h;
+    else { // تنعيم الدوران بلا قفزات
+      let d = ((h - S.navHeading + 540) % 360) - 180;
+      S.navHeading = (S.navHeading + d * 0.45 + 360) % 360;
+    }
+    const mapEl = $('mapD');
+    mapEl.style.setProperty('--nav-rot', (-S.navHeading) + 'deg');
+    document.body.style.setProperty('--nav-counter', S.navHeading + 'deg');
+    const zoom = navZoomForSpeed();
+    if (!S.map.options.zoomSnap || S.map.options.zoomSnap > 0.25) S.map.options.zoomSnap = 0.25;
+    /* السيارة أسفل الوسط: مركز الكاميرا أمامها باتجاه حركتها */
+    const rad = S.navHeading * Math.PI / 180;
+    const offsetPx = Math.round(window.innerHeight * 0.20);
+    const pt = S.map.project([S.loc.lat, S.loc.lng], zoom)
+      .add([Math.sin(rad) * offsetPx, -Math.cos(rad) * offsetPx]);
+    const center = S.map.unproject(pt, zoom);
+    S.map.setView(center, zoom, { animate: !force, duration: 0.6 });
+    updateNavBanner();
+  }
+  function updateNavBanner() {
+    const banner = $('navBannerD'); if (!banner || banner.classList.contains('hidden')) return;
+    const next = navGuide && navGuide.nextManeuver ? navGuide.nextManeuver(S.loc) : null;
+    if (!next) return;
+    $('navBannerArrow').textContent = NAV_ARROWS[next.clip] || '⬆';
+    $('navBannerDist').textContent = next.distanceM >= 1000
+      ? (Math.round(next.distanceM / 100) / 10) + ' كم' : next.distanceM + ' م';
+    $('navBannerPhrase').textContent = next.phrase;
+  }
   function renderNavVoiceBtn() {
     const b = $('btnNavVoiceD'); if (!b || !NV) return;
     b.classList.toggle('is-off', !NV.enabled);
@@ -825,7 +892,11 @@
     S.watchId = navigator.geolocation.watchPosition((p) => {
       const firstFix = !S.loc;
       S.loc = { lat: p.coords.latitude, lng: p.coords.longitude }; S.locAt = Date.now(); S.locError = null;
-      if (typeof p.coords.heading === 'number' && Number.isFinite(p.coords.heading) && p.coords.heading >= 0) {
+      if (typeof p.coords.speed === 'number' && Number.isFinite(p.coords.speed) && p.coords.speed >= 0) {
+        S.speedKmh = p.coords.speed * 3.6;
+      }
+      if (typeof p.coords.heading === 'number' && Number.isFinite(p.coords.heading) && p.coords.heading >= 0
+        && (S.speedKmh > 5 || S.heading == null)) {
         S.heading = p.coords.heading;
       }
       setMyVehicle([S.loc.lat, S.loc.lng], S.heading);
@@ -840,7 +911,7 @@
         }
       }
       emitLocation();
-      if (S.ride || S.order) { drawNavRouteThrottled(); navOnLocation(); }
+      if (S.ride || S.order) { drawNavRouteThrottled(); navOnLocation(); navCamera(false); updateNavBanner(); }
     }, (e) => { S.locError = (e && e.code) || 2; renderReadiness(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
   function stopWatch() {
@@ -1868,7 +1939,9 @@
       };
     }
     renderNavVoiceBtn();
+    if ($('btnNavFollowD')) $('btnNavFollowD').addEventListener('click', () => setNavFollow(true));
     $('btnGpsD').addEventListener('click', async () => {
+      if (jobActive()) { setNavFollow(true); return; }
       S.followMe = true;
       const p = await locateOnce(15);
       if (!p) toast('تعذّر تحديد موقعك — فعّل إذن الموقع');

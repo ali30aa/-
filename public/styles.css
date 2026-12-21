@@ -4780,3 +4780,24 @@ body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-
 .notif-time{font-size:10.5px}
 .notif-empty b{font-size:15px}
 .notif-empty p{font-size:12.5px}
+
+/* v152 وضع ملاحة heading-up: خريطة مكبّرة مدوّرة باتجاه الحركة،
+   دبابيس قائمة بتدوير معاكس، شريط منعطف صغير أعلى الشاشة */
+#mapD.nav-heading{inset:auto;left:50%;top:50%;width:170vmax;height:170vmax;
+  transform:translate(-50%,-50%) rotate(var(--nav-rot,0deg));
+  transition:transform .6s linear}
+body.nav-heading-up .leaflet-marker-icon>*{transform:rotate(var(--nav-counter,0deg));transition:transform .6s linear}
+body.nav-heading-up .leaflet-tooltip{transform:rotate(var(--nav-counter,0deg))}
+body.nav-heading-up .leaflet-control-attribution{display:none}
+.nav-banner{position:fixed;top:calc(10px + var(--safe-t,0px));inset-inline:12px;z-index:900;
+  display:flex;align-items:center;gap:10px;background:rgba(10,38,32,.92);color:#fff;
+  border-radius:16px;padding:9px 13px;box-shadow:0 8px 24px rgba(4,63,52,.35)}
+.nav-banner.hidden{display:none}
+.nav-banner-arrow{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;
+  background:linear-gradient(145deg,#ff8a1e,#f96d00);font-size:24px;font-weight:900}
+.nav-banner-copy{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.nav-banner-copy b{font-size:19px}
+.nav-banner-copy small{font-size:12px;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-follow-btn{flex:none;border:none;border-radius:999px;padding:8px 13px;font:inherit;
+  font-size:12.5px;font-weight:900;background:#fff;color:#0a8a6a;cursor:pointer}
+.nav-follow-btn.hidden{display:none}
