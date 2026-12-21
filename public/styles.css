@@ -4648,3 +4648,135 @@ body[data-stage="stageTracking"] .dc-fare .val{font-size:13.5px}
 body[data-stage="stageTracking"] .action-btn{min-height:34px;font-size:10.5px}
 body[data-stage="stageTracking"] #btnCancelRide{min-height:32px;font-size:11.5px}
 #stageTracking .driver-card.hidden{display:none!important}
+
+/* ===== v151: نموذج 5 لواجهة السائق الرئيسية (اختيار علي «استخدمه») =====
+   ترويسة علوية صورة/اسم/سيارة وشعار وجرس، بطاقة حالة بيضاء بمفتاح
+   فيروزي وشريحة تقييم برتقالية، خريطة أكبر، بطاقة سفلية صغيرة ثابتة
+   أرباح/رحلات اليوم ولوحة، شريط سفلي رئيسية/طلبات/أرباح/حسابي.
+   تكسي/تك تك/دلفري؛ بين المحافظات بلا خريطة كما هي. */
+.driver-home-top{display:none}
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-home-top{
+  display:block;position:fixed;top:calc(8px + var(--safe-t));inset-inline:10px;z-index:655;
+  max-width:560px;margin-inline:auto}
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .topbar{display:none}
+body.has-app-update-banner[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-home-top{
+  top:calc(var(--app-update-banner-h) + 8px + var(--safe-t))}
+.driver-home-top .driver-home-head{display:flex;align-items:center;gap:8px;margin:0 0 8px;
+  background:rgba(255,255,255,.96);border-radius:20px;padding:7px 10px;
+  box-shadow:0 10px 28px rgba(3,46,38,.18)}
+.driver-home-avatar{width:40px;height:40px;border-radius:50%;flex:none;font-size:15px}
+.driver-home-top .driver-home-head .grow{flex:1;min-width:0}
+.driver-home-top .driver-home-head h2{font-size:14.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.driver-home-top .driver-home-head .sub{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.driver-home-logo{display:flex;align-items:center;gap:5px;flex:none;color:#0b2e24;font-size:15px}
+.driver-home-logo [data-icon]{display:block;width:30px;height:30px;border-radius:9px;overflow:hidden}
+.driver-home-top .notif-bell{width:40px;height:40px;border-radius:50%;flex:none;box-shadow:none;background:#f1f5f4}
+.driver-home-top .driver-online-cta{display:flex;align-items:center;gap:10px;width:100%;
+  min-height:56px;border-radius:20px;padding:8px 12px;text-align:start;background:#fff;
+  border:1px solid var(--line);color:var(--ink);box-shadow:0 10px 28px rgba(3,46,38,.18)}
+.driver-home-top .online-copy{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35;align-items:flex-start}
+.driver-home-top .driver-online-cta .os-title{font-size:15px;font-weight:900;color:var(--ink)}
+.driver-home-top .driver-online-cta .os-sub{font-size:11.5px;color:var(--muted)}
+.driver-home-top .switch-track{width:54px;height:32px;border-radius:999px;background:#c3d4cc;
+  position:relative;flex:none;transition:background .2s}
+.driver-home-top .switch-knob{position:absolute;top:3px;inset-inline-start:3px;width:26px;height:26px;
+  border-radius:50%;background:#fff;display:grid;place-items:center;color:#9aa7a1;
+  box-shadow:0 2px 8px rgba(0,0,0,.2);transition:transform .2s}
+.driver-home-top .switch-knob .ic{width:14px;height:14px}
+.driver-home-top .driver-online-cta.on .switch-track{background:linear-gradient(135deg,#06b6c9,#0891b2)}
+.driver-home-top .driver-online-cta.on .switch-knob{transform:translateX(-22px);color:#0891b2}
+html[dir="ltr"] .driver-home-top .driver-online-cta.on .switch-knob{transform:translateX(22px)}
+.driver-rating-chip{flex:none;background:#fff1e6;color:#ea580c;border-radius:999px;
+  padding:5px 10px;font-size:12.5px;font-weight:900}
+.driver-rating-chip .rating{display:inline-flex;align-items:center;gap:3px;color:#ea580c}
+.driver-rating-chip .badge-new{background:transparent;color:#ea580c}
+.driver-home-statusline{margin:6px 4px 0;font-size:11px;font-weight:700;color:#0b2e24;
+  background:rgba(255,255,255,.85);border-radius:999px;padding:3px 10px;width:fit-content;max-width:100%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .nav-voice-test{
+  top:calc(158px + var(--safe-t))}
+body.has-app-update-banner[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .nav-voice-test{
+  top:calc(var(--app-update-banner-h) + 158px + var(--safe-t))}
+/* بطاقة سفلية صغيرة ثابتة غير متحركة */
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) #sheetD{
+  inset-inline:10px;bottom:calc(8px + var(--safe-b));width:auto;max-width:560px;margin-inline:auto;
+  border-radius:24px;padding:10px 14px 8px;max-height:46dvh;overflow-y:auto;
+  box-shadow:0 18px 44px rgba(3,46,38,.26)}
+body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) #sheetDragHandleD{display:none}
+.driver-home .vehicle-strip{min-height:40px;padding:4px 2px;margin:0}
+.driver-home .vehicle-strip .vc-ic{width:32px;height:32px;border-radius:10px;overflow:hidden}
+.driver-home .vehicle-strip-main b{font-size:12.5px}
+.driver-home .vehicle-strip-main span{font-size:11px}
+.driver-home .vehicle-strip .vehicle-badge{font-size:10.5px;padding:3px 8px}
+.driver-home .driver-today-strip{display:flex;align-items:center;gap:9px;border-top:1px solid var(--line);
+  padding:8px 2px;margin:0;min-height:44px;background:transparent}
+.driver-home .today-main{font-size:11.5px;flex-direction:column;align-items:flex-start;gap:0;line-height:1.3}
+.driver-home .today-main>[data-icon]{display:none}
+.driver-home .today-main b{font-size:16px;color:var(--ink)}
+.driver-home .today-jobs{flex-direction:column;align-items:center;gap:0;line-height:1.3;font-size:11px}
+.driver-home .today-jobs b{font-size:15px;color:#ea580c}
+.driver-home .today-class-tile{display:flex;flex-direction:column;align-items:center;line-height:1.3;font-size:11px;color:var(--muted)}
+.driver-home .today-class-tile.hidden{display:none}
+.driver-home .today-details{margin-inline-start:auto;display:inline-flex;align-items:center;gap:2px;
+  color:#0891b2;font-size:12px;font-weight:800}
+.driver-home .today-details .ic{width:15px;height:15px}
+.driver-home-chips{margin-top:6px}
+.driver-home-chip{min-height:36px;font-size:12px}
+.driver-bottom-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;
+  border-top:1px solid var(--line);margin-top:8px;padding-top:6px}
+.driver-bottom-nav button{display:flex;flex-direction:column;align-items:center;gap:2px;
+  padding:5px 2px;border-radius:14px;background:transparent;color:var(--muted);
+  font:inherit;font-size:11px;font-weight:800;cursor:pointer;min-width:0}
+.driver-bottom-nav button .ic{width:20px;height:20px}
+.driver-bottom-nav button.on{background:#fff1e6;color:#ea580c}
+/* توحيد تك تك/دلفري على نموذج 5 بدل واجهاتهما الكبيرة السابقة */
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .vehicle-strip,
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .vehicle-strip{
+  flex-direction:row;text-align:start;gap:9px}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .vc-ic,
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .vc-ic{
+  width:32px;height:32px;border-radius:10px;border:0}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .driver-today-strip,
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .driver-today-strip{
+  display:flex;gap:9px;padding:8px 2px}
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .today-main,
+body[data-driver-class="tuktuk"][data-driver-stage="stageHomeD"] .today-jobs,
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-main,
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-jobs,
+body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-tile{
+  background:transparent;border:0;padding:0;text-align:start}
+@media (max-width:360px){
+  .driver-home-logo b{display:none}
+  .driver-home-top .driver-home-head h2{font-size:13.5px}
+  .driver-home-top .driver-online-cta .os-title{font-size:14px}
+  .driver-rating-chip{padding:4px 7px;font-size:11.5px}
+}
+@media (min-width:760px){
+  body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) #sheetD{
+    inset-inline-start:22px;inset-inline-end:auto;width:440px;bottom:22px;margin:0}
+  body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-home-top{
+    inset-inline-start:22px;inset-inline-end:auto;width:440px;margin:0}
+}
+
+/* v151 نموذج إشعارات 6 بكتابة صغيرة: بطاقة بيضاء مدوّرة، أيقونة
+   دائرية برتقالية/فيروزية، عنوان ونص صغيران مرتبان بلا تكرار */
+.notif-center{padding:8px 12px calc(12px + var(--safe-b));border-radius:24px 24px 0 0}
+.notif-head h2{font-size:18px}
+.notif-unread-line{font-size:11.5px}
+.notif-close{width:36px;height:36px}
+.notif-read-all{font-size:12px;padding:7px 12px;margin-bottom:8px}
+.notif-list{gap:7px}
+.notif-group{font-size:11.5px;margin-top:4px}
+.notif-item{gap:9px;padding:10px 11px;border-radius:16px;box-shadow:0 3px 10px rgba(4,63,52,.06)}
+.notif-ic{width:40px;height:40px;background:linear-gradient(145deg,#ff8a1e,#f96d00);color:#fff}
+.notif-ic .ic{width:20px;height:20px}
+.notif-ic.tone-order,.notif-ic.tone-wallet{background:linear-gradient(145deg,#12b58c,#0a8a6a);color:#fff}
+.notif-ic.tone-seat,.notif-ic.tone-support{background:linear-gradient(145deg,#0ea5b7,#087f8c);color:#fff}
+.notif-ic.tone-offer,.notif-ic.tone-rating{background:linear-gradient(145deg,#f5a623,#e85d00);color:#fff}
+.notif-ic.tone-update{background:linear-gradient(145deg,#12b58c,#f96d00);color:#fff}
+.notif-ic.tone-document,.notif-ic.tone-table,.notif-ic.tone-alert{background:linear-gradient(145deg,#64748b,#475569);color:#fff}
+.notif-title{font-size:13.5px;line-height:1.4}
+.notif-body{font-size:12px;line-height:1.5}
+.notif-time{font-size:10.5px}
+.notif-empty b{font-size:15px}
+.notif-empty p{font-size:12.5px}

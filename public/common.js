@@ -2369,8 +2369,16 @@ window.Taxi = (() => {
     }
     const status = await pushServerStatus(getToken, { fcmToken: token });
     if (!status.registered) {
+      let deviceId = '';
+      try {
+        deviceId = localStorage.getItem('wassalni-device-id') || '';
+        if (!deviceId) {
+          deviceId = 'dev-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+          localStorage.setItem('wassalni-device-id', deviceId);
+        }
+      } catch { deviceId = ''; }
       await api('/api/push/fcm-token', {
-        method: 'POST', token: getToken(), body: { token, platform: 'android' },
+        method: 'POST', token: getToken(), body: { token, platform: 'android', deviceId },
       });
       const verified = await pushServerStatus(getToken, { fcmToken: token });
       if (!verified.registered) throw new Error('لم يثبت تسجيل إشعارات هذا الجهاز عند الخادم — حاول مجدداً');

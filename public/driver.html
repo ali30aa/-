@@ -53,6 +53,28 @@ html.boot-home #bootSplash{display:none!important}
 <button id="btnNavVoiceTestD" class="nav-voice-test" type="button">تجربة الصوت</button>
 <button id="btnGpsD" class="fab gps-fab driver-gps-fab" type="button" aria-label="إعادة تمركز الخريطة على موقعي" title="موقعي الحالي"><span data-icon="target"></span></button>
 
+<!-- v151 نموذج 5: ترويسة وبطاقة حالة أعلى الخريطة -->
+<div id="driverHomeTop" class="driver-home-top" aria-label="حالة السائق">
+  <div class="driver-home-head">
+    <span id="driverHomeAvatar" class="avatar driver-home-avatar">س</span>
+    <div class="grow">
+      <h2 id="driverGreeting">أهلاً بك</h2>
+      <p class="sub" id="driverHomeCar">سائق وصلني</p>
+    </div>
+    <span class="driver-home-logo"><span data-icon="brand"></span><b>وصلني</b></span>
+    <button id="btnBellD" class="fab notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountD" aria-hidden="true"></span></button>
+  </div>
+  <button id="onlineSwitch" class="online-switch driver-online-cta" type="button" role="switch" aria-checked="false" aria-label="ابدأ العمل">
+    <span class="switch-track" aria-hidden="true"><span class="switch-knob"><span data-icon="check"></span></span></span>
+    <span class="online-copy">
+      <span class="os-title" id="onlineStateText">ابدأ العمل</span>
+      <span class="os-sub" id="onlineStateSub">اتصل لاستقبال الطلبات القريبة منك</span>
+    </span>
+    <span id="ratingBadge" class="driver-rating-chip"></span>
+  </button>
+  <p class="driver-home-statusline" id="driverSub">فعّل الاتصال لتبدأ استقبال الطلبات</p>
+</div>
+
 <main id="sheetD" class="sheet">
   <button id="sheetDragHandleD" class="sheet-drag-handle" type="button" aria-label="معلومات الرحلة" aria-expanded="true">
     <span class="sheet-handle" aria-hidden="true"></span>
@@ -214,29 +236,15 @@ html.boot-home #bootSplash{display:none!important}
 
   <!-- الرئيسية: خريطة كاملة ولوحة عمل مدمجة -->
   <section id="stageHomeD" class="stage driver-home">
-    <div class="driver-home-head">
-      <div class="grow">
-        <h2 id="driverGreeting">أهلاً بك</h2>
-        <p class="sub" id="driverSub">فعّل الاتصال لتبدأ استقبال الطلبات</p>
-      </div>
-      <span id="ratingBadge"></span>
-      <button id="btnBellD" class="fab notif-bell" type="button" aria-label="الإشعارات"><span data-icon="bell"></span><span class="notif-count hidden" id="bellCountD" aria-hidden="true"></span></button>
-    </div>
     <div id="docsBanner"></div>
     <div id="readinessBanner"></div>
     <div id="vehicleCard"></div>
     <button id="todayStripD" class="driver-today-strip" type="button" aria-label="عرض أرباحي ورحلاتي">
-      <span class="today-main"><span data-icon="wallet"></span><span>صافي اليوم</span><b id="earnToday">—</b></span>
+      <span class="today-main"><span data-icon="wallet"></span><span>أرباح اليوم</span><b id="earnToday">—</b></span>
       <span class="today-sep" aria-hidden="true"></span>
       <span class="today-jobs"><b id="jobsToday">—</b><span id="jobsTodayLabel">رحلات اليوم</span></span>
       <span class="today-class-tile hidden" id="classTileD"><span id="classTileLabelD">الصنف</span><b id="classTileValueD">دلفري</b></span>
-      <span class="today-chev" data-icon="back"></span>
-    </button>
-    <button id="onlineSwitch" class="online-switch driver-online-cta" type="button" role="switch" aria-checked="false">
-      <span class="online-copy">
-        <span class="os-title" id="onlineStateText">ابدأ العمل</span>
-        <span class="os-sub" id="onlineStateSub">اتصل لاستقبال الطلبات القريبة منك</span>
-      </span>
+      <span class="today-details">التفاصيل<span data-icon="back"></span></span>
     </button>
     <div class="driver-home-chips" id="driverHomeChips">
       <button id="btnPushD" class="driver-home-chip" type="button">
@@ -244,6 +252,12 @@ html.boot-home #bootSplash{display:none!important}
       </button>
     </div>
     <p class="small muted hidden" data-push-hint style="line-height:1.7;margin-top:8px">فعّل الإشعارات وابقَ «متصلاً» حتى تصلك نغمة الطلب الجديد والتطبيق مغلق. على آيفون أضف التطبيق للشاشة الرئيسية أولاً.</p>
+    <nav class="driver-bottom-nav" aria-label="تنقل السائق">
+      <button type="button" class="on" data-driver-nav="home"><span data-icon="home"></span>الرئيسية</button>
+      <button type="button" data-driver-nav="orders"><span data-icon="bag"></span>الطلبات</button>
+      <button type="button" data-driver-nav="earnings"><span data-icon="chart"></span>الأرباح</button>
+      <button type="button" data-driver-nav="account"><span data-icon="user"></span>حسابي</button>
+    </nav>
   </section>
 
   <!-- رحلة نشطة وملاحة -->

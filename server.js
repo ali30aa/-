@@ -1343,6 +1343,7 @@ function hasPushSub(role, userId) {
 }
 /* إرسال إشعار دفع لكل أجهزة مستخدم — فشل جهاز لا يكسر التدفق أبداً */
 async function sendPush(role, userId, payload) {
+  payload = normalizePushPayload(role, payload);
   const subs = (db.pushSubscriptions || []).filter((x) => x.role === role && x.userId === userId);
   if (!subs.length) return { sent: 0, failed: 0, attempted: 0 };
   vapidKeys();
@@ -1428,7 +1429,35 @@ function recordNotification(role, userId, payload, opts = {}) {
   }
   return n;
 }
+/* v151 نموذج إشعارات 6 بكتابة صغيرة: عنوان قصير جذاب ونص واحد قصير
+   بلا تكرار العنوان داخل النص، وأيقونة/لون التطبيق الصحيح. شكل بانر
+   نظام الهاتف وحجم خطه يتحكم بهما النظام؛ نتحكم بالعنوان والنص
+   والأيقونة واللون والصورة والوسم فقط. */
+const PUSH_APP_STYLE = {
+  passenger: { icon: 'https://wassalni.cv/icons/icon-512.png', color: '#F96D00' },
+  driver: { icon: 'https://wassalni.cv/icons/driver-512.png', color: '#0A8A6A' },
+  merchant: { icon: 'https://wassalni.cv/icons/merchant-512.png', color: '#7C3AED' },
+  admin: { icon: 'https://wassalni.cv/icons/admin-512.png', color: '#1D4E79' },
+};
+function shortPushText(v, max) {
+  let t = String(v || '').replace(/\s+/g, ' ').trim();
+  if (t.length > max) t = t.slice(0, max - 1).trim() + '…';
+  return t;
+}
+function normalizePushPayload(role, payload) {
+  const p = { ...(payload || {}) };
+  p.title = shortPushText(p.title || 'وصلني', 48);
+  p.body = shortPushText(p.body || '', 110);
+  if (p.body === p.title) p.body = '';
+  if (p.body.startsWith(p.title)) p.body = shortPushText(p.body.slice(p.title.length).replace(/^[\s—–:،-]+/, ''), 110);
+  const style = PUSH_APP_STYLE[role] || PUSH_APP_STYLE.passenger;
+  p.icon = p.icon || style.icon;
+  p.color = p.color || style.color;
+  return p;
+}
+const iqMoney = (n) => Number(n || 0).toLocaleString('en-US') + ' د.ع';
 function notifyPush(role, userId, payload) {
+  payload = normalizePushPayload(role, payload);
   recordNotification(role, userId, payload);
   sendPush(role, userId, payload).catch(() => { /* الإشعار لا يكسر العمل */ });
   sendFcm(role, userId, payload).catch(() => { /* الإشعار لا يكسر العمل */ });
@@ -1485,7 +1514,10 @@ async function fcmAccessToken(sa) {
   return fcmAccessCache.token;
 }
 async function sendFcm(role, userId, payload) {
-  const tokens = (db.fcmTokens || []).filter((x) => x.role === role && x.userId === userId);
+  payload = normalizePushPayload(role, payload);
+  const seenTok = new Set();
+  const tokens = (db.fcmTokens || []).filter((x) => x.role === role && x.userId === userId)
+    .filter((x) => !seenTok.has(x.token) && seenTok.add(x.token));
   if (!tokens.length) return { sent: 0, failed: 0, attempted: 0, configured: fcmConfigured() };
   if (!fcmConfigured()) {
     return { sent: 0, failed: tokens.length, attempted: tokens.length, configured: false };
@@ -1501,11 +1533,13 @@ async function sendFcm(role, userId, payload) {
         headers: { Authorization: 'Bearer ' + access, 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: {
           token: t.token,
-          notification: { title: String(payload.title || 'وصلني'), body: String(payload.body || '') },
+          notification: { title: String(payload.title || 'وصلني'), body: String(payload.body || ''),
+            image: String(payload.icon || '') },
           data: { url: String(payload.url || '/'), tag: String(payload.tag || ''),
             kind: String(payload.kind || ''), channel_id: String(payload.channelId || 'wassalni_requests') },
           android: { priority: 'high', ttl: ttl + 's', notification: {
             channel_id: String(payload.channelId || 'wassalni_requests'),
+            icon: 'ic_stat_wassalni', color: String(payload.color || '#F96D00'),
             sound: String(payload.sound || 'default'),
             tag: String(payload.tag || ''),
             default_vibrate_timings: false,
@@ -3185,10 +3219,10 @@ app.get('/healthz', (_req, res) => res.json({
    والتطبيق ينزّله ويثبّته فوق القديم دون حذف ودون فقدان الجلسة.
    رابط التنزيل قابل للضبط بمتغير بيئة لكل تطبيق، وإلا يُخدم من /updates. */
 const APP_RELEASES = {
-  customer: { pkg: 'com.wassalni.app', versionCode: 15, versionName: '2.5' },
-  driver: { pkg: 'com.wassalni.driver', versionCode: 15, versionName: '2.5' },
-  merchant: { pkg: 'com.wassalni.merchant', versionCode: 18, versionName: '2.8' },
-  admin: { pkg: 'com.wassalni.admin', versionCode: 15, versionName: '2.5' },
+  customer: { pkg: 'com.wassalni.app', versionCode: 16, versionName: '2.6' },
+  driver: { pkg: 'com.wassalni.driver', versionCode: 16, versionName: '2.6' },
+  merchant: { pkg: 'com.wassalni.merchant', versionCode: 19, versionName: '2.9' },
+  admin: { pkg: 'com.wassalni.admin', versionCode: 16, versionName: '2.6' },
 };
 app.get('/api/app-version', (req, res) => {
   const q = String(req.query.app || 'customer');
@@ -3493,6 +3527,12 @@ function hostedApk(appKey) {
     return APK_CACHE[appKey];
   } catch { return null; }
 }
+/* v151: شارة إشعار أحادية (دبوس أبيض) مضمّنة نصياً لأن النشر لا يقبل ثنائيات */
+const BADGE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAACK0lEQVR4nO2cy27DMAwEmaL//8vpSZcATvMwubPWzjlI2R2KgiXEVSGEEEIIIYTduKkLeIf7/X5/9bO3283if8MX+U7oR5BlIAs7I/QjaDJQxXQG/whFxI+6gMVk+Iq/dwRCgCoMggTpMiQEsFCNJNkKIIVfpatHIoAW/kJR17gAaviL6foQm/DOjAqgd/9iss4xAS7hL6bqHRHgFv5iou7sAWLaBbh2/6K7/t/OL+/i2VOrm3ArAa8cF6zPuIhoHUFnhvDuWc2ZZzudMi024U/DpJz5PwMv4NsQ6RLaBJDucs/4nq4xhF8BVwcr4OzRQR1FWAG7EAFiIkBMBIiJADERIAYr4OwHH+rhHFbALrQJID3+k45FHsGvgG/Do46eBV5A1ech0sOvahagvBRRXga9g9WV5Ao1d8Ji3EJ+RvseQD0GfpXu+i024SszIsB1FUzUPbYC3CRM1Ts6glwkTNaZPUDMuAD6KpiuT7ICqBIUdclGEE2Cqh5ECMonW3UjZBMWgxAgW/6AMYgQsDMYAdPdSOj+KpCAXUEJmOpKSvdXwQTsSASIwQnoHg+k8VMFFLAbSAFdXUrr/iqogJ3ACsiP9MIIESAGLYD0S/ku0AJ2AC8gL+sIrVgIyPuCQhsRIMZGgPKdcZ3YCLgqVgJe7WqX7q8yE3BF7AT8191O3V9lKOBqRIAYSwFHY8Zt/FSZCrgStgIeu92x+6uMBQQI7u+NyAoIIYQQwp78AQOVsP/B2diAAAAAAElFTkSuQmCC', 'base64');
+app.get('/icons/badge-96.png', (req, res) => {
+  res.set('Content-Type', 'image/png'); res.set('Cache-Control', 'public, max-age=86400');
+  res.send(BADGE_PNG);
+});
 app.get('/updates/:file', (req, res) => {
   const m = /^wassalni-(customer|driver|merchant|admin)\.apk$/.exec(req.params.file || '');
   if (!m) return res.status(404).json({ ok: false, error: 'not_found' });
@@ -4346,9 +4386,13 @@ app.post('/api/push/fcm-token', requireAuth(['passenger', 'driver', 'merchant', 
     return res.status(400).json({ ok: false, error: 'رمز جهاز غير صالح' });
   }
   const role = req.session.kind; const userId = req.session.id;
-  db.fcmTokens = (db.fcmTokens || []).filter((x) => x.token !== token);
+  const deviceId = String((req.body && req.body.deviceId) || '').slice(0, 80);
+  /* v151: رمز واحد لكل جهاز — الرموز القديمة لنفس الجهاز كانت تكرر
+     الإشعار نفسه ثلاث مرات على الهاتف */
+  db.fcmTokens = (db.fcmTokens || []).filter((x) => x.token !== token
+    && !(deviceId && x.role === role && x.userId === userId && x.deviceId === deviceId));
   db.fcmTokens.push({
-    id: id('fcm'), role, userId, token,
+    id: id('fcm'), role, userId, token, deviceId,
     platform: String((req.body && req.body.platform) || 'android').slice(0, 30),
     createdAt: Date.now(), updatedAt: Date.now(),
   });
@@ -8343,10 +8387,12 @@ function publicRide(r, viewer = { role: 'admin' }) {
   return rest;
 }
 function pushRide(r) {
+  const drv = r.driver || {};
+  const carLine = [drv.car, drv.color || drv.carColor, drv.plate].filter(Boolean).join(' • ');
   const ridePush = {
-    accepted: ['قبل سائق مشوارك', 'تابع وصوله على الخريطة'],
-    arrived: ['سائقك وصل', 'هو بانتظارك عند نقطة الانطلاق'],
-    completed: ['وصلت بالسلامة', 'شكراً لركوبك مع وصلني'],
+    accepted: ['✅ سائقك في الطريق', [drv.name, carLine].filter(Boolean).join(' — ') || 'تابع وصوله على الخريطة'],
+    arrived: ['📍 وصل السائق إليك', [drv.name, carLine].filter(Boolean).join(' — ') || 'هو بانتظارك عند نقطة الانطلاق'],
+    completed: ['🎉 وصلت بالسلامة', 'الأجرة ' + iqMoney(r.total) + ' — شكراً لركوبك مع وصلني'],
     cancelled: ['أُلغي المشوار', 'يمكنك طلب مشوار جديد متى شئت'],
     no_driver: ['تعذّر العثور على سائق', 'حاول مرة أخرى بعد قليل'],
   }[r.status];
@@ -8511,13 +8557,14 @@ function publicOrder(o, viewer = { role: 'admin' }) {
   return rest;
 }
 function pushOrder(o) {
+  const srcName = o.sourceName || o.merchantName || '';
   const orderPush = {
-    preparing: ['جاري تحضير طلبك', 'المطعم/المتجر بدأ تجهيز طلبك'],
-    ready: o.fulfillment === 'pickup' ? ['طلبك جاهز للاستلام', 'اعرض رمز الاستلام عند المطعم/المتجر'] : ['طلبك جاهز', 'بانتظار الدلفري لاستلامه'],
-    assigned: ['الدلفري في طريقه', 'استلم طلبك قريباً ويوصله إليك'],
-    on_the_way: ['طلبك في الطريق إليك', 'تابع الدلفري على الخريطة'],
-    at_customer: ['الدلفري وصل', 'هو عندك الآن لاستلام الطلب'],
-    delivered: ['تم توصيل طلبك', 'بالعافية، شكراً لطلبك من وصلني'],
+    preparing: ['👨‍🍳 جاري تحضير طلبك', [srcName, 'المجموع ' + iqMoney(o.total)].filter(Boolean).join(' — ')],
+    ready: o.fulfillment === 'pickup' ? ['✅ طلبك جاهز للاستلام', srcName || 'اعرض رمز الاستلام عند الاستلام'] : ['✅ طلبك جاهز', 'بانتظار الدلفري لاستلامه'],
+    assigned: ['🛵 الدلفري في طريقه', 'يستلم طلبك ويوصله إليك'],
+    on_the_way: ['🛵 طلبك في الطريق إليك', 'تابع الدلفري على الخريطة'],
+    at_customer: ['📍 الدلفري وصل', 'هو عندك الآن لاستلام الطلب'],
+    delivered: ['🎉 تم توصيل طلبك', 'بالعافية — المجموع ' + iqMoney(o.total)],
     cancelled: ['أُلغي طلبك', 'يمكنك الطلب مجدداً متى شئت'],
   }[o.status];
   if (orderPush && o.pushStage !== o.status) {
@@ -8553,8 +8600,8 @@ function pushOrder(o) {
    انتهاء المهلة (يُمسح المؤقّت في كل مسار خروج من pending_merchant). */
 function merchantOrderPayload(o) {
   return {
-    title: 'طلب جديد بانتظار موافقتك',
-    body: `طلب من ${o.passengerName || 'زبون'} — المجموع ${o.total} د.ع`,
+    title: '🔔 طلب جديد بانتظار موافقتك',
+    body: `${o.passengerName || 'زبون'} — المجموع ${iqMoney(o.total)}`,
     url: '/merchant.html', tag: 'merchant-order-' + o.id, kind: 'merchant-order',
     channelId: 'wassalni_merchant_orders', sound: 'merchant_order_piano',
     ttlSeconds: 60,
@@ -8932,8 +8979,10 @@ function offerNext(r) {
   const timeoutMs = stampOffer(r, d);
   saveDb();
   notifyPush('driver', d.id, {
-    title: ({ parcel: 'طلب توصيل طرد جديد', hourly: 'طلب حجز سيارة بالساعة', moving: 'طلب نقل أثاث جديد', tuktuk: 'طلب مشوار تك تك جديد', shared: 'طلب رحلة جماعية' })[r.serviceType] || 'طلب مشوار تكسي جديد',
-    body: 'افتح تطبيق السائق لقبول المشوار قبل انتهاء المهلة',
+    title: ({ parcel: '📦 طلب توصيل طرد جديد', hourly: 'طلب حجز سيارة بالساعة', moving: 'طلب نقل أثاث جديد', tuktuk: '🛺 طلب مشوار تك تك جديد', shared: 'طلب رحلة جماعية' })[r.serviceType] || '🚕 طلب مشوار جديد',
+    body: iqMoney(r.total) + (r.distanceKm ? ' • ' + r.distanceKm + ' كم' : '')
+      + ((r.from && r.from.name) ? ' • من ' + r.from.name : '')
+      + ((r.to && r.to.name) ? ' إلى ' + r.to.name : ''),
     url: '/driver.html', tag: 'ride-offer-' + r.id,
   });
   emitTo('driver', d.id, 'ride:offer', {
@@ -9016,8 +9065,8 @@ function offerNextOrder(o) {
   const timeoutMs = stampOffer(o, d);
   saveDb();
   notifyPush('driver', d.id, {
-    title: 'طلب توصيل جديد',
-    body: 'افتح تطبيق السائق لقبول التوصيل قبل انتهاء المهلة',
+    title: '🛵 طلب توصيل جديد',
+    body: [o.sourceName || o.merchantName, 'المجموع ' + iqMoney(o.total)].filter(Boolean).join(' — '),
     url: '/driver.html', tag: 'order-offer-' + o.id,
   });
   emitTo('driver', d.id, 'order:offer', { order: publicOrder(o, { role: 'driver', id: d.id }) });

@@ -1,6 +1,6 @@
 'use strict';
 /* وصلني — عامل خدمة v58: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
-const CACHE = 'taxi-iraq-v150';
+const CACHE = 'taxi-iraq-v151';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
@@ -64,12 +64,14 @@ self.addEventListener('push', (e) => {
   try { data = e.data ? e.data.json() : {}; } catch { data = {}; }
   const title = data.title || 'وصلني';
   const url = data.url || '/';
-  const icon = url.includes('driver') ? '/icons/driver-192.png?v=135'
-    : url.includes('merchant') ? '/icons/merchant-192.png' : '/icons/icon-192.png?v=135';
+  const icon = data.icon || (url.includes('driver') ? '/icons/driver-512.png'
+    : url.includes('merchant') ? '/icons/merchant-512.png'
+    : url.includes('admin') ? '/icons/admin-512.png' : '/icons/icon-512.png');
   e.waitUntil(self.registration.showNotification(title, {
-    body: data.body || '',
+    body: data.body && data.body !== title ? data.body : '',
     icon,
-    badge: icon,
+    image: icon,
+    badge: '/icons/badge-96.png',
     tag: data.tag || 'wassalni',
     renotify: true,
     requireInteraction: /offer|call|merchant-order/.test(data.tag || ''),

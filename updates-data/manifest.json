@@ -1,22 +1,22 @@
 {
   "customer": {
     "file": "wassalni-customer.apk",
-    "size": 3293809,
-    "sha256": "dc8ed18b3b4796b1c98ad7dcf7a7a869fb36da78e0bad3ab960dfe3847a93a81"
+    "size": 3293888,
+    "sha256": "c95109924d000739c748571e0cb1afe54d68867b61bcf47f03c0884624498d6e"
   },
   "driver": {
     "file": "wassalni-driver.apk",
-    "size": 3273329,
-    "sha256": "fb654531d48e81841a533adf6ee3e787ccf3ca03a8e7ef5f0c7fc8ad0a9e0f84"
+    "size": 3277504,
+    "sha256": "e61db3995c985f5685153ad0c9dd1173bd465effece248269affd5618fcbab77"
   },
   "merchant": {
     "file": "wassalni-merchant.apk",
-    "size": 3158719,
-    "sha256": "7f09bc4ed0552ad9cb986f87431cc93e48b51e07a1f4d9902e91e267bff052c4"
+    "size": 3158798,
+    "sha256": "a460a3e8c7fc4042fd9a423e1db6c0afa01c4d271a8bcb999fb26ae9f033d4dc"
   },
   "admin": {
     "file": "wassalni-admin.apk",
-    "size": 3170929,
-    "sha256": "1acec487782d4cdefd46b2830c6168807c54abb0930c26f3f32866c66ec8e965"
+    "size": 3175104,
+    "sha256": "2412b10efa0cf9be5dbf22f2e599dad36752eb1e4f18457e359a0363cb2c01a3"
   }
 }

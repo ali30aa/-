@@ -454,8 +454,14 @@
   function docsOf() { return (S.driver && S.driver.documents) || {}; }
   function applyDriver(driver) {
     S.driver = driver;
-    const first = (driver.name || '').trim().split(' ')[0];
-    $('driverGreeting').textContent = first ? `أهلاً ${first}` : 'أهلاً بك';
+    /* v151 نموذج 5: صورة واسم وسيارة حقيقية في الترويسة العلوية */
+    $('driverGreeting').textContent = driver.name || 'أهلاً بك';
+    const homeAvatar = $('driverHomeAvatar');
+    if (homeAvatar) homeAvatar.outerHTML = T.driverAvatarHtml(driver)
+      .replace('class="avatar', 'id="driverHomeAvatar" class="avatar driver-home-avatar');
+    const homeCar = $('driverHomeCar');
+    if (homeCar) homeCar.textContent = [T.driverClassLabel ? T.driverClassLabel(driver) : 'سائق',
+      driver.car, driver.color].filter(Boolean).join(' • ') || 'سائق وصلني';
     $('ratingBadge').innerHTML = T.ratingText(driver.rating);
     $('dDrawerName').textContent = driver.name || 'سائق';
     $('dDrawerAvatar').outerHTML = T.driverAvatarHtml(driver).replace('class="avatar', 'id="dDrawerAvatar" class="avatar');
@@ -867,12 +873,14 @@
     const approved = T.docStatus(S.driver || {}) === 'approved';
     sw.classList.toggle('on', S.online);
     sw.setAttribute('aria-checked', S.online ? 'true' : 'false');
-    $('onlineStateText').textContent = S.online ? 'إيقاف الاتصال' : 'ابدأ العمل';
+    /* v151 نموذج 5: بطاقة حالة بمفتاح — متصل الآن/غير متصل */
+    $('onlineStateText').textContent = S.online ? 'متصل الآن' : 'غير متصل';
+    sw.setAttribute('aria-label', S.online ? 'إيقاف الاتصال' : 'ابدأ العمل');
     $('onlineStateSub').textContent = jobActive() ? jobStatusText()
       : S.online
-      ? (bike ? 'بانتظار طلبات التوصيل القريبة' : 'بانتظار طلبات المشاوير القريبة')
+      ? (S.socketConnected ? 'يستقبل الطلبات القريبة' : 'جارٍ إعادة الاتصال…')
       : (!approved ? 'الاتصال يفتح بعد اعتماد الإدارة لمستنداتك'
-        : bike ? 'اتصل لاستقبال طلبات التوصيل القريبة منك' : 'اتصل لاستقبال طلبات المشاوير القريبة منك');
+        : bike ? 'اضغط للاتصال واستقبال طلبات التوصيل' : 'اضغط للاتصال واستقبال الطلبات القريبة');
     const pill = $('statusPill');
     pill.classList.toggle('is-online', S.online && S.socketConnected);
     pill.classList.toggle('is-connecting', S.online && !S.socketConnected);
@@ -1868,6 +1876,16 @@
     });
     $('todayStripD').addEventListener('click', () => openPanel('أرباحي ورحلاتي', PANELS.earnings));
     $('onlineSwitch').addEventListener('click', () => setOnline(!S.online));
+    /* v151 شريط سفلي نموذج 5: كل زر وظيفة حقيقية موجودة */
+    document.querySelectorAll('[data-driver-nav]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const k = el.dataset.driverNav;
+        if (k === 'home') { showStage('stageHomeD'); centerOnMe(15, true); }
+        else if (k === 'orders') openPanel('سجل طلبات التوصيل', PANELS.orders);
+        else if (k === 'earnings') openPanel('أرباحي ورحلاتي', PANELS.earnings);
+        else if (S.driver) openDrawer();
+      });
+    });
     $('btnRingMute').addEventListener('click', () => {
       const muted = offerRing.toggleMute();
       $('btnRingMute').querySelector('span:last-child').textContent =
