@@ -518,7 +518,8 @@
     if (S.markers.route) { S.map.removeLayer(S.markers.route); delete S.markers.route; }
     if (S.markers.routeCase) { S.map.removeLayer(S.markers.routeCase); delete S.markers.routeCase; }
     /* أثناء تعديل المبدأ/المقصد بالدبوس لا يُرسم أي مسار سابق أو واصل
-       متأخراً — الخريطة للدبوس الجديد فقط حتى التأكيد (v80) */
+       متأخراً حتى التأكيد؛ دبوس المبدأ الثابت أثناء المقصد لا يمسّه
+       هذا (v80/v115) */
     if (S.picking === 'from' || S.picking === 'to') return;
     if (!S.routeInfo || !S.from || !S.to) return;
     const coords = S.routeInfo.coords;
@@ -884,13 +885,21 @@
   }
 
   /* ---------- نقاط الرحلة ---------- */
-  /* v80: عند الرجوع لتعديل المبدأ أو المقصد (تكسي/تك تك) تُزال علامتا
-     النقطتين السابقتين وخط المسار من الخريطة، ويبقى دبوس الاختيار
-     الجديد وحده. قيمتا S.from/S.to تبقيان محفوظتين للتعديل، والعلامتان
-     تعودان عند التأكيد في setFrom/setTo ويرسم المسار الجديد وحده. */
+  /* v80/v115: عند بدء اختيار المبدأ أو المقصد (تكسي/تك تك) تُزال
+     علامتا النقطتين وخط المسار السابقين حتى لا يبقى أثر قديم، ثم
+     أثناء تحديد المقصد وحده يعود دبوس المبدأ المؤكد ثابتاً بمكانه
+     (علامة خضراء دائرية مميزة عن دبوس المقصد الأحمر المتحرك وسط
+     الشاشة، بلا كلمات) طوال الخطوة. عند الرجوع لتعديل المبدأ نفسه
+     يُزال الدبوس الثابت، وبعد تأكيد المبدأ الجديد يظهر بموضعه الجديد
+     فقط. قيمتا S.from/S.to تبقيان محفوظتين للتعديل. */
   function clearTripPickLayers() {
     clearMarker('from'); clearMarker('to');
     clearMarker('route'); clearMarker('routeCase');
+  }
+  function showConfirmedOriginPin() {
+    if (S.picking === 'to' && S.from) {
+      setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
+    }
   }
   function invalidateRoute() {
     routeSeq++;
@@ -919,7 +928,8 @@
     $('inputFrom').value = place ? place.name : '';
     if (place) setMarker('from', [place.lat, place.lng], T.originIcon()); else clearMarker('from');
     /* تأكيد المبدأ يعيد علامة المقصد المحفوظة إن وُجدت (أُزيلت أثناء
-       الاختيار) — ثم startPicking للمقصد يزيلهما معاً من جديد (v80) */
+       الاختيار) — ثم startPicking للمقصد يزيل المقصد والمسار ويبقي
+       دبوس هذا المبدأ ثابتاً بموضعه الجديد أثناء التحديد (v115) */
     if (S.to && !S.picking) setMarker('to', [S.to.lat, S.to.lng], T.destIcon());
     if (place && move && S.map) S.map.flyTo([place.lat, place.lng], Math.max(S.map.getZoom(), 14));
     if (changed) invalidateRoute();
@@ -930,8 +940,8 @@
     S.to = place;
     $('inputTo').value = place ? place.name : '';
     if (place) setMarker('to', [place.lat, place.lng], T.destIcon()); else clearMarker('to');
-    /* تأكيد المقصد يعيد علامة المبدأ التي أُزيلت أثناء الاختيار،
-       فيظهر المسار الجديد وحده بعلامتيه الجديدتين (v80) */
+    /* تأكيد المقصد يبقي علامة المبدأ الثابتة كما هي أثناء الاختيار
+       (v115)، فيظهر المسار الجديد وحده بعلامتيه الجديدتين */
     if (S.from && !S.picking) setMarker('from', [S.from.lat, S.from.lng], T.originIcon());
     if (changed) invalidateRoute();
     maybeRoute();
@@ -1043,7 +1053,7 @@
       document.head.appendChild(css);
       const js = document.createElement('script');
       js.src = '/vendor/leaflet.js';
-      js.onload = () => { initMap(); if (S.map && S.picking) { S.map.invalidateSize(); updatePickAddr(true); } };
+      js.onload = () => { initMap(); if (S.map && S.picking) { S.map.invalidateSize(); showConfirmedOriginPin(); updatePickAddr(true); } };
       js.onerror = () => { if (S.picking) $('pickAddr').textContent = 'تعذّر تحميل الخريطة — تحقق من اتصالك، أو اختر بالبحث'; };
       document.head.appendChild(js);
     }
@@ -1053,8 +1063,10 @@
     S.picking = field;
     S.pickReturn = returnStage;
     S.pickFlow = flow;
-    /* تعديل المبدأ/المقصد: لا دبوس سابق ولا خط مسار سابق على الخريطة،
-       دبوس الاختيار الجديد فقط (تكسي وتك تك معاً) (v80) */
+    /* تعديل المبدأ/المقصد: لا أثر قديم ولا خط مسار سابق على الخريطة
+       (تكسي وتك تك معاً). أثناء المقصد يعود دبوس المبدأ المؤكد ثابتاً
+       بعد تجهيز الخريطة أدناه، وأثناء تعديل المبدأ يبقى مزالاً حتى
+       التأكيد فلا يظهر بموضع قديم (v115) */
     if (field === 'from' || field === 'to') clearTripPickLayers();
     document.body.classList.remove('map-hidden');
     document.body.classList.add('picking');
@@ -1065,6 +1077,8 @@
     $('pickBar').classList.remove('hidden');
     $('sheet').classList.add('hidden');
     const mapReady = ensureMapForPicking();
+    /* دبوس المبدأ المؤكد ثابت بمكانه طوال تحديد المقصد (v115) */
+    showConfirmedOriginPin();
     if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
     $('pickTitle').textContent = field === 'from' ? 'حدّد نقطة الانطلاق بالدبوس'
       : field === 'delivery' ? 'حدّد عنوان التوصيل بالدبوس' : 'حدّد المقصد بالدبوس';
