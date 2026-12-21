@@ -330,7 +330,7 @@
 
     /* ---------- أسعار المناطق: قضاء/محافظة (v46) داخل قسم التسعير ---------- */
     let pzMap = null; let pzEditingId = null; let pzZones = []; let pzMoveTimer = null;
-    let pzCommissionRules = [];
+    let pzCommissionRules = []; let pzRouteFares = [];
     const pzSpecText = (spec, label) => !spec ? `${label}: السعر العام`
       : spec.mode === 'fixed' ? `${label}: ثابت ${fmt(spec.fixedFare)}`
       : `${label}: محسوب (أساس ${fmt(spec.base)} + ${fmt(spec.perKm)}/كم + ${fmt(spec.perMin)}/دقيقة، حد أدنى ${fmt(spec.minFare)})`;
@@ -444,6 +444,57 @@
         }
       });
     }
+    /* v121: كروات مسار ثابتة للتكسي الداخلي من الرفاعي، بالاتجاهين */
+    function pzRenderRouteFares(card) {
+      const box = card.querySelector('[data-route-fares]');
+      if (!box) return;
+      if (!pzRouteFares.length) {
+        box.innerHTML = '<div class="ax-empty">لا كروات مسار ثابتة محفوظة بعد.</div>';
+        return;
+      }
+      box.innerHTML = `
+        <div class="ax-head"><span class="ax-ic">${icon('car')}</span>
+          <b>كروات التكسي الداخلي الثابتة — من الرفاعي</b></div>
+        <p class="ax-sub">أسعار ثابتة نهائية بالاتجاهين ولكل الفئات (اقتصادية/سوبر/بلس)،
+          لا تتغير بالمسافة أو الوقت أو الازدحام، وللتكسي الداخلي فقط —
+          لا بين المحافظات ولا التك تك ولا التوصيل.</p>
+        ${pzRouteFares.map((r) => `
+        <div class="ax-grid" data-route-fare="${esc(r.id)}" style="align-items:end">
+          <div class="ax-field"><label>${esc(r.fromDistrict)} ← ${esc(r.toDistrict)} (د.ع)</label>
+            <input class="ax-input" type="number" min="1" inputmode="numeric"
+              data-rf="fare" value="${esc(r.fare)}"></div>
+          <div class="ax-field"><label>الحالة</label>
+            <select class="ax-input" data-rf="enabled">
+              <option value="true"${r.enabled === false ? '' : ' selected'}>مفعّلة</option>
+              <option value="false"${r.enabled === false ? ' selected' : ''}>موقوفة</option>
+            </select></div>
+          <div class="ax-actions" style="margin:0">
+            <button type="button" class="ax-btn ax-primary" data-rf-save>${icon('check')}حفظ الكروة</button>
+          </div>
+        </div>`).join('')}
+        <div data-rf-msg></div>`;
+      box.querySelectorAll('[data-route-fare]').forEach((el) => {
+        el.querySelector('[data-rf-save]').addEventListener('click', async (ev) => {
+          const msg = box.querySelector('[data-rf-msg]');
+          ev.currentTarget.disabled = true;
+          try {
+            const data = await api(`/api/admin/route-fares/${encodeURIComponent(el.dataset.routeFare)}`, {
+              method: 'PUT', token: token(),
+              body: { fare: num(el.querySelector('[data-rf="fare"]').value),
+                enabled: el.querySelector('[data-rf="enabled"]').value === 'true' },
+            });
+            pzRouteFares = data.routeFares || pzRouteFares;
+            pzRenderRouteFares(card);
+            const done = card.querySelector('[data-rf-msg]');
+            if (done) done.innerHTML = '<div class="ax-ok">حُفظت الكروة الثابتة وبدأ تطبيقها على طلبات التكسي الداخلي الجديدة.</div>';
+            toast('حُفظت كروة المسار');
+          } catch (e) {
+            msg.innerHTML = `<div class="ax-err">${esc(e.message || 'تعذّر الحفظ')}</div>`;
+            ev.currentTarget.disabled = false;
+          }
+        });
+      });
+    }
     function pzFillDelivery(root, delivery) {
       pzEl(root, 'deliveryOn').checked = Boolean(delivery);
       pzEl(root, 'deliveryInsideFee').value = delivery ? (delivery.insideFee ?? '') : '';
@@ -521,12 +572,14 @@
         const data = await api('/api/admin/pricing-zones', { token: token() });
         pzZones = Array.isArray(data.zones) ? data.zones : [];
         pzCommissionRules = Array.isArray(data.commissionRules) ? data.commissionRules : [];
+        pzRouteFares = Array.isArray(data.routeFares) ? data.routeFares : [];
       } catch (e) {
         card.querySelector('[data-pz-list]').innerHTML =
           `<div class="ax-err">${esc(e.message || 'تعذّر تحميل المناطق')}</div>`;
         return;
       }
       pzRenderCommissionRule(card);
+      pzRenderRouteFares(card);
       pzRenderList(card);
     }
     function injectPricingZones() {
@@ -545,6 +598,9 @@
           وسعر المحل الخاص إن وُجد يبقى هو المطبق.</p>
         <div class="ax-item" data-commission-rule style="margin-bottom:16px">
           <div class="ax-empty">جارٍ تحميل قاعدة عمولة ذي قار…</div>
+        </div>
+        <div class="ax-item" data-route-fares style="margin-bottom:16px">
+          <div class="ax-empty">جارٍ تحميل كروات التكسي الداخلي الثابتة…</div>
         </div>
         <h4 data-pz-title style="margin:0 0 12px;font-size:15px;font-weight:900;color:#0d211b">إضافة منطقة جديدة</h4>
         <div class="ax-grid">

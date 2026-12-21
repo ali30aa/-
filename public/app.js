@@ -1266,7 +1266,8 @@
           body: {
             from, to,
             distanceKm: r.distanceKm, durationMin: r.durationMin, category: c,
-            intercity, coupon: couponCode || undefined,
+            intercity, serviceType: isTuktuk ? 'tuktuk' : 'taxi',
+            coupon: couponCode || undefined,
           },
         }).then((q) => [c, q])));
       if (seq !== quoteSeq
@@ -1318,7 +1319,8 @@
     const b = q.breakdown || q;
     const lines = [
       q.intercity ? ['تسعيرة بين المحافظات', 'مفعّلة لهذه المسافة'] : null,
-      q.fixed ? ['أجرة ثابتة داخل القضاء', fmt(b.base)] : ['أجرة الانطلاق', fmt(b.base)],
+      q.routeFare ? [`كروة ثابتة ${q.routeFare.fromDistrict} ← ${q.routeFare.toDistrict}`, fmt(b.base)]
+        : q.fixed ? ['أجرة ثابتة داخل القضاء', fmt(b.base)] : ['أجرة الانطلاق', fmt(b.base)],
       b.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(b.distanceFare)] : null,
       b.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(b.timeFare)] : null,
       (q.surgeAmount ?? b.surgeAmount) ? [`زيادة وقت الذروة (×${Number(q.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})`, fmt(q.surgeAmount ?? b.surgeAmount)] : null,
@@ -1438,6 +1440,7 @@
       coupon: S.coupon ? S.coupon.code : undefined,
       distanceKm: S.routeInfo.distanceKm, durationMin: S.routeInfo.durationMin,
       intercity: S.service !== 'tuktuk' && (S.flags.intercity || S.routeInfo.distanceKm > 60),
+      serviceType: S.service === 'tuktuk' ? 'tuktuk' : 'taxi',
       scheduledAt,
       passengerFor, shared: S.service !== 'tuktuk' && Boolean(S.flags.shared),
     };
