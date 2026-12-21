@@ -488,6 +488,62 @@ function routeFareQuote(route, { category = 'economy', distanceKm = 0, durationM
     total, breakdown,
     distanceKm: Math.round(distanceKm * 10) / 10, durationMin: Math.round(durationMin) };
 }
+/* ---------- تسعيرة داخل القضاء بالكيلومتر بسقف (v123) ----------
+ * بطلب صاحب المنصة: داخل قضاء الرفاعي كروة التكسي الداخلي على
+ * الكيلومتر: حد أدنى 1,000، و500 للكيلومتر، وسقف 2,000 لا تُتجاوز،
+ * ونفسها لكل الفئات بلا وقت أو ذروة. تُعدَّل من إدارة التسعير،
+ * والبذرة مرة واحدة فلا تصفّر تعديلات لاحقة. */
+function defaultDistrictMeteredFares() {
+  return [{
+    id: 'metered-rifai-inside', district: 'الرفاعي', governorate: 'ذي قار',
+    service: 'local-taxi', minFare: 1000, perKm: 500, maxFare: 2000, enabled: true,
+  }];
+}
+function cleanDistrictMeteredFare(v, existing) {
+  const src = { ...(existing || {}), ...(v || {}) };
+  const district = String(src.district || '').trim().slice(0, 80);
+  const minFare = Number(src.minFare); const perKm = Number(src.perKm);
+  const maxFare = Number(src.maxFare);
+  if (!district) return { error: 'حدّد قضاء التسعيرة الداخلية' };
+  if (![minFare, perKm, maxFare].every((n) => Number.isFinite(n) && n > 0 && n <= 1000000)
+    || maxFare < minFare) {
+    return { error: 'الحد الأدنى وسعر الكيلومتر والسقف مبالغ أكبر من صفر، والسقف لا يقل عن الحد الأدنى' };
+  }
+  return { district, governorate: String(src.governorate || 'ذي قار').trim().slice(0, 80),
+    service: 'local-taxi', minFare: Math.round(minFare), perKm: Math.round(perKm),
+    maxFare: Math.round(maxFare), enabled: src.enabled !== false };
+}
+async function resolveDistrictMeteredFare(from, to) {
+  try {
+    const specs = (db.districtMeteredFares || []).filter((r) => r && r.enabled !== false
+      && r.service === 'local-taxi' && Number(r.perKm) > 0);
+    if (!specs.length) return null;
+    const [fromDistrict, toDistrict] = await Promise.all([
+      resolveDhiQarDistrict(from), resolveDhiQarDistrict(to)]);
+    if (!fromDistrict || !toDistrict || fromDistrict !== toDistrict) return null;
+    const spec = specs.find((r) => placeNamesMatch(r.district, fromDistrict));
+    return spec ? { ...spec, district: fromDistrict } : null;
+  } catch { return null; }
+}
+function districtMeteredFareQuote(spec, { category = 'economy', distanceKm = 0, durationMin = 0 } = {}) {
+  const raw = Number(spec.perKm) * Math.max(0, Number(distanceKm) || 0);
+  const rounded = round250(raw);
+  const total = Math.min(Number(spec.maxFare), Math.max(Number(spec.minFare), rounded));
+  const minAdjustment = total > rounded ? total - rounded : 0;
+  const capAdjustment = total < rounded ? total - rounded : 0;
+  const breakdown = { base: 0, distanceFare: rounded, timeFare: 0, surgeAmount: 0,
+    minAdjustment, capAdjustment, discount: 0, roundingAdjustment: 0 };
+  return { category, intercity: false, airport: false, fixed: false,
+    districtMeteredFare: { id: spec.id, district: spec.district,
+      minFare: Number(spec.minFare), perKm: Number(spec.perKm),
+      maxFare: Number(spec.maxFare), service: 'local-taxi' },
+    zoneName: `داخل قضاء ${spec.district}`,
+    base: 0, distanceFare: rounded, timeFare: 0, surge: 1, surgeAmount: 0,
+    minFare: Number(spec.minFare), maxFare: Number(spec.maxFare),
+    minApplied: minAdjustment > 0, minAdjustment, capAdjustment, discount: 0,
+    total, breakdown,
+    distanceKm: Math.round(distanceKm * 10) / 10, durationMin: Math.round(durationMin) };
+}
 /* ---------- تسعيرة التوصيل حسب قضاء المحل وقضاء الزبون (v83) ----------
  * كل منطقة (قضاء/محافظة) قد تحمل delivery: { insideFee, outsideFee }:
  * insideFee توصيل داخل نفس القضاء (مطعم بالرفاعي لزبون بالرفاعي = 1000)،
@@ -758,6 +814,7 @@ function emptyDb() {
     expansionSettings: defaultExpansionSettings(), pricingZones: [],
     commissionRules: defaultCommissionRules(), commissionRulesSeededV91: true,
     routeFares: defaultRouteFares(), routeFaresSeededV121: true,
+    districtMeteredFares: defaultDistrictMeteredFares(), districtMeteredFaresSeededV123: true,
     sessions: {}, pricing: clone(DEFAULT_PRICING), migratedV2: true,
   };
 }
@@ -883,6 +940,20 @@ function normalizeDb(db) {
       }
     }
     db.routeFaresSeededV121 = true;
+  }
+  /* v123: تسعيرة داخل الرفاعي بالكيلومتر بسقف تُبذر مرة واحدة */
+  db.districtMeteredFares = (Array.isArray(db.districtMeteredFares) ? db.districtMeteredFares : [])
+    .map((r) => { const c = r && cleanDistrictMeteredFare(r, null);
+      return c && !c.error ? { id: r.id || id('district-metered-fare'), ...c } : null; })
+    .filter(Boolean);
+  if (!db.districtMeteredFaresSeededV123) {
+    for (const def of defaultDistrictMeteredFares()) {
+      if (!db.districtMeteredFares.some((r) => r.id === def.id
+        || placeNamesMatch(r.district, def.district))) {
+        db.districtMeteredFares.push(def);
+      }
+    }
+    db.districtMeteredFaresSeededV123 = true;
   }
   if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
   // جلسات قديمة بلا انتهاء: تُمنح عمراً طويلاً من إنشائها بدل إخراج أصحابها فجأة
@@ -3364,11 +3435,15 @@ app.post('/api/quote', async (req, res) => {
   const zone = await resolvePricingZone(b.from);
   /* v121: كروة مسار ثابتة للتكسي الداخلي تغلّب المسافة/الذروة وحتى
      تصنيف بين المحافظات التلقائي فوق 60 كم (الرفاعي ← الناصرية) */
-  const route = b.category !== 'tuktuk' && !b.airport
-    && !['intercity', 'tuktuk', 'delivery'].includes(String(b.serviceType || ''))
-    ? await resolveRouteFare(b.from, b.to) : null;
+  const localTaxi = b.category !== 'tuktuk' && !b.airport
+    && !['intercity', 'tuktuk', 'delivery'].includes(String(b.serviceType || ''));
+  const route = localTaxi ? await resolveRouteFare(b.from, b.to) : null;
+  const metered = localTaxi && !route
+    ? await resolveDistrictMeteredFare(b.from, b.to) : null;
   const fare = route
     ? routeFareQuote(route, { category: b.category, distanceKm, durationMin })
+    : metered
+    ? districtMeteredFareQuote(metered, { category: b.category, distanceKm, durationMin })
     : b.category === 'tuktuk'
     ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 },
       zone && zone.tuktuk)
@@ -3378,7 +3453,7 @@ app.post('/api/quote', async (req, res) => {
     couponPercent: coupon ? coupon.percent : 0,
     zoneSpec: zone && zone.taxi,
   });
-  if (zone && !route) fare.zoneName = zone.name; // اسم المنطقة فقط، بلا عمولة/تفاصيل داخلية
+  if (zone && !route && !metered) fare.zoneName = zone.name; // اسم المنطقة فقط، بلا عمولة/تفاصيل داخلية
   fare.surgeNotice = fare.surge > 1
     ? { active: true, multiplier: fare.surge, amount: fare.surgeAmount, reason: 'peak' }
     : { active: false, multiplier: fare.surge, amount: 0, reason: null };
@@ -4401,8 +4476,11 @@ async function createRecurringRide(item, passenger) {
   const zone = await resolvePricingZone(item.from);
   const commissionRule = await resolveCommissionRule(item.from);
   const route = await resolveRouteFare(item.from, item.to);
+  const metered = route ? null : await resolveDistrictMeteredFare(item.from, item.to);
   const fare = route
     ? routeFareQuote(route, { category: item.category, distanceKm, durationMin })
+    : metered
+    ? districtMeteredFareQuote(metered, { category: item.category, distanceKm, durationMin })
     : calculateFare(db.pricing, { distanceKm, durationMin, category: item.category,
       zoneSpec: zone && zone.taxi });
   if (item.payment === 'wallet' && walletAvailable(passenger) < fare.total) {
@@ -6531,7 +6609,8 @@ app.put('/api/admin/expansions/settings', requireAuth(['admin']), (req, res) => 
 app.get('/api/admin/pricing-zones', requireAuth(['admin']), (_req, res) => {
   res.json({ ok: true, zones: db.pricingZones || [],
     commissionRules: db.commissionRules || [],
-    routeFares: db.routeFares || [] });
+    routeFares: db.routeFares || [],
+    districtMeteredFares: db.districtMeteredFares || [] });
 });
 /* v121: تعديل كروات المسار الثابتة للتكسي الداخلي من إدارة التسعير */
 app.put('/api/admin/route-fares/:id', requireAuth(['admin']), (req, res) => {
@@ -6542,6 +6621,17 @@ app.put('/api/admin/route-fares/:id', requireAuth(['admin']), (req, res) => {
   Object.assign(route, clean, { updatedAt: Date.now() });
   saveDb(); broadcastAdmin();
   res.json({ ok: true, routeFare: route, routeFares: db.routeFares });
+});
+/* v123: تعديل تسعيرة داخل القضاء بالكيلومتر بسقف من إدارة التسعير */
+app.put('/api/admin/district-metered-fares/:id', requireAuth(['admin']), (req, res) => {
+  const spec = (db.districtMeteredFares || []).find((r) => r.id === req.params.id);
+  if (!spec) return res.status(404).json({ error: 'تسعيرة داخل القضاء غير موجودة' });
+  const clean = cleanDistrictMeteredFare(req.body || {}, spec);
+  if (clean.error) return res.status(400).json({ error: clean.error });
+  Object.assign(spec, clean, { updatedAt: Date.now() });
+  saveDb(); broadcastAdmin();
+  res.json({ ok: true, districtMeteredFare: spec,
+    districtMeteredFares: db.districtMeteredFares });
 });
 app.put('/api/admin/commission-rules/:id', requireAuth(['admin']), (req, res) => {
   const rule = (db.commissionRules || []).find((r) => r.id === req.params.id);
@@ -9122,8 +9212,13 @@ io.on('connection', (socket) => {
     const route = !isTuktuk && !p.airport
       && !['intercity', 'tuktuk', 'delivery'].includes(String(p.serviceType || ''))
       ? await resolveRouteFare(p.from, p.to) : null;
+    const metered = !isTuktuk && !p.airport && !route
+      && !['intercity', 'tuktuk', 'delivery'].includes(String(p.serviceType || ''))
+      ? await resolveDistrictMeteredFare(p.from, p.to) : null;
     const fare = route
       ? routeFareQuote(route, { category, distanceKm, durationMin })
+      : metered
+      ? districtMeteredFareQuote(metered, { category, distanceKm, durationMin })
       : isTuktuk
       ? tuktukFare(db.expansionSettings, { distanceKm, durationMin, couponPercent: coupon ? coupon.percent : 0 },
         zone && zone.tuktuk)
@@ -9133,11 +9228,11 @@ io.on('connection', (socket) => {
         couponPercent: coupon ? coupon.percent : 0,
         zoneSpec: zone && zone.taxi,
       });
-    if (zone && !route) fare.zoneName = zone.name;
+    if (zone && !route && !metered) fare.zoneName = zone.name;
     // كوبون أول مشوار: تلقائي عند التفعيل فقط، ولا يجتمع مع رمز كوبون مدخل
     // ولا يغيّر كروة مسار ثابتة حددها صاحب المنصة نهائيةً
     let firstDiscount = 0;
-    if (!route && !coupon && passengerFirstOrderEligible(passenger.id)) {
+    if (!route && !metered && !coupon && passengerFirstOrderEligible(passenger.id)) {
       firstDiscount = firstOrderDiscountFor(fare.total);
       if (firstDiscount > 0) {
         fare.total -= firstDiscount;

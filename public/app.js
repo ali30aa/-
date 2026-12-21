@@ -1320,11 +1320,12 @@
     const lines = [
       q.intercity ? ['تسعيرة بين المحافظات', 'مفعّلة لهذه المسافة'] : null,
       q.routeFare ? [`كروة ثابتة ${q.routeFare.fromDistrict} ← ${q.routeFare.toDistrict}`, fmt(b.base)]
+        : q.districtMeteredFare ? [`كروة داخل قضاء ${q.districtMeteredFare.district} بالكيلومتر (بحد أقصى ${fmt(q.districtMeteredFare.maxFare)})`, fmt(q.total)]
         : q.fixed ? ['أجرة ثابتة داخل القضاء', fmt(b.base)] : ['أجرة الانطلاق', fmt(b.base)],
-      b.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(b.distanceFare)] : null,
+      !q.districtMeteredFare && b.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(b.distanceFare)] : null,
       b.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(b.timeFare)] : null,
       (q.surgeAmount ?? b.surgeAmount) ? [`زيادة وقت الذروة (×${Number(q.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})`, fmt(q.surgeAmount ?? b.surgeAmount)] : null,
-      b.minAdjustment ? ['إكمال الحد الأدنى للأجرة', fmt(b.minAdjustment)] : null,
+      !q.districtMeteredFare && b.minAdjustment ? ['إكمال الحد الأدنى للأجرة', fmt(b.minAdjustment)] : null,
       b.discount ? [`خصم الكوبون ${S.coupon ? '(' + esc(S.coupon.code) + ')' : ''}`, '<span class="disc">−' + fmt(b.discount) + '</span>'] : null,
       b.roundingAdjustment ? ['تقريب الأجرة', (b.roundingAdjustment > 0 ? '+' : '−') + fmt(Math.abs(b.roundingAdjustment))] : null,
     ].filter(Boolean);

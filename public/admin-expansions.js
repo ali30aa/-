@@ -330,7 +330,7 @@
 
     /* ---------- أسعار المناطق: قضاء/محافظة (v46) داخل قسم التسعير ---------- */
     let pzMap = null; let pzEditingId = null; let pzZones = []; let pzMoveTimer = null;
-    let pzCommissionRules = []; let pzRouteFares = [];
+    let pzCommissionRules = []; let pzRouteFares = []; let pzDistrictMeteredFares = [];
     const pzSpecText = (spec, label) => !spec ? `${label}: السعر العام`
       : spec.mode === 'fixed' ? `${label}: ثابت ${fmt(spec.fixedFare)}`
       : `${label}: محسوب (أساس ${fmt(spec.base)} + ${fmt(spec.perKm)}/كم + ${fmt(spec.perMin)}/دقيقة، حد أدنى ${fmt(spec.minFare)})`;
@@ -495,6 +495,65 @@
         });
       });
     }
+    /* v123: تسعيرة داخل القضاء بالكيلومتر بسقف (الرفاعي) */
+    function pzRenderDistrictMeteredFares(card) {
+      const box = card.querySelector('[data-district-metered-fares]');
+      if (!box) return;
+      if (!pzDistrictMeteredFares.length) {
+        box.innerHTML = '<div class="ax-empty">لا تسعيرة داخل قضاء بالكيلومتر محفوظة بعد.</div>';
+        return;
+      }
+      box.innerHTML = `
+        <div class="ax-head"><span class="ax-ic">${icon('car')}</span>
+          <b>كروة التكسي الداخلي داخل قضاء الرفاعي — بالكيلومتر بسقف</b></div>
+        <p class="ax-sub">داخل القضاء نفسه فقط ولكل الفئات: حد أدنى، وسعر لكل كيلومتر،
+          وسقف لا تُتجاوز الكروة مهما طالت المسافة داخل القضاء، بلا وقت أو ذروة.
+          مثال: 1-2 كم بالحد الأدنى، 3 كم = 1,500، 4 كم وفوق بالسقف.</p>
+        ${pzDistrictMeteredFares.map((r) => `
+        <div class="ax-grid" data-district-metered-fare="${esc(r.id)}" style="align-items:end">
+          <div class="ax-field"><label>داخل ${esc(r.district)} — الحد الأدنى (د.ع)</label>
+            <input class="ax-input" type="number" min="1" inputmode="numeric"
+              data-dmf="minFare" value="${esc(r.minFare)}"></div>
+          <div class="ax-field"><label>سعر الكيلومتر (د.ع)</label>
+            <input class="ax-input" type="number" min="1" inputmode="numeric"
+              data-dmf="perKm" value="${esc(r.perKm)}"></div>
+          <div class="ax-field"><label>السقف الأقصى (د.ع)</label>
+            <input class="ax-input" type="number" min="1" inputmode="numeric"
+              data-dmf="maxFare" value="${esc(r.maxFare)}"></div>
+          <div class="ax-field"><label>الحالة</label>
+            <select class="ax-input" data-dmf="enabled">
+              <option value="true"${r.enabled === false ? '' : ' selected'}>مفعّلة</option>
+              <option value="false"${r.enabled === false ? ' selected' : ''}>موقوفة</option>
+            </select></div>
+          <div class="ax-actions" style="margin:0">
+            <button type="button" class="ax-btn ax-primary" data-dmf-save>${icon('check')}حفظ التسعيرة</button>
+          </div>
+        </div>`).join('')}
+        <div data-dmf-msg></div>`;
+      box.querySelectorAll('[data-district-metered-fare]').forEach((el) => {
+        el.querySelector('[data-dmf-save]').addEventListener('click', async (ev) => {
+          const msg = box.querySelector('[data-dmf-msg]');
+          ev.currentTarget.disabled = true;
+          try {
+            const data = await api(`/api/admin/district-metered-fares/${encodeURIComponent(el.dataset.districtMeteredFare)}`, {
+              method: 'PUT', token: token(),
+              body: { minFare: num(el.querySelector('[data-dmf="minFare"]').value),
+                perKm: num(el.querySelector('[data-dmf="perKm"]').value),
+                maxFare: num(el.querySelector('[data-dmf="maxFare"]').value),
+                enabled: el.querySelector('[data-dmf="enabled"]').value === 'true' },
+            });
+            pzDistrictMeteredFares = data.districtMeteredFares || pzDistrictMeteredFares;
+            pzRenderDistrictMeteredFares(card);
+            const done = card.querySelector('[data-dmf-msg]');
+            if (done) done.innerHTML = '<div class="ax-ok">حُفظت تسعيرة داخل القضاء وبدأ تطبيقها على طلبات التكسي الداخلي الجديدة.</div>';
+            toast('حُفظت تسعيرة داخل القضاء');
+          } catch (e) {
+            msg.innerHTML = `<div class="ax-err">${esc(e.message || 'تعذّر الحفظ')}</div>`;
+            ev.currentTarget.disabled = false;
+          }
+        });
+      });
+    }
     function pzFillDelivery(root, delivery) {
       pzEl(root, 'deliveryOn').checked = Boolean(delivery);
       pzEl(root, 'deliveryInsideFee').value = delivery ? (delivery.insideFee ?? '') : '';
@@ -573,6 +632,7 @@
         pzZones = Array.isArray(data.zones) ? data.zones : [];
         pzCommissionRules = Array.isArray(data.commissionRules) ? data.commissionRules : [];
         pzRouteFares = Array.isArray(data.routeFares) ? data.routeFares : [];
+        pzDistrictMeteredFares = Array.isArray(data.districtMeteredFares) ? data.districtMeteredFares : [];
       } catch (e) {
         card.querySelector('[data-pz-list]').innerHTML =
           `<div class="ax-err">${esc(e.message || 'تعذّر تحميل المناطق')}</div>`;
@@ -580,6 +640,7 @@
       }
       pzRenderCommissionRule(card);
       pzRenderRouteFares(card);
+      pzRenderDistrictMeteredFares(card);
       pzRenderList(card);
     }
     function injectPricingZones() {
@@ -601,6 +662,9 @@
         </div>
         <div class="ax-item" data-route-fares style="margin-bottom:16px">
           <div class="ax-empty">جارٍ تحميل كروات التكسي الداخلي الثابتة…</div>
+        </div>
+        <div class="ax-item" data-district-metered-fares style="margin-bottom:16px">
+          <div class="ax-empty">جارٍ تحميل تسعيرة داخل قضاء الرفاعي…</div>
         </div>
         <h4 data-pz-title style="margin:0 0 12px;font-size:15px;font-weight:900;color:#0d211b">إضافة منطقة جديدة</h4>
         <div class="ax-grid">
