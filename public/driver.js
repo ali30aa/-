@@ -351,7 +351,7 @@
       const legs = navLegs();
       if (navLegAdvance < legs.length - 1) {
         navLegAdvance += 1; navLegKey = '';
-        navSay('يلا نكمل للمقصد الثاني، انت قدها بطل');
+        navSay('توجه الآن إلى المقصد الثاني.');
         navStartLeg(null);
       }
     }
@@ -1148,14 +1148,14 @@
       if (prev !== ride.status) {
         if (ride.status === 'accepted') { navLegAdvance = 0; navLegKey = ''; }
         if (ride.status === 'in_progress') { navLegAdvance = 0; navLegKey = ''; }
-        const opening = ride.status === 'accepted' ? 'يلا بطل، قبلت الطلب، روح للزبون'
-          : ride.status === 'in_progress' ? 'بدت الرحلة، يلا بينا للمقصد'
-          : ride.status === 'arrived' ? 'وصلت يم الزبون، عاشت ايدك بطل' : null;
+        const opening = ride.status === 'accepted' ? 'تم قبول الطلب. توجه إلى الزبون.'
+          : ride.status === 'in_progress' ? 'بدأت الرحلة. توجه إلى المقصد.'
+          : ride.status === 'arrived' ? 'لقد وصلت إلى الزبون.' : null;
         navStartLeg(opening);
       } else navStartLeg(null);
       if (prev !== ride.status && ride.status === 'accepted') toast('توجه إلى نقطة انطلاق الراكب');
     } else if (ride.status === 'completed') {
-      navSay('خلصت الرحلة، عاشت ايدك بطل!');
+      navSay('انتهت الرحلة. لقد وصلت إلى وجهتك.');
       navReset();
       clearNav();
       S.ride = null;
@@ -1192,7 +1192,7 @@
     const prev = S.order && S.order.id === order.id ? S.order.status : null;
     if (!T.ORDER_ACTIVE.includes(order.status)) {
       if (S.order && S.order.id === order.id) {
-        if (order.status === 'delivered') navSay('تم التسليم، عاشت ايدك بطل!');
+        if (order.status === 'delivered') navSay('تم التسليم بنجاح.');
         navReset();
         clearNav();
         S.order = null;
@@ -1273,10 +1273,10 @@
     drawNavRoute();
     if (prev !== order.status) {
       navLegAdvance = 0; navLegKey = '';
-      const opening = order.status === 'assigned' ? 'يلا بطل، قبلت الطلب، روح للمتجر تستلم الطلب'
-        : order.status === 'at_source' ? 'وصلت للمتجر، عاشت ايدك بطل'
-        : order.status === 'picked_up' ? 'استلمت الطلب، يلا بينا للزبون'
-        : order.status === 'at_customer' ? 'وصلت يم الزبون، عاشت ايدك بطل' : null;
+      const opening = order.status === 'assigned' ? 'تم قبول الطلب. توجه إلى المتجر لاستلام الطلب.'
+        : order.status === 'at_source' ? 'لقد وصلت إلى المتجر.'
+        : order.status === 'picked_up' ? 'تم استلام الطلب. توجه إلى الزبون.'
+        : order.status === 'at_customer' ? 'لقد وصلت إلى الزبون.' : null;
       navStartLeg(opening);
     } else navStartLeg(null);
     emitLocation(true);
@@ -1739,7 +1739,7 @@
     const on = NV.setEnabled(!NV.enabled);
     renderNavVoiceBtn();
     toast(on ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت');
-    if (on) navSay('يلا بطل، صوت الإرشاد وياك خطوة بخطوة');
+    if (on) navSay('تم تشغيل الإرشاد الصوتي.');
   });
   renderNavVoiceBtn();
       const p = await locateOnce(15);

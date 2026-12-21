@@ -1,5 +1,5 @@
 'use strict';
-/* وصلني v140 — إرشاد صوتي عراقي حماسي للسائق (صوت وصلني الخاص،
+/* وصلني v140 — إرشاد صوتي بالفصحى الهادئة للسائق بأسلوب العينة 6 التي اختارها علي (صوت وصلني الخاص،
    بأسلوب إرشاد خطوة بخطوة، بلا أي صوت أو شعار لغيرنا).
    منطق نقي قابل للاختبار + نطق Web Speech بصوت عربي نسائي إن توفر. */
 (function (root) {
@@ -8,44 +8,44 @@
     const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(s));
   }
-  /* مسافة منطوقة بالعراقي */
+  /* مسافة منطوقة بالفصحى */
   function distanceWords(m) {
-    if (m < 60) return 'هسة';
-    if (m < 150) return 'مية متر';
-    if (m < 250) return 'ميتين متر';
-    if (m < 350) return 'تلثمية متر';
-    if (m < 450) return 'أربعمية متر';
-    if (m < 650) return 'خمسمية متر';
-    if (m < 900) return 'سبعمية متر';
-    if (m < 1400) return 'كيلو واحد';
-    if (m < 2400) return 'كيلوين';
-    return Math.round(m / 1000) + ' كيلو';
+    if (m < 60) return 'الآن';
+    if (m < 150) return 'مئة متر';
+    if (m < 250) return 'مئتي متر';
+    if (m < 350) return 'ثلاثمئة متر';
+    if (m < 450) return 'أربعمئة متر';
+    if (m < 650) return 'خمسمئة متر';
+    if (m < 900) return 'سبعمئة متر';
+    if (m < 1400) return 'كيلومتر واحد';
+    if (m < 2400) return 'كيلومترين';
+    return Math.round(m / 1000) + ' كيلومترات';
   }
-  /* مناورة OSRM ← عبارة عراقية قصيرة */
+  /* مناورة OSRM ← عبارة فصحى قصيرة */
   function maneuverPhrase(step) {
     const man = (step && step.maneuver) || {};
     const type = man.type || '', mod = man.modifier || '';
     const exit = man.exit;
-    if (type === 'arrive') return 'وصلت';
-    if (type === 'depart') return 'كمل گبل';
+    if (type === 'arrive') return 'لقد وصلت';
+    if (type === 'depart') return 'استمر مباشرة';
     if (type === 'roundabout' || type === 'rotary') {
-      return exit ? `بالدوّار اخذ المخرج رقم ${exit}` : 'ادخل الدوّار';
+      return exit ? `عند الدوار خذ المخرج رقم ${exit}` : 'ادخل الدوار';
     }
-    if (type === 'fork') return mod.includes('left') ? 'اخذ اليسار' : 'اخذ اليمين';
-    if (type === 'merge') return 'ادمج ويا الطريق';
-    if (type === 'end of road') return mod.includes('left') ? 'بنهاية الطريق لف يسار' : 'بنهاية الطريق لف يمين';
-    if (mod === 'uturn') return 'لف وارجع';
-    if (mod.includes('sharp left')) return 'لف يسار حاد';
-    if (mod.includes('sharp right')) return 'لف يمين حاد';
-    if (mod.includes('slight left')) return 'ميل يسار شوية';
-    if (mod.includes('slight right')) return 'ميل يمين شوية';
-    if (mod.includes('left')) return 'لف يسار';
-    if (mod.includes('right')) return 'لف يمين';
-    return 'كمل گبل';
+    if (type === 'fork') return mod.includes('left') ? 'خذ الاتجاه الأيسر' : 'خذ الاتجاه الأيمن';
+    if (type === 'merge') return 'اندمج مع الطريق';
+    if (type === 'end of road') return mod.includes('left') ? 'في نهاية الطريق انعطف يساراً' : 'في نهاية الطريق انعطف يميناً';
+    if (mod === 'uturn') return 'استدر وارجع';
+    if (mod.includes('sharp left')) return 'انعطف يساراً بحدة';
+    if (mod.includes('sharp right')) return 'انعطف يميناً بحدة';
+    if (mod.includes('slight left')) return 'انحرف قليلاً إلى اليسار';
+    if (mod.includes('slight right')) return 'انحرف قليلاً إلى اليمين';
+    if (mod.includes('left')) return 'انعطف يساراً';
+    if (mod.includes('right')) return 'انعطف يميناً';
+    return 'استمر مباشرة';
   }
   function isTurn(step) {
     const p = maneuverPhrase(step);
-    return p !== 'كمل گبل' && p !== 'وصلت';
+    return p !== 'استمر مباشرة' && p !== 'لقد وصلت';
   }
   /* أقرب مسافة من نقطة لخط المسار (متر) — لكشف الخروج عن المسار */
   function distToLineM(pt, coords) {
@@ -83,19 +83,19 @@
       const toTarget = distM(loc, leg.target);
       if (!leg.arrived && toTarget <= 45) {
         leg.arrived = true;
-        say(`وصلت يم ${leg.label}، عاشت ايدك بطل!`);
+        say(leg.label === 'المقصد' || leg.label === 'المقصد الثاني' || leg.label === 'نقطة الانطلاق' ? 'لقد وصلت إلى وجهتك.' : `لقد وصلت إلى ${leg.label}.`);
         return 'arrived';
       }
       if (!leg.nearSaid && toTarget <= 320 && toTarget > 45) {
         leg.nearSaid = true;
-        say(`صرت قريب كلش من ${leg.label}، خليك منتبه`);
+        say(`لقد أصبحت قريباً جداً من ${leg.label}.`);
       }
       /* الخروج عن المسار: مرتين متتاليتين أبعد من 70م */
       if (leg.coords.length > 1 && distToLineM(loc, leg.coords) > 70) {
         offCount += 1;
         if (offCount >= 2 && now - lastRerouteAt > 45000) {
           lastRerouteAt = now; offCount = 0;
-          say('طلعت عن الطريق، لحظة أعيد حساب المسار');
+          say('لقد خرجت عن المسار. جارٍ إعادة حساب الطريق.');
           return 'reroute';
         }
       } else offCount = 0;
@@ -108,7 +108,7 @@
         if (d <= 35) { // عند المنعطف
           if (isTurn(step) && !leg.announced.has(leg.idx + ':at')) {
             leg.announced.add(leg.idx + ':at');
-            say(`هسة ${maneuverPhrase(step)}، وكمل گبل`);
+            say(`الآن ${maneuverPhrase(step)}، ثم استمر مباشرة.`);
           }
           leg.idx += 1;
           continue;
@@ -116,10 +116,10 @@
         if (isTurn(step)) {
           if (d <= 230 && !leg.announced.has(leg.idx + ':200')) {
             leg.announced.add(leg.idx + ':200');
-            say(`بعد ${distanceWords(d)} ${maneuverPhrase(step)}، وكمل گبل`);
+            say(`بعد ${distanceWords(d)} ${maneuverPhrase(step)}، ثم استمر مباشرة.`);
           } else if (d <= 550 && d > 230 && !leg.announced.has(leg.idx + ':500')) {
             leg.announced.add(leg.idx + ':500');
-            say(`بعد ${distanceWords(d)} ${maneuverPhrase(step)}`);
+            say(`بعد ${distanceWords(d)} ${maneuverPhrase(step)}.`);
           }
         }
         break;
@@ -160,7 +160,7 @@
     try {
       const u = new SpeechSynthesisUtterance(text);
       u.voice = voice; u.lang = voice.lang || 'ar-IQ';
-      u.rate = 1.06; u.pitch = 1.18; u.volume = 1; // بنية حماسية متفاعلة
+      u.rate = 0.98; u.pitch = 1.0; u.volume = 1; // بنية هادئة واضحة بالفصحى، أسلوب العينة 6
       root.speechSynthesis.speak(u);
       return true;
     } catch (_) { return false; }
