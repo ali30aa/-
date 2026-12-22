@@ -1,5 +1,5 @@
 'use strict';
-window.__WASSALNI_WEB__ = 'v161';
+window.__WASSALNI_WEB__ = 'v162';
 /* وصلني — أدوات مشتركة: أيقونات SVG، جلسات، خرائط OSM، بحث أماكن، مسارات، تنسيق */
 window.Taxi = (() => {
   const $ = (id) => document.getElementById(id);

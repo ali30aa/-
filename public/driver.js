@@ -1012,7 +1012,7 @@
       <b>${fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('');
   }
   function rideOptionsLabel(o) { o = o || {};
-    return [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null, o.cargo ? 'حمل أغراض' : null].filter(Boolean).join(' • '); }
+    return [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null].filter(Boolean).join(' • '); }
   function waitingLabel(ride) {
     const w = ride && ride.waiting; if (!w || !w.arrivedAt) return '';
     if (ride.status === 'arrived') {
@@ -1565,9 +1565,8 @@
             <button class="btn btn-primary" type="button" data-profile-send style="margin-top:12px">${icon('check')} حفظ الصورة واللوحة</button>
           </div>
           <div class="card"><h3>إمكانات سيارتك</h3>
-            <p class="small muted" style="line-height:1.7;margin-bottom:10px">طلبات التكييف/حمل الأغراض تصلك فقط إن فعّلت إمكاناتك هنا.</p>
+            <p class="small muted" style="line-height:1.7;margin-bottom:10px">طلبات التكييف تصلك فقط إن فعّلت إمكاناتك هنا.</p>
             <label class="small" style="display:block;margin:8px 0"><input type="checkbox" data-cap-ac ${S.driver.capabilities && S.driver.capabilities.ac ? 'checked' : ''}> عندي تكييف شغال</label>
-            <label class="small" style="display:block;margin:8px 0"><input type="checkbox" data-cap-cargo ${S.driver.capabilities && S.driver.capabilities.cargo ? 'checked' : ''}> أقدر أحمل أغراض (صندوق واسع)</label>
             <button class="btn btn-primary" type="button" data-cap-send style="margin-top:8px">حفظ الإمكانات</button>
           </div>
           <div class="card"><h3>أرقام المستندات</h3>
@@ -1605,7 +1604,7 @@
           ev.currentTarget.disabled = true;
           try {
             const data = await api('/api/driver/capabilities', { method: 'POST', token: S.token,
-              body: { ac: body.querySelector('[data-cap-ac]').checked, cargo: body.querySelector('[data-cap-cargo]').checked } });
+              body: { ac: body.querySelector('[data-cap-ac]').checked } });
             applyDriver({ ...S.driver, ...data.driver }); saveSession(); toast('حُفظت إمكانات سيارتك'); render();
           } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
         });

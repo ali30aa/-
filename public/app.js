@@ -7,7 +7,7 @@
 
   const S = {
     token: null, user: null, socket: null, map: null,
-    from: null, to: null, to2: null, roundTrip: false, rideOptions: { quiet: false, ac: false, cargo: false }, myLocation: null, routeInfo: null, category: 'economy', payment: 'cash',
+    from: null, to: null, to2: null, roundTrip: false, rideOptions: { quiet: false, ac: false }, myLocation: null, routeInfo: null, category: 'economy', payment: 'cash',
     coupon: null, flags: { scheduled: false, intercity: false, shared: false }, fulfillment: 'delivery', health: { halal: false, vegetarian: false, maxCalories: null, allergenFree: [] },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
     picking: null, pickReturn: 'stageOptions', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
@@ -973,7 +973,7 @@
       ? 'مقصد ثانٍ: ' + shortAddress(S.to2.name, 'المقصد الثاني') : '+ مقصد ثانٍ';
     $('btnSecondDest').classList.toggle('on', Boolean(S.to2));
     $('btnRemoveSecondDest').classList.toggle('hidden', !S.to2);
-    [['optQuiet','quiet'],['optAc','ac'],['optCargo','cargo']].forEach(([id,k]) => {
+    [['optQuiet','quiet'],['optAc','ac']].forEach(([id,k]) => {
       const el = $(id); if (!el) return;
       el.classList.toggle('on', Boolean(S.rideOptions[k]));
       el.setAttribute('aria-pressed', String(Boolean(S.rideOptions[k])));
@@ -981,7 +981,7 @@
   }
   function rideOptionsLabel(o) {
     o = o || {};
-    return [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null, o.cargo ? 'حمل أغراض' : null].filter(Boolean).join(' • ');
+    return [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null].filter(Boolean).join(' • ');
   }
   function waitingLabel(ride) {
     const w = ride && ride.waiting; if (!w || !w.arrivedAt) return '';
@@ -5504,7 +5504,7 @@
       S.roundTrip = !S.roundTrip; renderTripExtra(); invalidateRoute(); maybeRoute();
       if (S.routeInfo) loadQuotes();
     });
-    [['optQuiet','quiet'],['optAc','ac'],['optCargo','cargo']].forEach(([id,k]) => {
+    [['optQuiet','quiet'],['optAc','ac']].forEach(([id,k]) => {
       const el = $(id); if (el) el.addEventListener('click', () => { S.rideOptions[k] = !S.rideOptions[k]; renderTripExtra(); });
     });
     $('btnSecondDest').addEventListener('click', () => startPicking('to2', 'stageOptions', true));

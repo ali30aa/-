@@ -1922,19 +1922,19 @@ function driverReadiness(d) {
   };
 }
 
-/* v161 خيارات الرحلة (سائق صامت/تكييف/حمل أغراض) والانتظار المدفوع */
-const RIDE_OPTION_LABELS = { quiet: 'سائق صامت', ac: 'تكييف', cargo: 'حمل أغراض' };
+/* v161 خيارات الرحلة (سائق صامت/تكييف) والانتظار المدفوع — حمل الأغراض محذوف بطلب علي */
+const RIDE_OPTION_LABELS = { quiet: 'سائق صامت', ac: 'تكييف' };
 function cleanRideOptions(o) {
   o = o && typeof o === 'object' ? o : {};
-  return { quiet: Boolean(o.quiet), ac: Boolean(o.ac), cargo: Boolean(o.cargo) };
+  return { quiet: Boolean(o.quiet), ac: Boolean(o.ac) };
 }
 function driverCapabilities(d) {
   const c = d && d.capabilities && typeof d.capabilities === 'object' ? d.capabilities : {};
-  return { ac: Boolean(c.ac), cargo: Boolean(c.cargo) };
+  return { ac: Boolean(c.ac) };
 }
 function driverMatchesRideOptions(d, r) {
   const o = cleanRideOptions(r && r.options); const c = driverCapabilities(d);
-  return (!o.ac || c.ac) && (!o.cargo || c.cargo);
+  return !o.ac || c.ac;
 }
 const WAITING_FREE_MIN = 5;
 function waitingPerMinNow() {
@@ -3248,7 +3248,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v161' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v162' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -4967,7 +4967,7 @@ app.post('/api/support/messages', requireAuth(['passenger', 'driver', 'merchant'
 /* ---------- السائق ---------- */
 app.post('/api/driver/capabilities', requireAuth(['driver']), (req, res) => {
   const b = req.body || {};
-  req.account.capabilities = { ac: Boolean(b.ac), cargo: Boolean(b.cargo) };
+  req.account.capabilities = { ac: Boolean(b.ac) };
   saveDb(); broadcastAdmin(); matchSearching();
   res.json({ ok: true, driver: driverView(req.account) });
 });
@@ -8963,7 +8963,7 @@ function dispatchReport(entity, kind) {
       if (!wanted.includes(d.vehicleType || 'car')) { bump('نوع مركبة غير مناسب لهذه الخدمة'); continue; }
     }
     if (kind === 'order' && (d.vehicleType || 'car') !== 'motorbike') { bump('سيارة (المشاوير فقط)'); continue; }
-    if (kind === 'ride' && !driverMatchesRideOptions(d, entity)) { bump('لا تكييف/حمل أغراض بملفه كما طلب الزبون'); continue; }
+    if (kind === 'ride' && !driverMatchesRideOptions(d, entity)) { bump('لا تكييف بملفه كما طلب الزبون'); continue; }
     if (kind === 'ride' && ['taxi', 'hourly', 'shared'].includes(entity.serviceType || 'taxi')
       && (CATEGORY_RANK[d.category] || 1) < (CATEGORY_RANK[entity.category] || 1)) { bump('فئة أقل من الطلب'); continue; }
     if (!driverReachable(d)) { bump('مغلق التطبيق بلا إشعارات/انتهت 12 ساعة'); continue; }
