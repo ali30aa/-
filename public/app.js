@@ -4283,6 +4283,10 @@
     if (inv.subtotal != null) lines.push(['مجموع الأصناف', fmt(inv.subtotal)]);
     if (inv.deliveryFee != null) lines.push(['رسم التوصيل', fmt(inv.deliveryFee)]);
     if (inv.discount) lines.push(['خصم أول طلب/كوبون', '−' + fmt(inv.discount)]);
+    if (inv.secondDestination) lines.push(['مقصد ثانٍ', inv.secondDestination.name || '—']);
+    if (inv.roundTrip) lines.push(['مرجع — رجوع لنقطة الانطلاق',
+      inv.routeFare && inv.routeFare.oneWayFare
+        ? `${fmt(inv.routeFare.oneWayFare)} × 2` : 'يشمل الرجوع لنقطة الانطلاق']);
     { const ol = rideOptionsLabel(inv.options); if (ol) lines.push(['خيارات الرحلة', ol]); }
     if (inv.stopPause && inv.stopPause.totalFee > 0) lines.push([`رسم توقف (${fmtNum(inv.stopPause.totalBillableMin || 0)} دقيقة بعد ٣ مجانية)`, fmt(inv.stopPause.totalFee)]);
     if (inv.payment) lines.push(['طريقة الدفع', T.paymentLabel(inv.payment)]);

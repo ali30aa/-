@@ -496,18 +496,27 @@ async function resolveRouteFare(from, to) {
   } catch { return null; }
 }
 /* الكروة الثابتة كما حددها صاحب المنصة: لكل الفئات، بلا ذروة ولا
-   مسافة ولا وقت ولا خصم يغيّر المبلغ المعروض للزبون */
-function routeFareQuote(route, { category = 'economy', distanceKm = 0, durationMin = 0 } = {}) {
-  const total = Math.round(Number(route.fare));
+   مسافة ولا وقت ولا خصم يغيّر المبلغ المعروض للزبون.
+   v171: مرجع على مسار ثابت (روحه ورجعه بلا مقصد ثانٍ) ضعف الكروة
+   الثابتة تماماً: قلعة سكر/النصر 9,000، الشطرة 18,000، الغراف
+   26,000، الناصرية 36,000 — وتتضاعف تلقائياً إن عدّلت الإدارة
+   الكروة المفردة. */
+function routeFareQuote(route, { category = 'economy', distanceKm = 0, durationMin = 0,
+  roundTrip = false, legs = null } = {}) {
+  const oneWayFare = Math.round(Number(route.fare));
+  const total = oneWayFare * (roundTrip ? 2 : 1);
   const breakdown = { base: total, distanceFare: 0, timeFare: 0, surgeAmount: 0,
     minAdjustment: 0, discount: 0, roundingAdjustment: 0 };
   return { category, intercity: false, airport: false, fixed: true,
     routeFare: { id: route.id, fromDistrict: route.fromDistrict,
-      toDistrict: route.toDistrict, fare: total, service: 'local-taxi' },
-    zoneName: `${route.fromDistrict} ← ${route.toDistrict}`,
+      toDistrict: route.toDistrict, fare: total, oneWayFare,
+      roundTrip: Boolean(roundTrip), multiplier: roundTrip ? 2 : 1,
+      service: 'local-taxi' },
+    zoneName: `${route.fromDistrict} ← ${route.toDistrict}${roundTrip ? ' ← مرجع' : ''}`,
     base: total, distanceFare: 0, timeFare: 0, surge: 1, surgeAmount: 0,
     minFare: total, minApplied: false, minAdjustment: 0, discount: 0,
-    total, breakdown,
+    total, breakdown, roundTrip: Boolean(roundTrip),
+    secondDestination: null, legs: legs || null, multiLeg: Boolean(roundTrip),
     distanceKm: Math.round(distanceKm * 10) / 10, durationMin: Math.round(durationMin) };
 }
 /* ---------- تسعيرة داخل القضاء بالكيلومتر بسقف (v123) ----------
@@ -573,8 +582,9 @@ function districtMeteredFareQuote(spec, { category = 'economy', distanceKm = 0, 
  * (الرفاعي: حد أدنى 1000 و500/كم) يُطبَّق 500/كم على المجموع مع
  * الحد الأدنى وبلا سقف 2000 حتى لا يبتلع السقف مساراً أطول؛ السقف
  * يبقى للرحلة المفردة العادية. الكروات الثابتة الخمس من الرفاعي
- * تبقى للرحلة المفردة بلا مرجع/مقصد ثانٍ كما هي، والمسار المتعدد
- * خارج القضاء المسعّر يُحسب بالتسعيرة العامة على مجموع المسافة. */
+ * تبقى للمفردة كما هي، ومرجعها بلا مقصد ثانٍ ضعفها تماماً (v171)،
+ * والمسار المتعدد بمقصد ثانٍ أو خارج القضاء المسعّر يُحسب بالتسعيرة
+ * العامة على مجموع المسافة. */
 function cleanTripPoint(v) {
   if (!v || typeof v.lat !== 'number' || typeof v.lng !== 'number'
     || !Number.isFinite(v.lat) || !Number.isFinite(v.lng)
@@ -3251,7 +3261,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v170' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v171' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -3671,10 +3681,19 @@ app.post('/api/quote', async (req, res) => {
   const to2 = (localTaxi || isTuktukQuote) ? cleanTripPoint(b.to2) : null;
   const roundTrip = (localTaxi || isTuktukQuote) && Boolean(b.roundTrip); // v164 كل الفئات والتك تك
   const multiLeg = Boolean(to2 || roundTrip);
-  const route = localTaxi && !multiLeg ? await resolveRouteFare(b.from, b.to) : null;
+  /* v171: مرجع بلا مقصد ثانٍ على مسار ثابت = ضعف الكروة الثابتة */
+  const route = localTaxi && (!multiLeg || (roundTrip && !to2))
+    ? await resolveRouteFare(b.from, b.to) : null;
+  const routeLegs = route && roundTrip
+    ? tripLegs(cleanTripPoint(b.from), cleanTripPoint(b.to), null, true, b.legs) : null;
   const metered = localTaxi && !route && !multiLeg
     ? await resolveDistrictMeteredFare(b.from, b.to) : null;
-  const fare = multiLeg && isTuktukQuote
+  const fare = route
+    ? routeFareQuote(route, { category: b.category,
+        distanceKm: routeLegs ? routeLegs.distanceKm : distanceKm,
+        durationMin: routeLegs ? routeLegs.durationMin : durationMin,
+        roundTrip, legs: routeLegs ? routeLegs.legs : null })
+    : multiLeg && isTuktukQuote
     ? multiLegTuktukFare({ from: cleanTripPoint(b.from), to: cleanTripPoint(b.to),
         to2, roundTrip, claimedLegs: b.legs, couponPercent: coupon ? coupon.percent : 0,
         zoneSpec: zone && zone.tuktuk })
@@ -3682,8 +3701,6 @@ app.post('/api/quote', async (req, res) => {
     ? await multiLegLocalFare({ from: cleanTripPoint(b.from), to: cleanTripPoint(b.to),
         to2, roundTrip, claimedLegs: b.legs, category: b.category,
         couponPercent: coupon ? coupon.percent : 0, zoneSpec: zone && zone.taxi })
-    : route
-    ? routeFareQuote(route, { category: b.category, distanceKm, durationMin })
     : metered
     ? districtMeteredFareQuote(metered, { category: b.category, distanceKm, durationMin })
     : b.category === 'tuktuk'
@@ -4641,6 +4658,9 @@ function invoiceView(kind, e) {
     distanceKm: isRide ? e.distanceKm : (e.routeDistanceKm || null),
     driverName: e.driverName || null,
     options: isRide ? cleanRideOptions(e.options, e.serviceType !== 'tuktuk') : null,
+    roundTrip: isRide ? Boolean(e.roundTrip) : false,
+    secondDestination: isRide ? (e.to2 || null) : null,
+    routeFare: isRide && e.fare && e.fare.routeFare ? e.fare.routeFare : null,
     waiting: isRide ? rideWaitingView(e) : null, stopPause: isRide ? rideStopView(e) : null,
   };
 }
@@ -9596,10 +9616,20 @@ io.on('connection', (socket) => {
     const to2 = (localTaxiRide || isTuktuk) ? cleanTripPoint(p.to2) : null;
     const roundTrip = (localTaxiRide || isTuktuk) && Boolean(p.roundTrip); // v164
     const multiLeg = Boolean(to2 || roundTrip);
-    const route = localTaxiRide && !multiLeg ? await resolveRouteFare(p.from, p.to) : null;
+    /* v171: مرجع بلا مقصد ثانٍ على مسار ثابت = ضعف الكروة الثابتة،
+       ويُثبَّت في الرحلة كما عُرض للزبون قبل التأكيد */
+    const route = localTaxiRide && (!multiLeg || (roundTrip && !to2))
+      ? await resolveRouteFare(p.from, p.to) : null;
+    const routeLegs = route && roundTrip
+      ? tripLegs(cleanTripPoint(p.from), cleanTripPoint(p.to), null, true, p.legs) : null;
     const metered = localTaxiRide && !route && !multiLeg
       ? await resolveDistrictMeteredFare(p.from, p.to) : null;
-    const fare = multiLeg && isTuktuk
+    const fare = route
+      ? routeFareQuote(route, { category,
+          distanceKm: routeLegs ? routeLegs.distanceKm : distanceKm,
+          durationMin: routeLegs ? routeLegs.durationMin : durationMin,
+          roundTrip, legs: routeLegs ? routeLegs.legs : null })
+      : multiLeg && isTuktuk
       ? multiLegTuktukFare({ from: cleanTripPoint(p.from), to: cleanTripPoint(p.to),
           to2, roundTrip, claimedLegs: p.legs, couponPercent: coupon ? coupon.percent : 0,
           zoneSpec: zone && zone.tuktuk })
@@ -9607,8 +9637,6 @@ io.on('connection', (socket) => {
       ? await multiLegLocalFare({ from: cleanTripPoint(p.from), to: cleanTripPoint(p.to),
           to2, roundTrip, claimedLegs: p.legs, category,
           couponPercent: coupon ? coupon.percent : 0, zoneSpec: zone && zone.taxi })
-      : route
-      ? routeFareQuote(route, { category, distanceKm, durationMin })
       : metered
       ? districtMeteredFareQuote(metered, { category, distanceKm, durationMin })
       : isTuktuk
