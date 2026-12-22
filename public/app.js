@@ -601,7 +601,7 @@
     showHome();
     connectSocket();
     renderNearby();
-    loadRecent();
+    loadRecent(true); /* v175: رحلة جارية تُفتح بشاشتها مباشرة عند الرجوع */
     loadConfig();
     loadActiveOrder();
     loadCustomerPlus();
@@ -1292,13 +1292,17 @@
     renderSearchQuickFav();
     renderCheckoutFavChips();
   }
-  async function loadRecent() {
+  const ACTIVE_RIDE_STATUSES = ['scheduled', 'searching', 'awaiting_payment',
+    'accepted', 'arriving', 'arrived', 'in_progress'];
+  async function loadRecent(restoreOpen = false) {
     try {
       const data = await api('/api/me/history', { token: S.token });
       const rides = data.rides || [];
-      const active = rides.find((r) => ['scheduled', 'searching', 'awaiting_payment',
-        'accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status));
-      if (active && !S.ride) { S.ride = active; renderActiveRideBanner(); }
+      const active = rides.find((r) => ACTIVE_RIDE_STATUSES.includes(r.status));
+      /* v175: عند فتح التطبيق/الرجوع إليه تظهر الرحلة الجارية بشاشتها
+         مباشرة، لا تختفي ولا تبقى لافتة فقط */
+      if (active && restoreOpen) onRideUpdate(active);
+      else if (active && !S.ride) { S.ride = active; renderActiveRideBanner(); }
       const seen = new Set(); S.recent = [];
       rides.forEach((r) => {
         if (r.to && r.to.name && !seen.has(r.to.name)) { seen.add(r.to.name); S.recent.push(r.to); }
@@ -1494,6 +1498,8 @@
   }
   async function confirmRide() {
     if (!requireAccount('طلب المشوار')) return;
+    /* v175: عنده رحلة جارية؟ افتحها بدل رسالة «لديك رحلة جارية» */
+    if (S.ride && ACTIVE_RIDE_STATUSES.includes(S.ride.status)) { onRideUpdate(S.ride); return; }
     if (!(await ensureSocketConnected())) {
       toast('تعذّر الاتصال بالخادم الآن — تحقق من الإنترنت وحاول مجدداً', 5200);
       return;
@@ -1534,7 +1540,10 @@
       if (settled) return;
       settled = true; clearTimeout(timer);
       btn.disabled = false; renderQuotes();
-      if (!ack || ack.ok === false) { toast((ack && ack.error) || 'تعذّر إنشاء الرحلة'); return; }
+      if (!ack || ack.ok === false) {
+        if (ack && /رحلة جارية/.test(ack.error || '')) { loadRecent(true); return; }
+        toast((ack && ack.error) || 'تعذّر إنشاء الرحلة'); return;
+      }
       onRideUpdate(ack.ride);
       if (ack.payment && ack.payment.formUrl) {
         toast('حوّلناك لإتمام الدفع بسوبر كي…');
@@ -5670,8 +5679,22 @@
        فتظهر الرئيسية فوراً دون انتظار Leaflet أو الشبكة */
     T.bindPushButton($('btnPush'), () => S.token);
     window.addEventListener('focus', () => { if (S.user) renderPushGuide(); });
+    let rideStageBeforeHide = null;
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && S.user) renderPushGuide();
+      if (document.visibilityState === 'hidden') {
+        /* v175: كان بشاشة رحلته وطلع من البرنامج — عند الرجوع ترجع شاشتها */
+        rideStageBeforeHide = S.ride && ACTIVE_RIDE_STATUSES.includes(S.ride.status)
+          && ['stageSearching', 'stageScheduled', 'stageTracking'].includes(currentStage)
+          ? currentStage : null;
+        return;
+      }
+      if (document.visibilityState === 'visible' && S.user) {
+        renderPushGuide();
+        if (rideStageBeforeHide) { rideStageBeforeHide = null; loadRecent(true); }
+      }
+    });
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted && S.user) loadRecent(true);
     });
     loadConfig(); // يعرف إلزام OTP قبل التسجيل/الاستعادة
     const saved = session.get('passenger');

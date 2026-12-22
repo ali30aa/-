@@ -1,5 +1,5 @@
 'use strict';
-window.__WASSALNI_WEB__ = 'v174';
+window.__WASSALNI_WEB__ = 'v175';
 /* وصلني — أدوات مشتركة: أيقونات SVG، جلسات، خرائط OSM، بحث أماكن، مسارات، تنسيق */
 window.Taxi = (() => {
   const $ = (id) => document.getElementById(id);
@@ -848,8 +848,8 @@ window.Taxi = (() => {
     className: 'pin-wrap',
     html: `<div class="pin-veh${active ? ' active' : ' nearby'}">`
       + `<span class="veh-rot">${topVehicleSvg(classVehicleType(vehicleType))}</span></div>`,
-    iconSize: active ? [36, 36] : [30, 30],
-    iconAnchor: active ? [18, 18] : [15, 15],
+    iconSize: active ? [26, 26] : [22, 22], /* v175: أصغر أكثر بطلب علي */
+    iconAnchor: active ? [13, 13] : [11, 11],
   });
   const driverMapIcon = vehicleMapIcon;
   /* الزبون عند السائق: دبوس انطلاق واضح بهوية وصلني، بعد التعيين فقط. */
