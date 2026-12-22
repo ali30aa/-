@@ -1,5 +1,5 @@
 'use strict';
-window.__WASSALNI_WEB__ = 'v171';
+window.__WASSALNI_WEB__ = 'v172';
 /* وصلني — أدوات مشتركة: أيقونات SVG، جلسات، خرائط OSM، بحث أماكن، مسارات، تنسيق */
 window.Taxi = (() => {
   const $ = (id) => document.getElementById(id);
@@ -116,7 +116,7 @@ window.Taxi = (() => {
     install: '<path d="M12 3v10M7.5 9L12 13.5 16.5 9"/><path d="M4 17.5V20a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 20v-2.5"/>',
     wheel: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M3.2 10.5h6.2M14.6 10.5h6.2M12 14.6V21"/>',
     tuktuk: '<path d="M5 15.5V9.8A3.8 3.8 0 0 1 8.8 6h4.4A3.8 3.8 0 0 1 17 9.8v5.7"/><path d="M3.5 15.5h17v3h-2M3.5 18.5h2M8 18.5h8"/><circle cx="6.5" cy="18.5" r="1.7"/><circle cx="12" cy="18.5" r="1.7"/><circle cx="17.5" cy="18.5" r="1.7"/><path d="M5 12h12"/>',
-    bike: '<circle cx="5.5" cy="16.5" r="3.6"/><circle cx="18.5" cy="16.5" r="3.6"/><path d="M5.5 16.5L9 9.5h4l2.2 4.2M13 9.5l2.6-4h2.9M9 9.5H6.2M12.5 16.5h6M15.2 13.7l3.3 2.8"/>',
+    bike: '<rect x="1.8" y="4.5" width="5.6" height="5.6" rx="1.2" fill="currentColor" stroke="none"/><path d="M6.5 11.5h3.2l1.8-2.2h3.4l1.6 2.4" fill="currentColor" stroke="none"/><path d="M8.2 13.8h5.6l1.4 3.2H9.6z" fill="currentColor" stroke="none"/><circle cx="5.6" cy="17.6" r="3.1"/><circle cx="18.6" cy="17.6" r="3.1"/><path d="M5.6 17.6l3.6-4.4M13.8 13.2l4.8 4.4M15.4 9.4l1.8-3.6h2.6M16.2 11l2.4 6.6M7.2 17.9h6.4l2.2-1.6"/>',
     food: '<path d="M4 17.5h16"/><path d="M5.5 17.5a6.5 6.5 0 0 1 13 0"/><path d="M12 8.2V6.4"/><circle cx="12" cy="5" r="1.3"/><path d="M3 20.5h18"/>',
     store: '<path d="M4 10.5L5.2 4.5h13.6L20 10.5"/><path d="M4 10.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 13.2V20h13v-6.8"/><path d="M9.5 20v-4.5h5V20"/>',
     basket: '<path d="M5 9.5h14l-1.6 9.2a2 2 0 0 1-2 1.6H8.6a2 2 0 0 1-2-1.6L5 9.5z"/><path d="M8.5 9.5L12 3.8l3.5 5.7M9.3 13.5v3.4M12 13.5v3.4M14.7 13.5v3.4"/>',
@@ -223,6 +223,9 @@ window.Taxi = (() => {
       <rect x="30" y="34" width="34" height="9" rx="4.5" class="bike-seat"/>
       <rect x="8" y="18" width="30" height="22" rx="5" class="bike-box"/>
       <path d="M14 29h18" class="car-line"/>
+      <rect x="92" y="44" width="34" height="18" rx="6" class="bike-engine"/>
+      <path d="M70 68 L132 62 L140 70 L82 76 Z" class="bike-exhaust"/>
+      <path d="M146 40 L176 62" class="bike-frame"/>
     </svg>`;
   }
 

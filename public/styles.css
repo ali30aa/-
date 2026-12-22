@@ -732,6 +732,8 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
 .bike-art .bike-frame.thin{stroke-width:4;opacity:.75}
 .bike-art .bike-seat{fill:#33473f}
 .bike-art .bike-box{fill:var(--yellow);stroke:#d99e00;stroke-width:2}
+.bike-art .bike-engine{fill:#33473f}
+.bike-art .bike-exhaust{fill:#8fa89e}
 .cat-card.on .bike-art .car-body{fill:#cdeedd}
 .pin-source{width:40px;height:40px;border-radius:14px;background:var(--brand-dark);color:var(--yellow);
   display:grid;place-items:center;box-shadow:0 4px 14px rgba(4,63,52,.4);border:2px solid #fff}
