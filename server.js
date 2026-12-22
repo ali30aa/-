@@ -62,7 +62,7 @@ const DEFAULT_PRICING = {
   intercityPerKm: 120,
   intercityMin: 18000, // حد أدنى بين المحافظات
   airportFare: 20000,  // أجرة مطار أساسية للاقتصادي
-  waitingPerMin: 250,  // v161 رسم انتظار السائق بعد 5 دقائق مجانية (لكل دقيقة، للإدارة تعديله)
+  stopPerMin: 100,  // v163 توقف أثناء السفر: أول 3 دقائق مجاناً ثم لكل دقيقة
   /* v98 نطاقات أصناف السائقين (كم) — قابلة للتعديل من الإدارة.
      v99: تكسي محافظات خط ثابت من كراج إلى كراج يحدّده السائق بنفسه،
      لا نطاق انتظار طلبات قريبة؛ قيمة intercity تبقى للتوافق فقط ولا تُستخدم. */
@@ -928,11 +928,11 @@ function mergePricing(saved) {
     const v = Number(p.driverClassRadiusKm && p.driverClassRadiusKm[cls]);
     if (Number.isFinite(v) && v >= 0.5 && v <= 100) driverClassRadiusKm[cls] = v;
   }
-  const waitingPerMin = Number(p.waitingPerMin);
+  const stopPerMin = Number(p.stopPerMin);
   return {
     ...clone(DEFAULT_PRICING), ...p, categories, driverClassRadiusKm,
-    waitingPerMin: Number.isFinite(waitingPerMin) && waitingPerMin >= 0 && waitingPerMin <= 10000
-      ? Math.round(waitingPerMin) : DEFAULT_PRICING.waitingPerMin,
+    stopPerMin: Number.isFinite(stopPerMin) && stopPerMin >= 0 && stopPerMin <= 10000
+      ? Math.round(stopPerMin) : DEFAULT_PRICING.stopPerMin,
     delivery: { ...DEFAULT_PRICING.delivery, ...(p.delivery || {}) },
   };
 }
@@ -1936,29 +1936,25 @@ function driverMatchesRideOptions(d, r) {
   const o = cleanRideOptions(r && r.options); const c = driverCapabilities(d);
   return !o.ac || c.ac;
 }
-const WAITING_FREE_MIN = 5;
-function waitingPerMinNow() {
-  const v = Number(db.pricing && db.pricing.waitingPerMin);
-  return Number.isFinite(v) && v >= 0 ? Math.round(v) : 250;
+const STOP_FREE_MIN = 3;
+function stopPerMinNow(){const v=Number(db.pricing&&db.pricing.stopPerMin);return Number.isFinite(v)&&v>=0?Math.round(v):100;}
+function rideStopView(r,now=Date.now()){
+  const st=r&&r.stopPause&&typeof r.stopPause==='object'?r.stopPause:null;
+  if(!st)return null;
+  let currentMin=0,currentFee=0;
+  if(st.state==='active'&&st.startedAt){currentMin=Math.max(0,Math.ceil((now-st.startedAt)/60000-(st.freeMin??STOP_FREE_MIN)));currentFee=currentMin*(st.perMin||0);}
+  return {...st,elapsedSec:st.state==='active'&&st.startedAt?Math.max(0,Math.floor((now-st.startedAt)/1000)):0,
+    currentBillableMin:currentMin,currentFee,totalFee:(st.totalFee||0)+currentFee,
+    totalBillableMin:(st.totalBillableMin||0)+currentMin};
 }
-function rideWaitingView(r, now = Date.now()) {
-  const w = r && r.waiting && typeof r.waiting === 'object' ? r.waiting : null;
-  if (!w || !w.arrivedAt) return w ? { ...w } : null;
-  const end = w.startedAt || (r.status === 'arrived' ? now : w.arrivedAt);
-  const elapsedMin = Math.max(0, (end - w.arrivedAt) / 60000);
-  const billableMin = Math.max(0, Math.ceil(elapsedMin - (w.freeMin ?? WAITING_FREE_MIN)));
-  return { ...w, elapsedMin: Math.round(elapsedMin * 10) / 10,
-    billableMin: w.startedAt ? (w.billableMin || 0) : billableMin,
-    fee: w.startedAt ? (w.fee || 0) : billableMin * (w.perMin || 0),
-    freeUntil: w.arrivedAt + (w.freeMin ?? WAITING_FREE_MIN) * 60000 };
+function settleStop(r,now=Date.now()){
+  const st=r&&r.stopPause; if(!st||st.state!=='active')return 0;
+  const v=rideStopView(r,now);
+  r.stopPause={...st,state:'none',requestedBy:null,startedAt:null,totalFee:v.totalFee,totalBillableMin:v.totalBillableMin,sessions:(st.sessions||0)+1,lastEndedAt:now};
+  if(v.currentFee>0)r.total=(r.total||0)+v.currentFee;
+  return v.currentFee;
 }
-function settleWaiting(r, now = Date.now()) {
-  if (!r.waiting || !r.waiting.arrivedAt || r.waiting.startedAt) return 0;
-  const view = rideWaitingView(r, now);
-  r.waiting = { ...r.waiting, startedAt: now, billableMin: view.billableMin, fee: view.fee };
-  if (view.fee > 0) r.total = (r.total || 0) + view.fee;
-  return view.fee;
-}
+function rideWaitingView(r){return r&&r.waiting&&r.waiting.fee>0?{...r.waiting}:null;} /* بيانات قديمة فقط */
 function driverView(d) {
   const e = driverEarnings(d.id);
   const readiness = driverReadiness(d);
@@ -3248,7 +3244,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v162' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v163' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -3697,7 +3693,7 @@ app.post('/api/quote', async (req, res) => {
     ? { active: true, multiplier: fare.surge, amount: fare.surgeAmount, reason: 'peak' }
     : { active: false, multiplier: fare.surge, amount: 0, reason: null };
   fare.timeNotice = { durationMin: fare.durationMin, distanceKm: fare.distanceKm };
-  fare.waiting = { freeMin: WAITING_FREE_MIN, perMin: waitingPerMinNow() }; // v161
+  fare.stopPause = { freeMin: STOP_FREE_MIN, perMin: stopPerMinNow() }; // v163
   res.json(fare);
 });
 
@@ -4618,7 +4614,7 @@ function invoiceView(kind, e) {
     distanceKm: isRide ? e.distanceKm : (e.routeDistanceKm || null),
     driverName: e.driverName || null,
     options: isRide ? cleanRideOptions(e.options) : null,
-    waiting: isRide ? rideWaitingView(e) : null,
+    waiting: isRide ? rideWaitingView(e) : null, stopPause: isRide ? rideStopView(e) : null,
   };
 }
 function passengerInvoices(userId) {
@@ -8395,7 +8391,7 @@ function publicRide(r, viewer = { role: 'admin' }) {
   }
   // ETA يُحسب طازجاً من موقع السائق الحالي إن لم يُحدَّث ببيانات مسار
   if (rest.etaMin == null) rest.etaMin = rideEta(r);
-  if (rest.waiting) rest.waiting = rideWaitingView(r);
+  rest.waiting = rideWaitingView(r); rest.stopPause = rideStopView(r);
   rest.options = cleanRideOptions(r.options);
   const assignedDriver = viewer.role === 'driver' && r.driverId === viewer.id
     && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status);
@@ -8774,7 +8770,7 @@ function hourlyFinalTotal(r) {
 }
 function completeRide(r) {
   if (r.serviceType === 'hourly') r.total = hourlyFinalTotal(r);
-  const waitingFee = (r.waiting && r.waiting.fee) || 0; // v161 رسم الانتظار كله للسائق بلا عمولة
+  const waitingFee = ((r.waiting && r.waiting.fee) || 0) + ((r.stopPause && r.stopPause.totalFee) || 0); // رسم التوقف كله للسائق بلا عمولة
   const gross = Math.max(0, r.total - waitingFee) + ((r.coPassenger && r.coPassenger.total) || 0);
   r.commission = Math.round(gross * rideCommissionRate(r));
   const charge = (passengerId, payerId, payment, amount, label) => {
@@ -8837,13 +8833,7 @@ function confirmRideStop(r, status) {
 }
 
 function setStatus(r, status) {
-  /* v161: وصول السائق يبدأ عدّاد الانتظار، وبدء الرحلة يحسب ما بعد 5 دقائق */
-  if (status === 'arrived' && ['taxi', 'tuktuk'].includes(r.serviceType || 'taxi')
-    && !(r.waiting && r.waiting.arrivedAt)) {
-    r.waiting = { freeMin: WAITING_FREE_MIN, perMin: waitingPerMinNow(),
-      arrivedAt: Date.now(), startedAt: null, billableMin: 0, fee: 0 };
-  }
-  if (status === 'in_progress') settleWaiting(r);
+  if (status === 'completed') settleStop(r); /* v163: لا انتظار انطلاق */
   r.status = status;
   if (status === 'cancelled' || status === 'no_driver') releaseIntercitySeats(r);
   if (status === 'accepted' && r.serviceDetails && r.serviceDetails.intercityTripId) {
@@ -9651,7 +9641,7 @@ io.on('connection', (socket) => {
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
       to2: to2 || null, roundTrip: Boolean(roundTrip), legs: fare.legs || null,
       options: cleanRideOptions(p.options),
-      waiting: { freeMin: WAITING_FREE_MIN, perMin: waitingPerMinNow(), arrivedAt: null, startedAt: null, billableMin: 0, fee: 0 },
+      waiting: null, stopPause: { state: 'none', requestedBy: null, startedAt: null, freeMin: STOP_FREE_MIN, perMin: stopPerMinNow(), totalFee: 0, totalBillableMin: 0, sessions: 0 },
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
       pricingZone: pricingZoneSnapshot(zone, commissionRule),
       discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,
@@ -9768,6 +9758,33 @@ io.on('connection', (socket) => {
     if (p.status === 'completed') checkFarCompletion('ride', r, drv);
     setStatus(r, p.status);
     reply({ ok: true, ride: publicRide(r, { role: 'driver', id: s.id }) });
+  });
+  socket.on('ride:stop', (p = {}, ack) => {
+    const reply = replyOf(ack); const s = me();
+    const r = db.rides.find((x) => x.id === p.rideId);
+    if (!r || !s) return reply({ ok: false, error: 'الرحلة غير موجودة' });
+    const role = s.role === 'passenger' && r.passengerId === s.id ? 'passenger'
+      : s.role === 'driver' && r.driverId === s.id ? 'driver' : null;
+    if (!role) return reply({ ok: false, error: 'هذه ليست رحلتك' });
+    if (r.status !== 'in_progress' || !['taxi','tuktuk'].includes(r.serviceType || 'taxi'))
+      return reply({ ok: false, error: 'التوقف متاح أثناء الرحلة الجارية فقط' });
+    if (!r.stopPause) r.stopPause = { state:'none', requestedBy:null, startedAt:null, freeMin:STOP_FREE_MIN, perMin:stopPerMinNow(), totalFee:0, totalBillableMin:0, sessions:0 };
+    const st = r.stopPause;
+    if (p.action === 'request') {
+      if (st.state !== 'none') return reply({ ok:false, error:'يوجد طلب توقف أو توقف جارٍ' });
+      r.stopPause = { ...st, state:'active', requestedBy:role, startedAt:Date.now(), perMin:stopPerMinNow(), freeMin:STOP_FREE_MIN }; /* أي طرف يفعّله مباشرة */
+    } else if (p.action === 'accept') {
+      if (st.state !== 'requested' || st.requestedBy === role) return reply({ ok:false, error:'لا طلب توقف بانتظار موافقتك' });
+      r.stopPause = { ...st, state:'active', startedAt:Date.now() };
+    } else if (p.action === 'reject') {
+      if (st.state !== 'requested') return reply({ ok:false, error:'لا طلب توقف' });
+      r.stopPause = { ...st, state:'none', requestedBy:null };
+    } else if (p.action === 'end') {
+      if (st.state !== 'active') return reply({ ok:false, error:'لا توقف جارٍ' });
+      settleStop(r);
+    } else return reply({ ok:false, error:'إجراء توقف غير صالح' });
+    r.updatedAt = Date.now(); saveDb(); pushRide(r);
+    return reply({ ok:true, ride: publicRide(r, { role, id:s.id }) });
   });
   socket.on('ride:cancel', async (p = {}, ack) => {
     const reply = replyOf(ack);

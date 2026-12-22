@@ -327,7 +327,6 @@
     $('offersList').querySelectorAll('[data-offer]').forEach((el) =>
       el.addEventListener('click', () => {
         S.pendingCoupon = el.dataset.offer;
-        $('couponInput').value = el.dataset.offer;
         toast(`سيُطبق رمز ${el.dataset.offer} على مشوارك هذا بدل أي رمز سابق`);
         selectService('taxi');
       }));
@@ -771,8 +770,8 @@
       const el = $(id); if (el) el.innerHTML = '';
     });
     ['loginPassword', 'regPassword', 'resetPassword', 'inputFrom', 'inputTo',
-      'couponInput', 'deliveryAddress', 'orderNote',
-      'sourcesSearch', 'sourceSearch', 'scheduleInput'].forEach((id) => {
+      'deliveryAddress', 'orderNote',
+      'sourcesSearch', 'sourceSearch'].forEach((id) => {
       const el = $(id); if (el) el.value = '';
     });
     ['searchRecentSection', 'searchFavSection',
@@ -970,7 +969,7 @@
     rt.classList.toggle('on', Boolean(S.roundTrip));
     rt.setAttribute('aria-pressed', String(Boolean(S.roundTrip)));
     $('secondDestLabel').textContent = S.to2
-      ? 'مقصد ثانٍ: ' + shortAddress(S.to2.name, 'المقصد الثاني') : '+ مقصد ثانٍ';
+      ? 'مقصد ثانٍ ✓' : '+ مقصد ثانٍ';
     $('btnSecondDest').classList.toggle('on', Boolean(S.to2));
     $('btnRemoveSecondDest').classList.toggle('hidden', !S.to2);
     [['optQuiet','quiet'],['optAc','ac']].forEach(([id,k]) => {
@@ -983,15 +982,21 @@
     o = o || {};
     return [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null].filter(Boolean).join(' • ');
   }
-  function waitingLabel(ride) {
-    const w = ride && ride.waiting; if (!w || !w.arrivedAt) return '';
-    if (ride.status === 'arrived') {
-      const left = Math.max(0, Math.ceil(((w.freeUntil || (w.arrivedAt + 5*60000)) - Date.now()) / 1000));
-      if (left > 0) return `الانتظار مجاني ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')} — بعدها ${fmt(w.perMin || 0)}/دقيقة للسائق`;
-      return `انتهى الانتظار المجاني — يُحسب ${fmt(w.perMin || 0)}/دقيقة للسائق (حتى الآن ${fmt(w.fee || 0)})`;
+  function stopLabel(ride) {
+    const st = ride && ride.stopPause; if (!st) return '';
+    if (st.state === 'active' && st.startedAt) {
+      const sec = Math.max(0, Math.floor((Date.now() - st.startedAt) / 1000));
+      const billable = Math.max(0, Math.ceil(sec / 60 - (st.freeMin ?? 3)));
+      return `توقف جارٍ ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')} — أول ٣ دقائق مجاناً ثم ${fmt(st.perMin || 100)}/دقيقة (حتى الآن ${fmt(billable * (st.perMin || 100))})`;
     }
-    if (w.fee > 0) return `رسم انتظار ${fmt(w.fee)} (${fmtNum(w.billableMin || 0)} دقيقة بعد ٥ مجانية)`;
-    return '';
+    return st.totalFee > 0 ? `رسم توقف ${fmt(st.totalFee)} (${fmtNum(st.totalBillableMin || 0)} دقيقة بعد ٣ مجانية)` : '';
+  }
+  function renderStopRide(ride) {
+    const btn = $('btnStopRide'); if (!btn) return;
+    const show = ride && ride.status === 'in_progress' && ['taxi','tuktuk'].includes(ride.serviceType || 'taxi');
+    btn.classList.toggle('hidden', !show);
+    btn.textContent = ride && ride.stopPause && ride.stopPause.state === 'active' ? 'إنهاء التوقف واستئناف الرحلة' : 'توقف';
+    if ($('trackStop')) $('trackStop').textContent = stopLabel(ride);
   }
   let routeSeq = 0;
   async function maybeRoute() {
@@ -1033,9 +1038,7 @@
     if (!S.routeInfo) await maybeRoute();
     drawRoute();
     if (S.pendingCoupon) {
-      $('couponInput').value = S.pendingCoupon;
-      S.pendingCoupon = null;
-      applyCoupon();
+      S.pendingCoupon = null; loadQuotes();
     } else loadQuotes();
   }
 
@@ -1382,33 +1385,7 @@
     if (peekName) peekName.textContent = (T.CATEGORIES[S.category] || {}).name || 'مشوارك';
     if (peekSub) peekSub.textContent = q ? fmt(q.total) : 'جارٍ حساب السعر…';
     renderSurgeBanner(q);
-    $('btnConfirmRide').textContent = S.flags.scheduled ? 'جدولة الرحلة' : 'اطلب الآن';
-    const box = $('fareBreakdown');
-    if (!q) { box.classList.add('hidden'); return; }
-    box.classList.remove('hidden');
-    const b = q.breakdown || q;
-    const lines = [
-      q.roundTrip ? ['مرجع (روحه ورجعه)', 'يشمل الرجوع لنقطة الانطلاق'] : null,
-      rideOptionsLabel(S.rideOptions) ? ['خياراتك', rideOptionsLabel(S.rideOptions)] : null,
-      q.waiting ? ['انتظار السائق', `٥ دقائق مجاناً ثم ${fmt(q.waiting.perMin)}/دقيقة`] : null,
-      q.secondDestination ? ['مقصد ثانٍ', esc(shortAddress(q.secondDestination.name, 'المقصد الثاني'))] : null,
-      ...(Array.isArray(q.legs) && q.legs.length > 1
-        ? q.legs.map((l, i) => [`المقطع ${i + 1}: ${esc(shortAddress(l.fromName, ''))} ← ${esc(shortAddress(l.toName, ''))}`, fmtKm(l.distanceKm)])
-        : []),
-      q.intercity ? ['تسعيرة بين المحافظات', 'مفعّلة لهذه المسافة'] : null,
-      q.routeFare ? [`كروة ثابتة ${q.routeFare.fromDistrict} ← ${q.routeFare.toDistrict}`, fmt(b.base)]
-        : q.districtMeteredFare ? [`كروة داخل قضاء ${q.districtMeteredFare.district} بالكيلومتر${q.districtMeteredFare.capApplied === false ? ' على مجموع المسار' : ' (بحد أقصى ' + fmt(q.districtMeteredFare.maxFare) + ')'}`, fmt(q.total)]
-        : q.fixed ? ['أجرة ثابتة داخل القضاء', fmt(b.base)] : ['أجرة الانطلاق', fmt(b.base)],
-      !q.districtMeteredFare && b.distanceFare ? [`المسافة (${fmtKm(q.distanceKm ?? S.routeInfo.distanceKm)})`, fmt(b.distanceFare)] : null,
-      b.timeFare ? [`الوقت (${fmtNum(q.durationMin ?? S.routeInfo.durationMin)} دقيقة)`, fmt(b.timeFare)] : null,
-      (q.surgeAmount ?? b.surgeAmount) ? [`زيادة وقت الذروة (×${Number(q.surge || 1).toLocaleString('ar-IQ-u-nu-latn')})`, fmt(q.surgeAmount ?? b.surgeAmount)] : null,
-      !q.districtMeteredFare && b.minAdjustment ? ['إكمال الحد الأدنى للأجرة', fmt(b.minAdjustment)] : null,
-      b.discount ? [`خصم الكوبون ${S.coupon ? '(' + esc(S.coupon.code) + ')' : ''}`, '<span class="disc">−' + fmt(b.discount) + '</span>'] : null,
-      b.roundingAdjustment ? ['تقريب الأجرة', (b.roundingAdjustment > 0 ? '+' : '−') + fmt(Math.abs(b.roundingAdjustment))] : null,
-    ].filter(Boolean);
-    box.innerHTML = lines.map(([k, v]) => `<div class="fare-line"><span>${k}</span><b>${v}</b></div>`).join('')
-      + `<div class="fare-line total"><span>المجموع الثابت</span><b>${fmt(q.total)}</b></div>`
-      + '';
+    $('btnConfirmRide').textContent = 'اطلب الآن';
     updatePayState();
   }
   function updatePayState() {
@@ -1420,7 +1397,6 @@
     $('paySuperQi').setAttribute('aria-disabled', String(!S.superQiEnabled));
     if ($('payOnlineSub')) $('payOnlineSub').textContent = S.superQiEnabled
       ? 'سوبر كي وبطاقة عبر بوابة QiCard' : 'قيد التفعيل قريباً';
-    if ($('payFamily')) $('payFamily').classList.toggle('on', S.payment === 'family');
     const balance = S.user
       ? (typeof S.user.walletAvailable === 'number' ? S.user.walletAvailable : (S.user.wallet || 0)) : 0;
     $('walletBalanceNote').textContent = 'المتاح: ' + fmt(balance)
@@ -1433,6 +1409,7 @@
     if (insufficient) toast('رصيد المحفظة المتاح لا يكفي لهذه الرحلة — اختر الدفع نقداً');
   }
   async function applyCoupon() {
+    if (!$('couponInput') || !$('btnCoupon')) return; /* v163: خيارات إضافية محذوفة */
     const code = $('couponInput').value.trim().toUpperCase();
     const msg = $('couponMsg');
     if (!code) { S.coupon = null; msg.className = 'coupon-msg'; loadQuotes(); return; }
@@ -1495,13 +1472,7 @@
       toast('تعذّر الاتصال بالخادم الآن — تحقق من الإنترنت وحاول مجدداً', 5200);
       return;
     }
-    let scheduledAt = null;
-    if (S.flags.scheduled) {
-      const v = $('scheduleInput').value;
-      if (!v) { toast('اختر موعد الانطلاق للرحلة المجدولة'); return; }
-      scheduledAt = new Date(v).getTime();
-      if (scheduledAt < Date.now() + 10 * 60000) { toast('اختر موعداً بعد ١٠ دقائق على الأقل من الآن'); return; }
-    }
+    const scheduledAt = null; /* v163: لا جدولة من واجهة الطلب */
     const passengerFor = getPassengerFor('ride');
     if (passengerFor === undefined) return;
     const quoteNow = S.quotes[S.category];
@@ -1654,11 +1625,9 @@
         else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
         $('trackPassengerNote').innerHTML = passengerNoteHtml(ride.passengerFor, 'ride')
           + (rideOptionsLabel(ride.options) ? `<div class="small muted">${rideOptionsLabel(ride.options)}</div>` : '');
-        if ($('trackWaiting')) $('trackWaiting').textContent = waitingLabel(ride);
-        clearInterval(S.waitingTimer);
-        if (ride.status === 'arrived') S.waitingTimer = setInterval(() => {
-          if ($('trackWaiting') && S.ride) $('trackWaiting').textContent = waitingLabel(S.ride);
-        }, 1000);
+        renderStopRide(ride);
+        clearInterval(S.stopTimer);
+        if (ride.status === 'in_progress') S.stopTimer = setInterval(() => renderStopRide(S.ride), 1000);
         $('sheetPeekName').textContent = d.name || ride.driverName || 'السائق';
         $('sheetPeekSub').textContent = [d.plate,
           fmt(ride.total)].filter(Boolean).join(' • ');
@@ -1705,7 +1674,7 @@
         const f = ride.fare || {};
         $('doneDetails').innerHTML = [
           `<div class="done-line" title="${esc(ride.from.name || '')} ← ${esc(ride.to.name || '')}">${esc(shortAddress(ride.from.name, 'نقطة الانطلاق'))} ← ${esc(shortAddress(ride.to.name, 'الوجهة'))}${ride.to2 ? ' ← ' + esc(shortAddress(ride.to2.name, 'مقصد ثانٍ')) : ''}${ride.roundTrip ? ' ← مرجع' : ''}</div>`,
-          `<div class="done-line muted">${esc(T.CATEGORIES[ride.category]?.name || ride.category)} • ${fmtKm(ride.distanceKm)} • ${esc(T.paymentLabel(ride.payment))}${f.discount ? ' • خصم <span class="disc">−' + fmt(f.discount) + '</span>' : ''}${ride.passengerFor && ride.passengerFor.name ? ' • الراكب: ' + esc(ride.passengerFor.name) : ''}${rideOptionsLabel(ride.options) ? ' • ' + rideOptionsLabel(ride.options) : ''}${waitingLabel(ride) ? ' • ' + waitingLabel(ride) : ''}</div>`,
+          `<div class="done-line muted">${esc(T.CATEGORIES[ride.category]?.name || ride.category)} • ${fmtKm(ride.distanceKm)} • ${esc(T.paymentLabel(ride.payment))}${f.discount ? ' • خصم <span class="disc">−' + fmt(f.discount) + '</span>' : ''}${ride.passengerFor && ride.passengerFor.name ? ' • الراكب: ' + esc(ride.passengerFor.name) : ''}${rideOptionsLabel(ride.options) ? ' • ' + rideOptionsLabel(ride.options) : ''}${stopLabel(ride) ? ' • ' + stopLabel(ride) : ''}</div>`,
         ].join('');
         S.rating = 0; S.rateReasons = new Set(); renderRateStars(); renderRateReasons();
         $('rateReplySlot').innerHTML = '';
@@ -3661,19 +3630,13 @@
   /* ---------- أعلام الرحلة ---------- */
   function setFlag(name, value) {
     S.flags[name] = value;
-    $('flagScheduled').classList.toggle('on', S.flags.scheduled);
     if ($('flagIntercity')) $('flagIntercity').classList.toggle('on', S.flags.intercity);
     if ($('flagShared')) $('flagShared').classList.toggle('on', S.flags.shared);
     ['Scheduled', 'Intercity', 'Shared'].forEach((n) => {
       const el = $('quick' + n);
       if (el) el.classList.toggle('on', S.flags[n.toLowerCase()]);
     });
-    $('scheduleRow').classList.toggle('hidden', !S.flags.scheduled);
-    if (S.flags.scheduled && !$('scheduleInput').value) {
-      const d = new Date(Date.now() + 60 * 60000);
-      d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
-      $('scheduleInput').value = d.toISOString().slice(0, 16);
-    }
+    S.flags.scheduled = false; /* v163: مجدولة محذوفة من واجهة الطلب */
     if ($('stageOptions').classList.contains('on')) loadQuotes();
     else renderQuotes();
   }
@@ -4304,7 +4267,7 @@
     if (inv.deliveryFee != null) lines.push(['رسم التوصيل', fmt(inv.deliveryFee)]);
     if (inv.discount) lines.push(['خصم أول طلب/كوبون', '−' + fmt(inv.discount)]);
     { const ol = rideOptionsLabel(inv.options); if (ol) lines.push(['خيارات الرحلة', ol]); }
-    if (inv.waiting && inv.waiting.fee > 0) lines.push([`رسم انتظار (${fmtNum(inv.waiting.billableMin || 0)} دقيقة بعد ٥ مجانية)`, fmt(inv.waiting.fee)]);
+    if (inv.stopPause && inv.stopPause.totalFee > 0) lines.push([`رسم توقف (${fmtNum(inv.stopPause.totalBillableMin || 0)} دقيقة بعد ٣ مجانية)`, fmt(inv.stopPause.totalFee)]);
     if (inv.payment) lines.push(['طريقة الدفع', T.paymentLabel(inv.payment)]);
     lines.push(['المجموع', fmt(inv.total)]);
     return lines;
@@ -5555,7 +5518,6 @@
       if (!S.superQiEnabled) { toast('الدفع الأونلاين قيد التفعيل قريباً — اختر النقد أو المحفظة الآن'); return; }
       S.payment = 'superqi'; updatePayState();
     });
-    if ($('payFamily')) $('payFamily').addEventListener('click', () => { S.payment = 'family'; updatePayState(); });
     $('btnPayNow').addEventListener('click', async () => {
       if (!S.ride || !S.ride.paymentId) return;
       try {
@@ -5564,18 +5526,6 @@
         else if (data.ride) onRideUpdate(data.ride);
       } catch (e) { toast(e.message); }
     });
-    $('btnCoupon').addEventListener('click', applyCoupon);
-    $('couponInput').addEventListener('input', () => {
-      const code = $('couponInput').value.trim().toUpperCase();
-      if (S.coupon && code !== S.coupon.code) {
-        S.coupon = null;
-        $('couponMsg').textContent = 'غيّرت الرمز — اضغط «تطبيق» لحساب السعر بالرمز الجديد';
-        $('couponMsg').className = 'coupon-msg on';
-        loadQuotes();
-      }
-      if (S.pendingCoupon && code !== S.pendingCoupon) S.pendingCoupon = null;
-    });
-    $('couponInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(); } });
     $('btnConfirmRide').addEventListener('click', confirmRide);
     $('btnCancelSearch').addEventListener('click', cancelRide);
     /* v107/v108: الضغط على أيقونة السيارة أو بجانبها في المساحة البيضاء
@@ -5619,19 +5569,17 @@
       });
     }
     $('btnCancelRide').addEventListener('click', cancelRide);
+    if ($('btnStopRide')) $('btnStopRide').addEventListener('click', () => {
+      if (!S.ride || !S.socket) return;
+      const active = S.ride.stopPause && S.ride.stopPause.state === 'active';
+      S.socket.emit('ride:stop', { rideId: S.ride.id, action: active ? 'end' : 'request' }, (ack) => {
+        if (!ack || ack.ok === false) toast((ack && ack.error) || 'تعذّر التوقف');
+        else if (ack.ride) onRideUpdate(ack.ride);
+      });
+    });
     $('btnCancelScheduled').addEventListener('click', cancelRide);
     $('btnSchedDone').addEventListener('click', () => showHome());
-    $('btnRetryRide').addEventListener('click', () => {
-      if (S.flags.scheduled) {
-        const v = $('scheduleInput').value;
-        if (!v || new Date(v).getTime() < Date.now() + 10 * 60000) {
-          setFlag('scheduled', false);
-          $('scheduleInput').value = '';
-          toast('موعد الجدولة السابق مرّ — سنطلب المشوار الآن');
-        }
-      }
-      confirmRide();
-    });
+    $('btnRetryRide').addEventListener('click', () => confirmRide());
     $('btnNoDriverBack').addEventListener('click', () => { S.ride = null; showStage('stageOptions'); loadQuotes(); });
     initSheetDrag();
     $('btnPeekCall').addEventListener('click', () => $('btnOnlineCallDriver').click());

@@ -427,19 +427,14 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
     </div>
     <div id="optRouteSummary" class="route-summary"></div>
     <div id="tripExtraRow" class="trip-extra-row hidden">
-      <button id="btnRoundTrip" class="trip-extra-btn" type="button" aria-pressed="false"><span data-icon="swap"></span><span>مرجع (روحه ورجعه)</span></button>
+      <button id="btnRoundTrip" class="trip-extra-btn" type="button" aria-pressed="false"><span data-icon="swap"></span><span>مرجع</span></button>
       <button id="btnSecondDest" class="trip-extra-btn" type="button"><span data-icon="pin"></span><span id="secondDestLabel">+ مقصد ثانٍ</span></button>
       <button id="btnRemoveSecondDest" class="trip-extra-btn hidden" type="button" aria-label="حذف المقصد الثاني"><span>حذف</span></button>
-      <button id="flagScheduled" class="trip-extra-btn" type="button"><span data-icon="calendar"></span><span>مجدولة</span></button>
       <button id="optQuiet" class="trip-extra-btn" type="button" aria-pressed="false"><span>سائق صامت</span></button>
       <button id="optAc" class="trip-extra-btn" type="button" aria-pressed="false"><span>تكييف</span></button>
     </div>
     <div id="surgeBanner"></div>
     <div id="catList" class="cat-list"></div>
-    <div id="scheduleRow" class="field hidden">
-      <label for="scheduleInput">موعد الانطلاق</label>
-      <input id="scheduleInput" class="input" type="datetime-local">
-    </div>
     <div class="pay-row">
       <button id="payCash" class="pay-card on" type="button">
         <span data-icon="cash"></span>
@@ -453,27 +448,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
         <span data-icon="card"></span>
         <span><span class="pay-name">الدفع أونلاين</span><br><span class="pay-sub" id="payOnlineSub">سوبر كي وبطاقة عبر بوابة QiCard</span></span>
       </button>
-      <button id="payFamily" class="pay-card" type="button">
-        <span data-icon="users"></span>
-        <span><span class="pay-name">المحفظة العائلية</span><br><span class="pay-sub">يدفع رب العائلة ضمن حدّك</span></span>
-      </button>
     </div>
-    <details class="options-more" id="rideOptionsMore">
-      <summary><span data-icon="sliders"></span>خيارات إضافية<span class="more-chev" data-icon="chevD"></span></summary>
-      <div class="options-more-body">
-        <div id="ridePassengerSlot"></div>
-        <div id="rideRecurringSlot"></div>
-        <div class="coupon-row">
-          <div class="input-wrap"><span data-icon="ticket"></span>
-            <input id="couponInput" class="input" type="text" placeholder="رمز خصم (اختياري)" autocomplete="off">
-          </div>
-          <button id="btnCoupon" class="btn btn-ghost btn-sm" type="button" style="min-height:54px">تطبيق</button>
-        </div>
-        <p id="couponMsg" class="coupon-msg" role="status"></p>
-        <p class="section-label" style="margin-top:10px"><span data-icon="doc"></span>تفاصيل الأجرة</p>
-        <div id="fareBreakdown" class="fare-box hidden"></div>
-      </div>
-    </details>
     <div class="confirm-bar">
       <div class="confirm-price hidden" id="confirmPriceBox"><div class="lbl">المجموع الثابت</div><div class="val" id="confirmPrice"></div></div>
       <button id="btnConfirmRide" class="btn btn-yellow" type="button">اطلب الآن</button>
@@ -542,7 +517,7 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
       <button id="btnChat" class="action-btn" type="button"><span data-icon="chat"></span>مراسلة<span id="chatBadge" class="unread hidden">٠</span></button>
       <button id="btnSafetyShare" class="action-btn safety-share" type="button"><span data-icon="shield"></span>أمان ومشاركة</button>
     </div>
-    <div id="trackPassengerNote"></div><div id="trackWaiting" class="small muted"></div>
+    <div id="trackPassengerNote"></div><div id="trackStop" class="small muted"></div><button id="btnStopRide" class="btn btn-ghost hidden" type="button">توقف</button>
     <p id="trackCancelCount" class="track-cancel-count" role="status"></p>
     <button id="btnCancelRide" class="btn btn-danger" type="button">إلغاء الرحلة</button>
   </section>

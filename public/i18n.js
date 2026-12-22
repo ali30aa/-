@@ -4,7 +4,7 @@
 (() => {
   const KEY = 'wassalni-lang';
   const D = {
-    'مرجع (روحه ورجعه)':'Round trip (there and back)','+ مقصد ثانٍ':'+ Second destination',
+    'مرجع':'Round trip','مرجع (روحه ورجعه)':'Round trip (there and back)','سائق صامت':'Quiet driver','تكييف':'Air conditioning','+ مقصد ثانٍ':'+ Second destination',
     'مقصد ثانٍ':'Second destination','حدّد المقصد الثاني بالدبوس':'Set the second destination with the pin',
     'تأكيد المقصد الثاني':'Confirm second destination','مرجع لنقطة الانطلاق':'back to pickup point',
     'مرجع — رجوع لنقطة الانطلاق':'Round trip — back to pickup point','يشمل الرجوع لنقطة الانطلاق':'Includes return to pickup point',

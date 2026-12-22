@@ -428,7 +428,7 @@
       <td><span class="cell-main">${esc(r.from?.name || '—')}</span><br><span class="cell-sub">← ${esc(r.to?.name || '—')}${r.to2 ? '<br>← مقصد ثانٍ: ' + esc(r.to2.name || '') : ''}${r.roundTrip ? '<br>مرجع — رجوع لنقطة الانطلاق' : ''}${r.status === 'in_progress' && (r.to2 || r.roundTrip) ? '<br><b>المرحلة الحالية: ' + ((Number(r.stopStage) || 0) === 0 ? 'إلى المقصد الأول' : (Number(r.stopStage) || 0) === 1 && r.to2 ? 'إلى المقصد الثاني' : 'مرجع لنقطة الانطلاق') + '</b>' : ''}</span></td>
       <td>${T.CATEGORIES[r.category]?.name || esc(r.category || '—')}${(() => { const o = r.options || {};
         const ol = [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null].filter(Boolean).join(' • ');
-        const wl = r.waiting && r.waiting.fee > 0 ? `انتظار ${fmt(r.waiting.fee)}` : '';
+        const wl = r.stopPause && r.stopPause.totalFee > 0 ? `توقف ${fmt(r.stopPause.totalFee)}` : '';
         return (ol || wl) ? `<br><span class="cell-sub">${esc([ol, wl].filter(Boolean).join(' • '))}</span>` : ''; })()}</td>
       ${full ? `<td class="num">${fmtKm(r.distanceKm)}</td>` : ''}
       <td class="num"><b>${fmt(r.total)}</b></td>
@@ -631,7 +631,7 @@
     ['intercityPerKm', 'بين المحافظات: تسعيرة الكيلومتر', '10'],
     ['intercityMin', 'بين المحافظات: الحد الأدنى', '250'],
     ['airportFare', 'أجرة المطار الأساسية (اقتصادية)', '250'],
-    ['waitingPerMin', 'رسم انتظار السائق بعد ٥ دقائق مجانية (لكل دقيقة)', '50'],
+    ['stopPerMin', 'رسم التوقف أثناء السفر بعد ٣ دقائق مجانية (لكل دقيقة)', '50'],
   ];
   function renderPricing() {
     if (!S.data) return;

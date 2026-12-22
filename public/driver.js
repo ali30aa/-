@@ -1013,14 +1013,21 @@
   }
   function rideOptionsLabel(o) { o = o || {};
     return [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null].filter(Boolean).join(' • '); }
-  function waitingLabel(ride) {
-    const w = ride && ride.waiting; if (!w || !w.arrivedAt) return '';
-    if (ride.status === 'arrived') {
-      const left = Math.max(0, Math.ceil(((w.freeUntil || (w.arrivedAt + 5*60000)) - Date.now()) / 1000));
-      return left > 0 ? `الانتظار مجاني ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')} — بعدها ${fmt(w.perMin || 0)}/دقيقة لك`
-        : `انتهى الانتظار المجاني — يُحسب ${fmt(w.perMin || 0)}/دقيقة لك (حتى الآن ${fmt(w.fee || 0)})`;
+  function stopLabel(ride) {
+    const st = ride && ride.stopPause; if (!st) return '';
+    if (st.state === 'active' && st.startedAt) {
+      const sec = Math.max(0, Math.floor((Date.now() - st.startedAt) / 1000));
+      const billable = Math.max(0, Math.ceil(sec / 60 - (st.freeMin ?? 3)));
+      return `توقف جارٍ ${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')} — أول ٣ دقائق مجاناً ثم ${fmt(st.perMin || 100)}/دقيقة لك (حتى الآن ${fmt(billable * (st.perMin || 100))})`;
     }
-    return w.fee > 0 ? `رسم انتظار ${fmt(w.fee)} لك (${fmtNum(w.billableMin || 0)} دقيقة)` : '';
+    return st.totalFee > 0 ? `رسم توقف ${fmt(st.totalFee)} لك (${fmtNum(st.totalBillableMin || 0)} دقيقة بعد ٣ مجانية)` : '';
+  }
+  function renderStopD(ride) {
+    const btn = $('btnStopD'); if (!btn) return;
+    const show = ride && ride.status === 'in_progress' && ['taxi','tuktuk'].includes(ride.serviceType || 'taxi');
+    btn.classList.toggle('hidden', !show);
+    btn.textContent = ride && ride.stopPause && ride.stopPause.state === 'active' ? 'إنهاء التوقف واستئناف الرحلة' : 'توقف';
+    if ($('rideStopD')) $('rideStopD').textContent = stopLabel(ride);
   }
   function showOffer(ride) {
     if (busyNow()) return;
@@ -1190,11 +1197,9 @@
         ride.payment === 'wallet' ? 'الدفع: محفظة' : 'الدفع: نقداً',
         rideOptionsLabel(ride.options) || null,
       ].filter(Boolean).join(' • ');
-      if ($('rideWaitingD')) $('rideWaitingD').textContent = waitingLabel(ride);
-      clearInterval(S.waitingTimerD);
-      if (ride.status === 'arrived') S.waitingTimerD = setInterval(() => {
-        if ($('rideWaitingD') && S.ride) $('rideWaitingD').textContent = waitingLabel(S.ride);
-      }, 1000);
+      renderStopD(ride);
+      clearInterval(S.stopTimerD);
+      if (ride.status === 'in_progress') S.stopTimerD = setInterval(() => renderStopD(S.ride), 1000);
       $('rideFrom').textContent = placeLabel(ride.from.name, 'نقطة الانطلاق');
       $('rideTo').textContent = ride.status === 'in_progress'
         ? placeLabel(currentStop(ride).name, currentStop(ride).label)
@@ -1858,6 +1863,14 @@
     });
     $('btnAcceptOffer').addEventListener('click', acceptOffer);
     $('btnRejectOffer').addEventListener('click', rejectOffer);
+    if ($('btnStopD')) $('btnStopD').addEventListener('click', () => {
+      if (!S.ride || !S.socket) return;
+      const active = S.ride.stopPause && S.ride.stopPause.state === 'active';
+      S.socket.emit('ride:stop', { rideId: S.ride.id, action: active ? 'end' : 'request' }, (ack) => {
+        if (!ack || ack.ok === false) toast((ack && ack.error) || 'تعذّر التوقف');
+        else if (ack.ride) onRideUpdate(ack.ride);
+      });
+    });
     $('btnRideAction').addEventListener('click', () => {
       if (!S.ride) return;
       const next = nextRideAction(S.ride);
