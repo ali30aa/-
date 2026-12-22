@@ -4862,3 +4862,12 @@ body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-gps-
 
 #stageOptions .stage-head{position:sticky;top:0;z-index:5;background:inherit;padding-top:2px}
 #stageOptions #fareBreakdown{margin:0 0 7px}
+
+/* v169 تتبع رحلة مباشر + زبائن جدد اليوم */
+.admin-track-map{height:340px;border-radius:16px;overflow:hidden;z-index:0;margin-top:12px}
+@media (max-width:560px){.admin-track-map{height:280px}}
+.admin-track-info{margin-top:12px;font-size:13px;line-height:1.9}
+.admin-track-info b{font-size:13.5px}
+.btn-track-ride{margin-top:6px;padding:5px 12px;border:0;border-radius:999px;background:#16307a;color:#fff;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.new-cust-row{display:flex;justify-content:space-between;gap:10px;padding:8px 2px;border-bottom:1px solid var(--a-line,#e8e2d5);font-size:13px}
+.new-cust-row:last-child{border-bottom:0}

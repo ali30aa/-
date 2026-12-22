@@ -14,6 +14,7 @@
     appVersions: null, appVersionsLoading: false,
     ratingDrafts: {}, ticketDrafts: {},
     selectedRestaurant: null, selectedStore: null, menuCache: {}, productsCache: {},
+    trackRideId: null, trackMap: null, trackLayer: null, trackDriverMarker: null, trackFitted: false,
   };
   const TITLES = {
     overview: 'نظرة عامة حية', rides: 'الرحلات', orders: 'طلبات التوصيل', drivers: 'السائقون',
@@ -145,6 +146,8 @@
     renderKpis();
     renderChart();
     renderMap();
+    renderNewCustomers();
+    if (S.trackRideId) updateTrack();
     renderNavCounts();
     /* أثناء فتح نموذج لا نعيد رسم القوائم تحت يد المستخدم حتى لا تضيع
        ضغطة أو اختيار إسناد بسبب تحديث حي كل ثانيتين */
@@ -306,6 +309,7 @@
       ['wallet', 'عمولة المنصة اليوم', fmt(k.commissionToday || 0), 'teal', 'reports', `إجمالي الإيرادات ${fmt(k.revenueTotal || 0)}`],
       ['wheel', 'سائقون متصلون الآن', fmtNum(k.driversOnline ?? S.nearby.length), 'navy', 'drivers', `من أصل ${fmtNum(k.driversTotal ?? (S.data.drivers || []).length)} سائق مسجل`],
       ['store', 'محلات على المنصة', fmtNum((S.data.restaurants || []).length + (S.data.stores || []).length), 'teal', 'stores', `${fmtNum((S.data.restaurants || []).length)} مطعم • ${fmtNum((S.data.stores || []).length)} متجر`],
+      ['users', 'زبائن جدد اليوم', fmtNum((S.data.newCustomersToday || {}).count ?? k.newCustomersToday ?? 0), 'lilac', 'passengers', 'مسجلون اليوم بتوقيت بغداد'],
       ['headset', 'تذاكر دعم مفتوحة', fmtNum(k.openTickets ?? (S.data.tickets || []).filter((t) => t.status === 'open').length), 'gold', 'tickets', 'اضغط للرد على الركاب'],
     ];
     $('kpiExtraGrid').innerHTML = extra.map(([ic, lbl, val, tone, go, sub]) => `
@@ -434,8 +438,78 @@
       <td class="num"><b>${fmt(r.total)}</b></td>
       ${full ? `<td class="num">${r.commission ? fmt(r.commission) : '—'}</td>
       <td>${T.paymentLabel(r.payment)}</td>` : ''}
-      <td>${pill(r.status)}${dispatchNote(r)}</td>
+      <td>${pill(r.status)}${dispatchNote(r)}${ACTIVE.includes(r.status) ? `<br><button type="button" class="btn-track-ride" data-track-ride="${esc(r.id)}">تتبع مباشر</button>` : ''}</td>
     </tr>`;
+  }
+
+  /* v169 زبائن جدد اليوم: عدد وقائمة حقيقية بتوقيت بغداد */
+  function renderNewCustomers() {
+    const box = $('newCustomersList'); if (!box || !S.data) return;
+    const nc = S.data.newCustomersToday || { count: 0, list: [] };
+    const list = nc.list || [];
+    $('newCustomersCount').textContent = `${fmtNum(nc.count ?? list.length)} زبون اليوم`;
+    box.innerHTML = list.length ? list.map((u) => `
+      <div class="new-cust-row"><span><b>${esc(u.name || 'زبون')}</b>${u.phone ? ` <span class="num muted">${esc(u.phone)}</span>` : ''}</span>
+      <span class="muted num">${esc(new Date(u.createdAt).toLocaleTimeString('ar-IQ', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Baghdad' }))}</span></div>`).join('')
+      : T.emptyState('users', 'لا زبائن جدد اليوم بعد', 'من يسجل اليوم بتوقيت بغداد يظهر هنا فوراً.');
+  }
+  /* v169 تتبع رحلة مباشر: خريطة حية تتحدث مع admin:update بلا إعادة تحميل */
+  function trackStageLabel(r) {
+    if (r.status !== 'in_progress') return T.statusLabel(r.status);
+    const st = Number(r.stopStage) || 0;
+    if (st === 0) return 'جارية — إلى المقصد الأول';
+    if (st === 1 && r.to2) return 'جارية — إلى المقصد الثاني';
+    return 'جارية — مرجع لنقطة الانطلاق';
+  }
+  function openTrack(rideId) {
+    S.trackRideId = rideId; S.trackFitted = false;
+    $('trackModal').classList.add('on');
+    if (!S.trackMap && typeof L !== 'undefined') {
+      try {
+        S.trackMap = T.initMap('trackMap', [33.3152, 44.3661], 12);
+        S.trackLayer = L.layerGroup().addTo(S.trackMap);
+      } catch { S.trackMap = null; }
+    }
+    setTimeout(() => { try { S.trackMap && S.trackMap.invalidateSize(); } catch {} updateTrack(); }, 80);
+    updateTrack();
+  }
+  function closeTrack() {
+    S.trackRideId = null;
+    $('trackModal').classList.remove('on');
+  }
+  function updateTrack() {
+    if (!S.trackRideId || !S.data) return;
+    const r = (S.data.rides || []).find((x) => x.id === S.trackRideId);
+    const info = $('trackInfo');
+    if (!r) { info.innerHTML = 'انتهت هذه الرحلة أو لم تعد ضمن القائمة الحية.'; return; }
+    const drv = (S.data.drivers || []).find((d) => d.id === (r.driverId || (r.driver && r.driver.id)))
+      || (S.nearby || []).find((d) => d.id === r.driverId) || null;
+    const driverName = r.driverName || (r.driver && r.driver.name) || (drv && drv.name) || 'لا سائق بعد';
+    $('trackSub').textContent = `${trackStageLabel(r)} • الأجرة ${fmt(r.total)}`;
+    info.innerHTML = `
+      <div><b>الزبون:</b> ${esc(r.passengerName || '—')}${r.phone ? ` <span class="num">${esc(r.phone)}</span>` : ''}</div>
+      <div><b>السائق:</b> ${esc(driverName)}${drv && drv.plate ? ` • <span class="num">${esc(drv.plate)}</span>` : ''}</div>
+      <div><b>الانطلاق:</b> ${esc(r.from?.name || '—')} ← <b>المقصد:</b> ${esc(r.to?.name || '—')}${r.to2 ? ` ← <b>المقصد الثاني:</b> ${esc(r.to2.name || '')}` : ''}${r.roundTrip ? ' ← مرجع' : ''}</div>
+      <div><b>المرحلة:</b> ${esc(trackStageLabel(r))} • <b>الأجرة:</b> ${fmt(r.total)}${r.etaMin != null ? ` • الوصول المتوقع ${fmtNum(r.etaMin)} دقيقة` : ''}</div>
+      ${drv && typeof drv.lat === 'number' ? '' : '<div class="muted">موقع السائق غير متاح الآن — يظهر فور وصوله.</div>'}`;
+    if (!S.trackMap || !S.trackLayer || typeof L === 'undefined') return;
+    S.trackLayer.clearLayers(); S.trackDriverMarker = null;
+    const bounds = [];
+    const pts = [];
+    if (r.from) { L.marker([r.from.lat, r.from.lng], { icon: T.originIcon() }).bindPopup(`<b>انطلاق:</b> ${esc(r.from.name)}`).addTo(S.trackLayer); pts.push([r.from.lat, r.from.lng]); bounds.push(pts[pts.length-1]); }
+    if (r.to) { L.marker([r.to.lat, r.to.lng], { icon: T.destIcon() }).bindPopup(`<b>مقصد:</b> ${esc(r.to.name)}`).addTo(S.trackLayer); pts.push([r.to.lat, r.to.lng]); bounds.push(pts[pts.length-1]); }
+    if (r.to2) { L.marker([r.to2.lat, r.to2.lng], { icon: T.dest2Icon() }).bindPopup(`<b>مقصد ثانٍ:</b> ${esc(r.to2.name)}`).addTo(S.trackLayer); pts.push([r.to2.lat, r.to2.lng]); bounds.push(pts[pts.length-1]); }
+    if (r.roundTrip && r.from) pts.push([r.from.lat, r.from.lng]);
+    if (pts.length > 1) T.gradientRouteLayer(pts, { estimated: true }).addTo(S.trackLayer);
+    if (drv && typeof drv.lat === 'number' && typeof drv.lng === 'number') {
+      S.trackDriverMarker = L.marker([drv.lat, drv.lng], { icon: T.driverMapIcon(true, drv) })
+        .bindPopup(`<b>${esc(driverName)}</b>`).addTo(S.trackLayer);
+      bounds.push([drv.lat, drv.lng]);
+      if (!S.trackFitted && bounds.length > 1) { S.trackMap.fitBounds(L.latLngBounds(bounds).pad(0.25)); S.trackFitted = true; }
+      else if (S.trackFitted) S.trackMap.panTo([drv.lat, drv.lng], { animate: true });
+    } else if (!S.trackFitted && bounds.length > 1) {
+      S.trackMap.fitBounds(L.latLngBounds(bounds).pad(0.25)); S.trackFitted = true;
+    }
   }
   function renderRecent() {
     if (!S.data) return;
@@ -2514,6 +2588,12 @@
       .forEach((idv) => $(idv).addEventListener('change', renderRatings));
     $('ticketsFilter').addEventListener('change', renderTickets);
     $('btnExportCsv').addEventListener('click', exportCsv);
+    document.addEventListener('click', (ev) => {
+      const b = ev.target.closest && ev.target.closest('[data-track-ride]');
+      if (b) openTrack(b.dataset.trackRide);
+    });
+    $('btnTrackClose').addEventListener('click', closeTrack);
+    $('trackModal').addEventListener('click', (ev) => { if (ev.target === $('trackModal')) closeTrack(); });
     $('ridesSearch').addEventListener('input', renderRides);
     $('ridesFilter').addEventListener('change', renderRides);
     $('driversSearch').addEventListener('input', renderDrivers);

@@ -3251,7 +3251,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v168' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v169' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -7056,6 +7056,12 @@ function overview() {
         .filter((u) => (u.createdAt || 0) < dayEnd).length,
     });
   }
+  /* v169 زبائن جدد اليوم بتوقيت بغداد: عدد وقائمة حقيقية من createdAt */
+  const baghdadStart = baghdadDayStart();
+  const newCustomersTodayList = db.users
+    .filter((u) => (u.createdAt || 0) >= baghdadStart)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .map((u) => ({ id: u.id, name: u.name, phone: u.phone, createdAt: u.createdAt }));
   const ordersTodayList = db.orders.filter((o) => o.createdAt >= startToday.getTime());
   const deliveredToday = db.orders.filter((o) => o.status === 'delivered'
     && (o.deliveredAt || o.updatedAt || o.createdAt) >= startToday.getTime());
@@ -7077,7 +7083,9 @@ function overview() {
       ordersToday: ordersTodayList.length,
       deliveryRevenueToday: deliveredToday.reduce((s, o) => s + o.total, 0),
       activeOrders: db.orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status)).length,
+      newCustomersToday: newCustomersTodayList.length,
     },
+    newCustomersToday: { count: newCustomersTodayList.length, list: newCustomersTodayList },
     daily,
     drivers: db.drivers.map(driverView),
     rides: [...db.rides].sort((a, b) => b.createdAt - a.createdAt).slice(0, 100)

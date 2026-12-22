@@ -193,6 +193,10 @@ html.boot-home #bootSplash{display:none!important}
         <div id="overviewTicketsNote" style="margin-top:10px"></div>
         <div id="overviewOpsNote" style="margin-top:10px"></div>
       </div>
+      <div class="card" id="newCustomersCard">
+        <div class="admin-panel-head"><h3><span data-icon="users"></span>زبائن جدد اليوم</h3><span class="admin-panel-note" id="newCustomersCount"></span></div>
+        <div id="newCustomersList"></div>
+      </div>
       <div class="card">
         <div class="admin-panel-head"><h3><span data-icon="chart"></span>إيرادات آخر سبعة أيام</h3><span class="admin-panel-note" id="chartTotal"></span></div>
         <div id="chartDaily"></div>
@@ -932,6 +936,20 @@ html.boot-home #bootSplash{display:none!important}
         <button type="button" data-admin-action="install" class="install-admin-btn"><span data-icon="download"></span>إضافة إلى الشاشة الرئيسية</button>
         <button type="button" data-admin-action="logout"><span data-icon="logout"></span>تسجيل الخروج</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- تتبع رحلة مباشر v169 -->
+<div id="trackModal" class="modal-wrap" role="dialog" aria-label="تتبع رحلة مباشر">
+  <div class="modal modal-wide">
+    <div class="sheet-handle"></div>
+    <h2>تتبع رحلة مباشر</h2>
+    <p class="sub" id="trackSub">موقع السائق يتحرك لحظة بلحظة</p>
+    <div id="trackMap" class="admin-track-map"></div>
+    <div id="trackInfo" class="admin-track-info"></div>
+    <div style="display:flex;gap:10px;margin-top:12px">
+      <button id="btnTrackClose" class="btn btn-ghost" type="button">إغلاق</button>
     </div>
   </div>
 </div>
