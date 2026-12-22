@@ -963,8 +963,8 @@
   function renderTripExtra() {
     const row = $('tripExtraRow'); if (!row) return;
     row.classList.remove('hidden');
-    /* v138: مقصد ثانٍ للتك تك مثل التكسي؛ مرجع للتكسي الداخلي فقط */
-    $('btnRoundTrip').classList.toggle('hidden', S.service === 'tuktuk');
+    /* v164: مرجع ومقصد ثانٍ لكل الفئات والتك تك */
+    $('btnRoundTrip').classList.remove('hidden');
     const rt = $('btnRoundTrip');
     rt.classList.toggle('on', Boolean(S.roundTrip));
     rt.setAttribute('aria-pressed', String(Boolean(S.roundTrip)));
@@ -991,29 +991,43 @@
     }
     return st.totalFee > 0 ? `رسم توقف ${fmt(st.totalFee)} (${fmtNum(st.totalBillableMin || 0)} دقيقة بعد ٣ مجانية)` : '';
   }
+  const stopRing = T.createStopRingtone();
   function renderStopRide(ride) {
     const btn = $('btnStopRide'); if (!btn) return;
     const show = ride && ride.status === 'in_progress' && ['taxi','tuktuk'].includes(ride.serviceType || 'taxi');
-    btn.classList.toggle('hidden', !show);
-    btn.textContent = ride && ride.stopPause && ride.stopPause.state === 'active' ? 'إنهاء التوقف واستئناف الرحلة' : 'توقف';
-    if ($('trackStop')) $('trackStop').textContent = stopLabel(ride);
+    const st = ride && ride.stopPause;
+    const incoming = show && st && st.state === 'requested' && st.requestedBy === 'driver';
+    const mine = show && st && st.state === 'requested' && st.requestedBy === 'passenger';
+    btn.classList.toggle('hidden', !show || incoming);
+    btn.textContent = st && st.state === 'active' ? 'إنهاء التوقف واستئناف الرحلة' : mine ? 'بانتظار قبول السائق — إلغاء طلب التوقف' : 'طلب توقف';
+    if ($('btnStopAccept')) $('btnStopAccept').classList.toggle('hidden', !incoming);
+    if ($('btnStopReject')) $('btnStopReject').classList.toggle('hidden', !incoming);
+    if (incoming) stopRing.start(); else stopRing.stop();
+    if ($('trackStop')) $('trackStop').textContent = incoming ? 'السائق يطلب التوقف — اقبل أو ارفض، والعدّاد لا يبدأ إلا بقبولك' : mine ? 'طلبت التوقف — بانتظار قبول السائق، والعدّاد لم يبدأ' : stopLabel(ride);
+  }
+  function emitStop(action) {
+    if (!S.ride || !S.socket) return;
+    S.socket.emit('ride:stop', { rideId: S.ride.id, action }, (ack) => {
+      if (!ack || ack.ok === false) toast((ack && ack.error) || 'تعذّر التوقف');
+      else if (ack.ride) onRideUpdate(ack.ride);
+    });
   }
   let routeSeq = 0;
   async function maybeRoute() {
     if (!S.from || !S.to) { S.routeInfo = null; drawRoute(); return; }
     const from = { ...S.from }; const to = { ...S.to };
-    const to2 = S.to2 ? { ...S.to2 } : null; const roundTrip = S.service !== 'tuktuk' && Boolean(S.roundTrip);
+    const to2 = S.to2 ? { ...S.to2 } : null; const roundTrip = Boolean(S.roundTrip);
     const seq = ++routeSeq;
     const points = [from, to];
     if (to2) points.push(to2);
-    if (roundTrip && S.service !== 'tuktuk') points.push(from);
+    if (roundTrip) points.push(from);
     const legInfos = [];
     for (let i = 0; i + 1 < points.length; i++) legInfos.push(await T.route(points[i], points[i + 1]));
     if (seq !== routeSeq
       || JSON.stringify(S.from) !== JSON.stringify(from)
       || JSON.stringify(S.to) !== JSON.stringify(to)
       || JSON.stringify(S.to2) !== JSON.stringify(to2)
-      || (S.service !== 'tuktuk' && Boolean(S.roundTrip)) !== roundTrip) return;
+      || Boolean(S.roundTrip) !== roundTrip) return;
     const info = {
       distanceKm: Math.round(legInfos.reduce((a, x) => a + x.distanceKm, 0) * 10) / 10,
       durationMin: Math.round(legInfos.reduce((a, x) => a + x.durationMin, 0)),
@@ -1314,7 +1328,7 @@
         ? 'مسافة طويلة — سعر ثابت تعرفه قبل التأكيد'
         : 'السعر ثابت — تدفع ما تراه هنا';
     renderTripExtra();
-    $('optRouteSummary').innerHTML = `<span class="route-one" title="${esc(S.from.name || '')} ← ${esc(S.to.name || '')}">${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}${S.to2 ? ' ← ' + esc(shortAddress(S.to2.name, 'مقصد ثانٍ')) : ''}${S.roundTrip && !isTuktuk ? ' ← مرجع' : ''} • <b>${fmtKm(r.distanceKm)}</b> • <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' تقريبي' : ''}</span><button class="mini-btn" type="button" data-edit-pin="from" aria-label="تعديل الانطلاق">${icon('pin')} الانطلاق</button><button class="mini-btn" type="button" data-edit-pin="to" aria-label="تعديل المقصد">${icon('pin')} المقصد</button>`;
+    $('optRouteSummary').innerHTML = `<span class="route-one" title="${esc(S.from.name || '')} ← ${esc(S.to.name || '')}">${esc(shortAddress(S.from.name, 'الانطلاق'))} ← ${esc(shortAddress(S.to.name, 'الوجهة'))}${S.to2 ? ' ← ' + esc(shortAddress(S.to2.name, 'مقصد ثانٍ')) : ''}${S.roundTrip ? ' ← مرجع' : ''} • <b>${fmtKm(r.distanceKm)}</b> • <b>${fmtNum(r.durationMin)} دقيقة</b>${r.estimated ? ' تقريبي' : ''}</span><button class="mini-btn" type="button" data-edit-pin="from" aria-label="تعديل الانطلاق">${icon('pin')} الانطلاق</button><button class="mini-btn" type="button" data-edit-pin="to" aria-label="تعديل المقصد">${icon('pin')} المقصد</button>`;
     $('optRouteSummary').querySelectorAll('[data-edit-pin]').forEach((el) => el.addEventListener('click', () => startPicking(el.dataset.editPin, 'stageOptions', true)));
     $('catList').innerHTML = quoteCategories().map((c) => `
       <button class="cat-card ${S.category === c ? 'on' : ''}" type="button" data-cat="${c}">
@@ -1335,7 +1349,7 @@
           body: {
             from, to,
             to2: S.to2 ? { ...S.to2 } : undefined,
-            roundTrip: !isTuktuk && Boolean(S.roundTrip),
+            roundTrip: Boolean(S.roundTrip),
             legs: r.legs,
             distanceKm: r.distanceKm, durationMin: r.durationMin, category: c,
             intercity, serviceType: isTuktuk ? 'tuktuk' : 'taxi',
@@ -1490,7 +1504,7 @@
     const payload = {
       from: S.from, to: S.to,
       to2: S.to2 ? S.to2 : undefined,
-      roundTrip: S.service !== 'tuktuk' && Boolean(S.roundTrip),
+      roundTrip: Boolean(S.roundTrip),
       legs: S.routeInfo.legs,
       category: S.category, payment: S.payment,
       coupon: S.coupon ? S.coupon.code : undefined,
@@ -5570,13 +5584,11 @@
     }
     $('btnCancelRide').addEventListener('click', cancelRide);
     if ($('btnStopRide')) $('btnStopRide').addEventListener('click', () => {
-      if (!S.ride || !S.socket) return;
-      const active = S.ride.stopPause && S.ride.stopPause.state === 'active';
-      S.socket.emit('ride:stop', { rideId: S.ride.id, action: active ? 'end' : 'request' }, (ack) => {
-        if (!ack || ack.ok === false) toast((ack && ack.error) || 'تعذّر التوقف');
-        else if (ack.ride) onRideUpdate(ack.ride);
-      });
+      const st = S.ride && S.ride.stopPause;
+      emitStop(st && st.state === 'active' ? 'end' : st && st.state === 'requested' ? 'reject' : 'request');
     });
+    if ($('btnStopAccept')) $('btnStopAccept').addEventListener('click', () => emitStop('accept'));
+    if ($('btnStopReject')) $('btnStopReject').addEventListener('click', () => emitStop('reject'));
     $('btnCancelScheduled').addEventListener('click', cancelRide);
     $('btnSchedDone').addEventListener('click', () => showHome());
     $('btnRetryRide').addEventListener('click', () => confirmRide());

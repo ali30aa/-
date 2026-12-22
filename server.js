@@ -189,12 +189,12 @@ function tuktukFare(settings, opts = {}, zoneSpec = null) {
   }
   return specFare(t, opts);
 }
-/* مقصد ثانٍ للتك تك (v138): مسار مبدأ←مقصد1←مقصد2، بلا مرجع */
-function multiLegTuktukFare({ from, to, to2, claimedLegs, couponPercent = 0, zoneSpec = null }) {
-  const { legs, distanceKm, durationMin } = tripLegs(from, to, to2, false, claimedLegs);
+/* v164 مرجع ومقصد ثانٍ للتك تك مثل التكسي: مبدأ←مقصد1←مقصد2←مبدأ */
+function multiLegTuktukFare({ from, to, to2, roundTrip = false, claimedLegs, couponPercent = 0, zoneSpec = null }) {
+  const { legs, distanceKm, durationMin } = tripLegs(from, to, to2, roundTrip, claimedLegs);
   const fare = tuktukFare(db.expansionSettings,
     { distanceKm, durationMin, couponPercent, multiLeg: true, legCount: legs.length }, zoneSpec);
-  fare.roundTrip = false;
+  fare.roundTrip = Boolean(roundTrip);
   fare.secondDestination = to2 || null;
   fare.legs = legs;
   fare.multiLeg = true;
@@ -1932,10 +1932,7 @@ function driverCapabilities(d) {
   const c = d && d.capabilities && typeof d.capabilities === 'object' ? d.capabilities : {};
   return { ac: Boolean(c.ac) };
 }
-function driverMatchesRideOptions(d, r) {
-  const o = cleanRideOptions(r && r.options); const c = driverCapabilities(d);
-  return !o.ac || c.ac;
-}
+/* v164: لا شرط إمكانية تكييف يمنع سائقاً — الخيار يظهر له قبل القبول فقط */
 const STOP_FREE_MIN = 3;
 function stopPerMinNow(){const v=Number(db.pricing&&db.pricing.stopPerMin);return Number.isFinite(v)&&v>=0?Math.round(v):100;}
 function rideStopView(r,now=Date.now()){
@@ -3244,7 +3241,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v163' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v164' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -3662,14 +3659,14 @@ app.post('/api/quote', async (req, res) => {
     && !['intercity', 'tuktuk', 'delivery'].includes(String(b.serviceType || ''));
   const isTuktukQuote = b.category === 'tuktuk' || String(b.serviceType || '') === 'tuktuk';
   const to2 = (localTaxi || isTuktukQuote) ? cleanTripPoint(b.to2) : null;
-  const roundTrip = localTaxi && Boolean(b.roundTrip);
+  const roundTrip = (localTaxi || isTuktukQuote) && Boolean(b.roundTrip); // v164 كل الفئات والتك تك
   const multiLeg = Boolean(to2 || roundTrip);
   const route = localTaxi && !multiLeg ? await resolveRouteFare(b.from, b.to) : null;
   const metered = localTaxi && !route && !multiLeg
     ? await resolveDistrictMeteredFare(b.from, b.to) : null;
   const fare = multiLeg && isTuktukQuote
     ? multiLegTuktukFare({ from: cleanTripPoint(b.from), to: cleanTripPoint(b.to),
-        to2, claimedLegs: b.legs, couponPercent: coupon ? coupon.percent : 0,
+        to2, roundTrip, claimedLegs: b.legs, couponPercent: coupon ? coupon.percent : 0,
         zoneSpec: zone && zone.tuktuk })
     : multiLeg
     ? await multiLegLocalFare({ from: cleanTripPoint(b.from), to: cleanTripPoint(b.to),
@@ -8953,9 +8950,7 @@ function dispatchReport(entity, kind) {
       if (!wanted.includes(d.vehicleType || 'car')) { bump('نوع مركبة غير مناسب لهذه الخدمة'); continue; }
     }
     if (kind === 'order' && (d.vehicleType || 'car') !== 'motorbike') { bump('سيارة (المشاوير فقط)'); continue; }
-    if (kind === 'ride' && !driverMatchesRideOptions(d, entity)) { bump('لا تكييف بملفه كما طلب الزبون'); continue; }
-    if (kind === 'ride' && ['taxi', 'hourly', 'shared'].includes(entity.serviceType || 'taxi')
-      && (CATEGORY_RANK[d.category] || 1) < (CATEGORY_RANK[entity.category] || 1)) { bump('فئة أقل من الطلب'); continue; }
+    /* v164: كل فئات السيارات والتك تك تستقبل مرجع/مقصد ثانٍ/صامت/تكييف — لا استبعاد فئة ولا إمكانية */
     if (!driverReachable(d)) { bump('مغلق التطبيق بلا إشعارات/انتهت 12 ساعة'); continue; }
     const target = kind === 'ride' ? entity.from
       : (entity.sourceLat != null ? { lat: entity.sourceLat, lng: entity.sourceLng } : null);
@@ -8979,8 +8974,7 @@ function eligibleDrivers(r) {
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
       && driverClassOf(d) === needClass
       && !fraudSuspended(d) && !expiredDocs(d).length && !driverProfileBlockers(d).length
-      && wantedVehicles.includes(d.vehicleType || 'car') && driverMatchesRideOptions(d, r)
-      && (!['taxi', 'hourly', 'shared'].includes(r.serviceType || 'taxi') || (CATEGORY_RANK[d.category] || 1) >= (CATEGORY_RANK[r.category] || 1))
+      && wantedVehicles.includes(d.vehicleType || 'car')
       && d.documents && d.documents.status === 'approved'
       && driverReachable(d)
       && withinClassRadius(d, needClass, r.from, r.searchStartedAt)
@@ -9562,14 +9556,14 @@ io.on('connection', (socket) => {
     const localTaxiRide = !isTuktuk && !p.airport
       && !['intercity', 'tuktuk', 'delivery'].includes(String(p.serviceType || ''));
     const to2 = (localTaxiRide || isTuktuk) ? cleanTripPoint(p.to2) : null;
-    const roundTrip = localTaxiRide && Boolean(p.roundTrip);
+    const roundTrip = (localTaxiRide || isTuktuk) && Boolean(p.roundTrip); // v164
     const multiLeg = Boolean(to2 || roundTrip);
     const route = localTaxiRide && !multiLeg ? await resolveRouteFare(p.from, p.to) : null;
     const metered = localTaxiRide && !route && !multiLeg
       ? await resolveDistrictMeteredFare(p.from, p.to) : null;
     const fare = multiLeg && isTuktuk
       ? multiLegTuktukFare({ from: cleanTripPoint(p.from), to: cleanTripPoint(p.to),
-          to2, claimedLegs: p.legs, couponPercent: coupon ? coupon.percent : 0,
+          to2, roundTrip, claimedLegs: p.legs, couponPercent: coupon ? coupon.percent : 0,
           zoneSpec: zone && zone.tuktuk })
       : multiLeg
       ? await multiLegLocalFare({ from: cleanTripPoint(p.from), to: cleanTripPoint(p.to),
@@ -9772,7 +9766,7 @@ io.on('connection', (socket) => {
     const st = r.stopPause;
     if (p.action === 'request') {
       if (st.state !== 'none') return reply({ ok:false, error:'يوجد طلب توقف أو توقف جارٍ' });
-      r.stopPause = { ...st, state:'active', requestedBy:role, startedAt:Date.now(), perMin:stopPerMinNow(), freeMin:STOP_FREE_MIN }; /* أي طرف يفعّله مباشرة */
+      r.stopPause = { ...st, state:'requested', requestedBy:role, requestedAt:Date.now(), startedAt:null, perMin:stopPerMinNow(), freeMin:STOP_FREE_MIN }; /* v164: لا عدّاد إلا بعد قبول الطرف الآخر */
     } else if (p.action === 'accept') {
       if (st.state !== 'requested' || st.requestedBy === role) return reply({ ok:false, error:'لا طلب توقف بانتظار موافقتك' });
       r.stopPause = { ...st, state:'active', startedAt:Date.now() };
@@ -9784,6 +9778,10 @@ io.on('connection', (socket) => {
       settleStop(r);
     } else return reply({ ok:false, error:'إجراء توقف غير صالح' });
     r.updatedAt = Date.now(); saveDb(); pushRide(r);
+    if (p.action === 'request') {
+      const other = role === 'passenger' ? ['driver', r.driverId, '/driver.html'] : ['passenger', r.passengerId, '/'];
+      notifyPush(other[0], other[1], { title: 'طلب توقف أثناء الرحلة', body: 'الطرف الآخر يطلب التوقف — اقبل أو ارفض من التطبيق', url: other[2], tag: 'ride-stop-' + r.id });
+    }
     return reply({ ok:true, ride: publicRide(r, { role, id:s.id }) });
   });
   socket.on('ride:cancel', async (p = {}, ack) => {

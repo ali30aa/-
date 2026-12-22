@@ -1022,12 +1022,26 @@
     }
     return st.totalFee > 0 ? `رسم توقف ${fmt(st.totalFee)} لك (${fmtNum(st.totalBillableMin || 0)} دقيقة بعد ٣ مجانية)` : '';
   }
+  const stopRing = T.createStopRingtone();
   function renderStopD(ride) {
     const btn = $('btnStopD'); if (!btn) return;
     const show = ride && ride.status === 'in_progress' && ['taxi','tuktuk'].includes(ride.serviceType || 'taxi');
-    btn.classList.toggle('hidden', !show);
-    btn.textContent = ride && ride.stopPause && ride.stopPause.state === 'active' ? 'إنهاء التوقف واستئناف الرحلة' : 'توقف';
-    if ($('rideStopD')) $('rideStopD').textContent = stopLabel(ride);
+    const st = ride && ride.stopPause;
+    const incoming = show && st && st.state === 'requested' && st.requestedBy === 'passenger';
+    const mine = show && st && st.state === 'requested' && st.requestedBy === 'driver';
+    btn.classList.toggle('hidden', !show || incoming);
+    btn.textContent = st && st.state === 'active' ? 'إنهاء التوقف واستئناف الرحلة' : mine ? 'بانتظار قبول الزبون — إلغاء طلب التوقف' : 'طلب توقف';
+    if ($('btnStopAcceptD')) $('btnStopAcceptD').classList.toggle('hidden', !incoming);
+    if ($('btnStopRejectD')) $('btnStopRejectD').classList.toggle('hidden', !incoming);
+    if (incoming) stopRing.start(); else stopRing.stop();
+    if ($('rideStopD')) $('rideStopD').textContent = incoming ? 'الزبون يطلب التوقف — اقبل أو ارفض، والعدّاد لا يبدأ إلا بقبولك' : mine ? 'طلبت التوقف — بانتظار قبول الزبون، والعدّاد لم يبدأ' : stopLabel(ride);
+  }
+  function emitStop(action) {
+    if (!S.ride || !S.socket) return;
+    S.socket.emit('ride:stop', { rideId: S.ride.id, action }, (ack) => {
+      if (!ack || ack.ok === false) toast((ack && ack.error) || 'تعذّر التوقف');
+      else if (ack.ride) onRideUpdate(ack.ride);
+    });
   }
   function showOffer(ride) {
     if (busyNow()) return;
@@ -1569,11 +1583,6 @@
             ${T.plateFieldsHtml('driverProfile', S.driver.plate || '')}
             <button class="btn btn-primary" type="button" data-profile-send style="margin-top:12px">${icon('check')} حفظ الصورة واللوحة</button>
           </div>
-          <div class="card"><h3>إمكانات سيارتك</h3>
-            <p class="small muted" style="line-height:1.7;margin-bottom:10px">طلبات التكييف تصلك فقط إن فعّلت إمكاناتك هنا.</p>
-            <label class="small" style="display:block;margin:8px 0"><input type="checkbox" data-cap-ac ${S.driver.capabilities && S.driver.capabilities.ac ? 'checked' : ''}> عندي تكييف شغال</label>
-            <button class="btn btn-primary" type="button" data-cap-send style="margin-top:8px">حفظ الإمكانات</button>
-          </div>
           <div class="card"><h3>أرقام المستندات</h3>
             <div class="field"><label>رقم إجازة السوق</label>
               <div class="input-wrap"><span data-icon="doc"></span>
@@ -1603,14 +1612,6 @@
             const data = await api('/api/driver/profile-media', { method: 'POST', body: { ...plate, ...photo }, token: S.token });
             applyDriver({ ...S.driver, ...data.driver }); saveSession();
             toast('حُفظت صورتك ورقم لوحتك'); render();
-          } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
-        });
-        body.querySelector('[data-cap-send]').addEventListener('click', async (ev) => {
-          ev.currentTarget.disabled = true;
-          try {
-            const data = await api('/api/driver/capabilities', { method: 'POST', token: S.token,
-              body: { ac: body.querySelector('[data-cap-ac]').checked } });
-            applyDriver({ ...S.driver, ...data.driver }); saveSession(); toast('حُفظت إمكانات سيارتك'); render();
           } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
         });
         body.querySelector('[data-docs-send]').addEventListener('click', async (ev) => {
@@ -1864,13 +1865,11 @@
     $('btnAcceptOffer').addEventListener('click', acceptOffer);
     $('btnRejectOffer').addEventListener('click', rejectOffer);
     if ($('btnStopD')) $('btnStopD').addEventListener('click', () => {
-      if (!S.ride || !S.socket) return;
-      const active = S.ride.stopPause && S.ride.stopPause.state === 'active';
-      S.socket.emit('ride:stop', { rideId: S.ride.id, action: active ? 'end' : 'request' }, (ack) => {
-        if (!ack || ack.ok === false) toast((ack && ack.error) || 'تعذّر التوقف');
-        else if (ack.ride) onRideUpdate(ack.ride);
-      });
+      const st = S.ride && S.ride.stopPause;
+      emitStop(st && st.state === 'active' ? 'end' : st && st.state === 'requested' ? 'reject' : 'request');
     });
+    if ($('btnStopAcceptD')) $('btnStopAcceptD').addEventListener('click', () => emitStop('accept'));
+    if ($('btnStopRejectD')) $('btnStopRejectD').addEventListener('click', () => emitStop('reject'));
     $('btnRideAction').addEventListener('click', () => {
       if (!S.ride) return;
       const next = nextRideAction(S.ride);
