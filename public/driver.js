@@ -458,28 +458,16 @@
      السرعة، وشريط منعطف قادم أعلى الشاشة. التدوير بغلاف خريطة
      مكبّر خاص بنا (إضافة leaflet-rotate رخصتها GPL فلا تُضمّن)،
      والدبابيس تبقى قائمة بتدوير معاكس. السحب يوقف التتبع وزر
-     «تتبّعني» يعيده. */
-  const NAV_ARROWS = { right: '➡', left: '⬅', 'sharp-right': '↪', 'sharp-left': '↩',
-    'slight-right': '↗', 'slight-left': '↖', uturn: '↩', 'fork-right': '↗', 'fork-left': '↖',
-    'end-right': '➡', 'end-left': '⬅', roundabout: '⟳', merge: '↗', straight: '⬆', arrived: '📍' };
+     زر موقعي يعيده. */
   /* v155 MapLibre لشاشة الملاحة فقط: إن جهزت ظهرت فوق Leaflet
      بدوران وميلان أصليين، وإن تعذر WebGL/التحميل بقيت ملاحة
      Leaflet الحالية احتياطاً بلا شاشة فارغة. */
   let navMapFailed = false;
-  /* v157: شريحة تشخيص صغيرة — النسخة والمحرك الفعلي وسبب الرجوع إن حدث */
-  function renderNavDiag(st) {
-    const el = $('navDiagD'); if (!el) return;
-    if (!jobActive()) { el.classList.add('hidden'); return; }
-    el.classList.remove('hidden');
-    const s = st || (window.WassalniNavMap ? window.WassalniNavMap.status() : null);
-    el.textContent = !s ? 'خريطة وصلني v158'
-      : s.engine === 'maplibre' ? 'خريطة وصلني v158 • MapLibre'
-      : s.engine === 'loading' ? 'خريطة وصلني v158 • جارٍ تجهيز MapLibre…'
-      : s.engine === 'leaflet-fallback' ? 'خريطة وصلني v158 • احتياطية: ' + (s.lastError || 'غير معروف')
-      : 'خريطة وصلني v158';
-  }
+  /* v159: شريحة اسم الخريطة محذوفة من الشاشة بطلب علي — التشخيص بالكونسول فقط */
   if (window.WassalniNavMap && window.WassalniNavMap.setStatusHandler) {
-    window.WassalniNavMap.setStatusHandler(renderNavDiag);
+    window.WassalniNavMap.setStatusHandler((s) => {
+      if (s && s.engine === 'leaflet-fallback') console.warn('[wassalni] MapLibre fallback:', s.lastError || 'unknown');
+    });
   }
   if (window.WassalniNavMap && window.WassalniNavMap.preload) {
     setTimeout(() => window.WassalniNavMap.preload(), 1200);
@@ -489,10 +477,8 @@
     return Boolean(window.WassalniNavMap && !navMapFailed && cls !== 'intercity');
   }
   function setNavMode(on) {
-    const mapEl = $('mapD'); const banner = $('navBannerD');
+    const mapEl = $('mapD');
     if (!mapEl) return;
-    if (banner) banner.classList.toggle('hidden', !on);
-    renderNavDiag();
     if (!on) {
       if (window.WassalniNavMap) window.WassalniNavMap.hide();
       mapEl.classList.remove('nav-heading');
@@ -521,14 +507,13 @@
   }
   function setNavFollow(on) {
     S.followMe = Boolean(on);
-    const b = $('btnNavFollowD'); if (b) b.classList.toggle('hidden', Boolean(on));
     if (on) { setNavMode(jobActive()); navCamera(true); }
-    else if (jobActive()) { setNavMode(true); const b2 = $('btnNavFollowD'); if (b2) b2.classList.remove('hidden'); }
+    else if (jobActive()) setNavMode(true);
     else setNavMode(false);
   }
   function navZoomForSpeed() {
     const v = S.speedKmh || 0;
-    return v < 15 ? 17 : v < 35 ? 16.5 : v < 60 ? 16 : v < 90 ? 15 : 14.5;
+    return v < 15 ? 16.5 : v < 35 ? 16 : v < 60 ? 15.5 : v < 90 ? 15 : 14.5; // v159 تقريب أخف
   }
   function navCamera(force) {
     if (!S.loc || !jobActive() || !S.followMe) return;
@@ -540,7 +525,6 @@
       window.WassalniNavMap.camera({ loc: S.loc, heading: S.navHeading,
         zoom: navZoomForSpeed(), speedKmh: S.speedKmh,
         sheetH: sheetVisibleHeightD(), force });
-      updateNavBanner();
       return;
     }
     if (!S.map) return;
@@ -564,16 +548,6 @@
     const center = S.map.unproject(pt, zoom);
     /* بلا تحريك Leaflet مركّب فوق انتقال CSS — كان يخلق تأخراً واهتزازاً */
     S.map.setView(center, zoom, { animate: false });
-    updateNavBanner();
-  }
-  function updateNavBanner() {
-    const banner = $('navBannerD'); if (!banner || banner.classList.contains('hidden')) return;
-    const next = navGuide && navGuide.nextManeuver ? navGuide.nextManeuver(S.loc) : null;
-    if (!next) return;
-    $('navBannerArrow').textContent = NAV_ARROWS[next.clip] || '⬆';
-    $('navBannerDist').textContent = next.distanceM >= 1000
-      ? (Math.round(next.distanceM / 100) / 10) + ' كم' : next.distanceM + ' م';
-    $('navBannerPhrase').textContent = next.phrase;
   }
   function renderNavVoiceBtn() {
     const b = $('btnNavVoiceD'); if (!b || !NV) return;
@@ -995,7 +969,7 @@
         }
       }
       emitLocation();
-      if (S.ride || S.order) { drawNavRouteThrottled(); navOnLocation(); navCamera(false); updateNavBanner(); }
+      if (S.ride || S.order) { drawNavRouteThrottled(); navOnLocation(); navCamera(false); }
     }, (e) => { S.locError = (e && e.code) || 2; renderReadiness(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
   function stopWatch() {
@@ -2040,7 +2014,6 @@
       };
     }
     renderNavVoiceBtn();
-    if ($('btnNavFollowD')) $('btnNavFollowD').addEventListener('click', () => setNavFollow(true));
     $('btnGpsD').addEventListener('click', async () => {
       if (jobActive()) { setNavFollow(true); return; }
       S.followMe = true;

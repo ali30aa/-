@@ -4789,18 +4789,6 @@ body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-
 body.nav-heading-up .leaflet-marker-icon>*{transform:rotate(var(--nav-counter,0deg));transition:transform .6s linear}
 body.nav-heading-up .leaflet-tooltip{transform:rotate(var(--nav-counter,0deg))}
 body.nav-heading-up .leaflet-control-attribution{display:none}
-.nav-banner{position:fixed;top:calc(10px + var(--safe-t,0px));inset-inline:12px;z-index:900;
-  display:flex;align-items:center;gap:10px;background:rgba(10,38,32,.92);color:#fff;
-  border-radius:16px;padding:9px 13px;box-shadow:0 8px 24px rgba(4,63,52,.35)}
-.nav-banner.hidden{display:none}
-.nav-banner-arrow{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;
-  background:linear-gradient(145deg,#ff8a1e,#f96d00);font-size:24px;font-weight:900}
-.nav-banner-copy{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
-.nav-banner-copy b{font-size:19px}
-.nav-banner-copy small{font-size:12px;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nav-follow-btn{flex:none;border:none;border-radius:999px;padding:8px 13px;font:inherit;
-  font-size:12.5px;font-weight:900;background:#fff;color:#0a8a6a;cursor:pointer}
-.nav-follow-btn.hidden{display:none}
 
 /* ===== v153: نموذج 5 حرفياً + دوران heading-up مصحح =====
    ترويسة بيضاء نظيفة لا بطاقة عائمة، شعار كبير وسطاً، لا لوحة/أزرار
@@ -4914,13 +4902,4 @@ body.nav-maplibre-on .nav-sticker{display:flex}
   background:linear-gradient(145deg,#ffffff,#fff3e4);border:3px solid #f96d00;color:#0a8a6a;
   box-shadow:0 6px 16px rgba(13,33,27,.30),0 0 0 5px rgba(14,165,183,.18)}
 .nav-ml-veh-badge .ic{width:22px;height:22px}
-body.nav-maplibre-on .nav-banner{background:rgba(255,251,244,.96);color:#0d211b;
-  border:1.5px solid #ffe1c2}
-body.nav-maplibre-on .nav-banner-arrow{background:linear-gradient(145deg,#ffb066,#f96d00);color:#fff}
 @media (max-width:360px){.nav-sticker img{width:38px;height:38px}.nav-sticker span{font-size:11px}}
-/* v157: شريحة تشخيص صغيرة تبين النسخة والمحرك الفعلي وسبب الرجوع */
-.nav-diag{position:fixed;z-index:665;inset-inline-end:10px;top:calc(env(safe-area-inset-top,0px) + 118px);
-  background:rgba(13,33,27,.78);color:#fff;font-size:10px;font-weight:800;
-  padding:3px 8px;border-radius:999px;pointer-events:none;max-width:62vw;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nav-diag.hidden{display:none}

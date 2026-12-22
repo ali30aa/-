@@ -10,7 +10,7 @@
   /* v157: الأسلوب الباستيل مستضاف ذاتياً عندنا (/nav-style.json، مولّد
      من Liberty ومحوّل بألوان وصلني) فلا يعتمد بدء الخريطة على جلب
      أسلوب خارجي؛ البلاطات والخطوط وحدها من OpenFreeMap المجانية. */
-  const STYLE_URLS = ['/nav-style.json?v=158'];
+  const STYLE_URLS = ['/nav-style.json?v=159'];
   /* أقصر فرق زاوي: عبور الشمال 359←1 درجتان لا لفّة كاملة */
   function shortestDelta(from, to) {
     return ((to - from) % 360 + 540) % 360 - 180;
@@ -22,7 +22,7 @@
   }
   function zoomForSpeed(kmh) {
     const v = kmh || 0;
-    return v < 15 ? 17 : v < 35 ? 16.5 : v < 60 ? 16 : v < 90 ? 15 : 14.5;
+    return v < 15 ? 16.5 : v < 35 ? 16 : v < 60 ? 15.5 : v < 90 ? 15 : 14.5;
   }
   /* أسلوب باستيل هادئ من هوية وصلني: أرض كريمية، حدائق نعناعية،
      ماء فيروزي باستيل، طرق بيضاء/خوخية، رئيسية برتقالية فاتحة،
@@ -30,7 +30,14 @@
      (OpenMapTiles) بلا لمس مصادره أو طبقاته البنيوية. */
   function pastelStyle(style) {
     const s = JSON.parse(JSON.stringify(style));
-    s.layers = (s.layers || []).filter((l) => l.id !== 'natural_earth');
+    /* v159 تخفيف: حذف الطبقات الثقيلة — مبانٍ ثلاثية، نقاط اهتمام،
+       أسماء شوارع صغيرة/ممرات، دروع، أسهم اتجاه واحد، تسميات ماء/بلدان،
+       تهشير سكك، أنفاق، وإطارات طرق صغيرة (casing) — تبقى الطرق
+       الرئيسية وأسماؤها والماء والحدائق والمدن. */
+    const HEAVY = /^(natural_earth|building-3d|poi_|airport|road_one_way|highway-name-(path|minor)|highway-shield|road_shield|waterway_line_label|water_name|label_(other|village|state|country)|boundary_disputed|park_outline|road_area_pattern|tunnel_|aeroway_)/;
+    const HEAVY2 = /(rail_hatching|_casing$)/;
+    s.layers = (s.layers || []).filter((l) => !HEAVY.test(l.id || '')
+      && !(HEAVY2.test(l.id || '') && !/motorway|trunk_primary|secondary_tertiary/.test(l.id || '')));
     const paint = (l, key, val) => { l.paint = l.paint || {}; l.paint[key] = val; };
     for (const l of s.layers) {
       const id = l.id || '';
@@ -116,13 +123,13 @@
     if (window.maplibregl) return cb(true);
     if (!document.querySelector('link[data-maplibre-css]')) {
       const link = document.createElement('link');
-      link.rel = 'stylesheet'; link.href = '/vendor/maplibre-gl.css?v=158';
+      link.rel = 'stylesheet'; link.href = '/vendor/maplibre-gl.css?v=159';
       link.dataset.maplibreCss = '1'; document.head.appendChild(link);
     }
     let done = false;
     const finish = (ok) => { if (!done) { done = true; cb(ok); } };
     const js = document.createElement('script');
-    js.src = '/vendor/maplibre-gl.js?v=158';
+    js.src = '/vendor/maplibre-gl.js?v=159';
     js.onload = () => finish(Boolean(window.maplibregl));
     js.onerror = () => finish(false);
     /* v157: مهلة تحميل — بلا مهلة كان التعليق يبقي Leaflet صامتاً للأبد */
@@ -161,10 +168,13 @@
         map = new window.maplibregl.Map({
           container: el, style,
           center: vehicle ? [vehicle.lng, vehicle.lat] : [44.3661, 33.3152],
-          zoom: 16, pitch: 52, bearing: vehicle && typeof vehicle.heading === 'number' ? vehicle.heading : 0,
-          maxPitch: 60, attributionControl: { compact: true },
+          zoom: 16, pitch: 45, bearing: vehicle && typeof vehicle.heading === 'number' ? vehicle.heading : 0,
+          maxPitch: 50, attributionControl: { compact: true },
+          /* v159: دقة رسم محدودة — آيفون DPR3 كان يرسم 9 أضعاف البكسلات */
+          pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+          maxTileCacheSize: 32, collectResourceTiming: false,
           dragRotate: false, pitchWithRotate: false, touchPitch: false,
-          fadeDuration: 120,
+          fadeDuration: 0,
         });
       } catch (e) { loading = false; failed = true; lastError = 'map-create:' + (e && e.message || e); return settle(false); }
       map.on('dragstart', () => { if (dragHandler) dragHandler(); });
@@ -205,11 +215,6 @@
       data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } },
     });
     map.addLayer({
-      id: 'wassalni-route-shadow', type: 'line', source: 'wassalni-route',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': 'rgba(13,33,27,.20)', 'line-width': 13, 'line-blur': 2 },
-    });
-    map.addLayer({
       id: 'wassalni-route-case', type: 'line', source: 'wassalni-route',
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': '#ffffff', 'line-width': 11 },
@@ -224,8 +229,13 @@
       },
     });
   }
+  let lastRouteKey = '';
   function applyRoute() {
     if (!ready || !map || !map.getSource('wassalni-route')) return;
+    const rk = (routeCoords ? routeCoords.length + ':' + routeCoords[0] + ':' + routeCoords[routeCoords.length - 1] : '0')
+      + ':' + (routeEstimated ? 1 : 0);
+    if (rk === lastRouteKey) return; // v159: لا إعادة بناء مصدر بلا تغير
+    lastRouteKey = rk;
     const coords = (routeCoords || []).filter((c) => c && isFinite(c[0]) && isFinite(c[1]))
       .map((c) => [c[1], c[0]]);
     map.getSource('wassalni-route').setData({
@@ -294,16 +304,24 @@
   }
   /* كاميرا ملاحة: السيارة أسفل الوسط والمسار أمامها، اتجاه الحركة
      لأعلى الشاشة، ميلان ناعم، تقريب حسب السرعة */
+  let lastCamAt = 0, lastCamKey = '';
   function camera(opts) {
     if (!ready || !map || !shown || !opts || !opts.loc) return false;
     const heading = typeof opts.heading === 'number' && Number.isFinite(opts.heading) ? opts.heading : 0;
+    /* v159: كاميرا بمعدل أقل — تحديث كل 400ms كحد أقصى، وتخطي
+       التغيرات التافهة، فلا أنيميشنات متداخلة تثقل الآيفون */
+    const now = Date.now();
+    const key = [opts.loc.lat.toFixed(4), opts.loc.lng.toFixed(4),
+      Math.round(heading / 3), opts.zoom || 0].join('|');
+    if (!opts.force && (now - lastCamAt < 400 || key === lastCamKey)) return true;
+    lastCamAt = now; lastCamKey = key;
     map.easeTo({
       center: [opts.loc.lng, opts.loc.lat],
       bearing: bearingTarget(map.getBearing(), heading),
-      pitch: 52,
+      pitch: 45,
       zoom: typeof opts.zoom === 'number' ? opts.zoom : zoomForSpeed(opts.speedKmh),
-      padding: { top: 104, bottom: Math.max(0, (opts.sheetH || 0) + 96), left: 24, right: 24 },
-      duration: opts.force ? 500 : 700,
+      padding: { top: 24, bottom: Math.max(0, (opts.sheetH || 0) + 96), left: 24, right: 24 },
+      duration: opts.force ? 450 : 420,
       essential: true,
     });
     return true;
