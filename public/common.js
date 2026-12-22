@@ -1,5 +1,5 @@
 'use strict';
-window.__WASSALNI_WEB__ = 'v166';
+window.__WASSALNI_WEB__ = 'v167';
 /* وصلني — أدوات مشتركة: أيقونات SVG، جلسات، خرائط OSM، بحث أماكن، مسارات، تنسيق */
 window.Taxi = (() => {
   const $ = (id) => document.getElementById(id);
@@ -2731,7 +2731,10 @@ window.Taxi = (() => {
         </div>
         <button class="icon-btn notif-close" type="button" data-notif-close aria-label="${L('إغلاق', 'Close')}">${icon('x')}</button>
       </div>
-      <button class="notif-read-all" type="button" data-notif-read-all>${icon('check')} ${L('تمييز الكل كمقروء', 'Mark all as read')}</button>
+      <div class="notif-actions">
+        <button class="notif-read-all" type="button" data-notif-read-all>${icon('check')} ${L('تمييز الكل كمقروء', 'Mark all as read')}</button>
+        <button class="notif-clear-all" type="button" data-notif-clear-all>${icon('trash')} ${L('مسح الكل', 'Clear all')}</button>
+      </div>
       <div class="notif-list" data-notif-list>${skeleton(4)}</div>
     </div>`;
     document.body.appendChild(wrap);
@@ -2758,6 +2761,8 @@ window.Taxi = (() => {
       }
       const readAllBtn = wrap.querySelector('[data-notif-read-all]');
       if (readAllBtn) readAllBtn.disabled = !unread;
+      const clearAllBtn = wrap.querySelector('[data-notif-clear-all]');
+      if (clearAllBtn) clearAllBtn.disabled = !items.length;
       if (!items.length) {
         listEl.innerHTML = `<div class="notif-empty">
           <span class="notif-empty-ic">${icon('bell')}</span>
@@ -2819,6 +2824,17 @@ window.Taxi = (() => {
       render(); renderNotifBadge(badge, 0);
       try {
         await api('/api/notifications/read-all', { method: 'POST', body: {}, token: getToken() });
+      } catch (e) { toast(e.message); }
+    });
+    wrap.querySelector('[data-notif-clear-all]').addEventListener('click', async () => {
+      if (!items.length) return;
+      const ok = await confirmDialog(L('حذف كل الإشعارات؟ لا يمكن التراجع.',
+        'Delete all notifications? This cannot be undone.'));
+      if (!ok) return;
+      try {
+        await api('/api/notifications/clear-all', { method: 'POST', body: {}, token: getToken() });
+        items = []; render(); renderNotifBadge(badge, 0);
+        toast(L('تم مسح الإشعارات', 'Notifications cleared'));
       } catch (e) { toast(e.message); }
     });
     (async () => {

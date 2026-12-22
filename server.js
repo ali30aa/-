@@ -896,7 +896,7 @@ function emptyDb() {
     restaurants: [], stores: [], orders: [], adminActions: [], revokedTokens: {},
     merchants: [], merchantSettings: { approvalTimeoutMin: DEFAULT_MERCHANT_APPROVAL_TIMEOUT_MIN },
     payments: [], paymentSettings: { superqi: defaultSuperQiSettings() },
-    smsSettings: defaultSmsSettings(), pushSubscriptions: [], fcmTokens: [], pushSettings: {}, notifications: [],
+    smsSettings: defaultSmsSettings(), pushSubscriptions: [], fcmTokens: [], pushSettings: {}, notifications: [], notificationClears: [],
     appVersionReports: [], updateNotificationCampaigns: [],
     settings: defaultGeneralSettings(), opsSettings: defaultOpsSettings(),
     backups: [], fraudEvents: [], incidents: [], settlements: [], payoutRequests: [],
@@ -992,7 +992,7 @@ function migrateLegacy(db) {
 
 function normalizeDb(db) {
   for (const k of ['users', 'drivers', 'rides', 'coupons', 'tickets', 'transactions',
-    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications', 'appVersionReports', 'updateNotificationCampaigns',
+    'restaurants', 'stores', 'orders', 'adminActions', 'payments', 'merchants', 'pushSubscriptions', 'fcmTokens', 'notifications', 'notificationClears', 'appVersionReports', 'updateNotificationCampaigns',
     'backups', 'fraudEvents', 'incidents', 'settlements', 'payoutRequests', 'marketingRewards', 'docAlerts', 'cancelLog',
     'ratings', 'recurringRides', 'loyaltyLedger', 'referrals', 'familyLinks',
     'tableReservations', 'smartOffers', 'smartOfferDeliveries', 'intercityTrips', 'intercitySeatAlerts']) {
@@ -1402,6 +1402,15 @@ function recordNotification(role, userId, payload, opts = {}) {
   const tag = String(payload.tag || '').slice(0, 160);
   if (tag.startsWith('call-')) return null; // مكالمة واردة لحظية، ليست إشعاراً يُقرأ لاحقاً
   if (!Array.isArray(db.notifications)) db.notifications = [];
+  if (!Array.isArray(db.notificationClears)) db.notificationClears = [];
+  /* v167: ما مسحه الشخص لا يعود — المشتق (onlyIfAbsent) يُحجب بوسمه،
+     والحدث الحقيقي الجديد يرفع الحجب ويظهر كالمعتاد. */
+  if (tag && opts.onlyIfAbsent
+    && db.notificationClears.some((c) => c.role === role && c.userId === userId && c.tag === tag)) return null;
+  if (tag && !opts.onlyIfAbsent) {
+    db.notificationClears = db.notificationClears.filter(
+      (c) => !(c.role === role && c.userId === userId && c.tag === tag));
+  }
   const now = Number(opts.createdAt) || Date.now();
   let n = tag ? db.notifications.find((x) => x.role === role && x.userId === userId && x.tag === tag) : null;
   if (n) {
@@ -3242,7 +3251,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v166' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v167' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -4367,6 +4376,26 @@ app.post('/api/notifications/read-all', requireAuth(['passenger', 'driver', 'mer
   }
   await persistNow();
   res.json({ ok: true, unreadCount: 0 });
+});
+/* v167: مسح كل إشعارات الشخص فعلاً من الخادم بطلب علي — مع حجب
+   وسومها حتى لا تعيدها الإشعارات المشتقة عند الفتح التالي. */
+app.post('/api/notifications/clear-all', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
+  const role = req.session.kind; const userId = req.session.id;
+  if (!Array.isArray(db.notificationClears)) db.notificationClears = [];
+  const mine = (db.notifications || []).filter((n) => n.role === role && n.userId === userId);
+  for (const n of mine) {
+    if (n.tag && !db.notificationClears.some((c) => c.role === role && c.userId === userId && c.tag === n.tag)) {
+      db.notificationClears.push({ role, userId, tag: n.tag, at: Date.now() });
+    }
+  }
+  const myClears = db.notificationClears.filter((c) => c.role === role && c.userId === userId);
+  if (myClears.length > 300) {
+    const drop = new Set(myClears.slice(0, myClears.length - 300));
+    db.notificationClears = db.notificationClears.filter((c) => !drop.has(c));
+  }
+  db.notifications = (db.notifications || []).filter((n) => !(n.role === role && n.userId === userId));
+  await persistNow();
+  res.json({ ok: true, cleared: mine.length, unreadCount: 0 });
 });
 app.post('/api/notifications/:id/read', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
   const n = (db.notifications || []).find((x) => x.id === req.params.id
