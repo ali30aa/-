@@ -37,15 +37,19 @@
   .share-note{color:var(--muted);font-size:13px;line-height:1.8;margin-top:12px}
   .share-live-dot{display:inline-flex;align-items:center;gap:7px;font-weight:800;font-size:13px;color:var(--brand-dark)}
   .share-live-dot i{width:9px;height:9px;border-radius:50%;background:#12b76a;animation:pulse 1.8s infinite}
-  .pin-share-driver{width:42px;height:42px;border-radius:50%;background:var(--grad);color:#fff;
-    display:grid;place-items:center;border:3px solid #fff;box-shadow:0 5px 16px rgba(4,63,52,.45);
-    font-weight:900;font-size:17px}
+  .share-car-wrap{width:26px;height:26px}
+  .share-car-rot{display:block;width:26px;height:26px;transition:transform .4s linear}
+  .share-car{width:26px;height:26px;display:block}
+  .share-pin{width:28px;height:36px;position:relative}
+  .share-pin::before{content:'';position:absolute;inset:0;border-radius:50% 50% 50% 4px;
+    transform:rotate(-45deg);border:2.5px solid #fff;box-shadow:0 4px 12px rgba(4,63,52,.4)}
+  .share-pin.from::before{background:#f97316}
+  .share-pin.to::before{background:#0d9488}
+  .share-pin::after{content:'';position:absolute;left:50%;top:9px;width:10px;height:10px;
+    border-radius:50%;background:#fff;transform:translateX(-50%)}
   html[data-theme="dark"] .share-card{background:var(--card)}
   html[data-theme="dark"] .leaflet-tile{filter:brightness(.72) saturate(.75)}
 </style>
-<script>try{var a=JSON.parse(localStorage.getItem('wassalni-a11y')||'{}');
-var dark=a.theme==='dark'||(a.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
-document.documentElement.dataset.theme=dark?'dark':'light';}catch(e){}</script>
 </head>
 <body>
 <main class="share-page">
@@ -66,180 +70,6 @@ document.documentElement.dataset.theme=dark?'dark':'light';}catch(e){}</script>
 </main>
 
 <script src="/vendor/leaflet.js"></script>
-<script>
-'use strict';
-(() => {
-  const token = new URLSearchParams(location.search).get('token') || '';
-  let lang = 'ar';
-  try { lang = localStorage.getItem('wassalni-lang') === 'en' ? 'en' : 'ar'; } catch (e) {}
-  const T = {
-    ar: {
-      title: 'تتبع مشوار وصلني', sub: 'رابط مشاركة حي — بلا حساب',
-      loading: 'جارٍ تحميل حالة المشوار…',
-      noToken: 'رابط التتبع ناقص', noTokenSub: 'افتح الرابط كاملاً كما وصلك من صاحب المشوار.',
-      expired: 'انتهى رابط التتبع أو أُوقف', expiredSub: 'قد يكون المشوار انتهى أو أوقف صاحبه المشاركة. اطلب منه رابطاً جديداً إن كان المشوار جارياً.',
-      failed: 'تعذّر تحميل حالة المشوار', failedSub: 'تحقق من اتصالك — سنحاول مجدداً تلقائياً خلال ثوانٍ.',
-      live: 'مباشر', updated: 'آخر تحديث', destination: 'الوجهة',
-      etaLabel: 'الوصول المتوقع', etaMin: (n) => 'نحو ' + n + (n === 1 ? ' دقيقة' : ' دقائق'),
-      noEta: 'يُحسب عند انطلاق السائق',
-      privacy: 'يعرض هذا الرابط حالة المشوار وموقع السائق والوجهة فقط، ولا يعرض رقم هاتف أو اسماً كاملاً. يتحدّث تلقائياً كل ١٠ ثوانٍ.',
-      driverHere: 'السائق هنا الآن',
-      stages: ['قُبل الطلب', 'في الطريق', 'وصل السائق', 'المشوار جارٍ', 'وصل بالسلامة'],
-      status: {
-        scheduled: 'المشوار مجدول ولم يبدأ بعد', searching: 'جارٍ البحث عن سائق',
-        awaiting_payment: 'المشوار بانتظار إتمام الدفع', accepted: 'قبل سائق المشوار',
-        arriving: 'السائق في الطريق إلى نقطة الانطلاق', arrived: 'السائق وصل وينتظر الراكب',
-        in_progress: 'المشوار جارٍ الآن', completed: 'اكتمل المشوار ووصل الراكب بالسلامة',
-        cancelled: 'أُلغي هذا المشوار', no_driver: 'تعذّر العثور على سائق لهذا المشوار',
-      },
-      langBtn: 'English', docTitle: 'تتبع مشوار — وصلني',
-    },
-    en: {
-      title: 'Wassalni ride tracking', sub: 'Live share link — no account needed',
-      loading: 'Loading ride status…',
-      noToken: 'This tracking link is incomplete', noTokenSub: 'Open the full link exactly as the rider sent it.',
-      expired: 'This tracking link has ended or was stopped', expiredSub: 'The ride may be over, or the rider stopped sharing. Ask them for a new link if the ride is still going.',
-      failed: 'Could not load the ride status', failedSub: 'Check your connection — we will retry automatically in a few seconds.',
-      live: 'Live', updated: 'Last updated', destination: 'Destination',
-      etaLabel: 'Estimated arrival', etaMin: (n) => 'about ' + n + (n === 1 ? ' minute' : ' minutes'),
-      noEta: 'Calculated once the driver sets off',
-      privacy: 'This link shows only the ride status, driver location and destination — never a phone number or full name. It refreshes automatically every 10 seconds.',
-      driverHere: 'The driver is here now',
-      stages: ['Accepted', 'On the way', 'Driver arrived', 'Ride under way', 'Arrived safely'],
-      status: {
-        scheduled: 'The ride is scheduled and has not started yet', searching: 'Finding a driver',
-        awaiting_payment: 'The ride is awaiting payment', accepted: 'A driver accepted the ride',
-        arriving: 'The driver is heading to the pickup point', arrived: 'The driver has arrived and is waiting',
-        in_progress: 'The ride is under way now', completed: 'The ride is complete — arrived safely',
-        cancelled: 'This ride was cancelled', no_driver: 'No driver could be found for this ride',
-      },
-      langBtn: 'العربية', docTitle: 'Ride tracking — Wassalni',
-    },
-  };
-  const STAGE_INDEX = {
-    accepted: 0, arriving: 1, arrived: 2, in_progress: 3, completed: 4,
-    searching: -1, scheduled: -1, awaiting_payment: -1, cancelled: -1, no_driver: -1,
-  };
-  const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let map = null; let marker = null; let lastData = null; let timer = null; let stopped = false;
-
-  function applyLang() {
-    const t = T[lang];
-    document.documentElement.lang = lang;
-    document.documentElement.dir = lang === 'en' ? 'ltr' : 'rtl';
-    document.title = t.docTitle;
-    $('shareTitle').textContent = t.title;
-    $('shareSub').textContent = t.sub;
-    $('shareLangBtn').textContent = t.langBtn;
-    const loading = $('shareLoading');
-    if (loading) loading.textContent = t.loading;
-    if (lastData) render(lastData);
-  }
-  $('shareLangBtn').addEventListener('click', () => {
-    lang = lang === 'en' ? 'ar' : 'en';
-    try { localStorage.setItem('wassalni-lang', lang); } catch (e) {}
-    applyLang();
-  });
-  $('shareBrand').innerHTML =
-    '<svg class="brand-art" viewBox="0 0 96 96" aria-hidden="true">'
-    + '<rect width="96" height="96" rx="24" fill="#00795f"/>'
-    + '<path d="M50 12a26 26 0 0 1 26 26c0 17-26 42-26 42S24 55 24 38a26 26 0 0 1 26-26z" fill="#ffc61a"/>'
-    + '<circle cx="50" cy="38" r="17" fill="#00795f"/>'
-    + '<text x="50" y="48" text-anchor="middle" font-size="27" font-weight="900" fill="#fff">و</text></svg>';
-
-  function initMap() {
-    if (typeof L === 'undefined' || map) return;
-    map = L.map('shareMap', { zoomControl: false, attributionControl: true })
-      .setView([33.3152, 44.3661], 12);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '&copy; OpenStreetMap',
-    }).addTo(map);
-  }
-  function showDriver(loc) {
-    initMap();
-    if (!map || !loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return;
-    const latlng = [loc.lat, loc.lng];
-    if (!marker) {
-      marker = L.marker(latlng, {
-        icon: L.divIcon({
-          className: 'pin-wrap', iconSize: [42, 42], iconAnchor: [21, 21],
-          html: '<div class="pin-share-driver" title="' + esc(T[lang].driverHere) + '">و</div>',
-        }),
-      }).addTo(map);
-      map.setView(latlng, 15);
-    } else {
-      marker.setLatLng(latlng);
-      if (!map.getBounds().pad(-0.15).contains(latlng)) map.panTo(latlng);
-    }
-  }
-  function message(title, sub) {
-    $('shareBody').innerHTML = '<div class="empty" style="padding:14px 0 4px">'
-      + '<p class="empty-t">' + esc(title) + '</p>'
-      + '<p class="empty-s">' + esc(sub) + '</p></div>';
-  }
-  function render(data) {
-    lastData = data;
-    const t = T[lang];
-    const status = data.status || '';
-    const stageKey = data.stage || status;
-    const idx = STAGE_INDEX[stageKey] ?? STAGE_INDEX[status] ?? -1;
-    const finished = ['completed', 'cancelled', 'no_driver'].includes(status);
-    const eta = typeof data.etaMin === 'number' && !finished
-      ? t.etaMin(Math.max(1, Math.round(data.etaMin))) : null;
-    const updated = data.updatedAt
-      ? new Date(data.updatedAt).toLocaleTimeString(lang === 'en' ? 'en-GB' : 'ar-IQ-u-nu-latn',
-          { hour: 'numeric', minute: '2-digit', second: '2-digit' })
-      : null;
-    $('shareBody').innerHTML =
-      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
-      + '<h2 style="font-size:20px;font-weight:900">' + esc(t.status[status] || status || '—') + '</h2>'
-      + (finished ? '' : '<span class="share-live-dot"><i></i>' + esc(t.live) + '</span>')
-      + '</div>'
-      + '<div class="share-eta"><div><div class="muted">' + esc(t.etaLabel) + '</div>'
-      + '<div class="eta-big">' + esc(eta || '—') + '</div></div>'
-      + '<div class="muted">' + esc(eta ? '' : t.noEta)
-      + (data.destinationName
-          ? '<br>' + esc(t.destination) + ': <b>' + esc(data.destinationName) + '</b>' : '')
-      + (updated ? '<br>' + esc(t.updated) + ': <span class="num">' + esc(updated) + '</span>' : '')
-      + '</div></div>'
-      + '<div class="share-steps">' + t.stages.map((label, i) =>
-          '<div class="share-step ' + (i < idx || status === 'completed' ? 'done' : i === idx ? 'now' : '')
-          + '"><i></i>' + esc(label) + '</div>').join('') + '</div>'
-      + '<p class="share-note">' + esc(t.privacy) + '</p>';
-    showDriver(data.driverLocation);
-    if (finished) stopPolling();
-  }
-  function stopPolling() {
-    stopped = true;
-    if (timer) clearInterval(timer);
-    timer = null;
-  }
-  async function load() {
-    if (!token) { message(T[lang].noToken, T[lang].noTokenSub); stopPolling(); return; }
-    try {
-      const res = await fetch('/api/public/ride-share/' + encodeURIComponent(token),
-        { credentials: 'omit', cache: 'no-store' });
-      if (res.status === 404 || res.status === 410) {
-        message(T[lang].expired, T[lang].expiredSub);
-        stopPolling();
-        return;
-      }
-      if (!res.ok) throw new Error('http ' + res.status);
-      render(await res.json());
-    } catch (e) {
-      if (!lastData) message(T[lang].failed, T[lang].failedSub);
-    }
-  }
-  applyLang();
-  initMap();
-  load();
-  timer = setInterval(() => { if (!stopped && !document.hidden) load(); }, 10000);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !stopped) load();
-  });
-})();
-</script>
+<script src="/share.js"></script>
 </body>
 </html>

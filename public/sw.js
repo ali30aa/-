@@ -1,9 +1,9 @@
 'use strict';
 /* وصلني — عامل خدمة v58: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
-const CACHE = 'taxi-iraq-v175';
+const CACHE = 'taxi-iraq-v176';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
-  '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
+  '/privacy.html', '/terms.html', '/cancellation.html', '/share.html', '/share.js',
   '/font.css', '/styles.css', '/expansions.css', '/common.js', '/i18n.js', '/service-art.js', '/ic-car-art.js', '/driver-vehicle-art.js', '/app.js', '/expansions.js', '/driver.js', '/driver-expansions.js', '/admin.js', '/admin-expansions.js', '/merchant.js', '/merchant-expansions.js', '/legal.js',
   '/manifest.webmanifest', '/manifest-admin.webmanifest',
   '/manifest-driver.webmanifest', '/manifest-merchant.webmanifest',

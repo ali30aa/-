@@ -457,9 +457,12 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
 
   <!-- البحث عن سائق -->
   <section id="stageSearching" class="stage">
+    <div class="stage-head">
+      <button class="icon-btn back-btn" type="button" data-ride-back aria-label="رجوع للرئيسية"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
+      <div class="grow"><h2>جارٍ البحث عن أقرب سائق</h2></div>
+    </div>
     <div class="center-stage">
       <div class="radar"><div class="radar-core"><span data-icon="car"></span></div></div>
-      <h2>جارٍ البحث عن أقرب سائق</h2>
       <p class="sub" id="searchingText">نرسل طلبك إلى السائقين المتصلين قربك الآن</p>
       <div id="searchingSummary" class="ride-mini"></div>
       <button id="btnPayNow" class="btn btn-primary hidden" type="button" style="margin-bottom:10px">إتمام الدفع بسوبر كي</button>
@@ -496,8 +499,11 @@ if(a.contrast)document.documentElement.dataset.contrast='high';}catch(e){}try{va
 
   <!-- التتبع -->
   <section id="stageTracking" class="stage track-stage">
-    <h2 id="trackStatusTitle">سائقك في الطريق</h2>
-    <p class="sub" id="trackStatusSub"></p>
+    <div class="stage-head">
+      <button class="icon-btn back-btn" type="button" data-ride-back aria-label="رجوع للرئيسية"><span data-icon="back"></span><span class="back-btn-tx">رجوع</span></button>
+      <div class="grow"><h2 id="trackStatusTitle">سائقك في الطريق</h2>
+      <p class="sub" id="trackStatusSub"></p></div>
+    </div>
     <div class="track-progress" aria-hidden="true"><i id="trackProgressBar"></i></div>
     <div class="steps" id="trackSteps"></div>
     <div class="driver-card driver-card-v32 hidden" id="trackDriverCard">

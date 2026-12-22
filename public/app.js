@@ -21,7 +21,7 @@
     sourcesLoaded: false, pendingCoupon: null,
     plus: null, plusError: null, favTarget: 'to',
     rateReasons: new Set(), orderRate: { stars: 0, reasons: new Set() },
-    cartChanges: [], shareInfo: null, surgeAck: '', supportPoll: null, a11y: null,
+    cartChanges: [], shareInfo: null, rideBrowsing: false, /* v176: رجع للرئيسية أثناء رحلته ويتصفح */ surgeAck: '', supportPoll: null, a11y: null,
   };
 
   const voiceCall = T.createVoiceCall({ getSocket: () => S.socket, getToken: () => S.token });
@@ -30,6 +30,9 @@
     /* رجوع التكسي/التك تك: طلب/فئات ← خريطة المقصد ← خريطة المبدأ ← الرئيسية.
        واجهة «خطّط مشوارك» لا تظهر عند الرجوع أبداً (v46) */
     if (S.picking) { pickBack(); return; }
+    /* v176: رجوع الجهاز من شاشة الرحلة = الرئيسية والتصفح، والرحلة مستمرة */
+    if (['stageTracking', 'stageSearching', 'stageScheduled'].includes(currentStage)
+      && S.ride && ACTIVE_RIDE_STATUSES.includes(S.ride.status)) { leaveRideToHome(); return; }
     if (currentStage === 'stageOptions') { startPicking('to', 'stageOptions', true); return; }
     const prev = {
       stageCheckout: 'stageSource',
@@ -298,7 +301,18 @@
       <span class="chev">${icon('back')}</span>
     </button>`;
     slot.querySelector('[data-active-ride]')
-      .addEventListener('click', () => onRideUpdate(S.ride));
+      .addEventListener('click', () => openRideScreen(S.ride));
+  }
+  /* v176: زر رجوع احترافي بشاشة الرحلة — يرجع للرئيسية ويتصفح بحرية
+     والرحلة مستمرة، ومن يدخل تكسي/تك تك أو يضغط لافتتها ترجع شاشتها */
+  function leaveRideToHome() {
+    if (S.ride && ACTIVE_RIDE_STATUSES.includes(S.ride.status)) S.rideBrowsing = true;
+    showHome();
+    if (S.rideBrowsing) toast('رحلتك مستمرة — ادخل تكسي أو اضغط لافتة الرحلة للرجوع إليها', 4200);
+  }
+  function openRideScreen(ride) {
+    S.rideBrowsing = false;
+    if (ride) onRideUpdate(ride);
   }
   /* عروض حقيقية من الإدارة فقط — إن لم ينشر الخادم عروضاً لا يظهر القسم أصلاً */
   function renderOffers() {
@@ -1301,7 +1315,7 @@
       const active = rides.find((r) => ACTIVE_RIDE_STATUSES.includes(r.status));
       /* v175: عند فتح التطبيق/الرجوع إليه تظهر الرحلة الجارية بشاشتها
          مباشرة، لا تختفي ولا تبقى لافتة فقط */
-      if (active && restoreOpen) onRideUpdate(active);
+      if (active && restoreOpen) { S.rideBrowsing = false; onRideUpdate(active); }
       else if (active && !S.ride) { S.ride = active; renderActiveRideBanner(); }
       const seen = new Set(); S.recent = [];
       rides.forEach((r) => {
@@ -1499,7 +1513,7 @@
   async function confirmRide() {
     if (!requireAccount('طلب المشوار')) return;
     /* v175: عنده رحلة جارية؟ افتحها بدل رسالة «لديك رحلة جارية» */
-    if (S.ride && ACTIVE_RIDE_STATUSES.includes(S.ride.status)) { onRideUpdate(S.ride); return; }
+    if (S.ride && ACTIVE_RIDE_STATUSES.includes(S.ride.status)) { openRideScreen(S.ride); return; }
     if (!(await ensureSocketConnected())) {
       toast('تعذّر الاتصال بالخادم الآن — تحقق من الإنترنت وحاول مجدداً', 5200);
       return;
@@ -1593,6 +1607,21 @@
   }
   function onRideUpdate(ride) {
     const prevStatus = S.ride && S.ride.id === ride.id ? S.ride.status : null;
+    /* v176: يتصفح الرئيسية أثناء رحلته — التحديثات الحية لا تسحبه
+       لشاشة الرحلة؛ تتحدث اللافتة والبيانات فقط حتى يرجع بنفسه.
+       الانتهاء/الإلغاء/لا سائق تظهر كالمعتاد. */
+    if (S.rideBrowsing && ACTIVE_RIDE_STATUSES.includes(ride.status)) {
+      S.ride = ride;
+      if (typeof ride.etaMin === 'number') S.etaMin = ride.etaMin;
+      if (ride.driver && typeof ride.driver.lat === 'number') {
+        S.driverLoc = { lat: ride.driver.lat, lng: ride.driver.lng };
+      }
+      renderActiveRideBanner();
+      if (prevStatus !== ride.status && ride.status === 'arrived') { toast('سائقك وصل إلى نقطة الانطلاق'); T.beep(2); }
+      else if (prevStatus !== ride.status && ride.status === 'accepted') toast('قبل سائق رحلتك — ادخل تكسي لمتابعته');
+      return;
+    }
+    if (!ACTIVE_RIDE_STATUSES.includes(ride.status)) S.rideBrowsing = false;
     S.ride = ride;
     renderActiveRideBanner();
     if (typeof ride.etaMin === 'number') S.etaMin = ride.etaMin;
@@ -2162,6 +2191,8 @@
     if (svc === 'intercity') { S.service = 'intercity'; openIntercity(); return; }
     /* تكسي / تك تك: الخريطة والدبوس مباشرة مثل التكسي تماماً */
     S.service = svc === 'tuktuk' ? 'tuktuk' : 'taxi';
+    /* v176: عنده رحلة جارية ودخل تكسي/تك تك؟ ترجع شاشة رحلته موجودة */
+    if (S.ride && ACTIVE_RIDE_STATUSES.includes(S.ride.status)) { openRideScreen(S.ride); return; }
     S.category = svc === 'tuktuk' ? 'tuktuk'
       : T.TAXI_CATEGORIES.includes(S.category) ? S.category : 'economy';
     setFlag('intercity', false);
@@ -5336,7 +5367,7 @@
         openPanel('طلباتي', PANELS.orders, true); return;
       }
       if (tag.startsWith('ride-') || tag.startsWith('shared-') || tag.startsWith('moving-') || tag.startsWith('recurring-')) {
-        if (S.ride && tag === 'ride-' + S.ride.id) { onRideUpdate(S.ride); return; }
+        if (S.ride && tag === 'ride-' + S.ride.id) { openRideScreen(S.ride); return; }
         openPanel('رحلاتي', PANELS.history, true); return;
       }
       if (n.kind === 'offer') {
@@ -5558,6 +5589,8 @@
     });
     $('btnConfirmRide').addEventListener('click', confirmRide);
     $('btnCancelSearch').addEventListener('click', cancelRide);
+    document.querySelectorAll('[data-ride-back]').forEach((el) =>
+      el.addEventListener('click', leaveRideToHome)); /* v176 */
     /* v107/v108: الضغط على أيقونة السيارة أو بجانبها في المساحة البيضاء
        أثناء البحث عن سائق (تكسي/تك تك — الشاشة نفسها) يصدر هورن سيارة
        هادئاً يبدأ مع بدء الضغط، ويستمر ما دام الإصبع ضاغطاً (ضغطة
@@ -5606,7 +5639,7 @@
     if ($('btnStopAccept')) $('btnStopAccept').addEventListener('click', () => emitStop('accept'));
     if ($('btnStopReject')) $('btnStopReject').addEventListener('click', () => emitStop('reject'));
     $('btnCancelScheduled').addEventListener('click', cancelRide);
-    $('btnSchedDone').addEventListener('click', () => showHome());
+    $('btnSchedDone').addEventListener('click', leaveRideToHome); /* v176 */
     $('btnRetryRide').addEventListener('click', () => confirmRide());
     $('btnNoDriverBack').addEventListener('click', () => { S.ride = null; showStage('stageOptions'); loadQuotes(); });
     initSheetDrag();

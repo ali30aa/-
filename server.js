@@ -3261,7 +3261,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v175' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v176' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -4831,6 +4831,9 @@ app.get('/api/public/ride-share/:token', (req, res) => {
   res.json({
     ok: true, status: r.status, stage: r.status, etaMin: rideEta(r),
     destinationName: (r.to && r.to.name) || '', pickupName: (r.from && r.from.name) || '',
+    /* v176: إحداثيات المبدأ/المقصد لخارطة رابط التتبع (بلا هاتف/اسم كامل) */
+    pickup: r.from && r.from.lat != null ? { lat: r.from.lat, lng: r.from.lng } : null,
+    destination: r.to && r.to.lat != null ? { lat: r.to.lat, lng: r.to.lng } : null,
     driverLocation: driver && driver.lat != null ? { lat: driver.lat, lng: driver.lng } : null,
     driverFirstName: driver ? String(driver.name || '').split(' ')[0] : null,
     car: driver ? driver.car : null, plate: driver ? driver.plate : null,
