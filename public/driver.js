@@ -472,11 +472,11 @@
     if (!jobActive()) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
     const s = st || (window.WassalniNavMap ? window.WassalniNavMap.status() : null);
-    el.textContent = !s ? 'خريطة وصلني v157'
-      : s.engine === 'maplibre' ? 'خريطة وصلني v157 • MapLibre'
-      : s.engine === 'loading' ? 'خريطة وصلني v157 • جارٍ تجهيز MapLibre…'
-      : s.engine === 'leaflet-fallback' ? 'خريطة وصلني v157 • احتياطية: ' + (s.lastError || 'غير معروف')
-      : 'خريطة وصلني v157';
+    el.textContent = !s ? 'خريطة وصلني v158'
+      : s.engine === 'maplibre' ? 'خريطة وصلني v158 • MapLibre'
+      : s.engine === 'loading' ? 'خريطة وصلني v158 • جارٍ تجهيز MapLibre…'
+      : s.engine === 'leaflet-fallback' ? 'خريطة وصلني v158 • احتياطية: ' + (s.lastError || 'غير معروف')
+      : 'خريطة وصلني v158';
   }
   if (window.WassalniNavMap && window.WassalniNavMap.setStatusHandler) {
     window.WassalniNavMap.setStatusHandler(renderNavDiag);

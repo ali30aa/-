@@ -10,7 +10,7 @@
   /* v157: الأسلوب الباستيل مستضاف ذاتياً عندنا (/nav-style.json، مولّد
      من Liberty ومحوّل بألوان وصلني) فلا يعتمد بدء الخريطة على جلب
      أسلوب خارجي؛ البلاطات والخطوط وحدها من OpenFreeMap المجانية. */
-  const STYLE_URLS = ['/nav-style.json?v=157'];
+  const STYLE_URLS = ['/nav-style.json?v=158'];
   /* أقصر فرق زاوي: عبور الشمال 359←1 درجتان لا لفّة كاملة */
   function shortestDelta(from, to) {
     return ((to - from) % 360 + 540) % 360 - 180;
@@ -90,14 +90,14 @@
   if (typeof module !== 'undefined' && module.exports) { module.exports = helpers; return; }
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
-  let map = null, ready = false, loading = false, failed = false, shown = false;
+  let map = null, ready = false, loading = false, failed = false, shown = false, rendered = false;
   let routeCoords = null, routeEstimated = false, target = null, vehicle = null;
   let targetMarker = null, vehicleMarker = null, dragHandler = null, styleFallbackTried = false;
   let waiters = [], lastError = '', attempts = 0, statusHandler = null, cachedStyle = null;
   function notifyStatus() { if (statusHandler) { try { statusHandler(status()); } catch (_) {} } }
   function status() {
     return { ready, shown, loading, failed, attempts, lastError,
-      engine: ready && shown ? 'maplibre' : loading ? 'loading' : failed ? 'leaflet-fallback' : 'idle' };
+      engine: ready && shown && rendered ? 'maplibre' : loading || (ready && !rendered) ? 'loading' : failed ? 'leaflet-fallback' : 'idle' };
   }
 
   function supported() {
@@ -116,13 +116,13 @@
     if (window.maplibregl) return cb(true);
     if (!document.querySelector('link[data-maplibre-css]')) {
       const link = document.createElement('link');
-      link.rel = 'stylesheet'; link.href = '/vendor/maplibre-gl.css?v=157';
+      link.rel = 'stylesheet'; link.href = '/vendor/maplibre-gl.css?v=158';
       link.dataset.maplibreCss = '1'; document.head.appendChild(link);
     }
     let done = false;
     const finish = (ok) => { if (!done) { done = true; cb(ok); } };
     const js = document.createElement('script');
-    js.src = '/vendor/maplibre-gl.js?v=157';
+    js.src = '/vendor/maplibre-gl.js?v=158';
     js.onload = () => finish(Boolean(window.maplibregl));
     js.onerror = () => finish(false);
     /* v157: مهلة تحميل — بلا مهلة كان التعليق يبقي Leaflet صامتاً للأبد */
@@ -177,13 +177,24 @@
       });
       map.on('style.load', () => {
         addRouteLayers();
-        ready = true; loading = false; lastError = ''; notifyStatus();
+        ready = true; lastError = ''; notifyStatus();
         applyRoute(); applyTarget(); applyVehicle();
-        settle(true);
+        /* v158: لا نجاح ولا شريحة MapLibre إلا بعد أول رسم فعلي
+           لبلاطات الأسلوب — style.load وحده كان يكذب والمرئي Leaflet */
+        const checkRendered = () => {
+          if (rendered || !map) return;
+          let tiles = false;
+          try { tiles = map.areTilesLoaded(); } catch (_) {}
+          if (tiles) { rendered = true; loading = false; notifyStatus(); settle(true); }
+        };
+        map.on('render', checkRendered);
+        map.on('sourcedata', checkRendered);
+        map.on('idle', checkRendered);
+        checkRendered();
       });
       /* مهلة صدق: إن لم يجهز الأسلوب رجعنا Leaflet بلا شاشة فارغة */
       setTimeout(() => {
-        if (!ready) { loading = false; failed = true; lastError = lastError || 'style-timeout'; if (map) { try { map.remove(); } catch (_) {} map = null; } hide(); settle(false); }
+        if (!rendered) { loading = false; failed = true; ready = false; lastError = lastError || 'tiles-not-rendered'; if (map) { try { map.remove(); } catch (_) {} map = null; } hide(); settle(false); }
       }, 12000);
     });
   }
@@ -268,7 +279,7 @@
   }
   function show() {
     const el = document.getElementById('navMapD');
-    if (!el || !ready) return false;
+    if (!el || !ready || !rendered) return false;
     el.classList.remove('hidden');
     document.body.classList.add('nav-maplibre-on');
     shown = true; notifyStatus();
@@ -302,7 +313,7 @@
     /* v157: تجهيز مسبق عند فتح تطبيق السائق (مكتبة + أسلوب) حتى تظهر
        الخريطة فور قبول الطلب بلا انتظار تحميل */
     preload: () => { if (supported()) loadVendor(() => { fetchStyle().catch(() => {}); }); },
-    active: () => Boolean(ready && shown), status,
+    active: () => Boolean(ready && shown && rendered), status,
     setStatusHandler: (fn) => { statusHandler = fn; notifyStatus(); },
     isReady: () => ready,
     setDragHandler: (fn) => { dragHandler = fn; },

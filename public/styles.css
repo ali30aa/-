@@ -4891,7 +4891,9 @@ body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-gps-
    خريطة ملاحة السائق فقط؛ Leaflet احتياطاً لبقية الشاشات وغياب WebGL.
    ستيكر ماسكوت الدبوس البرتقالي صغير بزاوية فوق البطاقة لا يغطي
    المسار، وشعار وصلني متصل بجانبه. */
-.nav-maplibre{position:fixed;inset:0;z-index:120;background:#f7f1e3}
+.nav-maplibre{position:fixed;inset:0;z-index:640;background:#f7f1e3}
+/* v158: Leaflet مخفية تماماً ما دامت MapLibre ظاهرة — لا attribution ولا بلاطات قديمة فوقها */
+body.nav-maplibre-on #mapD{visibility:hidden!important}
 .nav-maplibre.hidden{display:none}
 .nav-maplibre .maplibregl-canvas{outline:none}
 .nav-maplibre .maplibregl-ctrl-attrib{font-size:9px;background:rgba(255,249,238,.82)}
