@@ -1672,16 +1672,17 @@
           setMarker(cur.key, [cur.lat, cur.lng],
             cur.key === 'to2' ? T.dest2Icon() : cur.key === 'from' ? T.originIcon() : T.destIcon());
         } else {
+          /* v174: قبل بدء الرحلة خط السائق للمبدأ فقط، بلا دبوس/خط مقصد */
           if (ride.from) setMarker('from', [ride.from.lat, ride.from.lng], T.originIcon());
-          if (ride.to) setMarker('to', [ride.to.lat, ride.to.lng], T.destIcon());
-          clearMarker('to2'); // الثاني يظهر بعد تأكيد الأول
+          clearMarker('to'); clearMarker('to2');
         }
+        clearMarker('route'); clearMarker('routeCase'); // لا خط مقصد ثابت فوق الخط الحي
         showStage('stageTracking');
         updateEta();
         drawRideLiveRoute(true);
         if (S.driverLoc && ride.from && prevStatus !== ride.status) {
-          const pts = [[S.driverLoc.lat, S.driverLoc.lng],
-            [ride.from.lat, ride.from.lng], [ride.to.lat, ride.to.lng]];
+          const tgt = ride.status === 'in_progress' ? rideCurrentStop(ride) : ride.from;
+          const pts = [[S.driverLoc.lat, S.driverLoc.lng], [tgt.lat, tgt.lng]];
           fitVisible(pts);
         }
         break;
@@ -3409,26 +3410,12 @@
     if (!o || currentStage !== 'stageOrder') return;
     const { source, home, driver } = orderMapPoints(o);
     const seq = ++orderRouteSeq;
-    // مسار متوقع خفيف من المصدر إلى البيت دائماً
-    if (source && home) {
-      const key = `${o.id}:${source.lat},${source.lng}->${home.lat},${home.lng}`;
-      if (orderExpectedCache.key !== key) {
-        const expected = await T.routeThrough([source, home]);
-        if (seq !== orderRouteSeq || !S.order || S.order.id !== o.id) return;
-        orderExpectedCache = { key, coords: expected ? expected.coords : null };
-      }
-      if (S.markers.orderExpected) S.map.removeLayer(S.markers.orderExpected);
-      if (orderExpectedCache.coords) {
-        S.markers.orderExpected = L.polyline(orderExpectedCache.coords, {
-          color: '#7fb8a8', weight: 4, opacity: .65, dashArray: '2 8', lineJoin: 'round',
-        }).addTo(S.map);
-      }
-    }
-    // مسار حي يمر بموقع الدلفري الحالي: دلفري ← مصدر ← بيت، ثم دلفري ← بيت
+    if (S.markers.orderExpected) { S.map.removeLayer(S.markers.orderExpected); delete S.markers.orderExpected; }
+    // مسار حي مرحلي فقط يمر بموقع الدلفري الحالي: دلفري ← مصدر ← بيت، ثم دلفري ← بيت
     const livePts = driver
       ? (['picked_up', 'on_the_way', 'at_customer'].includes(o.status)
-        ? [driver, home] : [driver, source, home]).filter(Boolean)
-      : [source, home].filter(Boolean);
+        ? [driver, home] : [driver, source]).filter(Boolean)
+      : [].filter(Boolean);
     if (livePts.length < 2) return;
     const live = await T.routeThrough(livePts);
     if (seq !== orderRouteSeq || !S.order || S.order.id !== o.id || !live) return;

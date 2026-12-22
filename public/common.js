@@ -1,5 +1,5 @@
 'use strict';
-window.__WASSALNI_WEB__ = 'v173';
+window.__WASSALNI_WEB__ = 'v174';
 /* وصلني — أدوات مشتركة: أيقونات SVG، جلسات، خرائط OSM، بحث أماكن، مسارات، تنسيق */
 window.Taxi = (() => {
   const $ = (id) => document.getElementById(id);
@@ -843,13 +843,13 @@ window.Taxi = (() => {
     ? `<svg class="veh-top" viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="42" rx="7" ry="2.4" fill="rgba(13,33,27,.28)"/><rect x="15" y="34" width="18" height="9" rx="3" fill="#f97316" stroke="#fff" stroke-width="1.6"/><rect x="21" y="15" width="6" height="21" rx="3" fill="#134e4a"/><rect x="20" y="8" width="8" height="9" rx="3.5" fill="#0d9488" stroke="#fff" stroke-width="1.4"/><path d="M14 12h20" stroke="#134e4a" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="6" r="3.4" fill="#111827"/><rect x="21.6" y="36" width="4.8" height="7" rx="2.2" fill="#111827"/></svg>`
     : vt === 'tuktuk'
     ? `<svg class="veh-top" viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="43" rx="10" ry="2.6" fill="rgba(13,33,27,.28)"/><path d="M24 4c7 0 11 6 11 14v14c0 6-4 9-11 9S13 38 13 32V18C13 10 17 4 24 4z" fill="#f5b301" stroke="#fff" stroke-width="1.8"/><path d="M16 17c2-5 5-8 8-8s6 3 8 8z" fill="#164e63"/><rect x="16" y="21" width="16" height="11" rx="4" fill="#fef3c7"/><rect x="10" y="30" width="5" height="9" rx="2.4" fill="#111827"/><rect x="33" y="30" width="5" height="9" rx="2.4" fill="#111827"/><circle cx="24" cy="7" r="2.6" fill="#111827"/></svg>`
-    : `<svg class="veh-top" viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="43" rx="11" ry="2.8" fill="rgba(13,33,27,.30)"/><rect x="9" y="9" width="6" height="10" rx="2.6" fill="#111827"/><rect x="33" y="9" width="6" height="10" rx="2.6" fill="#111827"/><rect x="9" y="30" width="6" height="10" rx="2.6" fill="#111827"/><rect x="33" y="30" width="6" height="10" rx="2.6" fill="#111827"/><path d="M15 5h18c3 0 5 3 5 7v24c0 4-2 7-5 7H15c-3 0-5-3-5-7V12c0-4 2-7 5-7z" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4"/><path d="M14 14c3-3 6-4.5 10-4.5S31 11 34 14l-1.6 5H15.6z" fill="#164e63"/><rect x="15" y="20" width="18" height="11" rx="3" fill="#e2e8f0"/><path d="M15.6 33h16.8l1.4 4.6c-3 1.6-6 2.4-9.8 2.4s-6.8-.8-9.8-2.4z" fill="#164e63"/><rect x="13" y="6" width="5" height="3" rx="1.4" fill="#fde68a"/><rect x="30" y="6" width="5" height="3" rx="1.4" fill="#fde68a"/><rect x="13" y="39" width="5" height="3" rx="1.4" fill="#fca5a5"/><rect x="30" y="39" width="5" height="3" rx="1.4" fill="#fca5a5"/></svg>`;
+    : `<svg class="veh-top" viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="43" rx="11" ry="2.8" fill="rgba(13,33,27,.30)"/><rect x="9" y="9" width="6" height="10" rx="2.6" fill="#111827"/><rect x="33" y="9" width="6" height="10" rx="2.6" fill="#111827"/><rect x="9" y="30" width="6" height="10" rx="2.6" fill="#111827"/><rect x="33" y="30" width="6" height="10" rx="2.6" fill="#111827"/><path d="M15 5h18c3 0 5 3 5 7v24c0 4-2 7-5 7H15c-3 0-5-3-5-7V12c0-4 2-7 5-7z" fill="#f97316" stroke="#ea580c" stroke-width="1.4"/><path d="M14 14c3-3 6-4.5 10-4.5S31 11 34 14l-1.6 5H15.6z" fill="#164e63"/><rect x="15" y="20" width="18" height="11" rx="3" fill="#e2e8f0"/><path d="M15.6 33h16.8l1.4 4.6c-3 1.6-6 2.4-9.8 2.4s-6.8-.8-9.8-2.4z" fill="#164e63"/><rect x="13" y="6" width="5" height="3" rx="1.4" fill="#fde68a"/><rect x="30" y="6" width="5" height="3" rx="1.4" fill="#fde68a"/><rect x="13" y="39" width="5" height="3" rx="1.4" fill="#fca5a5"/><rect x="30" y="39" width="5" height="3" rx="1.4" fill="#fca5a5"/></svg>`;
   const vehicleMapIcon = (active, vehicleType) => L.divIcon({
     className: 'pin-wrap',
     html: `<div class="pin-veh${active ? ' active' : ' nearby'}">`
       + `<span class="veh-rot">${topVehicleSvg(classVehicleType(vehicleType))}</span></div>`,
-    iconSize: active ? [48, 48] : [36, 36],
-    iconAnchor: active ? [24, 24] : [18, 18],
+    iconSize: active ? [36, 36] : [30, 30],
+    iconAnchor: active ? [18, 18] : [15, 15],
   });
   const driverMapIcon = vehicleMapIcon;
   /* الزبون عند السائق: دبوس انطلاق واضح بهوية وصلني، بعد التعيين فقط. */
