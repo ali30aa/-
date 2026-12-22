@@ -1924,9 +1924,10 @@ function driverReadiness(d) {
 
 /* v161 خيارات الرحلة (سائق صامت/تكييف) والانتظار المدفوع — حمل الأغراض محذوف بطلب علي */
 const RIDE_OPTION_LABELS = { quiet: 'سائق صامت', ac: 'تكييف' };
-function cleanRideOptions(o) {
+function cleanRideOptions(o, allowAc = true) {
   o = o && typeof o === 'object' ? o : {};
-  return { quiet: Boolean(o.quiet), ac: Boolean(o.ac) };
+  /* v165: التكييف للتكسي فقط — التك تك ما بيه تبريد */
+  return { quiet: Boolean(o.quiet), ac: allowAc && Boolean(o.ac) };
 }
 function driverCapabilities(d) {
   const c = d && d.capabilities && typeof d.capabilities === 'object' ? d.capabilities : {};
@@ -3241,7 +3242,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v164' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v165' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -4610,7 +4611,7 @@ function invoiceView(kind, e) {
     total: e.total, payment: e.payment, payerId: e.payerId || null, fulfillment: e.fulfillment || null, serviceType: e.serviceType || null,
     distanceKm: isRide ? e.distanceKm : (e.routeDistanceKm || null),
     driverName: e.driverName || null,
-    options: isRide ? cleanRideOptions(e.options) : null,
+    options: isRide ? cleanRideOptions(e.options, e.serviceType !== 'tuktuk') : null,
     waiting: isRide ? rideWaitingView(e) : null, stopPause: isRide ? rideStopView(e) : null,
   };
 }
@@ -8389,7 +8390,7 @@ function publicRide(r, viewer = { role: 'admin' }) {
   // ETA يُحسب طازجاً من موقع السائق الحالي إن لم يُحدَّث ببيانات مسار
   if (rest.etaMin == null) rest.etaMin = rideEta(r);
   rest.waiting = rideWaitingView(r); rest.stopPause = rideStopView(r);
-  rest.options = cleanRideOptions(r.options);
+  rest.options = cleanRideOptions(r.options, r.serviceType !== 'tuktuk');
   const assignedDriver = viewer.role === 'driver' && r.driverId === viewer.id
     && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status);
   const ownPassenger = viewer.role === 'passenger'
@@ -9634,7 +9635,7 @@ io.on('connection', (socket) => {
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
       to2: to2 || null, roundTrip: Boolean(roundTrip), legs: fare.legs || null,
-      options: cleanRideOptions(p.options),
+      options: cleanRideOptions(p.options, !isTuktuk),
       waiting: null, stopPause: { state: 'none', requestedBy: null, startedAt: null, freeMin: STOP_FREE_MIN, perMin: stopPerMinNow(), totalFee: 0, totalBillableMin: 0, sessions: 0 },
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
       pricingZone: pricingZoneSnapshot(zone, commissionRule),

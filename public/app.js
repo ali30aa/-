@@ -965,6 +965,9 @@
     row.classList.remove('hidden');
     /* v164: مرجع ومقصد ثانٍ لكل الفئات والتك تك */
     $('btnRoundTrip').classList.remove('hidden');
+    /* v165: التك تك ما بيه تبريد — لا خيار تكييف له */
+    if (S.service === 'tuktuk') S.rideOptions.ac = false;
+    $('optAc').classList.toggle('hidden', S.service === 'tuktuk');
     const rt = $('btnRoundTrip');
     rt.classList.toggle('on', Boolean(S.roundTrip));
     rt.setAttribute('aria-pressed', String(Boolean(S.roundTrip)));
@@ -1512,7 +1515,7 @@
       intercity: S.service !== 'tuktuk' && (S.flags.intercity || S.routeInfo.distanceKm > 60),
       serviceType: S.service === 'tuktuk' ? 'tuktuk' : 'taxi',
       scheduledAt,
-      passengerFor, shared: S.service !== 'tuktuk' && Boolean(S.flags.shared), options: { ...S.rideOptions },
+      passengerFor, shared: S.service !== 'tuktuk' && Boolean(S.flags.shared), options: { ...S.rideOptions, ac: S.service === 'tuktuk' ? false : Boolean(S.rideOptions.ac) }, /* v165 لا تكييف للتك تك */
     };
     let settled = false;
     const timer = setTimeout(() => {
