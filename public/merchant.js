@@ -560,10 +560,10 @@
           <div class="list-row merchant-item-row" style="cursor:default">
             ${T.thumbHtml(i.imageUrl, isRest ? 'food' : 'box', 'thumb-sm')}
             <span class="row-main merchant-item-main">
-              <span class="row-title">${esc(i.name || '')}</span>
+              <span class="row-title">${typeof i.stock === 'number' ? fmtNum(i.stock) + ' ' : ''}${esc(i.name || '')}</span>
               ${[i.category, i.description, i.unit].filter(Boolean).length
                 ? `<span class="row-sub">${esc([i.category, i.description, i.unit].filter(Boolean).join(' • '))}</span>` : ''}
-              <span class="merchant-item-price">${T.itemPriceHtml(i)}${src.priceIncludesDelivery ? ' <span class="small muted">شامل التوصيل</span>' : ''}</span>
+              <span class="merchant-item-price">${T.itemPriceHtml(i)}${typeof i.stock === 'number' ? ` <span class="small muted">• الكمية: ${fmtNum(i.stock)}${i.stock <= 0 ? ' (نفدت)' : ''}</span>` : ''}${src.priceIncludesDelivery ? ' <span class="small muted">شامل التوصيل</span>' : ''}</span>
               <span class="merchant-item-avail">
                 <button class="avail-switch ${i.available !== false ? 'on' : ''}" type="button"
                   data-m-avail="${esc(src.type)}:${esc(src.id)}:${esc(i.id)}" data-avail="${i.available !== false ? '0' : '1'}"
@@ -639,17 +639,21 @@
     $('merchantItemError').classList.remove('on');
     const v = item || { available: true };
     $('merchantItemFields').innerHTML = `
-      <div class="field"><label>اسم ${isRest ? 'الطبق' : 'المنتج'} *</label>
-        <input class="input" data-mf="name" value="${esc(v.name || '')}" required></div>
+      <div class="field span-2"><label>اسم ${isRest ? 'الطبق' : 'المنتج'} *</label>
+        <input class="input" data-mf="name" value="${esc(v.name || '')}" placeholder="مثال: دونات" required></div>
+      <div class="field"><label>العدد / الكمية</label>
+        <input class="input num" data-mf="stock" type="number" min="0" step="1" value="${v.stock ?? ''}" placeholder="مثال: 1">
+        <span class="small muted">تنقص مع كل طلب، وعند الصفر يصير غير متوفر. فارغ = غير محدود</span></div>
+      <div class="field"><label>السعر (د.ع) *</label>
+        <input class="input num" data-mf="price" type="number" min="0" step="250" value="${v.price ?? ''}" placeholder="مثال: 1000" required>
+        <span class="small muted" data-qty-preview></span>
+        <span class="small muted">${src.priceIncludesDelivery
+          ? 'أسعار متجرك تشمل التوصيل — لن يُضاف أي رسم توصيل على الزبون'
+          : 'التوصيل يُضاف على الزبون عند الطلب فوق هذا السعر'}</span></div>
       <div class="field"><label>القسم</label>
         <input class="input" data-mf="category" value="${esc(v.category || '')}" placeholder="مثال: ${isRest ? 'مشويات' : 'ألبان'}"></div>
       <div class="field span-2"><label>وصف</label>
         <textarea class="input" data-mf="description">${esc(v.description || '')}</textarea></div>
-      <div class="field"><label>السعر الذي تحدده أنت (د.ع) *</label>
-        <input class="input num" data-mf="price" type="number" min="0" step="250" value="${v.price ?? ''}" required>
-        <span class="small muted">${src.priceIncludesDelivery
-          ? 'أسعار متجرك تشمل التوصيل — لن يُضاف أي رسم توصيل على الزبون'
-          : 'التوصيل يُضاف على الزبون عند الطلب فوق هذا السعر'}</span></div>
       <div class="field"><label>خصم على هذا ${isRest ? 'الطبق' : 'المنتج'} (اختياري)</label>
         <select class="input" data-mf="discountType">
           <option value="" ${!v.discountType ? 'selected' : ''}>بدون خصم</option>
@@ -662,8 +666,7 @@
         <span class="small discount-preview" data-discount-preview></span></div>
       ${isRest ? '' : `<div class="field"><label>الوحدة</label>
         <input class="input" data-mf="unit" value="${esc(v.unit || '')}" placeholder="كغم / علبة / لتر"></div>
-      <div class="field"><label>المخزون</label>
-        <input class="input num" data-mf="stock" type="number" min="0" step="1" value="${v.stock ?? ''}" placeholder="فارغ = غير محدود"></div>`}
+` }
       ${T.imageFieldHtml('imageUrl', isRest ? 'صورة الطبق' : 'صورة المنتج', v.imageUrl || '')}
       <div class="field"><label>حلال (حسب تأكيدك أنت)</label>
         <select class="input" data-mf="halal"><option value="" ${v.halal == null ? 'selected' : ''}>غير محدد</option><option value="true" ${v.halal === true ? 'selected' : ''}>حلال</option><option value="false" ${v.halal === false ? 'selected' : ''}>غير حلال</option></select></div>
@@ -687,9 +690,19 @@
         ? `يراه الزبون: ${fmt(d.finalPrice)} بدل ${fmt(d.originalPrice)} (خصم ${fmtNum(d.discountPercent)}%)`
         : 'الخصم أكبر من السعر — قلّل قيمته';
     };
+    const updQtyPreview = () => {
+      const f = $('merchantItemFields');
+      const name = f.querySelector('[data-mf="name"]').value.trim();
+      const qty = f.querySelector('[data-mf="stock"]').value.trim();
+      const price = Number(f.querySelector('[data-mf="price"]').value) || 0;
+      const box = f.querySelector('[data-qty-preview]');
+      box.textContent = name && price ? `يراه الزبون: ${qty !== '' ? fmtNum(Number(qty)) + ' ' : ''}${name} — ${fmt(price)}` : '';
+    };
     $('merchantItemFields').querySelectorAll('[data-mf="price"],[data-mf="discountType"],[data-mf="discountValue"]')
       .forEach((el) => el.addEventListener('input', updDiscountPreview));
-    updDiscountPreview();
+    $('merchantItemFields').querySelectorAll('[data-mf="name"],[data-mf="stock"],[data-mf="price"]')
+      .forEach((el) => el.addEventListener('input', updQtyPreview));
+    updDiscountPreview(); updQtyPreview();
     $('merchantItemModal').classList.add('on');
   }
   async function submitItemForm(ev) {
@@ -712,10 +725,8 @@
       calories: get('calories') === '' ? null : Number(get('calories')),
       allergens: get('allergens') ? get('allergens').split(',').map((x) => x.trim()).filter(Boolean) : [],
     };
-    if (type !== 'restaurant') {
-      body.unit = get('unit');
-      body.stock = get('stock') === '' ? null : Number(get('stock'));
-    }
+    body.stock = get('stock') === '' ? null : Number(get('stock'));
+    if (type !== 'restaurant') body.unit = get('unit');
     const btn = $('btnMerchantItemSave');
     btn.disabled = true;
     try {

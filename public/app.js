@@ -2635,9 +2635,9 @@
         data-section-category="${esc(r.category || '')}">
       ${T.thumbHtml(r.imageUrl, sourceNouns[S.sourcesType].icon, 'thumb-sm')}
       <span class="section-item-main">
-        <span class="section-item-name">${esc(r.name || 'صنف')}</span>
+        <span class="section-item-name">${typeof r.stock === 'number' ? fmtNum(r.stock) + ' ' : ''}${esc(r.name || 'صنف')}</span>
         ${sub ? `<span class="section-item-sub">${esc(sub)}</span>` : ''}
-        <span class="section-item-price">${T.itemPriceHtml(r)}${r.unit ? ` <span class="muted small">/ ${esc(r.unit)}</span>` : ''}${r.priceIncludesDelivery ? ' <span class="muted small">شامل التوصيل</span>' : ''}</span>
+        <span class="section-item-price">${T.itemPriceHtml(r)}${typeof r.stock === 'number' && r.stock > 0 ? ` <span class="muted small">• الكمية: ${fmtNum(r.stock)}</span>` : ''}${r.unit ? ` <span class="muted small">/ ${esc(r.unit)}</span>` : ''}${r.priceIncludesDelivery ? ' <span class="muted small">شامل التوصيل</span>' : ''}</span>
       </span>
       <span class="section-item-state">
         <span class="avail-badge ${avail ? 'on' : 'off'}">${availText}</span>
@@ -2938,12 +2938,12 @@
   function menuItemHtml(i) {
     const avail = itemAvailable(i);
     const qty = cartQty(i.id);
-    const stockNote = typeof i.stock === 'number' && i.stock > 0 && i.stock <= 5
-      ? ` • تبقّى ${fmtNum(i.stock)}` : '';
+    const stockNote = typeof i.stock === 'number' && i.stock > 0
+      ? ` • الكمية: ${fmtNum(i.stock)}` : '';
     return `<div class="menu-item ${avail ? '' : 'unavailable'}" data-item-id="${esc(i.id)}">
       ${T.thumbHtml(i.imageUrl, S.source.type === 'market' ? 'box' : 'food', 'thumb-sm')}
       <div class="mi-main">
-        <div class="mi-name">${esc(i.name || 'صنف')}</div>
+        <div class="mi-name">${typeof i.stock === 'number' ? fmtNum(i.stock) + ' ' : ''}${esc(i.name || 'صنف')}</div>
         ${i.description ? `<div class="mi-desc">${esc(i.description)}</div>` : ''}
         ${(i.halal === true || i.vegetarian === true || typeof i.calories === 'number' || (i.allergens || []).length)
           ? `<div class="mi-desc">${[i.halal === true ? 'حلال' : '', i.vegetarian === true ? 'نباتي' : '',

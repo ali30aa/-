@@ -3251,7 +3251,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v169' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v170' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -5982,9 +5982,9 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
       note: String((line && line.note) || '').slice(0, 200),
     });
   }
-  if (b.type === 'market') {
+  {
     for (const [itemId, qty] of wanted) {
-      const product = source.products.find((x) => x.id === itemId);
+      const product = catalog.find((x) => x.id === itemId);
       if (product.stock != null && product.stock < qty) {
         return res.status(400).json({ error: `المخزون المتوفر من «${product.name}» لا يكفي لهذه الكمية` });
       }
@@ -6022,9 +6022,9 @@ app.post('/api/orders', requireAuth(['passenger']), async (req, res) => {
     payerId = fam.owner.id;
   }
   // خصم المخزون عند تأكيد الطلب
-  if (b.type === 'market') {
+  {
     for (const [itemId, qty] of wanted) {
-      const product = source.products.find((x) => x.id === itemId);
+      const product = catalog.find((x) => x.id === itemId);
       if (product.stock != null) product.stock -= qty;
     }
   }
@@ -6250,7 +6250,7 @@ app.post('/api/merchant/sources/:type/:id/items', requireAuth(['merchant']), (re
   const parsed = parseMenuItemBody(req.body || {}, null);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const item = { ...parsed.fields, id: id(t.type === 'restaurant' ? 'item' : 'prod') };
-  if (t.type === 'restaurant') { delete item.stock; delete item.unit; }
+  if (t.type === 'restaurant') { delete item.unit; }
   t.src[t.itemsKey].push(item);
   t.src.updatedAt = Date.now();
   saveDb(); broadcastAdmin(); broadcastSource(t.type, t.src.id);
@@ -6263,7 +6263,7 @@ app.put('/api/merchant/sources/:type/:id/items/:itemId', requireAuth(['merchant'
   const parsed = parseMenuItemBody(req.body || {}, item);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   Object.assign(item, parsed.fields, { id: item.id });
-  if (t.type === 'restaurant') { delete item.stock; delete item.unit; }
+  if (t.type === 'restaurant') { delete item.unit; }
   t.src.updatedAt = Date.now();
   saveDb(); broadcastAdmin(); broadcastSource(t.type, t.src.id);
   const visibility = sourceVisibility(t.src, item); res.json({ ok: true, item, source: t.src, visibility, message: visibility.message });
@@ -7788,7 +7788,7 @@ function sourceCrud(kind) {
     const parsed = parseMenuItemBody(req.body || {}, null);
     if (parsed.error) return res.status(400).json({ error: parsed.error });
     const item = { ...parsed.fields, id: id(kind === 'restaurant' ? 'item' : 'prod') };
-    if (kind === 'restaurant') delete item.stock, delete item.unit;
+    if (kind === 'restaurant') delete item.unit;
     src[itemsKey].push(item);
     src.updatedAt = Date.now();
     saveDb(); broadcastAdmin(); broadcastSource(kind === 'restaurant' ? 'restaurant' : 'market', src.id);
@@ -7802,7 +7802,7 @@ function sourceCrud(kind) {
     const parsed = parseMenuItemBody(req.body || {}, item);
     if (parsed.error) return res.status(400).json({ error: parsed.error });
     Object.assign(item, parsed.fields, { id: item.id });
-    if (kind === 'restaurant') delete item.stock, delete item.unit;
+    if (kind === 'restaurant') delete item.unit;
     src.updatedAt = Date.now();
     saveDb(); broadcastAdmin(); broadcastSource(kind === 'restaurant' ? 'restaurant' : 'market', src.id);
     res.json({ ok: true, [itemKey]: item, [key]: src });
@@ -8761,11 +8761,11 @@ function merchantDecideOrder(o, decision, reason, byAdmin) {
   return null;
 }
 function restoreOrderStock(o) {
-  if (o.type !== 'market' || o.stockRestored) return;
-  const store = db.stores.find((s) => s.id === o.sourceId);
+  if (o.stockRestored) return;
+  const store = o.type === 'restaurant' ? db.restaurants.find((s) => s.id === o.sourceId) : db.stores.find((s) => s.id === o.sourceId);
   if (store) {
     for (const line of o.items) {
-      const product = store.products.find((x) => x.id === line.itemId);
+      const product = (o.type === 'restaurant' ? store.menu : store.products).find((x) => x.id === line.itemId);
       if (product && product.stock != null) product.stock += line.qty;
     }
   }

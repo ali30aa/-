@@ -1649,7 +1649,7 @@
           ${[i.category, i.description, i.unit].filter(Boolean).length
             ? `<span class="row-sub">${esc([i.category, i.description, i.unit].filter(Boolean).join(' • '))}</span>` : ''}
           <span class="merchant-item-price">${T.itemPriceHtml(i)}</span>
-          <span class="row-sub">${i.available === false ? 'غير متوفر' : 'متوفر'}${!isRest && typeof i.stock === 'number' ? ` • المخزون ${fmtNum(i.stock)}` : ''}</span>
+          <span class="row-sub">${i.available === false ? 'غير متوفر' : 'متوفر'}${typeof i.stock === 'number' ? ` • الكمية ${fmtNum(i.stock)}` : ''}</span>
         </span>
         <span class="row-actions merchant-item-actions">
           <button class="mini-act" type="button" data-item-edit="${esc(i.id)}">${icon('edit')}تعديل</button>
@@ -1710,7 +1710,7 @@
         options: [['', 'بدون خصم'], ['percent', 'نسبة مئوية %'], ['amount', 'مبلغ ثابت (د.ع)']] },
       { key: 'discountValue', label: 'قيمة الخصم', type: 'number', min: 0, step: 'any', placeholder: 'مثال: 20 أو 2000' },
       { key: 'unit', label: 'الوحدة', placeholder: 'مثال: كغم، علبة، لتر' },
-      { key: 'stock', label: 'المخزون المتوفر', type: 'number', min: 0, step: 1 },
+      { key: 'stock', label: 'العدد / الكمية', type: 'number', min: 0, step: 1 },
       { key: 'imageUrl', label: 'الصورة من الاستوديو', type: 'image', span: true },
       { key: 'available', label: 'متوفر للطلب الآن', type: 'checkbox' },
     ])];
