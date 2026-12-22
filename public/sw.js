@@ -1,10 +1,10 @@
 'use strict';
 /* وصلني — عامل خدمة v58: هيكل التطبيق من الكاش فوراً مع تحديث خلفي، بلا لمس /api */
-const CACHE = 'taxi-iraq-v159';
+const CACHE = 'taxi-iraq-v160';
 const SHELL = [
   '/', '/driver.html', '/admin.html', '/merchant.html',
   '/privacy.html', '/terms.html', '/cancellation.html', '/share.html',
-  '/font.css', '/styles.css', '/expansions.css', '/common.js', '/i18n.js', '/service-art.js', '/ic-car-art.js', '/driver-vehicle-art.js', '/app.js', '/expansions.js', '/driver.js', '/nav-voice.js', '/nav-maplibre.js', '/nav-style.json?v=159', '/nav-voice/accepted-customer.mp3?v=148', '/nav-voice/accepted-store.mp3?v=148', '/nav-voice/arrived-customer.mp3?v=148', '/nav-voice/arrived-destination.mp3?v=148', '/nav-voice/arrived-pickup.mp3?v=148', '/nav-voice/arrived-second.mp3?v=148', '/nav-voice/arrived-store.mp3?v=148', '/nav-voice/d100.mp3?v=148', '/nav-voice/d1000.mp3?v=148', '/nav-voice/d200.mp3?v=148', '/nav-voice/d2000.mp3?v=148', '/nav-voice/d300.mp3?v=148', '/nav-voice/d400.mp3?v=148', '/nav-voice/d50.mp3?v=148', '/nav-voice/d500.mp3?v=148', '/nav-voice/d700.mp3?v=148', '/nav-voice/end-left.mp3?v=148', '/nav-voice/end-right.mp3?v=148', '/nav-voice/exit1.mp3?v=148', '/nav-voice/exit2.mp3?v=148', '/nav-voice/exit3.mp3?v=148', '/nav-voice/exit4.mp3?v=148', '/nav-voice/exit5.mp3?v=148', '/nav-voice/fork-left.mp3?v=148', '/nav-voice/fork-right.mp3?v=148', '/nav-voice/left.mp3?v=148', '/nav-voice/merge.mp3?v=148', '/nav-voice/near-customer.mp3?v=148', '/nav-voice/near-destination.mp3?v=148', '/nav-voice/near-pickup.mp3?v=148', '/nav-voice/near-second.mp3?v=148', '/nav-voice/near-store.mp3?v=148', '/nav-voice/now.mp3?v=148', '/nav-voice/picked-up.mp3?v=148', '/nav-voice/reroute.mp3?v=148', '/nav-voice/right.mp3?v=148', '/nav-voice/roundabout.mp3?v=148', '/nav-voice/second-stop.mp3?v=148', '/nav-voice/sharp-left.mp3?v=148', '/nav-voice/sharp-right.mp3?v=148', '/nav-voice/slight-left.mp3?v=148', '/nav-voice/slight-right.mp3?v=148', '/nav-voice/straight.mp3?v=148', '/nav-voice/then-straight.mp3?v=148', '/nav-voice/trip-end.mp3?v=148', '/nav-voice/trip-start.mp3?v=148', '/nav-voice/uturn.mp3?v=148', '/nav-voice/speed-bump.mp3?v=148', '/nav-voice/voice-on.mp3?v=148', '/driver-expansions.js', '/admin.js', '/admin-expansions.js', '/merchant.js', '/merchant-expansions.js', '/legal.js',
+  '/font.css', '/styles.css', '/expansions.css', '/common.js', '/i18n.js', '/service-art.js', '/ic-car-art.js', '/driver-vehicle-art.js', '/app.js', '/expansions.js', '/driver.js', '/driver-expansions.js', '/admin.js', '/admin-expansions.js', '/merchant.js', '/merchant-expansions.js', '/legal.js',
   '/manifest.webmanifest', '/manifest-admin.webmanifest',
   '/manifest-driver.webmanifest', '/manifest-merchant.webmanifest',
   '/icons/icon-192.png?v=135', '/icons/icon-512.png?v=135', '/icons/apple-touch-icon.png?v=135',
@@ -14,8 +14,6 @@ const SHELL = [
   '/socket.io/socket.io.js',
   '/vendor/leaflet.css',
   '/vendor/leaflet.js',
-  '/vendor/maplibre-gl.css',
-  '/vendor/maplibre-gl.js',
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(SHELL.map((u) => c.add(u)))).then(() => self.skipWaiting()));
@@ -37,7 +35,7 @@ self.addEventListener('fetch', (e) => {
       || url.pathname.startsWith('/updates/')
       || url.pathname.startsWith('/.well-known/') || url.pathname === '/healthz')) return;
   /* v157: التنقل من الشبكة أولاً (مهلة قصيرة ثم الكاش) — الكاش أولاً
-     للصفحة كان يحتفظ بترويسات CSP القديمة فيحظر بلاطات MapLibre حتى
+     للصفحة كان يحتفظ بترويسات CSP القديمة فيحظر الجديد حتى
      بعد إصلاح الخادم، فيرى السائق الخريطة القديمة. الأصول بمطابقة
      دقيقة بلا ignoreSearch حتى تصل النسخ المرقّمة ?v= فوراً، مع
      تحديث خلفي (كاش أولاً مع تحديث خلفي للأصول). بلا حذف تطبيق وبلا فقدان جلسة. */

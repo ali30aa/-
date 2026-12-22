@@ -4369,21 +4369,6 @@ html[data-theme="dark"] .trip-extra-btn{background:#1c2420}
 .center-pin.pin-lifted{transform:translate(-14px,-43px)}
 .center-pin .pin-glossy{animation:none}
 
-/* v140 زر صوت الإرشاد للسائق */
-.nav-voice-fab{position:fixed;inset-inline-end:16px;bottom:calc(var(--sheet-h,280px) + 92px);z-index:640;
-  width:54px;height:54px;border-radius:50%;color:var(--brand-dark);background:#fff;
-  border:1px solid rgba(4,63,52,.10);box-shadow:0 10px 26px rgba(4,63,52,.24)}
-.nav-voice-fab.is-off{color:#9aa7a1}
-.nav-voice-fab.is-off::after{content:"";position:absolute;inset:50% auto auto 50%;width:34px;height:3px;
-  background:#e5484d;border-radius:2px;transform:translate(-50%,-50%) rotate(-45deg)}
-@media (min-width:900px){.nav-voice-fab{inset-inline-end:22px;bottom:96px}}
-/* v146 زر تجربة صوت الإرشاد بجانب زر الصوت */
-.nav-voice-test{position:fixed;inset-inline-end:78px;bottom:calc(var(--sheet-h,280px) + 102px);z-index:640;
-  height:34px;padding:0 14px;border-radius:999px;border:1px solid rgba(4,63,52,.12);
-  background:#fff;color:var(--brand-dark);font:inherit;font-size:13px;font-weight:800;
-  box-shadow:0 8px 20px rgba(4,63,52,.20);cursor:pointer}
-@media (min-width:900px){.nav-voice-test{inset-inline-end:86px;bottom:106px}}
-
 /* v141 بلاطات OSM بتنسيق قريب لأسلوب ويز + بطاقة سفلية لا تخرج عن الشاشة */
 .leaflet-tile.wassalni-tiles{filter:saturate(1.35) contrast(1.06) brightness(1.03)}
 .sheet{max-width:100vw}
@@ -4621,12 +4606,9 @@ body[data-driver-stage="stageOrderD"] .sheet{
 #stageOrderD .order-items-box{padding:5px 8px;margin-bottom:5px;font-size:11.5px;max-height:64px;overflow:hidden}
 #stageOrderD .maps-box{padding:5px 8px;margin-bottom:5px}
 #stageOrderD .map-app-btn{padding:5px 4px;font-size:11px}
-.nav-voice-test{inset-inline-start:12px;inset-inline-end:auto;top:calc(72px + var(--safe-t));bottom:auto;
-  height:28px;padding:0 10px;font-size:11px}
-.nav-voice-fab,.driver-gps-fab{width:46px;height:46px}
-.nav-voice-fab{bottom:calc(var(--sheet-h,280px) + 62px)}
+.driver-gps-fab{width:46px;height:46px}
 .driver-gps-fab{bottom:calc(var(--sheet-h,280px) + 10px)}
-@media (min-width:900px){.nav-voice-test{top:82px}.nav-voice-fab{bottom:72px}.driver-gps-fab{bottom:20px}}
+@media (min-width:900px){.driver-gps-fab{bottom:20px}}
 
 /* v150: لا مستطيل فارغ ولا ؟ ولا أجرة بشرطة، وخطوط أصغر مرتبة
    في اختر فئة الرحلة والتتبع/الرحلة الجارية (طلب علي 2026-12-22) */
@@ -4693,10 +4675,6 @@ html[dir="ltr"] .driver-home-top .driver-online-cta.on .switch-knob{transform:tr
 .driver-home-statusline{margin:6px 4px 0;font-size:11px;font-weight:700;color:#0b2e24;
   background:rgba(255,255,255,.85);border-radius:999px;padding:3px 10px;width:fit-content;max-width:100%;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .nav-voice-test{
-  top:calc(158px + var(--safe-t))}
-body.has-app-update-banner[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .nav-voice-test{
-  top:calc(var(--app-update-banner-h) + 158px + var(--safe-t))}
 /* بطاقة سفلية صغيرة ثابتة غير متحركة */
 body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) #sheetD{
   inset-inline:10px;bottom:calc(8px + var(--safe-b));width:auto;max-width:560px;margin-inline:auto;
@@ -4781,14 +4759,6 @@ body[data-driver-class="delivery"][data-driver-stage="stageHomeD"] .today-class-
 .notif-empty b{font-size:15px}
 .notif-empty p{font-size:12.5px}
 
-/* v152 وضع ملاحة heading-up: خريطة مكبّرة مدوّرة باتجاه الحركة،
-   دبابيس قائمة بتدوير معاكس، شريط منعطف صغير أعلى الشاشة */
-#mapD.nav-heading{inset:auto;left:50%;top:50%;width:170vmax;height:170vmax;
-  transform:translate(-50%,-50%) rotate(var(--nav-rot,0deg));
-  transition:transform .6s linear}
-body.nav-heading-up .leaflet-marker-icon>*{transform:rotate(var(--nav-counter,0deg));transition:transform .6s linear}
-body.nav-heading-up .leaflet-tooltip{transform:rotate(var(--nav-counter,0deg))}
-body.nav-heading-up .leaflet-control-attribution{display:none}
 
 /* ===== v153: نموذج 5 حرفياً + دوران heading-up مصحح =====
    ترويسة بيضاء نظيفة لا بطاقة عائمة، شعار كبير وسطاً، لا لوحة/أزرار
@@ -4821,8 +4791,6 @@ body.has-app-update-banner[data-driver-stage="stageHomeD"]:not(.driver-intercity
 .driver-home-top .driver-online-cta .os-title{font-size:15px}
 .driver-home-top .driver-online-cta .os-sub{font-size:11px}
 body[data-driver-stage="stageHomeD"] .driver-home-statusline,
-body[data-driver-stage="stageHomeD"] #btnNavVoiceD,
-body[data-driver-stage="stageHomeD"] #btnNavVoiceTestD,
 body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) #vehicleCard,
 body[data-driver-stage="stageHomeD"] .dx-ic-card,
 body[data-driver-stage="stageHomeD"] .dx-fab{display:none!important}
@@ -4861,10 +4829,6 @@ body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-gps-
   body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-home-top{
     inset-inline:0;width:auto;margin:0}
 }
-/* دوران ناعم بزاوية مستمرة، خريطة أكبر بلا فراغات زوايا */
-#mapD.nav-heading{width:185vmax;height:185vmax;transform-origin:50% 50%;
-  transition:transform .45s linear;will-change:transform}
-body.nav-heading-up .leaflet-marker-icon>*{transition:transform .45s linear}
 
 /* ===== v154: شعار متصل + زر موقعي ظاهر فوق البطاقة =====
    «وصلني» نص واحد متصل بتدرج على الكلمة كاملة (فصل الحروف بألوان
@@ -4875,31 +4839,4 @@ body[data-driver-stage="stageHomeD"]:not(.driver-intercity-primary) .driver-gps-
   bottom:calc(var(--sheet-h,150px) + 14px)}
 @media (min-width:900px){.driver-gps-fab{bottom:calc(var(--sheet-h,0px) + 14px)}}
 
-/* ===== v155: ملاحة MapLibre باستيل نموذج 3 ولمسات ستيكر وصلني =====
-   خريطة ملاحة السائق فقط؛ Leaflet احتياطاً لبقية الشاشات وغياب WebGL.
-   ستيكر ماسكوت الدبوس البرتقالي صغير بزاوية فوق البطاقة لا يغطي
-   المسار، وشعار وصلني متصل بجانبه. */
-.nav-maplibre{position:fixed;inset:0;z-index:640;background:#f7f1e3}
-/* v158: Leaflet مخفية تماماً ما دامت MapLibre ظاهرة — لا attribution ولا بلاطات قديمة فوقها */
-body.nav-maplibre-on #mapD{visibility:hidden!important}
-.nav-maplibre.hidden{display:none}
-.nav-maplibre .maplibregl-canvas{outline:none}
-.nav-maplibre .maplibregl-ctrl-attrib{font-size:9px;background:rgba(255,249,238,.82)}
-.nav-sticker{position:fixed;z-index:660;inset-inline-start:12px;
-  bottom:calc(var(--sheet-h,280px) + 14px);display:none;align-items:center;gap:5px;
-  pointer-events:none;filter:drop-shadow(0 5px 10px rgba(13,33,27,.25))}
-body.nav-maplibre-on .nav-sticker{display:flex}
-.nav-sticker img{width:44px;height:44px;border-radius:14px;border:2.5px solid #fff;
-  transform:rotate(-6deg);background:#fff}
-.nav-sticker span{background:#fff;color:#0d211b;font-size:12px;font-weight:950;
-  padding:3px 9px;border-radius:999px;border:1.5px solid #ffe1c2;transform:rotate(-3deg)}
-.nav-ml-pin{pointer-events:none}
-.nav-ml-vehicle{position:relative;width:52px;height:52px;display:grid;place-items:center;pointer-events:none}
-.nav-ml-veh-arrow{position:absolute;top:-7px;left:50%;transform:translateX(-50%);
-  border-left:8px solid transparent;border-right:8px solid transparent;
-  border-bottom:13px solid #f96d00;filter:drop-shadow(0 2px 3px rgba(13,33,27,.35))}
-.nav-ml-veh-badge{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
-  background:linear-gradient(145deg,#ffffff,#fff3e4);border:3px solid #f96d00;color:#0a8a6a;
-  box-shadow:0 6px 16px rgba(13,33,27,.30),0 0 0 5px rgba(14,165,183,.18)}
-.nav-ml-veh-badge .ic{width:22px;height:22px}
-@media (max-width:360px){.nav-sticker img{width:38px;height:38px}.nav-sticker span{font-size:11px}}
+/* v160: MapLibre والدوران والصوت ملغاة بطلب علي — الخريطة القديمة المسطحة */

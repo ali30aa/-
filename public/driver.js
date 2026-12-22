@@ -276,15 +276,14 @@
       }
       S.smooth.me.moveTo({ lat: latlng[0], lng: latlng[1] }, heading);
     }
-    if (window.WassalniNavMap) window.WassalniNavMap.setVehicle(latlng, heading, vt);
   }
   let navSeq = 0;
-  /* v147: مراحل مقصدين/مرجع — الهدف الحالي فقط خطاً ودبوساً وصوتاً */
+  /* v147: مراحل مقصدين/مرجع — الهدف الحالي فقط خطاً ودبوساً */
   function rideStops(ride) {
     if (!ride) return [];
-    const stops = [{ ...ride.to, label: ride.to2 ? 'المقصد الأول' : 'الوجهة', voice: 'المقصد', key: 'dropoff' }];
-    if (ride.to2) stops.push({ ...ride.to2, label: 'المقصد الثاني', voice: 'المقصد الثاني', key: 'dropoff2' });
-    if (ride.roundTrip) stops.push({ ...ride.from, label: 'مرجع لنقطة الانطلاق', voice: 'نقطة الانطلاق', key: 'pickup' });
+    const stops = [{ ...ride.to, label: ride.to2 ? 'المقصد الأول' : 'الوجهة', key: 'dropoff' }];
+    if (ride.to2) stops.push({ ...ride.to2, label: 'المقصد الثاني', key: 'dropoff2' });
+    if (ride.roundTrip) stops.push({ ...ride.from, label: 'مرجع لنقطة الانطلاق', key: 'pickup' });
     return stops;
   }
   function currentStop(ride) {
@@ -326,14 +325,6 @@
     if (S.markers.nav) S.map.removeLayer(S.markers.nav);
     if (S.markers.navCase) S.map.removeLayer(S.markers.navCase);
     S.markers.nav = T.gradientRouteLayer(r.coords, { estimated: r.estimated }).addTo(S.map);
-    /* v155: نفس المسار الحقيقي والهدف الحالي على MapLibre */
-    if (window.WassalniNavMap) {
-      window.WassalniNavMap.setRoute(r.coords, r.estimated);
-      const mlKind = order ? (target.kind === 'customer' ? 'to' : 'from')
-        : ride.status === 'in_progress' ? (currentStop(ride).key === 'dropoff2' ? 'to2'
-          : currentStop(ride).key === 'pickup' ? 'from' : 'to') : 'from';
-      window.WassalniNavMap.setTarget(target, mlKind);
-    }
     /* v150: دبوس الهدف الحالي ظاهر دائماً فوق الخط، والإطار يراعي
        الشريط العلوي والبطاقة السفلية فلا يختفي الدبوس خلفهما */
     const tKey = order ? (target.kind === 'customer' ? 'delivery' : 'source')
@@ -345,8 +336,7 @@
     } else S.markers[tKey].setLatLng([target.lat, target.lng]);
     if (S.markers[tKey].bringToFront) S.markers[tKey].bringToFront();
     clearRadar();
-    /* v152 وضع ملاحة: لا fitBounds يعيد تأطير الخريطة كل تحديث؛
-       الكاميرا تلحق السيارة مدوّرة باتجاه حركتها */
+    /* v160: خريطة قديمة مسطحة بطلب علي — تتبع موقع عادي بلا دوران */
     if (S.followMe) navCamera(true);
     else {
       const bounds = L.latLngBounds([...r.coords, [S.loc.lat, S.loc.lng], [target.lat, target.lng]]);
@@ -369,195 +359,31 @@
     }
   }
 
-  /* v145: إرشاد صوتي بمقاطع مضمّنة بصوت بنية الفصحى (العينة 6) — تكسي/تك تك/دلفري */
-  const NV = window.WassalniNavVoice;
-  let navGuide = null, navLegKey = '', navLegAdvance = 0, navFetchSeq = 0, navRetryAt = 0;
-  function navSay(clips) {
-    if (!NV) return;
-    if (document.querySelector('.call-overlay:not(.hidden), .call-mini:not(.hidden)')) return; // لا يقطع المكالمة
-    NV.speak(clips); // مقاطع مضمّنة بصوت العينة 6، بلا نطق جهاز
-  }
-  function navLegs() {
-    if (S.order && T.ORDER_ACTIVE.includes(S.order.status)) {
-      const src = { lat: S.order.sourceLat, lng: S.order.sourceLng, label: 'المتجر' };
-      const cust = { lat: S.order.deliveryLat, lng: S.order.deliveryLng, label: 'الزبون' };
-      return ['picked_up', 'on_the_way', 'at_customer'].includes(S.order.status) ? [cust] : [src]; // دلفري بلا مقصد ثانٍ
-    }
-    if (S.ride && S.ride.serviceType !== 'intercity') {
-      if (S.ride.status !== 'in_progress') return [{ ...S.ride.from, label: 'الزبون' }];
-      const t = currentStop(S.ride); // مرحلة واحدة فقط: لا إرشاد للثاني قبل تأكيد الأول
-      return [{ ...t, label: t.voice }];
-    }
-    return [];
-  }
-  async function navStartLeg(opening) {
-    const legs = navLegs();
-    if (!NV || !legs.length || !S.loc) { if (navGuide) navGuide.stop(); navLegKey = ''; return; }
-    const leg = legs[Math.min(navLegAdvance, legs.length - 1)];
-    const jobId = (S.ride && S.ride.id) || (S.order && S.order.id) || '';
-    const key = jobId + ':' + leg.label + ':' + leg.lat + ',' + leg.lng;
-    if (key === navLegKey && navGuide && navGuide.leg) return;
-    navLegKey = key;
-    const seq = ++navFetchSeq;
-    let steps = [], coords = [];
-    try {
-      const url = `https://router.project-osrm.org/route/v1/driving/${S.loc.lng},${S.loc.lat};${leg.lng},${leg.lat}?overview=full&geometries=geojson&steps=true`;
-      const data = await (await fetch(url)).json();
-      const r = data.routes && data.routes[0];
-      if (r) {
-        coords = r.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-        steps = (r.legs || []).flatMap((l) => l.steps || []);
-      }
-    } catch (_) { /* بلا خطوات: إعلانات القرب والوصول فقط، بلا اختراع منعطفات */ }
-    if (seq !== navFetchSeq) return;
-    if (!navGuide) navGuide = NV.createGuide({ say: navSay });
-    navGuide.startLeg(key, leg.label, steps, coords, leg, opening || null);
-    if (!steps.length) navRetryAt = Date.now() + 20000; // OSRM تعثر: إعادة محاولة لا صمت دائم
-    if (S.loc) navGuide.update(S.loc); // إعلان فوري إن كان منعطف قريباً عند بدء المرحلة
-    fetchNavHazards(coords, seq);
-  }
-  /* مطبات حقيقية من OpenStreetMap على المسار فقط (traffic_calming) —
-     لا اختراع أبداً: إن لم توجد بيانات أو تعذر المصدر فلا تنبيه */
-  async function fetchNavHazards(coords, seq) {
-    if (!coords || coords.length < 2 || !navGuide) return;
-    const lats = coords.map((c) => c[0]), lngs = coords.map((c) => c[1]);
-    const bbox = [Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)];
-    if (bbox[2] - bbox[0] > 0.35 || bbox[3] - bbox[1] > 0.35) return; // مسار طويل: لا إغراق للمصدر
-    try {
-      const q = `[out:json][timeout:12];node["traffic_calming"~"^(bump|hump|table|choker|chicane)$"](${bbox.join(',')});out body 200;`;
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 14000) : null;
-      let res = await fetch('https://maps.mail.ru/osm/tools/overpass/api/interpreter', {
-        method: 'POST', body: 'data=' + encodeURIComponent(q),
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        signal: ctrl ? ctrl.signal : undefined,
-      });
-      if (!res.ok) res = await fetch('https://overpass-api.de/api/interpreter', {
-        method: 'POST', body: 'data=' + encodeURIComponent(q),
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        signal: ctrl ? ctrl.signal : undefined,
-      });
-      if (timer) clearTimeout(timer);
-      if (!res.ok || seq !== navFetchSeq || !navGuide || !navGuide.leg) return;
-      const data = await res.json();
-      const hazards = (data.elements || []).map((e) => ({ id: e.id, lat: e.lat, lng: e.lon }));
-      if (hazards.length) navGuide.setHazards(hazards);
-    } catch (_) { /* بلا بيانات مطبات: صمت صادق */ }
-  }
-  function navOnLocation() {
-    if (!NV || (!S.ride && !S.order)) return;
-    if (!navGuide || !navGuide.leg) { navStartLeg(null); return; }
-    if (!navGuide.leg.steps.length && Date.now() > navRetryAt) { navLegKey = ''; navStartLeg(null); return; }
-    const ev = navGuide.update(S.loc);
-    if (ev === 'reroute') { navLegKey = ''; navStartLeg(null); }
-    /* الوصول GPS لا يقدّم المرحلة وحده: زر «وصلت للمقصد الأول» يؤكدها */
-  }
-  function navReset() { navLegKey = ''; navLegAdvance = 0; if (navGuide) navGuide.stop(); if (NV) NV.cancel(); setNavMode(false); }
-  /* v152 وضع ملاحة داخل وصلني (طريقة علي 2): خريطة تلحق السيارة
-     وتدور باتجاه حركتها heading-up، السيارة أسفل الوسط، تقريب حسب
-     السرعة، وشريط منعطف قادم أعلى الشاشة. التدوير بغلاف خريطة
-     مكبّر خاص بنا (إضافة leaflet-rotate رخصتها GPL فلا تُضمّن)،
-     والدبابيس تبقى قائمة بتدوير معاكس. السحب يوقف التتبع وزر
-     زر موقعي يعيده. */
-  /* v155 MapLibre لشاشة الملاحة فقط: إن جهزت ظهرت فوق Leaflet
-     بدوران وميلان أصليين، وإن تعذر WebGL/التحميل بقيت ملاحة
-     Leaflet الحالية احتياطاً بلا شاشة فارغة. */
-  let navMapFailed = false;
-  /* v159: شريحة اسم الخريطة محذوفة من الشاشة بطلب علي — التشخيص بالكونسول فقط */
-  if (window.WassalniNavMap && window.WassalniNavMap.setStatusHandler) {
-    window.WassalniNavMap.setStatusHandler((s) => {
-      if (s && s.engine === 'leaflet-fallback') console.warn('[wassalni] MapLibre fallback:', s.lastError || 'unknown');
-    });
-  }
-  if (window.WassalniNavMap && window.WassalniNavMap.preload) {
-    setTimeout(() => window.WassalniNavMap.preload(), 1200);
-  }
-  function navMapWanted() {
-    const cls = S.driver && T.driverClassOf ? T.driverClassOf(S.driver) : 'local';
-    return Boolean(window.WassalniNavMap && !navMapFailed && cls !== 'intercity');
-  }
+  /* v160: ألغى علي فكرة الصوت ودوران الخريطة (2026-12-22) —
+     خريطة Leaflet القديمة المسطحة، تتبع موقع عادي بلا دوران/ميلان،
+     بلا صوت إرشاد ولا شريط منعطف. لا تعيد اقتراحها. */
+  function navReset() { setNavMode(false); }
   function setNavMode(on) {
     const mapEl = $('mapD');
-    if (!mapEl) return;
-    if (!on) {
-      if (window.WassalniNavMap) window.WassalniNavMap.hide();
+    if (mapEl) {
       mapEl.classList.remove('nav-heading');
-      document.body.classList.remove('nav-heading-up');
-      mapEl.style.removeProperty('--nav-rot'); document.body.style.removeProperty('--nav-counter');
-      if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
-      return;
+      mapEl.style.removeProperty('--nav-rot');
     }
-    if (navMapWanted()) {
-      window.WassalniNavMap.setDragHandler(() => setNavFollow(false));
-      window.WassalniNavMap.ensure(() => {
-        if (!jobActive()) return;
-        mapEl.classList.remove('nav-heading');
-        document.body.classList.remove('nav-heading-up');
-        window.WassalniNavMap.show();
-        navCamera(true);
-      }, (reason) => { console.warn('[wassalni] MapLibre fallback:', reason || 'unknown');
-        navMapFailed = true; setNavMode(true);
-        setTimeout(() => { navMapFailed = false; if (jobActive()) setNavMode(true); }, 20000); });
-      if (window.WassalniNavMap.active()) return; // MapLibre ظاهرة: لا تدوير Leaflet تحتها
-    }
-    const was = mapEl.classList.contains('nav-heading');
-    mapEl.classList.toggle('nav-heading', true);
-    document.body.classList.toggle('nav-heading-up', true);
-    if (!was && S.map) setTimeout(() => { S.map.invalidateSize(); navCamera(true); }, 60);
+    document.body.classList.remove('nav-heading-up', 'nav-maplibre-on');
+    document.body.style.removeProperty('--nav-counter');
+    if (S.map) setTimeout(() => S.map.invalidateSize(), 60);
+    if (on) navCamera(true);
   }
   function setNavFollow(on) {
     S.followMe = Boolean(on);
-    if (on) { setNavMode(jobActive()); navCamera(true); }
-    else if (jobActive()) setNavMode(true);
-    else setNavMode(false);
-  }
-  function navZoomForSpeed() {
-    const v = S.speedKmh || 0;
-    return v < 15 ? 16.5 : v < 35 ? 16 : v < 60 ? 15.5 : v < 90 ? 15 : 14.5; // v159 تقريب أخف
+    if (on) navCamera(true);
   }
   function navCamera(force) {
-    if (!S.loc || !jobActive() || !S.followMe) return;
-    if (window.WassalniNavMap && window.WassalniNavMap.active()) {
-      const h = typeof S.heading === 'number' && Number.isFinite(S.heading) ? S.heading
-        : (typeof S.navHeading === 'number' ? S.navHeading : 0);
-      S.navHeading = NV && NV.continuousHeading
-        ? NV.continuousHeading(S.navHeading, h, force ? 1 : 0.65) : h;
-      window.WassalniNavMap.camera({ loc: S.loc, heading: S.navHeading,
-        zoom: navZoomForSpeed(), speedKmh: S.speedKmh,
-        sheetH: sheetVisibleHeightD(), force });
-      return;
-    }
-    if (!S.map) return;
-    setNavMode(true);
-    const h = typeof S.heading === 'number' && Number.isFinite(S.heading) ? S.heading
-      : (typeof S.navHeading === 'number' ? S.navHeading : 0);
-    /* v153: زاوية مستمرة لا تُطبّع — 359←1 تصبح 359←361 فتدور
-       الخريطة درجتين فقط. التطبيع القديم كان يلفّها 358 درجة عكساً. */
-    S.navHeading = NV && NV.continuousHeading
-      ? NV.continuousHeading(S.navHeading, h, force ? 1 : 0.65) : h;
-    const mapEl = $('mapD');
-    mapEl.style.setProperty('--nav-rot', (NV ? NV.mapRotationDeg(S.navHeading) : -S.navHeading) + 'deg');
-    document.body.style.setProperty('--nav-counter', (NV ? NV.counterRotationDeg(S.navHeading) : S.navHeading) + 'deg');
-    const zoom = navZoomForSpeed();
-    if (!S.map.options.zoomSnap || S.map.options.zoomSnap > 0.25) S.map.options.zoomSnap = 0.25;
-    /* السيارة أسفل الوسط: مركز الكاميرا أمامها باتجاه حركتها */
-    const rad = S.navHeading * Math.PI / 180;
-    const offsetPx = Math.round(window.innerHeight * 0.20);
-    const pt = S.map.project([S.loc.lat, S.loc.lng], zoom)
-      .add([Math.sin(rad) * offsetPx, -Math.cos(rad) * offsetPx]);
-    const center = S.map.unproject(pt, zoom);
-    /* بلا تحريك Leaflet مركّب فوق انتقال CSS — كان يخلق تأخراً واهتزازاً */
-    S.map.setView(center, zoom, { animate: false });
-  }
-  function renderNavVoiceBtn() {
-    const b = $('btnNavVoiceD'); if (!b || !NV) return;
-    b.classList.toggle('is-off', !NV.enabled);
-    b.setAttribute('aria-pressed', NV.enabled ? 'true' : 'false');
-    b.title = NV.enabled ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت';
+    if (!S.loc || !S.map || !jobActive() || !S.followMe) return;
+    centerOnMe(Math.max(S.map.getZoom() || 15, 15), false);
   }
   function clearNav() {
     ['nav', 'navCase', 'pickup', 'dropoff', 'dropoff2', 'source', 'delivery'].forEach(clearMarker);
-    if (window.WassalniNavMap) window.WassalniNavMap.clear();
   }
 
   /* ---------- جلسة ومصادقة ---------- */
@@ -938,25 +764,19 @@
       S.loc = { lat: p.coords.latitude, lng: p.coords.longitude }; S.locAt = Date.now(); S.locError = null;
       if (typeof p.coords.speed === 'number' && Number.isFinite(p.coords.speed) && p.coords.speed >= 0) {
         S.speedKmh = p.coords.speed * 3.6;
-      } else if (prevLoc && prevAt && NV) {
+      } else if (prevLoc && prevAt) {
         const dt = (S.locAt - prevAt) / 1000;
-        if (dt > 0) S.speedKmh = NV.distM(prevLoc, S.loc) / dt * 3.6;
+        if (dt > 0) S.speedKmh = T.haversineKm(prevLoc, S.loc) * 3600 / dt;
       }
-      /* v153: heading GPS قد يكون فارغاً/قديماً خصوصاً بسرعة منخفضة،
-         فكانت الخريطة تثبت أو تدور عكس الحركة. الاتجاه الحقيقي
-         يُحسب أيضاً من إزاحة ≥10م، ويُفضّل عند غياب/تناقض GPS. */
+      /* اتجاه سهم المركبة فقط من GPS/الحركة — الخريطة نفسها لا تدور */
       if (!S.headingAnchor) S.headingAnchor = S.loc;
-      const moveHeading = NV && NV.headingFromMovement
-        ? NV.headingFromMovement(S.headingAnchor, S.loc, 10) : null;
+      const movedM = T.haversineKm(S.headingAnchor, S.loc) * 1000;
+      const moveHeading = movedM >= 10 && T.bearingDeg ? T.bearingDeg(S.headingAnchor, S.loc) : null;
       if (moveHeading !== null) S.headingAnchor = S.loc;
       const gpsHeading = (typeof p.coords.heading === 'number' && Number.isFinite(p.coords.heading)
         && p.coords.heading >= 0) ? p.coords.heading : null;
-      if (moveHeading !== null && (gpsHeading === null || S.speedKmh <= 12
-        || Math.abs(NV.shortestAngleDelta(gpsHeading, moveHeading)) > 60)) {
-        S.heading = moveHeading;
-      } else if (gpsHeading !== null && (S.speedKmh > 3 || S.heading == null)) {
-        S.heading = gpsHeading;
-      }
+      if (moveHeading !== null && gpsHeading === null) S.heading = moveHeading;
+      else if (gpsHeading !== null && (S.speedKmh > 3 || S.heading == null)) S.heading = gpsHeading;
       setMyVehicle([S.loc.lat, S.loc.lng], S.heading);
       setAccuracyCircle(p.coords.accuracy);
       syncRadar();
@@ -969,7 +789,7 @@
         }
       }
       emitLocation();
-      if (S.ride || S.order) { drawNavRouteThrottled(); navOnLocation(); navCamera(false); }
+      if (S.ride || S.order) { drawNavRouteThrottled(); navCamera(false); }
     }, (e) => { S.locError = (e && e.code) || 2; renderReadiness(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
   function stopWatch() {
@@ -1287,9 +1107,6 @@
   }
   function acceptOffer() {
     if (!S.offer) return;
-    /* v146: فتح قفل صوت iOS داخل ضغطة القبول نفسها حتى تُسمع
-       مقاطع الإرشاد التي تأتي بعد رد الخادم */
-    if (NV && NV.unlock) NV.unlock();
     const id = S.offer.id;
     const kind = S.offerKind;
     const offerSnapshot = S.offer;
@@ -1389,18 +1206,8 @@
       showStage('stageRideD'); setNavMode(true);
       navThrottle = 0;
       drawNavRoute();
-      if (prev !== ride.status || prevStop !== (Number(ride.stopStage) || 0)) {
-        navLegAdvance = 0; navLegKey = '';
-        const opening = ride.status === 'accepted' ? ['accepted-customer']
-          : ride.status === 'in_progress' && prevStop !== (Number(ride.stopStage) || 0)
-            ? [currentStop(ride).key === 'dropoff2' ? 'second-stop' : 'trip-start']
-          : ride.status === 'in_progress' ? ['trip-start']
-          : ride.status === 'arrived' ? ['arrived-customer'] : null;
-        navStartLeg(opening);
-      } else navStartLeg(null);
       if (prev !== ride.status && ride.status === 'accepted') toast('توجه إلى نقطة انطلاق الراكب');
     } else if (ride.status === 'completed') {
-      navSay(['trip-end']);
       navReset();
       clearNav();
       S.ride = null;
@@ -1437,7 +1244,6 @@
     const prev = S.order && S.order.id === order.id ? S.order.status : null;
     if (!T.ORDER_ACTIVE.includes(order.status)) {
       if (S.order && S.order.id === order.id) {
-        if (order.status === 'delivered') navSay('تم التسليم بنجاح.');
         navReset();
         clearNav();
         S.order = null;
@@ -1516,14 +1322,6 @@
     showStage('stageOrderD'); setNavMode(true);
     navThrottle = 0;
     drawNavRoute();
-    if (prev !== order.status) {
-      navLegAdvance = 0; navLegKey = '';
-      const opening = order.status === 'assigned' ? ['accepted-store']
-        : order.status === 'at_source' ? ['arrived-store']
-        : order.status === 'picked_up' ? ['picked-up']
-        : order.status === 'at_customer' ? ['arrived-customer'] : null;
-      navStartLeg(opening);
-    } else navStartLeg(null);
     emitLocation(true);
   }
   async function loadDriverOrders(restoreActive) {
@@ -1991,29 +1789,6 @@
       });
     });
     $('btnPanelCloseD').addEventListener('click', closePanel);
-    /* v147: ربط أزرار الصوت مباشرة عند بدء التطبيق — كانت مسجلة
-       داخل ضغطة زر الموقع فلا تعمل أبداً قبل ضغطه (سبب فشل علي) */
-    if ($('btnNavVoiceD')) $('btnNavVoiceD').addEventListener('click', () => {
-      if (!NV) { toast('الصوت غير جاهز بعد'); return; }
-      const on = NV.setEnabled(!NV.enabled);
-      renderNavVoiceBtn();
-      toast(on ? 'صوت الإرشاد يعمل' : 'صوت الإرشاد صامت');
-      if (on && NV.test) NV.test();
-    });
-    if ($('btnNavVoiceTestD')) $('btnNavVoiceTestD').addEventListener('click', async () => {
-      if (!NV || !NV.test) { toast('الصوت غير جاهز بعد'); return; }
-      const ok = await NV.test();
-      toast(ok ? 'هذا صوت الإرشاد' : 'تعذّر تشغيل الصوت — تأكد أن الهاتف ليس صامتاً');
-    });
-    if (NV) {
-      let navVoiceErrShown = false;
-      NV.onError = () => {
-        if (navVoiceErrShown) return;
-        navVoiceErrShown = true;
-        toast('تعذّر تشغيل صوت الإرشاد — جرّب زر تجربة الصوت');
-      };
-    }
-    renderNavVoiceBtn();
     $('btnGpsD').addEventListener('click', async () => {
       if (jobActive()) { setNavFollow(true); return; }
       S.followMe = true;

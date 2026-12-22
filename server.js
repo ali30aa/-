@@ -3078,10 +3078,10 @@ app.use((req, res, next) => {
       "style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' ws: wss: https://nominatim.openstreetmap.org https://router.project-osrm.org https://overpass-api.de https://maps.mail.ru https://tiles.openfreemap.org https://tile.openstreetmap.org",
+      "connect-src 'self' ws: wss: https://nominatim.openstreetmap.org https://router.project-osrm.org https://overpass-api.de https://maps.mail.ru https://tile.openstreetmap.org",
       "frame-src 'none'",
       "media-src 'self' blob:",
-      "worker-src 'self' blob:",
+      "worker-src 'self'",
       "manifest-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
@@ -3195,46 +3195,7 @@ app.get('/.well-known/assetlinks.json', (_req, res) => {
     res.status(404).json({ error: 'assetlinks.json غير موجود' });
   }
 });
-/* v147: مقاطع إرشاد السائق ملفات MP3 منفصلة بصوت بنية الفصحى (العينة 6).
-   المصدر نصي base64 في public/nav-voice/<id>.mp3.b64 لأن نشر GitHub
-   النصي لا يقبل ثنائيات، والخادم يفكّه ويقدّمه audio/mpeg مع Range
-   حتى يشغّله عنصر Audio على آيفون مباشرة بلا base64 داخل الصفحة. */
-const NAV_VOICE_CACHE = new Map();
-app.get('/nav-voice/:clip.mp3', (req, res) => {
-  const id = String(req.params.clip || '');
-  if (!/^[a-z0-9-]{2,32}$/.test(id)) return res.status(404).end();
-  let buf = NAV_VOICE_CACHE.get(id);
-  if (!buf) {
-    try {
-      buf = Buffer.from(fs.readFileSync(
-        path.join(__dirname, 'public', 'nav-voice', id + '.mp3.b64'), 'utf8').trim(), 'base64');
-    } catch { return res.status(404).end(); }
-    if (buf.length < 1000 || !(buf[0] === 0xff || buf.toString('ascii', 0, 3) === 'ID3')) {
-      return res.status(404).end();
-    }
-    NAV_VOICE_CACHE.set(id, buf);
-  }
-  res.set({
-    'Content-Type': 'audio/mpeg',
-    'Cache-Control': 'public, max-age=31536000, immutable',
-    'Accept-Ranges': 'bytes',
-  });
-  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
-  if (range && (range[1] || range[2])) {
-    let start = range[1] ? parseInt(range[1], 10) : 0;
-    let end = range[2] ? parseInt(range[2], 10) : buf.length - 1;
-    if (!range[1]) { start = Math.max(0, buf.length - end); end = buf.length - 1; }
-    if (start > end || start >= buf.length) {
-      return res.status(416).set('Content-Range', 'bytes */' + buf.length).end();
-    }
-    end = Math.min(end, buf.length - 1);
-    return res.status(206).set({
-      'Content-Range': 'bytes ' + start + '-' + end + '/' + buf.length,
-      'Content-Length': end - start + 1,
-    }).send(buf.subarray(start, end + 1));
-  }
-  return res.set('Content-Length', buf.length).send(buf);
-});
+/* v160: صوت الإرشاد ملغي بطلب علي — لا مسار مقاطع */
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders(res, filePath) {
     if (/sw\.js$|\.html$|\.webmanifest$/.test(filePath)) {
@@ -3245,7 +3206,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v159' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v160' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
