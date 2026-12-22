@@ -7,7 +7,7 @@
 
   const S = {
     token: null, user: null, socket: null, map: null,
-    from: null, to: null, to2: null, roundTrip: false, myLocation: null, routeInfo: null, category: 'economy', payment: 'cash',
+    from: null, to: null, to2: null, roundTrip: false, rideOptions: { quiet: false, ac: false, cargo: false }, myLocation: null, routeInfo: null, category: 'economy', payment: 'cash',
     coupon: null, flags: { scheduled: false, intercity: false, shared: false }, fulfillment: 'delivery', health: { halal: false, vegetarian: false, maxCalories: null, allergenFree: [] },
     quotes: {}, ride: null, nearby: [], favorites: [], recent: [],
     picking: null, pickReturn: 'stageOptions', pickFlow: false, activeField: 'to', chatUnread: 0, rating: 0, driverLoc: null,
@@ -973,6 +973,25 @@
       ? 'مقصد ثانٍ: ' + shortAddress(S.to2.name, 'المقصد الثاني') : '+ مقصد ثانٍ';
     $('btnSecondDest').classList.toggle('on', Boolean(S.to2));
     $('btnRemoveSecondDest').classList.toggle('hidden', !S.to2);
+    [['optQuiet','quiet'],['optAc','ac'],['optCargo','cargo']].forEach(([id,k]) => {
+      const el = $(id); if (!el) return;
+      el.classList.toggle('on', Boolean(S.rideOptions[k]));
+      el.setAttribute('aria-pressed', String(Boolean(S.rideOptions[k])));
+    });
+  }
+  function rideOptionsLabel(o) {
+    o = o || {};
+    return [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null, o.cargo ? 'حمل أغراض' : null].filter(Boolean).join(' • ');
+  }
+  function waitingLabel(ride) {
+    const w = ride && ride.waiting; if (!w || !w.arrivedAt) return '';
+    if (ride.status === 'arrived') {
+      const left = Math.max(0, Math.ceil(((w.freeUntil || (w.arrivedAt + 5*60000)) - Date.now()) / 1000));
+      if (left > 0) return `الانتظار مجاني ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')} — بعدها ${fmt(w.perMin || 0)}/دقيقة للسائق`;
+      return `انتهى الانتظار المجاني — يُحسب ${fmt(w.perMin || 0)}/دقيقة للسائق (حتى الآن ${fmt(w.fee || 0)})`;
+    }
+    if (w.fee > 0) return `رسم انتظار ${fmt(w.fee)} (${fmtNum(w.billableMin || 0)} دقيقة بعد ٥ مجانية)`;
+    return '';
   }
   let routeSeq = 0;
   async function maybeRoute() {
@@ -1370,6 +1389,8 @@
     const b = q.breakdown || q;
     const lines = [
       q.roundTrip ? ['مرجع (روحه ورجعه)', 'يشمل الرجوع لنقطة الانطلاق'] : null,
+      rideOptionsLabel(S.rideOptions) ? ['خياراتك', rideOptionsLabel(S.rideOptions)] : null,
+      q.waiting ? ['انتظار السائق', `٥ دقائق مجاناً ثم ${fmt(q.waiting.perMin)}/دقيقة`] : null,
       q.secondDestination ? ['مقصد ثانٍ', esc(shortAddress(q.secondDestination.name, 'المقصد الثاني'))] : null,
       ...(Array.isArray(q.legs) && q.legs.length > 1
         ? q.legs.map((l, i) => [`المقطع ${i + 1}: ${esc(shortAddress(l.fromName, ''))} ← ${esc(shortAddress(l.toName, ''))}`, fmtKm(l.distanceKm)])
@@ -1443,6 +1464,7 @@
       <span class="route-line"><i class="rf-dot to"></i><b title="${esc((ride.to && ride.to.name) || '')}">${esc(to)}</b></span>
       ${ride.to2 ? `<span class="route-line"><i class="rf-dot to"></i><b>مقصد ثانٍ: ${esc(shortAddress(ride.to2.name, 'المقصد الثاني'))}</b></span>` : ''}
       ${ride.roundTrip ? '<span class="route-line"><b>مرجع — رجوع لنقطة الانطلاق</b></span>' : ''}
+      ${rideOptionsLabel(ride.options) ? `<span class="route-line"><b>${rideOptionsLabel(ride.options)}</b></span>` : ''}
       <span class="route-meta muted">${esc(meta)}${includeFare ? ` • <b class="route-fare">${fmt(ride.total)}</b>` : ''}</span>
     </span>`;
   }
@@ -1505,7 +1527,7 @@
       intercity: S.service !== 'tuktuk' && (S.flags.intercity || S.routeInfo.distanceKm > 60),
       serviceType: S.service === 'tuktuk' ? 'tuktuk' : 'taxi',
       scheduledAt,
-      passengerFor, shared: S.service !== 'tuktuk' && Boolean(S.flags.shared),
+      passengerFor, shared: S.service !== 'tuktuk' && Boolean(S.flags.shared), options: { ...S.rideOptions },
     };
     let settled = false;
     const timer = setTimeout(() => {
@@ -1630,7 +1652,13 @@
         const call = $('btnCallDriver');
         if (d.phone) { call.href = 'tel:' + d.phone; call.style.opacity = '1'; call.style.pointerEvents = 'auto'; }
         else { call.removeAttribute('href'); call.style.opacity = '.45'; call.style.pointerEvents = 'none'; }
-        $('trackPassengerNote').innerHTML = passengerNoteHtml(ride.passengerFor, 'ride');
+        $('trackPassengerNote').innerHTML = passengerNoteHtml(ride.passengerFor, 'ride')
+          + (rideOptionsLabel(ride.options) ? `<div class="small muted">${rideOptionsLabel(ride.options)}</div>` : '');
+        if ($('trackWaiting')) $('trackWaiting').textContent = waitingLabel(ride);
+        clearInterval(S.waitingTimer);
+        if (ride.status === 'arrived') S.waitingTimer = setInterval(() => {
+          if ($('trackWaiting') && S.ride) $('trackWaiting').textContent = waitingLabel(S.ride);
+        }, 1000);
         $('sheetPeekName').textContent = d.name || ride.driverName || 'السائق';
         $('sheetPeekSub').textContent = [d.plate,
           fmt(ride.total)].filter(Boolean).join(' • ');
@@ -1677,7 +1705,7 @@
         const f = ride.fare || {};
         $('doneDetails').innerHTML = [
           `<div class="done-line" title="${esc(ride.from.name || '')} ← ${esc(ride.to.name || '')}">${esc(shortAddress(ride.from.name, 'نقطة الانطلاق'))} ← ${esc(shortAddress(ride.to.name, 'الوجهة'))}${ride.to2 ? ' ← ' + esc(shortAddress(ride.to2.name, 'مقصد ثانٍ')) : ''}${ride.roundTrip ? ' ← مرجع' : ''}</div>`,
-          `<div class="done-line muted">${esc(T.CATEGORIES[ride.category]?.name || ride.category)} • ${fmtKm(ride.distanceKm)} • ${esc(T.paymentLabel(ride.payment))}${f.discount ? ' • خصم <span class="disc">−' + fmt(f.discount) + '</span>' : ''}${ride.passengerFor && ride.passengerFor.name ? ' • الراكب: ' + esc(ride.passengerFor.name) : ''}</div>`,
+          `<div class="done-line muted">${esc(T.CATEGORIES[ride.category]?.name || ride.category)} • ${fmtKm(ride.distanceKm)} • ${esc(T.paymentLabel(ride.payment))}${f.discount ? ' • خصم <span class="disc">−' + fmt(f.discount) + '</span>' : ''}${ride.passengerFor && ride.passengerFor.name ? ' • الراكب: ' + esc(ride.passengerFor.name) : ''}${rideOptionsLabel(ride.options) ? ' • ' + rideOptionsLabel(ride.options) : ''}${waitingLabel(ride) ? ' • ' + waitingLabel(ride) : ''}</div>`,
         ].join('');
         S.rating = 0; S.rateReasons = new Set(); renderRateStars(); renderRateReasons();
         $('rateReplySlot').innerHTML = '';
@@ -4275,6 +4303,8 @@
     if (inv.subtotal != null) lines.push(['مجموع الأصناف', fmt(inv.subtotal)]);
     if (inv.deliveryFee != null) lines.push(['رسم التوصيل', fmt(inv.deliveryFee)]);
     if (inv.discount) lines.push(['خصم أول طلب/كوبون', '−' + fmt(inv.discount)]);
+    { const ol = rideOptionsLabel(inv.options); if (ol) lines.push(['خيارات الرحلة', ol]); }
+    if (inv.waiting && inv.waiting.fee > 0) lines.push([`رسم انتظار (${fmtNum(inv.waiting.billableMin || 0)} دقيقة بعد ٥ مجانية)`, fmt(inv.waiting.fee)]);
     if (inv.payment) lines.push(['طريقة الدفع', T.paymentLabel(inv.payment)]);
     lines.push(['المجموع', fmt(inv.total)]);
     return lines;
@@ -5473,6 +5503,9 @@
     $('btnRoundTrip').addEventListener('click', () => {
       S.roundTrip = !S.roundTrip; renderTripExtra(); invalidateRoute(); maybeRoute();
       if (S.routeInfo) loadQuotes();
+    });
+    [['optQuiet','quiet'],['optAc','ac'],['optCargo','cargo']].forEach(([id,k]) => {
+      const el = $(id); if (el) el.addEventListener('click', () => { S.rideOptions[k] = !S.rideOptions[k]; renderTripExtra(); });
     });
     $('btnSecondDest').addEventListener('click', () => startPicking('to2', 'stageOptions', true));
     $('btnRemoveSecondDest').addEventListener('click', () => { setTo2(null); loadQuotes(); });

@@ -62,6 +62,7 @@ const DEFAULT_PRICING = {
   intercityPerKm: 120,
   intercityMin: 18000, // حد أدنى بين المحافظات
   airportFare: 20000,  // أجرة مطار أساسية للاقتصادي
+  waitingPerMin: 250,  // v161 رسم انتظار السائق بعد 5 دقائق مجانية (لكل دقيقة، للإدارة تعديله)
   /* v98 نطاقات أصناف السائقين (كم) — قابلة للتعديل من الإدارة.
      v99: تكسي محافظات خط ثابت من كراج إلى كراج يحدّده السائق بنفسه،
      لا نطاق انتظار طلبات قريبة؛ قيمة intercity تبقى للتوافق فقط ولا تُستخدم. */
@@ -927,8 +928,11 @@ function mergePricing(saved) {
     const v = Number(p.driverClassRadiusKm && p.driverClassRadiusKm[cls]);
     if (Number.isFinite(v) && v >= 0.5 && v <= 100) driverClassRadiusKm[cls] = v;
   }
+  const waitingPerMin = Number(p.waitingPerMin);
   return {
     ...clone(DEFAULT_PRICING), ...p, categories, driverClassRadiusKm,
+    waitingPerMin: Number.isFinite(waitingPerMin) && waitingPerMin >= 0 && waitingPerMin <= 10000
+      ? Math.round(waitingPerMin) : DEFAULT_PRICING.waitingPerMin,
     delivery: { ...DEFAULT_PRICING.delivery, ...(p.delivery || {}) },
   };
 }
@@ -1917,6 +1921,44 @@ function driverReadiness(d) {
     locationStale: d.lat == null || d.lng == null || locationAgeMs == null || locationAgeMs > 10 * 60000,
   };
 }
+
+/* v161 خيارات الرحلة (سائق صامت/تكييف/حمل أغراض) والانتظار المدفوع */
+const RIDE_OPTION_LABELS = { quiet: 'سائق صامت', ac: 'تكييف', cargo: 'حمل أغراض' };
+function cleanRideOptions(o) {
+  o = o && typeof o === 'object' ? o : {};
+  return { quiet: Boolean(o.quiet), ac: Boolean(o.ac), cargo: Boolean(o.cargo) };
+}
+function driverCapabilities(d) {
+  const c = d && d.capabilities && typeof d.capabilities === 'object' ? d.capabilities : {};
+  return { ac: Boolean(c.ac), cargo: Boolean(c.cargo) };
+}
+function driverMatchesRideOptions(d, r) {
+  const o = cleanRideOptions(r && r.options); const c = driverCapabilities(d);
+  return (!o.ac || c.ac) && (!o.cargo || c.cargo);
+}
+const WAITING_FREE_MIN = 5;
+function waitingPerMinNow() {
+  const v = Number(db.pricing && db.pricing.waitingPerMin);
+  return Number.isFinite(v) && v >= 0 ? Math.round(v) : 250;
+}
+function rideWaitingView(r, now = Date.now()) {
+  const w = r && r.waiting && typeof r.waiting === 'object' ? r.waiting : null;
+  if (!w || !w.arrivedAt) return w ? { ...w } : null;
+  const end = w.startedAt || (r.status === 'arrived' ? now : w.arrivedAt);
+  const elapsedMin = Math.max(0, (end - w.arrivedAt) / 60000);
+  const billableMin = Math.max(0, Math.ceil(elapsedMin - (w.freeMin ?? WAITING_FREE_MIN)));
+  return { ...w, elapsedMin: Math.round(elapsedMin * 10) / 10,
+    billableMin: w.startedAt ? (w.billableMin || 0) : billableMin,
+    fee: w.startedAt ? (w.fee || 0) : billableMin * (w.perMin || 0),
+    freeUntil: w.arrivedAt + (w.freeMin ?? WAITING_FREE_MIN) * 60000 };
+}
+function settleWaiting(r, now = Date.now()) {
+  if (!r.waiting || !r.waiting.arrivedAt || r.waiting.startedAt) return 0;
+  const view = rideWaitingView(r, now);
+  r.waiting = { ...r.waiting, startedAt: now, billableMin: view.billableMin, fee: view.fee };
+  if (view.fee > 0) r.total = (r.total || 0) + view.fee;
+  return view.fee;
+}
 function driverView(d) {
   const e = driverEarnings(d.id);
   const readiness = driverReadiness(d);
@@ -1941,7 +1983,7 @@ function driverView(d) {
     documentWarnings: documentWarnings(d),
     fraudSuspendedUntil: fraudSuspended(d) ? d.fraudSuspendedUntil : null,
     earlyBonusPaidAt: d.earlyBonusPaidAt || null,
-    payoutCard: payoutCardView(d),
+    payoutCard: payoutCardView(d), capabilities: driverCapabilities(d),
   };
 }
 function merchantSourceRefs(m) {
@@ -3206,7 +3248,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v160' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v161' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -3655,6 +3697,7 @@ app.post('/api/quote', async (req, res) => {
     ? { active: true, multiplier: fare.surge, amount: fare.surgeAmount, reason: 'peak' }
     : { active: false, multiplier: fare.surge, amount: 0, reason: null };
   fare.timeNotice = { durationMin: fare.durationMin, distanceKm: fare.distanceKm };
+  fare.waiting = { freeMin: WAITING_FREE_MIN, perMin: waitingPerMinNow() }; // v161
   res.json(fare);
 });
 
@@ -4574,6 +4617,8 @@ function invoiceView(kind, e) {
     total: e.total, payment: e.payment, payerId: e.payerId || null, fulfillment: e.fulfillment || null, serviceType: e.serviceType || null,
     distanceKm: isRide ? e.distanceKm : (e.routeDistanceKm || null),
     driverName: e.driverName || null,
+    options: isRide ? cleanRideOptions(e.options) : null,
+    waiting: isRide ? rideWaitingView(e) : null,
   };
 }
 function passengerInvoices(userId) {
@@ -4920,6 +4965,12 @@ app.post('/api/support/messages', requireAuth(['passenger', 'driver', 'merchant'
 });
 
 /* ---------- السائق ---------- */
+app.post('/api/driver/capabilities', requireAuth(['driver']), (req, res) => {
+  const b = req.body || {};
+  req.account.capabilities = { ac: Boolean(b.ac), cargo: Boolean(b.cargo) };
+  saveDb(); broadcastAdmin(); matchSearching();
+  res.json({ ok: true, driver: driverView(req.account) });
+});
 app.get('/api/driver/history', requireAuth(['driver']), (req, res) => {
   const rides = db.rides.filter((r) => r.driverId === req.account.id)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 50)
@@ -8344,6 +8395,8 @@ function publicRide(r, viewer = { role: 'admin' }) {
   }
   // ETA يُحسب طازجاً من موقع السائق الحالي إن لم يُحدَّث ببيانات مسار
   if (rest.etaMin == null) rest.etaMin = rideEta(r);
+  if (rest.waiting) rest.waiting = rideWaitingView(r);
+  rest.options = cleanRideOptions(r.options);
   const assignedDriver = viewer.role === 'driver' && r.driverId === viewer.id
     && ['accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status);
   const ownPassenger = viewer.role === 'passenger'
@@ -8721,7 +8774,8 @@ function hourlyFinalTotal(r) {
 }
 function completeRide(r) {
   if (r.serviceType === 'hourly') r.total = hourlyFinalTotal(r);
-  const gross = r.total + ((r.coPassenger && r.coPassenger.total) || 0);
+  const waitingFee = (r.waiting && r.waiting.fee) || 0; // v161 رسم الانتظار كله للسائق بلا عمولة
+  const gross = Math.max(0, r.total - waitingFee) + ((r.coPassenger && r.coPassenger.total) || 0);
   r.commission = Math.round(gross * rideCommissionRate(r));
   const charge = (passengerId, payerId, payment, amount, label) => {
     if (payment === 'wallet' || payment === 'family') {
@@ -8741,7 +8795,7 @@ function completeRide(r) {
       // النقدي يقبضه السائق بيده؛ غير النقدي يودع صافياً بعد العمولة على كامل المبلغ
       const cashPart = (r.payment === 'cash' ? r.total : 0)
         + (r.coPassenger && r.coPassenger.payment === 'cash' ? r.coPassenger.total : 0);
-      const net = gross - r.commission - cashPart;
+      const net = gross - r.commission - cashPart + waitingFee;
       if (net !== 0) {
         driver.wallet = (driver.wallet || 0) + net;
         const tx = recordTx(driver.id, net, driver.wallet, 'ride_earning', 'أرباح رحلة بعد العمولة', r.id);
@@ -8783,6 +8837,13 @@ function confirmRideStop(r, status) {
 }
 
 function setStatus(r, status) {
+  /* v161: وصول السائق يبدأ عدّاد الانتظار، وبدء الرحلة يحسب ما بعد 5 دقائق */
+  if (status === 'arrived' && ['taxi', 'tuktuk'].includes(r.serviceType || 'taxi')
+    && !(r.waiting && r.waiting.arrivedAt)) {
+    r.waiting = { freeMin: WAITING_FREE_MIN, perMin: waitingPerMinNow(),
+      arrivedAt: Date.now(), startedAt: null, billableMin: 0, fee: 0 };
+  }
+  if (status === 'in_progress') settleWaiting(r);
   r.status = status;
   if (status === 'cancelled' || status === 'no_driver') releaseIntercitySeats(r);
   if (status === 'accepted' && r.serviceDetails && r.serviceDetails.intercityTripId) {
@@ -8902,6 +8963,7 @@ function dispatchReport(entity, kind) {
       if (!wanted.includes(d.vehicleType || 'car')) { bump('نوع مركبة غير مناسب لهذه الخدمة'); continue; }
     }
     if (kind === 'order' && (d.vehicleType || 'car') !== 'motorbike') { bump('سيارة (المشاوير فقط)'); continue; }
+    if (kind === 'ride' && !driverMatchesRideOptions(d, entity)) { bump('لا تكييف/حمل أغراض بملفه كما طلب الزبون'); continue; }
     if (kind === 'ride' && ['taxi', 'hourly', 'shared'].includes(entity.serviceType || 'taxi')
       && (CATEGORY_RANK[d.category] || 1) < (CATEGORY_RANK[entity.category] || 1)) { bump('فئة أقل من الطلب'); continue; }
     if (!driverReachable(d)) { bump('مغلق التطبيق بلا إشعارات/انتهت 12 ساعة'); continue; }
@@ -8927,7 +8989,7 @@ function eligibleDrivers(r) {
     .filter((d) => d.status === 'online' && !d.suspended && !d.banned
       && driverClassOf(d) === needClass
       && !fraudSuspended(d) && !expiredDocs(d).length && !driverProfileBlockers(d).length
-      && wantedVehicles.includes(d.vehicleType || 'car')
+      && wantedVehicles.includes(d.vehicleType || 'car') && driverMatchesRideOptions(d, r)
       && (!['taxi', 'hourly', 'shared'].includes(r.serviceType || 'taxi') || (CATEGORY_RANK[d.category] || 1) >= (CATEGORY_RANK[r.category] || 1))
       && d.documents && d.documents.status === 'approved'
       && driverReachable(d)
@@ -9588,6 +9650,8 @@ io.on('connection', (socket) => {
       from: { name: String(p.from.name || '').slice(0, 80), lat: p.from.lat, lng: p.from.lng },
       to: { name: String(p.to.name || '').slice(0, 80), lat: p.to.lat, lng: p.to.lng },
       to2: to2 || null, roundTrip: Boolean(roundTrip), legs: fare.legs || null,
+      options: cleanRideOptions(p.options),
+      waiting: { freeMin: WAITING_FREE_MIN, perMin: waitingPerMinNow(), arrivedAt: null, startedAt: null, billableMin: 0, fee: 0 },
       category, payment, intercity: fare.intercity, coupon: coupon ? coupon.code : null,
       pricingZone: pricingZoneSnapshot(zone, commissionRule),
       discount: firstDiscount, firstOrderDiscount: firstDiscount > 0,

@@ -1011,6 +1011,17 @@
       ${i.note ? `<span class="note">${esc(i.note)}</span>` : ''}</span>
       <b>${fmt((i.price || 0) * (i.qty || 1))}</b></div>`).join('');
   }
+  function rideOptionsLabel(o) { o = o || {};
+    return [o.quiet ? 'سائق صامت' : null, o.ac ? 'تكييف' : null, o.cargo ? 'حمل أغراض' : null].filter(Boolean).join(' • '); }
+  function waitingLabel(ride) {
+    const w = ride && ride.waiting; if (!w || !w.arrivedAt) return '';
+    if (ride.status === 'arrived') {
+      const left = Math.max(0, Math.ceil(((w.freeUntil || (w.arrivedAt + 5*60000)) - Date.now()) / 1000));
+      return left > 0 ? `الانتظار مجاني ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')} — بعدها ${fmt(w.perMin || 0)}/دقيقة لك`
+        : `انتهى الانتظار المجاني — يُحسب ${fmt(w.perMin || 0)}/دقيقة لك (حتى الآن ${fmt(w.fee || 0)})`;
+    }
+    return w.fee > 0 ? `رسم انتظار ${fmt(w.fee)} لك (${fmtNum(w.billableMin || 0)} دقيقة)` : '';
+  }
   function showOffer(ride) {
     if (busyNow()) return;
     S.offer = ride;
@@ -1039,6 +1050,7 @@
       typeof ride.etaMin === 'number' ? `الوصول إليه نحو ${fmtNum(Math.max(1, Math.round(ride.etaMin)))} دقيقة` : null,
       `المشوار ${fmtKm(ride.distanceKm)} • ${fmtNum(ride.durationMin)} دقيقة`,
       ride.roundTrip ? 'مرجع (روحه ورجعه)' : null,
+      rideOptionsLabel(ride.options) || null,
       ride.to2 ? 'مقصدان' : null,
       ride.airport ? 'رحلة مطار' : ride.intercity ? 'بين المحافظات' : null,
       ride.serviceType === 'intercity' && ride.serviceDetails && ride.serviceDetails.contactName
@@ -1176,7 +1188,13 @@
       $('rideMetaD').textContent = [
         T.CATEGORIES[ride.category]?.name,
         ride.payment === 'wallet' ? 'الدفع: محفظة' : 'الدفع: نقداً',
+        rideOptionsLabel(ride.options) || null,
       ].filter(Boolean).join(' • ');
+      if ($('rideWaitingD')) $('rideWaitingD').textContent = waitingLabel(ride);
+      clearInterval(S.waitingTimerD);
+      if (ride.status === 'arrived') S.waitingTimerD = setInterval(() => {
+        if ($('rideWaitingD') && S.ride) $('rideWaitingD').textContent = waitingLabel(S.ride);
+      }, 1000);
       $('rideFrom').textContent = placeLabel(ride.from.name, 'نقطة الانطلاق');
       $('rideTo').textContent = ride.status === 'in_progress'
         ? placeLabel(currentStop(ride).name, currentStop(ride).label)
@@ -1546,6 +1564,12 @@
             ${T.plateFieldsHtml('driverProfile', S.driver.plate || '')}
             <button class="btn btn-primary" type="button" data-profile-send style="margin-top:12px">${icon('check')} حفظ الصورة واللوحة</button>
           </div>
+          <div class="card"><h3>إمكانات سيارتك</h3>
+            <p class="small muted" style="line-height:1.7;margin-bottom:10px">طلبات التكييف/حمل الأغراض تصلك فقط إن فعّلت إمكاناتك هنا.</p>
+            <label class="small" style="display:block;margin:8px 0"><input type="checkbox" data-cap-ac ${S.driver.capabilities && S.driver.capabilities.ac ? 'checked' : ''}> عندي تكييف شغال</label>
+            <label class="small" style="display:block;margin:8px 0"><input type="checkbox" data-cap-cargo ${S.driver.capabilities && S.driver.capabilities.cargo ? 'checked' : ''}> أقدر أحمل أغراض (صندوق واسع)</label>
+            <button class="btn btn-primary" type="button" data-cap-send style="margin-top:8px">حفظ الإمكانات</button>
+          </div>
           <div class="card"><h3>أرقام المستندات</h3>
             <div class="field"><label>رقم إجازة السوق</label>
               <div class="input-wrap"><span data-icon="doc"></span>
@@ -1575,6 +1599,14 @@
             const data = await api('/api/driver/profile-media', { method: 'POST', body: { ...plate, ...photo }, token: S.token });
             applyDriver({ ...S.driver, ...data.driver }); saveSession();
             toast('حُفظت صورتك ورقم لوحتك'); render();
+          } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
+        });
+        body.querySelector('[data-cap-send]').addEventListener('click', async (ev) => {
+          ev.currentTarget.disabled = true;
+          try {
+            const data = await api('/api/driver/capabilities', { method: 'POST', token: S.token,
+              body: { ac: body.querySelector('[data-cap-ac]').checked, cargo: body.querySelector('[data-cap-cargo]').checked } });
+            applyDriver({ ...S.driver, ...data.driver }); saveSession(); toast('حُفظت إمكانات سيارتك'); render();
           } catch (e) { toast(e.message); ev.currentTarget.disabled = false; }
         });
         body.querySelector('[data-docs-send]').addEventListener('click', async (ev) => {
