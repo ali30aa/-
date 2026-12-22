@@ -267,7 +267,7 @@
     const vt = T.classVehicleType ? T.classVehicleType(S.driver) : S.driver && S.driver.vehicleType;
     if (!S.smooth.me) {
       S.smooth.me = T.createSmoothMarker(S.map, latlng, T.vehicleMapIcon(true, vt),
-        { heading: heading ?? undefined });
+        { heading: heading ?? undefined, onMove: (cur) => renderNavRouteTrim(cur) });
       S.smooth.me.vehicleType = vt;
     } else {
       if (S.smooth.me.vehicleType !== vt) {
@@ -277,7 +277,15 @@
       S.smooth.me.moveTo({ lat: latlng[0], lng: latlng[1] }, heading);
     }
   }
-  let navSeq = 0;
+  let navSeq = 0; let navTrimAt = 0;
+  function renderNavRouteTrim(loc, force = false) {
+    if (!S.map || !S.navRouteCoords || !loc || typeof L === 'undefined') return;
+    const now = Date.now(); if (!force && now - navTrimAt < 250) return; navTrimAt = now;
+    if (S.markers.nav) S.map.removeLayer(S.markers.nav);
+    if (S.markers.navCase) S.map.removeLayer(S.markers.navCase);
+    S.markers.nav = T.gradientRouteLayer(T.remainingRouteCoords(S.navRouteCoords, loc), { estimated: S.navRouteEstimated }).addTo(S.map);
+    if (S.smooth.me) S.smooth.me.marker.bringToFront();
+  }
   /* v147: مراحل مقصدين/مرجع — الهدف الحالي فقط خطاً ودبوساً */
   function rideStops(ride) {
     if (!ride) return [];
@@ -322,9 +330,8 @@
     if (seq !== navSeq) return;
     if (order && (!S.order || S.order.id !== order.id)) return;
     if (!order && ride && (!S.ride || S.ride.id !== ride.id)) return;
-    if (S.markers.nav) S.map.removeLayer(S.markers.nav);
-    if (S.markers.navCase) S.map.removeLayer(S.markers.navCase);
-    S.markers.nav = T.gradientRouteLayer(r.coords, { estimated: r.estimated }).addTo(S.map);
+    S.navRouteCoords = r.coords; S.navRouteEstimated = r.estimated;
+    renderNavRouteTrim(S.smooth.me ? S.smooth.me.getLatLng() : S.loc, true);
     /* v150: دبوس الهدف الحالي ظاهر دائماً فوق الخط، والإطار يراعي
        الشريط العلوي والبطاقة السفلية فلا يختفي الدبوس خلفهما */
     const tKey = order ? (target.kind === 'customer' ? 'delivery' : 'source')
@@ -743,7 +750,7 @@
   function emitLocation(force = false) {
     if (!S.socket || !S.loc || (!S.online && !S.ride && !S.order)) return;
     const now = Date.now();
-    if (!force && now - S.lastEmit < 4000) return;
+    if (!force && now - S.lastEmit < ((S.ride || S.order) ? 1500 : 4000)) return;
     S.lastEmit = now;
     const payload = { lat: S.loc.lat, lng: S.loc.lng, heading: S.heading };
     if (S.ride) payload.rideId = S.ride.id;

@@ -66,6 +66,8 @@ h1,h2,h3,p{margin:0}
 .veh-badge{position:relative;z-index:2;width:38px;height:38px;border-radius:50%;background:var(--grad);
   color:#fff;border:2.5px solid #fff;display:grid;place-items:center;
   box-shadow:0 4px 12px rgba(4,63,52,.45)}
+.veh-top{width:46px;height:46px;display:block;filter:drop-shadow(0 3px 5px rgba(13,33,27,.35))}
+.pin-veh.nearby .veh-top{width:34px;height:34px}
 .pin-veh.nearby .veh-badge{width:29px;height:29px;border-width:2px}
 .veh-badge .ic{width:21px;height:21px}
 .pin-veh.nearby .veh-badge .ic{width:16px;height:16px}

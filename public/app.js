@@ -457,7 +457,8 @@
     if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') { clearMarker(key); return null; }
     if (!S.smooth[key]) {
       S.smooth[key] = T.createSmoothMarker(S.map, [loc.lat, loc.lng],
-        T.vehicleMapIcon(true, vehicleType), { heading: heading ?? undefined });
+        T.vehicleMapIcon(true, vehicleType), { heading: heading ?? undefined,
+          onMove: (cur) => { if (key === 'driver') renderRideRouteTrim(cur); else if (key === 'orderDriver') renderOrderRouteTrim(cur); } });
       S.smooth[key].vehicleType = vehicleType;
       if (label) S.smooth[key].bindTooltip(label, {
         permanent: true, direction: 'top', offset: [0, -30], className: 'map-label',
@@ -509,8 +510,16 @@
     const seq = ++rideRouteSeq;
     const r = await T.route(S.driverLoc, target);
     if (seq !== rideRouteSeq || !S.ride || S.ride.id !== ride.id || !r) return;
+    S.rideRouteCoords = r.coords; S.rideRouteEstimated = r.estimated;
+    renderRideRouteTrim(S.smooth.driver ? S.smooth.driver.getLatLng() : S.driverLoc);
+    if (S.smooth.driver) S.smooth.driver.marker.bringToFront();
+  }
+  let rideTrimAt = 0;
+  function renderRideRouteTrim(loc) {
+    if (!S.map || !S.rideRouteCoords || !loc) return;
+    const now = Date.now(); if (now - rideTrimAt < 250) return; rideTrimAt = now;
     clearMarker('rideLiveRoute'); clearMarker('rideLiveCase');
-    S.markers.rideLiveRoute = T.gradientRouteLayer(r.coords, { estimated: r.estimated }).addTo(S.map);
+    S.markers.rideLiveRoute = T.gradientRouteLayer(T.remainingRouteCoords(S.rideRouteCoords, loc), { estimated: S.rideRouteEstimated }).addTo(S.map);
     if (S.smooth.driver) S.smooth.driver.marker.bringToFront();
   }
   function drawRoute() {
@@ -3423,15 +3432,19 @@
     if (livePts.length < 2) return;
     const live = await T.routeThrough(livePts);
     if (seq !== orderRouteSeq || !S.order || S.order.id !== o.id || !live) return;
+    S.orderRouteCoords = live.coords; S.orderRouteEstimated = live.estimated;
+    renderOrderRouteTrim(S.smooth.orderDriver ? S.smooth.orderDriver.getLatLng() : driver, true);
+  }
+  let orderTrimAt = 0;
+  function renderOrderRouteTrim(loc, force = false) {
+    if (!S.map || !S.orderRouteCoords || !loc) return;
+    const now = Date.now(); if (!force && now - orderTrimAt < 250) return; orderTrimAt = now;
     if (S.markers.orderRoute) S.map.removeLayer(S.markers.orderRoute);
     if (S.markers.orderRouteCase) S.map.removeLayer(S.markers.orderRouteCase);
-    S.markers.orderRouteCase = L.polyline(live.coords, {
-      color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round',
-    }).addTo(S.map);
-    S.markers.orderRoute = L.polyline(live.coords, {
-      color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round',
-      dashArray: live.estimated ? '2 9' : null,
-    }).addTo(S.map);
+    const coords = T.remainingRouteCoords(S.orderRouteCoords, loc);
+    S.markers.orderRouteCase = L.polyline(coords, { color: '#ffffff', weight: 9, opacity: .9, lineJoin: 'round' }).addTo(S.map);
+    S.markers.orderRoute = L.polyline(coords, { color: '#00795f', weight: 5, opacity: .95, lineJoin: 'round', dashArray: S.orderRouteEstimated ? '2 9' : null }).addTo(S.map);
+    if (S.smooth.orderDriver) S.smooth.orderDriver.marker.bringToFront();
   }
   function drawOrderRouteThrottled() {
     const now = Date.now();
