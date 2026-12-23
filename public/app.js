@@ -4081,22 +4081,20 @@
     const contact = emergencyContact();
     if (contact && contact.phone) {
       box.innerHTML = `<div class="sos-contact">
-        <b>${icon('shield')} جهة طوارئك المحفوظة: ${esc(contact.name || '')}</b>
-        <span class="num">${esc(contact.phone)}</span>
-        <button class="btn btn-danger" type="button" data-sos-alert>تنبيه جهة الطوارئ بموقعي الآن</button>
+        <div class="sos-contact-row"><b>${icon('shield')} ${esc(contact.name || 'جهة الطوارئ')}</b><span class="num">${esc(contact.phone)}</span></div>
+        <button class="btn btn-danger safety-btn" type="button" data-sos-alert>تنبيه جهة الطوارئ بموقعي</button>
         <div data-sos-result></div>
       </div>`;
       box.querySelector('[data-sos-alert]').addEventListener('click', sosAlertContact);
       return;
     }
     box.innerHTML = `<div class="sos-contact">
-      <b>${icon('shield')} احفظ جهة طوارئ تثق بها</b>
-      <span class="small muted">عند الضغط على زر التنبيه نجهّز لك رسالة واتساب وSMS فيها موقعك الحالي لترسلها لها فوراً.</span>
-      <div class="field"><label>اسم جهة الطوارئ</label>
-        <input class="input" type="text" data-sos-name placeholder="مثال: أخي محمد" autocomplete="off"></div>
-      <div class="field"><label>رقم هاتفها</label>
-        <input class="input ltr" type="tel" inputmode="tel" data-sos-phone placeholder="07xxxxxxxxx" autocomplete="off"></div>
-      <button class="btn btn-primary" type="button" data-sos-save>حفظ جهة الطوارئ</button>
+      <b>${icon('shield')} جهة طوارئ</b>
+      <div class="sos-fields">
+        <input class="input" type="text" data-sos-name placeholder="الاسم: مثال أخي محمد" autocomplete="off" aria-label="اسم جهة الطوارئ">
+        <input class="input ltr" type="tel" inputmode="tel" data-sos-phone placeholder="07xxxxxxxxx" autocomplete="off" aria-label="رقم هاتف جهة الطوارئ">
+      </div>
+      <button class="btn btn-primary safety-btn" type="button" data-sos-save>حفظ جهة الطوارئ</button>
     </div>`;
     box.querySelector('[data-sos-save]').addEventListener('click', async () => {
       const name = box.querySelector('[data-sos-name]').value.trim();
@@ -5660,17 +5658,15 @@
     $('btnChat').addEventListener('click', openChat);
     $('btnChatClose').addEventListener('click', () => $('chatPanel').classList.remove('on'));
     $('chatForm').addEventListener('submit', (e) => { e.preventDefault(); sendChat($('chatInput').value); });
-    $('btnShareRide').addEventListener('click', shareRide);
+    if ($('btnShareRide')) $('btnShareRide').addEventListener('click', shareRide);
     $('btnSafetyShare').addEventListener('click', () => {
       $('sosModal').classList.add('on');
-      renderShareBox();
-      renderSosEmergency();
-      if (!S.plus) loadCustomerPlus().then(renderSosEmergency);
     });
     $('btnSosClose').addEventListener('click', () => $('sosModal').classList.remove('on'));
+    document.querySelectorAll('[data-sos-close]').forEach((b) => b.addEventListener('click', () => $('sosModal').classList.remove('on')));
     $('sosModal').addEventListener('click', (e) => { if (e.target === $('sosModal')) $('sosModal').classList.remove('on'); });
     $('sosShareLoc').addEventListener('click', sosShare);
-    $('sosCopyLoc').addEventListener('click', sosCopy);
+    if ($('sosCopyLoc')) $('sosCopyLoc').addEventListener('click', sosCopy);
     $('btnSubmitRate').addEventListener('click', async () => {
       if (!S.rating) { toast('اختر عدد النجوم أولاً'); return; }
       if (!S.ride) { toast('لا مشوار مكتمل لتقييمه الآن'); return; }
