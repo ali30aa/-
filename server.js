@@ -949,6 +949,9 @@ function mergePricing(saved) {
 
 const id = (p) => p + '-' + crypto.randomBytes(5).toString('hex');
 const newToken = () => crypto.randomBytes(24).toString('hex');
+/* v180: توكن بصيغة غير متوقعة (مثل __proto__) لا يُبحث في كائن الجلسات */
+const validTokenFormat = (t) => typeof t === 'string' && /^[a-f0-9]{48}$/.test(t);
+const sessionOf = (t) => (validTokenFormat(t) && Object.hasOwn(db.sessions, t) ? db.sessions[t] : null);
 
 /**
  * تطهير قاعدة النسخة القديمة مرة واحدة فقط (migratedV2):
@@ -1741,7 +1744,7 @@ function requireAuth(roles) {
     const header = req.headers.authorization || '';
     let t = header.startsWith('Bearer ') ? header.slice(7) : null;
     let viaCookie = false;
-    if (!t || !db.sessions[t]) {
+    if (!t || !sessionOf(t)) {
       const cookies = parseCookies(req);
       const kinds = roles && roles.length ? roles : ['passenger', 'driver', 'merchant', 'admin'];
       for (const kind of kinds) {
@@ -1751,13 +1754,13 @@ function requireAuth(roles) {
         }
       }
     }
-    const session = t ? db.sessions[t] : null;
+    const session = sessionOf(t);
     if (session && !touchSession(t, session)) {
       return res.status(401).json({ error: 'انتهت جلستك، سجّل الدخول مجدداً' });
     }
     if (!session) {
       // جلسات المحظور حُذفت عند الحظر، لكن توكنه القديم يبقى معروفاً كمحظور (403 لا 401)
-      const revoked = t ? db.revokedTokens[t] : null;
+      const revoked = validTokenFormat(t) && Object.hasOwn(db.revokedTokens, t) ? db.revokedTokens[t] : null;
       const revokedAccount = revoked ? accountOf(revoked) : null;
       if (revokedAccount && revokedAccount.banned) return res.status(403).json({ error: BAN_MSG });
       return res.status(401).json({ error: 'سجّل الدخول أولاً' });
@@ -2612,7 +2615,12 @@ function buildReport(range) {
   };
 }
 function toCsv(rows) {
-  return '﻿' + rows.map((r) => r.map((c) => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const cell = (c) => {
+    let v = String(c == null ? '' : c);
+    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; // v180: منع حقن صيغ CSV
+    return `"${v.replace(/"/g, '""')}"`;
+  };
+  return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\n');
 }
 
 /* ----- مراقبة الأعطال والحوادث ----- */
@@ -3140,8 +3148,8 @@ app.use((req, res, next) => {
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Content-Security-Policy': [
       "default-src 'self'",
-      "script-src 'self' https://unpkg.com https://cdn.jsdelivr.net 'unsafe-hashes' 'sha256-KRQRGgr38cpREouNsXkf+Av1D4pVoQ2NJ+podCS9iaI=' 'sha256-k/X83Gxq8bpBTC2SQkvmX9Hk7XTsDvkunkyJz2n41Yc=' 'sha256-1jAmyYXcRq6zFldLe/GCgIDJBiOONdXjTLgEFMDnDSM='",
-      "style-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net",
+      "script-src 'self' 'unsafe-hashes' 'sha256-KRQRGgr38cpREouNsXkf+Av1D4pVoQ2NJ+podCS9iaI=' 'sha256-k/X83Gxq8bpBTC2SQkvmX9Hk7XTsDvkunkyJz2n41Yc=' 'sha256-1jAmyYXcRq6zFldLe/GCgIDJBiOONdXjTLgEFMDnDSM='",
+      "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
       "connect-src 'self' ws: wss: https://nominatim.openstreetmap.org https://router.project-osrm.org https://overpass-api.de https://maps.mail.ru https://tile.openstreetmap.org",
@@ -3234,11 +3242,12 @@ app.get('/uploads/:name', async (req, res) => {
   }
 });
 app.use(express.json({ limit: '1mb' }));
+app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 try {
   const ICONS = require('./icons-data');
   const sendIcon = (name, res, next) => {
-    const data = ICONS[name];
+    const data = Object.hasOwn(ICONS, name) ? ICONS[name] : null;
     if (!data) return next();
     return res.type('image/png')
       .set('Cache-Control', 'public, max-age=604800')
@@ -3272,7 +3281,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v179' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v180' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -4075,7 +4084,13 @@ app.post('/api/auth/otp/request', async (req, res) => {
   });
 });
 
+const registerHits = new Map();
 app.post('/api/auth/register', async (req, res) => {
+  const rNow = Date.now(); const rIp = String(req.ip || 'unknown');
+  const rHits = (registerHits.get(rIp) || []).filter((t) => rNow - t < 3600000);
+  if (rHits.length >= 20) return res.status(429).json({ error: 'إنشاء حسابات كثيرة من هذا الاتصال، حاول بعد ساعة' });
+  rHits.push(rNow); registerHits.set(rIp, rHits);
+  if (registerHits.size > 5000) registerHits.clear();
   const b = req.body || {};
   const role = b.role;
   if (!['passenger', 'driver'].includes(role)) return res.status(400).json({ error: 'حدّد نوع الحساب: راكب أو سائق' });
@@ -4475,7 +4490,15 @@ app.post('/api/push/status', requireAuth(['passenger', 'driver', 'merchant', 'ad
 });
 app.post('/api/push/subscribe', requireAuth(['passenger', 'driver', 'merchant', 'admin']), async (req, res) => {
   const sub = req.body && req.body.subscription;
-  if (!sub || typeof sub.endpoint !== 'string' || !sub.endpoint.startsWith('https://')
+  const pushHostOk = (() => { // v180: مزودو Push المعروفون فقط — لا SSRF
+    try {
+      const u = new URL(sub && sub.endpoint);
+      if (u.protocol !== 'https:') return false;
+      if (!IS_PRODUCTION && u.hostname === '127.0.0.1') return true; // محاكاة اختبار محلية فقط
+      return /(^|\.)(fcm\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com|push\.google\.com)$/.test(u.hostname);
+    } catch { return false; }
+  })();
+  if (!sub || typeof sub.endpoint !== 'string' || !pushHostOk
     || !sub.keys || typeof sub.keys.p256dh !== 'string' || typeof sub.keys.auth !== 'string'
     || sub.endpoint.length > 2000) {
     return res.status(400).json({ ok: false, error: 'اشتراك إشعارات غير صالح' });
@@ -7689,6 +7712,8 @@ function parseSourceBody(b, existing, kind, opts = {}) {
     ['imageUrl', 500], ['openTime', 10], ['closeTime', 10], ['shopKind', 40]]) {
     if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
     else if (isNew && out[field] === undefined) out[field] = '';
+    if (field === 'imageUrl' && out[field]
+      && !/^(\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)|https:\/\/[^\s]+)$/.test(out[field])) out[field] = '';
   }
   for (const field of ['lat', 'lng']) {
     if (b[field] !== undefined) {
@@ -7765,6 +7790,8 @@ function parseMenuItemBody(b, existing) {
   for (const [field, max] of [['description', 300], ['category', 40], ['imageUrl', 500], ['unit', 20]]) {
     if (b[field] !== undefined) out[field] = String(b[field] || '').slice(0, max);
     else if (isNew && out[field] === undefined) out[field] = '';
+    if (field === 'imageUrl' && out[field]
+      && !/^(\/uploads\/img-[a-z0-9-]+\.(jpg|png|webp)|https:\/\/[^\s]+)$/.test(out[field])) out[field] = '';
   }
   if (b.available !== undefined) out.available = Boolean(b.available);
   else if (isNew) out.available = true;
@@ -8395,7 +8422,7 @@ app.post('/api/admin/settlements', async (req, res) => {
 app.get('/api/admin/export.csv', (_req, res) => {
   const rows = [['id', 'date', 'passenger', 'driver', 'from', 'to', 'category', 'distanceKm', 'totalIQD', 'commissionIQD', 'status', 'payment']];
   for (const r of db.rides) rows.push([r.id, new Date(r.createdAt).toISOString(), r.passengerName || '', r.driverName || '', (r.from && r.from.name) || '', (r.to && r.to.name) || '', r.category, r.distanceKm, r.total, r.commission || 0, r.status, r.payment || '']);
-  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const csv = toCsv(rows).slice(1);
   res.type('text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="taxi-iraq-rides.csv"').send('﻿' + csv);
 });
 
@@ -8465,9 +8492,9 @@ function nearbyDriversFor(passengerId = null) {
       && driverClassOf(d) === 'local' && (d.vehicleType || 'car') === 'car') // v98 تكسي داخلي فقط على خريطة الزبون
     .map((d) => ({
       // مفتاح معتم ثابت للحركة السلسة، بلا معرّف/اسم/هاتف السائق
-      id: 'near-' + crypto.createHash('sha256').update('nearby:' + d.id).digest('hex').slice(0, 16),
-      lat: Math.round(d.lat * 10000) / 10000,
-      lng: Math.round(d.lng * 10000) / 10000,
+      id: 'near-' + crypto.createHash('sha256').update('nearby:' + new Date().toISOString().slice(0, 10) + ':' + d.id).digest('hex').slice(0, 16),
+      lat: Math.round(d.lat * 1000) / 1000,
+      lng: Math.round(d.lng * 1000) / 1000,
       category: d.category,
       vehicleType: d.vehicleType || 'car', driverClass: driverClassOf(d),
       heading: typeof d.heading === 'number' ? d.heading : null,
@@ -9458,13 +9485,13 @@ io.on('connection', (socket) => {
 
   socket.on('register', (p = {}, ack) => {
     const reply = replyOf(ack);
-    const session = p.token ? db.sessions[p.token] : null;
+    const session = sessionOf(p.token);
     if (session && !touchSession(p.token, session)) {
       socket.emit('auth:error', { error: 'انتهت جلستك، سجّل الدخول مجدداً', status: 401 });
       return reply({ ok: false, error: 'انتهت جلستك، سجّل الدخول مجدداً', status: 401 });
     }
     if (!session) {
-      const revoked = p.token ? db.revokedTokens[p.token] : null;
+      const revoked = validTokenFormat(p.token) && Object.hasOwn(db.revokedTokens, p.token) ? db.revokedTokens[p.token] : null;
       const revokedAccount = revoked ? accountOf(revoked) : null;
       if (revokedAccount && revokedAccount.banned) {
         socket.emit('account:banned', { error: BAN_MSG });
@@ -10249,7 +10276,13 @@ if (require.main === module) {
   initDb()
     .then(() => {
       recoverState();
-      server.listen(PORT, () => console.log(`وصلني يعمل على المنفذ ${PORT} — http://localhost:${PORT}`));
+      /* v180: أخطاء بلا تسريب stack/مسارات */
+app.use((err, _req, res, _next) => {
+  console.error('request error', err && err.message);
+  if (res.headersSent) return;
+  res.status(err && err.status ? err.status : 500).json({ error: 'حدث خطأ، حاول مجدداً' });
+});
+server.listen(PORT, () => console.log(`وصلني يعمل على المنفذ ${PORT} — http://localhost:${PORT}`));
       scheduleUpdateNoticeCampaign();
     })
     .catch((e) => {

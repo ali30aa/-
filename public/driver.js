@@ -251,7 +251,7 @@
       S.markers[key] = L.marker(latlng, { icon: ic }).addTo(S.map);
     }
     if (label) {
-      S.markers[key].bindTooltip(label, {
+      S.markers[key].bindTooltip(esc(label), {
         permanent: true, direction: 'top', offset: [0, -18], className: 'map-label',
       });
     }

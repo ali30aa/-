@@ -420,7 +420,7 @@
       S.markers[key] = L.marker(latlng, { icon: ic }).addTo(S.map);
     }
     if (label) {
-      S.markers[key].bindTooltip(label, {
+      S.markers[key].bindTooltip(esc(label), {
         permanent: true, direction: 'top', offset: [0, -18], className: 'map-label',
       });
     } else if (S.markers[key].unbindTooltip) S.markers[key].unbindTooltip();
@@ -474,7 +474,7 @@
         T.vehicleMapIcon(true, vehicleType), { heading: heading ?? undefined,
           onMove: (cur) => { if (key === 'driver') renderRideRouteTrim(cur); else if (key === 'orderDriver') renderOrderRouteTrim(cur); } });
       S.smooth[key].vehicleType = vehicleType;
-      if (label) S.smooth[key].bindTooltip(label, {
+      if (label) S.smooth[key].bindTooltip(esc(label), {
         permanent: true, direction: 'top', offset: [0, -30], className: 'map-label',
       });
     } else {
