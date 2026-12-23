@@ -968,7 +968,7 @@ function migrateLegacy(db) {
   delete db['ot' + 'ps']; // رموز تحقق النسخة القديمة تُلغى نهائياً
   for (const u of db.users) {
     u.favorites = Array.isArray(u.favorites) ? u.favorites : [];
-    if (!u.referralCode) u.referralCode = 'WSL-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+    if (!u.referralCode) u.referralCode = 'WSL-' + crypto.randomBytes(5).toString('hex').toUpperCase();
     if (u.referredBy === undefined) u.referredBy = null;
     if (u.emergencyContact === undefined) u.emergencyContact = null;
     u.wallet = Number(u.wallet) || 0;
@@ -1672,6 +1672,7 @@ function hashPassword(password) {
   return { salt, passHash: crypto.scryptSync(password, salt, 64).toString('hex') };
 }
 function verifyPassword(password, account) {
+  if (String(password || '').length > 128) return false;
   if (!account || !account.salt || !account.passHash) return false;
   const candidate = crypto.scryptSync(String(password), account.salt, 64);
   const stored = Buffer.from(account.passHash, 'hex');
@@ -1720,7 +1721,7 @@ function parseCookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0) { try { out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } catch { /* كوكي مشوّه يُتجاهل */ } }
   }
   return out;
 }
@@ -2709,6 +2710,12 @@ function pruneBackups() {
 function createBackup(kind, note) {
   const doc = clone(db);
   doc.backups = []; // اللقطة بلا النسخ نفسها حتى لا تتضاعف الحجوم
+  /* v179 أمان: النسخة المنزّلة بلا جلسات حية ولا أسرار قابلة للاستخدام */
+  doc.sessions = {}; doc.revokedTokens = {};
+  doc.pushSubscriptions = []; doc.fcmTokens = [];
+  if (doc.smsSettings) doc.smsSettings.apiKey = '';
+  if (doc.paymentSettings && doc.paymentSettings.superqi) doc.paymentSettings.superqi.password = '';
+  if (doc.pushSettings) { delete doc.pushSettings.vapidPrivateKey; delete doc.pushSettings.vapidPublicKey; }
   const raw = JSON.stringify(doc);
   const b = {
     id: id('bk'), kind, note: String(note || '').slice(0, 200), createdAt: Date.now(),
@@ -2754,6 +2761,9 @@ async function restoreBackup(b) {
   const pre = createBackup('pre-restore', `قبل استعادة النسخة ${b.id}`);
   const preservedBackups = db.backups;
   const currentSessions = db.sessions;
+  const preservedSecrets = { smsSettings: db.smsSettings, paymentSettings: db.paymentSettings,
+    pushSettings: db.pushSettings, pushSubscriptions: db.pushSubscriptions,
+    fcmTokens: db.fcmTokens, revokedTokens: db.revokedTokens };
   for (const map of [offerTimers, orderOfferTimers, merchantApprovalTimers, deadlineTimers, scheduledTimers]) {
     for (const t of map.values()) clearTimeout(t);
     map.clear();
@@ -2762,6 +2772,7 @@ async function restoreBackup(b) {
   db.backups = preservedBackups;
   pruneBackups();
   db.sessions = currentSessions;
+  Object.assign(db, preservedSecrets); // v179: الاستعادة لا تمحو أسراراً/جلسات حالية
   await persistNow();
   recoverState();
   try { io.emit('server:restored', { at: Date.now() }); } catch { /* لا عملاء */ }
@@ -3261,7 +3272,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
 /* v157: نسخة الويب الحالية — الصفحة تقارنها بنسختها وتحدّث نفسها فوراً
    بلا حذف تطبيق وبلا فقدان جلسة إن اختلفت */
-app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v178' }));
+app.get('/api/web-version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: 'v179' }));
 
 app.get('/healthz', (_req, res) => res.json({
   ok: true, uptime: Math.round(process.uptime()),
@@ -3662,7 +3673,13 @@ app.post('/api/coupon/validate', (req, res) => {
   if (!c) return res.status(404).json({ error: 'الكوبون غير موجود أو غير مفعّل' });
   res.json({ ok: true, code: c.code, percent: c.percent, desc: c.desc || '' });
 });
+const quoteHits = new Map();
 app.post('/api/quote', async (req, res) => {
+  const qNow = Date.now(); const qIp = String(req.ip || 'unknown');
+  const qHits = (quoteHits.get(qIp) || []).filter((t) => qNow - t < 60000);
+  if (qHits.length >= 120) return res.status(429).json({ error: 'طلبات تسعير كثيرة، انتظر لحظة ثم حاول مجدداً' });
+  qHits.push(qNow); quoteHits.set(qIp, qHits);
+  if (quoteHits.size > 5000) quoteHits.clear();
   const b = req.body || {};
   let distanceKm = Number(b.distanceKm) || 0;
   let durationMin = Number(b.durationMin) || 0;
@@ -3733,22 +3750,39 @@ const authFailures = new Map(); // key -> [timestamps]
 function authFailKey(req, scope, identity) {
   return `${scope}|${String(identity || '').toLowerCase()}|${req.ip || ''}`;
 }
+/* v179: حدّ ثلاثي — حساب+IP، والحساب وحده (ضد التخمين الموزع)، وIP وحده (ضد الرش) */
+function authFailKeys(req, scope, identity) {
+  return [
+    { key: authFailKey(req, scope, identity), max: AUTH_FAIL_MAX },
+    { key: `${scope}|id:${String(identity || '').toLowerCase()}`, max: AUTH_FAIL_MAX * 3 },
+    { key: `${scope}|ip:${req.ip || ''}`, max: AUTH_FAIL_MAX * 5 },
+  ];
+}
 function authRateLimited(req, scope, identity) {
-  const key = authFailKey(req, scope, identity);
   const now = Date.now();
-  const kept = (authFailures.get(key) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
-  if (kept.length) authFailures.set(key, kept); else authFailures.delete(key);
-  return kept.length >= AUTH_FAIL_MAX;
+  if (authFailures.size > 5000) { // تنظيف دوري حتى لا تنمو الخريطة بلا حد
+    for (const [k, v] of authFailures) {
+      const kept = v.filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
+      if (kept.length) authFailures.set(k, kept); else authFailures.delete(k);
+    }
+  }
+  return authFailKeys(req, scope, identity).some(({ key, max }) => {
+    const kept = (authFailures.get(key) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
+    if (kept.length) authFailures.set(key, kept); else authFailures.delete(key);
+    return kept.length >= max;
+  });
 }
 function recordAuthFailure(req, scope, identity) {
-  const key = authFailKey(req, scope, identity);
   const now = Date.now();
-  const kept = (authFailures.get(key) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
-  kept.push(now);
-  authFailures.set(key, kept);
+  for (const { key } of authFailKeys(req, scope, identity)) {
+    const kept = (authFailures.get(key) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
+    kept.push(now);
+    authFailures.set(key, kept);
+  }
 }
 function clearAuthFailures(req, scope, identity) {
   authFailures.delete(authFailKey(req, scope, identity));
+  authFailures.delete(`${scope}|id:${String(identity || '').toLowerCase()}`);
 }
 const AUTH_RATE_MSG = 'محاولات دخول خاطئة كثيرة — انتظر ربع ساعة ثم حاول مجدداً';
 
@@ -4050,7 +4084,7 @@ app.post('/api/auth/register', async (req, res) => {
   const phone = cleanPhone(b.phone);
   if (!PHONE_RE.test(phone)) return res.status(400).json({ error: 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً' });
   const password = String(b.password || '');
-  if (password.length < 6) return res.status(400).json({ error: 'كلمة السر قصيرة، يجب أن تكون 6 أحرف على الأقل' });
+  if (password.length < 6 || password.length > 128) return res.status(400).json({ error: 'كلمة السر قصيرة، يجب أن تكون 6 أحرف على الأقل' });
 
   const collection = role === 'driver' ? db.drivers : db.users;
   let account = collection.find((a) => a.phone === phone);
@@ -4117,7 +4151,7 @@ app.post('/api/auth/register', async (req, res) => {
   } else if (role === 'passenger') {
     account = {
       id: id('u'), name, phone, salt, passHash, wallet: 0, favorites: [],
-      referralCode: 'WSL-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+      referralCode: 'WSL-' + crypto.randomBytes(5).toString('hex').toUpperCase(),
       referredBy: null, emergencyContact: null,
       phoneVerifiedAt,
       banned: false, banReason: null, bannedAt: null, bannedBy: null, createdAt: Date.now(),
@@ -4165,7 +4199,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
   const phone = cleanPhone(b.phone);
   if (!PHONE_RE.test(phone)) return res.status(400).json({ error: 'أدخل رقم هاتف عراقي صحيح يبدأ بـ 07 ويتكون من 11 رقماً' });
   const newPassword = String(b.newPassword || '');
-  if (newPassword.length < 6) return res.status(400).json({ error: 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل' });
+  if (newPassword.length < 6 || newPassword.length > 128) return res.status(400).json({ error: 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل' });
   if (!otpRequired()) {
     return res.status(409).json({ error: 'استعادة كلمة السر بالكود غير مفعّلة حالياً، تواصل مع الإدارة' });
   }
@@ -4507,10 +4541,16 @@ app.post('/api/auth/change-password', requireAuth(['passenger', 'driver', 'merch
   }
   clearAuthFailures(req, 'change-password', identity);
   const newPassword = String(b.newPassword || '');
-  if (newPassword.length < 6) return res.status(400).json({ error: 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل' });
+  if (newPassword.length < 6 || newPassword.length > 128) return res.status(400).json({ error: 'كلمة السر الجديدة قصيرة، يجب أن تكون 6 أحرف على الأقل' });
   const { salt, passHash } = hashPassword(newPassword);
   req.account.salt = salt; req.account.passHash = passHash;
+  /* v179: تغيير كلمة السر يلغي كل الجلسات الأخرى ويفصل سوكيتاتها */
+  for (const [t, sess] of Object.entries(db.sessions)) {
+    if (sess.kind === req.session.kind && sess.id === req.account.id && t !== req.sessionToken) delete db.sessions[t];
+  }
   saveDb();
+  disconnectAccount(req.session.kind, req.account.id, 'auth:error',
+    { error: 'غُيّرت كلمة سر حسابك، سجّل الدخول مجدداً', status: 401 }, req.sessionToken);
   res.json({ ok: true });
 });
 
@@ -4568,7 +4608,7 @@ app.get('/api/me/tickets', requireAuth(['passenger', 'driver', 'merchant']), (re
 /* ---------- تحسينات الزبون: دعوة، تقييم، مشاركة، فواتير، متكرر ---------- */
 function loyaltyCfg() { return (db.opsSettings && db.opsSettings.loyalty) || {}; }
 function ensureReferralCode(u) {
-  if (!u.referralCode) u.referralCode = 'WSL-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+  if (!u.referralCode) u.referralCode = 'WSL-' + crypto.randomBytes(5).toString('hex').toUpperCase();
   return u.referralCode;
 }
 function completedSpend(userId) {
@@ -4834,7 +4874,9 @@ app.get('/api/public/ride-share/:token', (req, res) => {
     /* v176: إحداثيات المبدأ/المقصد لخارطة رابط التتبع (بلا هاتف/اسم كامل) */
     pickup: r.from && r.from.lat != null ? { lat: r.from.lat, lng: r.from.lng } : null,
     destination: r.to && r.to.lat != null ? { lat: r.to.lat, lng: r.to.lng } : null,
-    driverLocation: driver && driver.lat != null ? { lat: driver.lat, lng: driver.lng } : null,
+    driverLocation: driver && driver.lat != null
+      && ['searching', 'accepted', 'arriving', 'arrived', 'in_progress'].includes(r.status)
+      ? { lat: driver.lat, lng: driver.lng } : null,
     driverFirstName: driver ? String(driver.name || '').split(' ')[0] : null,
     car: driver ? driver.car : null, plate: driver ? driver.plate : null,
     updatedAt: r.updatedAt || r.createdAt, expiresAt: r.shareExpiresAt,
@@ -6812,12 +6854,17 @@ app.post('/api/driver/rides/:id/status', requireAuth(['driver']), (req, res) => 
 });
 function serviceStatusCodeError(r, status, code) {
   if (r.serviceType !== 'parcel') return null;
-  if (status === 'in_progress' && String(code || '') !== String(r.serviceDetails.pickupCode)) {
-    return 'أدخل رمز استلام الطرد الصحيح من المرسل';
+  const want = status === 'in_progress' ? r.serviceDetails.pickupCode
+    : status === 'completed' ? r.serviceDetails.deliveryCode : null;
+  if (want == null) return null;
+  if ((r.codeLockedUntil || 0) > Date.now()) return 'محاولات رمز كثيرة — انتظر ربع ساعة ثم حاول مجدداً';
+  if (String(code || '') !== String(want)) {
+    r.codeAttempts = (r.codeAttempts || 0) + 1;
+    if (r.codeAttempts >= 10) { r.codeLockedUntil = Date.now() + 15 * 60000; r.codeAttempts = 0; }
+    saveDb();
+    return status === 'in_progress' ? 'أدخل رمز استلام الطرد الصحيح من المرسل' : 'أدخل رمز تسليم الطرد الصحيح من المستلم';
   }
-  if (status === 'completed' && String(code || '') !== String(r.serviceDetails.deliveryCode)) {
-    return 'أدخل رمز تسليم الطرد الصحيح من المستلم';
-  }
+  r.codeAttempts = 0;
   return null;
 }
 /* تاجر التوسعات */
@@ -6861,9 +6908,16 @@ app.post('/api/merchant/orders/:id/pickup-complete', requireAuth(['merchant']), 
   const o = merchantOrder(req, res); if (!o) return;
   if (o.fulfillment !== 'pickup') return res.status(400).json({ error: 'هذا طلب توصيل لا استلام ذاتي' });
   if (o.status !== 'ready') return res.status(400).json({ error: 'الطلب غير جاهز للاستلام بعد' });
+  if ((o.codeLockedUntil || 0) > Date.now()) {
+    return res.status(429).json({ error: 'محاولات رمز كثيرة — انتظر ربع ساعة ثم حاول مجدداً' });
+  }
   if (String((req.body || {}).code || '') !== String(o.pickupCode || '')) {
+    o.codeAttempts = (o.codeAttempts || 0) + 1;
+    if (o.codeAttempts >= 10) { o.codeLockedUntil = Date.now() + 15 * 60000; o.codeAttempts = 0; }
+    saveDb();
     return res.status(400).json({ error: 'رمز الاستلام غير صحيح' });
   }
+  o.codeAttempts = 0;
   setOrderStatus(o, 'delivered');
   settleDeliveredOrder(o);
   saveDb(); pushOrder(o); broadcastAdmin();
@@ -7323,7 +7377,7 @@ function parseDriverBody(b, existing) {
   }
   if (isNew || (b.password !== undefined && b.password !== '')) {
     const password = String(b.password || '');
-    if (password.length < 6) return { error: 'كلمة سر السائق قصيرة، يجب أن تكون 6 أحرف على الأقل' };
+    if (password.length < 6 || password.length > 128) return { error: 'كلمة سر السائق قصيرة، يجب أن تكون 6 أحرف على الأقل' };
     out.password = password;
   }
   if (b.vehicleType !== undefined) {
@@ -7535,7 +7589,7 @@ function parseMerchantBody(b, existing) {
   }
   if (isNew || (b.password !== undefined && b.password !== '')) {
     const password = String(b.password || '');
-    if (password.length < 6) return { error: 'كلمة سر التاجر قصيرة، يجب أن تكون 6 أحرف على الأقل' };
+    if (password.length < 6 || password.length > 128) return { error: 'كلمة سر التاجر قصيرة، يجب أن تكون 6 أحرف على الأقل' };
     out.password = password;
   }
   if (b.sourceRefs !== undefined) {
@@ -8420,8 +8474,9 @@ function nearbyDriversFor(passengerId = null) {
     }));
 }
 function nearbyDrivers() { return nearbyDriversFor(null); }
-function disconnectAccount(role, accountId, event, payload) {
+function disconnectAccount(role, accountId, event, payload, exceptToken) {
   for (const sid of socketsOf(role, accountId)) {
+    if (exceptToken && (sockets.get(sid) || {}).token === exceptToken) continue;
     const sock = io.sockets.sockets.get(sid);
     if (!sock) continue;
     if (event) sock.emit(event, payload);
@@ -9420,15 +9475,28 @@ io.on('connection', (socket) => {
       return reply({ ok: false, error: 'جلسة غير صالحة، سجّل الدخول' });
     }
     const account = accountOf(session);
+    if (session.kind === 'admin' && ADMIN_LOGIN_BLOCKED) {
+      socket.emit('auth:error', { error: 'دخول الإدارة موقوف', status: 503 });
+      return reply({ ok: false, error: 'دخول الإدارة موقوف', status: 503 });
+    }
+    if (session.kind !== 'admin' && !account) {
+      socket.emit('auth:error', { error: 'جلسة غير صالحة، سجّل الدخول', status: 401 });
+      return reply({ ok: false, error: 'جلسة غير صالحة، سجّل الدخول', status: 401 });
+    }
+    if (session.kind === 'merchant' && account && account.active === false) {
+      socket.emit('auth:error', { error: 'حساب التاجر موقوف من الإدارة', status: 403 });
+      return reply({ ok: false, error: 'حساب التاجر موقوف من الإدارة', status: 403 });
+    }
     if (account && account.banned) {
       socket.emit('account:banned', { error: BAN_MSG });
       socket.emit('auth:error', { error: BAN_MSG, status: 403 });
       return reply({ ok: false, error: BAN_MSG, status: 403 });
     }
     const identity = {
-      role: session.kind, id: session.id,
+      role: session.kind, id: session.id, token: p.token,
       name: account ? account.name : (session.kind === 'admin' ? 'الإدارة' : ''),
     };
+    socket.leave('admins'); // v179: إعادة التسجيل لا تُبقي غرفاً سابقة
     sockets.set(socket.id, identity);
     if (session.kind === 'admin') socket.join('admins');
     if (session.kind === 'driver' && account && typeof p.lat === 'number' && typeof p.lng === 'number') {

@@ -744,7 +744,7 @@ async function main() {
       && !appJs.includes('لا سائقين متصلين') && !appJs.includes('لا يوجد سائق')
       && !appJs.includes('لا سائق متصل')
       && homeHtml.includes('تعذّر العثور على سائق حالياً'));
-    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v178') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
+    check('كاش Service Worker أصبح v26 مع الصفحات القانونية في الهيكل', swJs.includes('taxi-iraq-v179') && swJs.includes('/terms.html') && swJs.includes('/cancellation.html') && swJs.includes('/privacy.html') && swJs.includes('/legal.js'));
     const driverJsLive = await (await fetch(`http://127.0.0.1:${port}/driver.js`)).text();
     const stylesLive = await (await fetch(`http://127.0.0.1:${port}/styles.css`)).text();
     check('علامة مركبة نظيفة نابضة عند الزبون ومسار حي وكاميرا تتبع، بلا مجسّمات',
@@ -2351,7 +2351,7 @@ async function main() {
       && serverJs22.includes('stampOffer(r, d)') && serverJs22.includes('stampOffer(o, d)')
       && serverJs22.includes('offerExpiresAt')
       && driverJs21.includes('offer.offerExpiresAt') && driverJs21.includes('offer.offerTimeoutMs')
-      && swJs21.includes('taxi-iraq-v178'));
+      && swJs21.includes('taxi-iraq-v179'));
 
     check('v23: مايك بقيود متدرجة الاحتياط ورسائل عربية بدل Could not start audio source',
       commonJs21.includes('function micErrorMessage')
@@ -2770,7 +2770,7 @@ async function main() {
       adminHtmlOps.includes('id="secReports"') && adminHtmlOps.includes('id="secOperations"')
       && adminHtmlOps.includes('id="firstOrderForm"') && adminHtmlOps.includes('id="driverBonusForm"')
       && adminJsOps.includes('renderOperations') && adminJsOps.includes('renderReports')
-      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v178'));
+      && driverJsOps.includes('documentWarnings') && swOps.includes('taxi-iraq-v179'));
     const baghdadDatePlus = (days) => {
       const today = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Baghdad', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -3203,7 +3203,7 @@ async function main() {
       && appJsF.includes('renderWelcomeOffer')
       && appJsF.includes('عرض ترحيبي'));
     check('SW v26: صفحات قانونية في الهيكل وبدائل تنقل لها',
-      swF.includes('taxi-iraq-v178')
+      swF.includes('taxi-iraq-v179')
       && ['/privacy.html', '/terms.html', '/cancellation.html', '/legal.js']
         .every((p) => swF.includes(`'${p}'`))
       && swF.includes('knownPages'));
@@ -3420,7 +3420,7 @@ async function main() {
         && appJs27.includes('SpeechRecognition') && /localStorage/.test(appJs27)
         && /cart/i.test(appJs27));
       check('v27: ترجمات إنجليزية للميزات الجديدة وكاش v29',
-        i18n27.includes('Invite a friend') && !i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v178'));
+        i18n27.includes('Invite a friend') && !i18n27.includes('Loyalty points') && /recurring rides/i.test(i18n27) && sw27.includes('taxi-iraq-v179'));
     } finally {
       socks27.forEach((s) => { try { s.close(); } catch {} });
       if (srv27) await stopServer(srv27);
@@ -3664,7 +3664,7 @@ async function main() {
         !expJs29.includes('wassalni:guest')
         && expJs29.includes('wx-center-pin') && expJs29.includes('tile.openstreetmap.org') && !appJs29.includes('enterGuest')
         && appJs29.includes('flagShared') && index29.includes('/expansions.js')
-        && sw29.includes('taxi-iraq-v178') && sw29.includes('/expansions.js'));
+        && sw29.includes('taxi-iraq-v179') && sw29.includes('/expansions.js'));
     } finally {
       socks29.forEach((s) => { try { s.close(); } catch {} });
       if (srv29) await stopServer(srv29);
@@ -3695,7 +3695,7 @@ async function main() {
       app30.includes("$('btnPickConfirm').disabled = false; // التأكيد متاح فوراً")
       && common30.includes('AbortSignal.timeout(6000)'));
     check('v30/v51: عامل الخدمة كاش أولاً مع تحديث خلفي وإعادة تحميل عند نشر جديد',
-      sw30.includes('taxi-iraq-v178') && sw30.includes('كاش أولاً مع تحديث خلفي')
+      sw30.includes('taxi-iraq-v179') && sw30.includes('كاش أولاً مع تحديث خلفي')
       && common30.includes('controllerchange') && common30.includes('reg.update()'));
     check('v30: صوت المكالمة يُفتح بلمسة الاتصال والقبول مع زر تشغيل احتياطي',
       common30.includes('function unlockCallAudio()')
@@ -3760,7 +3760,7 @@ async function main() {
       !common31.includes('data-call-diag') && !common31.includes('function diag(')
       && common31.includes('outgoingIce') && common31.includes('offerSent')
       && common31.includes('err.fromServer') && common31.includes("emitSignal('ringing')")
-      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v178'));
+      && common31.includes('restart-request') && sw31.includes('taxi-iraq-v179'));
 
     const tmp31 = fs.mkdtempSync(path.join(os.tmpdir(), 'taxi-v31-'));
     const port31 = 18931;
@@ -3883,7 +3883,7 @@ async function main() {
       css32.includes('body[data-stage="stageTracking"] .sheet{max-height:48dvh')
       && !app32.includes("T.originIcon(), 'الانطلاق'")
       && !app32.includes("vehicleType, 'سائقك'")
-      && sw32.includes('taxi-iraq-v178'));
+      && sw32.includes('taxi-iraq-v179'));
     check('v32: واجهة ماستركارد والسحب عند السائق والإدارة',
       drvHtml32.includes('data-panel-d="payout"') && drv32.includes('/api/driver/payout-card')
       && drv32.includes('/api/driver/withdrawals') && drv32.includes('mc-card-visual')
@@ -4067,7 +4067,7 @@ async function main() {
       && art33.length < 220000 && index33.includes('/service-art.js')
       && app33.includes('WASSALNI_SERVICE_ART') && app33.includes('svc-photo')
       && exp33.includes('svc-photo') && css33.includes('.svc-photo{width:100%;aspect-ratio:4/3;object-fit:cover')
-      && sw33.includes('taxi-iraq-v178') && sw33.includes('/service-art.js'));
+      && sw33.includes('taxi-iraq-v179') && sw33.includes('/service-art.js'));
     check('v33: المساعد الصوتي محذوف زراً ولوحة ومستمعاً',
       !index33.includes('المساعد الصوتي') && !index33.includes('data-wx-voice')
       && !exp33.includes('openVoice') && !exp33.includes('المساعد الصوتي')
@@ -4109,7 +4109,7 @@ async function main() {
       && font34.includes('font-weight:500') && font34.includes('font-weight:700')
       && font34.includes('data:font/woff2;base64,')
       && css34.includes('--font:"Wassalni Kufi"')
-      && sw34.includes("'/font.css'") && sw34.includes('taxi-iraq-v178'));
+      && sw34.includes("'/font.css'") && sw34.includes('taxi-iraq-v179'));
     check('v54: بطاقات الخدمات بوصف صادق وزر إجراء كصورة التصميم',
       index34.includes('svc-sub') && index34.includes('svc-cta')
       && ['تكسي','مطاعم','سوبر ماركت','حلويات','خضروات','تك تك']
@@ -4137,7 +4137,7 @@ async function main() {
       !server35.includes("cors: { origin: '*'")
       && server35.includes("host === 'taxi-iraq.onrender.com'")
       && server35.includes('hits.length >= 60')
-      && sw35.includes('taxi-iraq-v178'));
+      && sw35.includes('taxi-iraq-v179'));
   }
 
 
@@ -4172,7 +4172,7 @@ async function main() {
       && common36.includes('requestWakeLock'));
     check('v36: المكالمة المشتركة نفسها في الزبون والسائق وكاش v36',
       app36.includes('T.createVoiceCall') && driver36.includes('T.createVoiceCall')
-      && sw36.includes('taxi-iraq-v178'));
+      && sw36.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v37: نوافذ داخلية + فئات مدمجة + زر رجوع داخلي ---------- */
@@ -4208,7 +4208,7 @@ async function main() {
     check('v37: حارس الرجوع مركّب في الزبون والسائق والتاجر والإدارة وكاش v37',
       ['app.js','driver.js','merchant.js','admin.js'].every((f) => read37(f).includes('T.installBackGuard'))
       && app37.includes("currentStage === 'stageOptions'") && app37.includes('showHome()')
-      && sw37.includes('taxi-iraq-v178'));
+      && sw37.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v38: طبقة ازدحام Waze (أُلغيت في v40) ---------- */
@@ -4231,7 +4231,7 @@ async function main() {
       && common38.includes('https://waze.com/ul?ll=')
       && common38.includes('&navigate=yes')
       && driver38.includes('btnNavWaze'));
-    check('v40: كاش v44', sw38.includes('taxi-iraq-v178'));
+    check('v40: كاش v44', sw38.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v39: شريط إشعارات صغير وحذف بالساعة وبحث الدبوس ---------- */
@@ -4271,7 +4271,7 @@ async function main() {
     check('v39: ترجمة إنجليزية وكاش v44',
       i18n39.includes("'ابحث عن نقطة الانطلاق…':'Search for the pickup point…'")
       && i18n39.includes("'ابحث عن المقصد…':'Search for the destination…'")
-      && sw39.includes('taxi-iraq-v178'));
+      && sw39.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v40: شاشة رحلة مدمجة وأمان ومشاركة ---------- */
@@ -4309,7 +4309,7 @@ async function main() {
       !index40.includes('id="trackRoute"') && !app40.includes('trackRoute'));
     check('v40: ترجمة أمان ومشاركة وكاش v44',
       i18n40.includes("'أمان ومشاركة':'Safety & share'")
-      && sw40.includes('taxi-iraq-v178'));
+      && sw40.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v41: حظر بعد القبول فقط + بطاقة سائق قابلة للسحب ---------- */
@@ -4343,7 +4343,7 @@ async function main() {
       && css41.includes('translateY(calc(100% - 72px - var(--safe-b)))')
       && css41.includes('touch-action:none')
       && css41.includes('body[data-stage="stageTracking"] .sheet{max-height:46dvh}'));
-    check('v41: كاش v44', sw41.includes('taxi-iraq-v178'));
+    check('v41: كاش v44', sw41.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v42: بطاقة رحلة السائق مدمجة قابلة للسحب ---------- */
@@ -4374,7 +4374,7 @@ async function main() {
       && css42.includes('#stageRideD .btn,#stageOrderD .btn{min-height:48px'));
     check('v42: تبدأ البطاقة ظاهرة في كل مهمة وكاش v44',
       driverJs42.includes('if (id !== prevStage) setSheetCollapsedD(false)')
-      && sw42.includes('taxi-iraq-v178'));
+      && sw42.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v43: رئيسية مرتبة وبلا عبارة سائقين متصلين ---------- */
@@ -4398,7 +4398,7 @@ async function main() {
       css43.includes('.service-grid-lux{grid-template-columns:repeat(12,1fr);gap:10px')
       && css43.includes('.service-grid-lux .service-card{grid-column:span 3;height:100%}')
       && css43.includes('.service-grid-lux .service-card:nth-child(n+5){grid-column:span 4}'));
-    check('v43: كاش v44', sw43.includes('taxi-iraq-v178'));
+    check('v43: كاش v44', sw43.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v44: تك تك مكان نقل الأثاث ---------- */
@@ -4429,7 +4429,7 @@ async function main() {
     check('v44: طلبات التك تك لسائقي التك تك فقط',
       server44.includes("wantedVehicles.includes(d.vehicleType || 'car')")
       && server44.includes("vehicleType === 'tuktuk' ? 'tuktuk'"));
-    check('v44: كاش v44', sw44.includes('taxi-iraq-v178'));
+    check('v44: كاش v44', sw44.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v45: تك تك كالتكسي ومنطقة عمل وإعلانان ---------- */
@@ -4469,7 +4469,7 @@ async function main() {
       && styles45.includes('scroll-snap-type:x mandatory')
       && styles45.includes('margin:22px 0 8px')
       && app45.includes('homeAdsTrack') && app45.includes('paused = true'));
-    check('v45: كاش v45', sw45.includes('taxi-iraq-v178'));
+    check('v45: كاش v45', sw45.includes('taxi-iraq-v179'));
   }
 
   /* ---------- v46: تك تك ثابت 1000 وأسعار مناطق قضاء/محافظة ---------- */
@@ -4676,7 +4676,7 @@ async function main() {
         app46.includes("if (el.dataset.wxService === 'tuktuk') { selectService('tuktuk'); return; }")
         && !app46.includes("chip === 'parcel'")
         && app46.includes("if (nav === 'book') { selectService('taxi'); return; }")
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v54: تصميم الصورة داخل تطبيق الزبون برتقالي وتركوازي بشخصية دبوس وتكسي',
         css46.includes('v54: تصميم الصورة داخل تطبيق الزبون')
         && css46.includes('--orange:#f96d00') && css46.includes('--teal:#00a6a6')
@@ -4700,7 +4700,7 @@ async function main() {
         && css46.includes('#homeScreen:not(.hidden){display:flex!important')
         && css46.includes('#homeScreen .home-scroll{flex:1 1 auto;min-height:0;overflow-y:auto')
         && css46.includes('#homeScreen .bottom-nav{flex:0 0 auto')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v48: قائمة الزبون أضيق مع تعتيم ورأس بسيط بالاسم فقط',
         css46.includes('#drawer{width:min(300px,78vw);max-width:78vw}')
         && css46.includes('#drawerOverlay{background:rgba(23,32,42,.46)')
@@ -4714,7 +4714,7 @@ async function main() {
         && !app46.includes("$('drawerAvatar')")
         && !app46.includes("$('drawerWallet')")
         && (index46.match(/drawer-ic tone-/g) || []).length >= 18
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       const iconsData49 = fs.readFileSync(path.join(__dirname, '..', 'icons-data.js'), 'utf8');
       const manifest49 = JSON.parse(read46('manifest.webmanifest'));
       check('v52: أيقونة الزبون (شخصية v135) بكل الأحجام والبداية والشعار',
@@ -4733,7 +4733,7 @@ async function main() {
             'merchant-192.png','admin-192.png'].every((n) => iconsData49.includes(`'${n}':`))
         && iconsData49.length < 1700000
         && (iconsData49.match(/': '/g) || []).length >= 29
-        && read46('sw.js').includes('taxi-iraq-v178')
+        && read46('sw.js').includes('taxi-iraq-v179')
         && read46('sw.js').includes('/icons/apple-touch-icon.png'));
       check('v51: إقلاع فوري — بداية مضمّنة بالأيقونة، هيكل من الكاش، رئيسية بلا انتظار جلسة',
         index46.includes('v51: رسم فوري قبل أي ملف خارجي')
@@ -4755,46 +4755,46 @@ async function main() {
         && JSON.parse(read46('manifest-driver.webmanifest')).icons
           .some((i) => i.src === '/icons/driver-apple-touch-icon.png?v=135' && i.sizes === '180x180' && i.purpose === 'any')
         && read46('sw.js').includes('/icons/driver-apple-touch-icon.png?v=135')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v57: الخريطة فوق الرئيسية عند اختيار الدبوس — إخفاء حتمي للرئيسية ورفع الخريطة',
         css46.includes('body.picking #homeScreen,html.boot-home body.picking #homeScreen{display:none!important')
         && css46.includes('#homeScreen.hidden{display:none!important}')
         && css46.includes('body.picking #map{position:fixed;inset:0;z-index:600;visibility:visible!important}')
         && index46.includes('html.boot-home #homeScreen:not(.hidden){display:flex!important}')
         && app46.includes("document.documentElement.classList.remove('boot-home')")
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v59: شاشة سائق هادئة — زر عمل واحد بلا تكرار وشرائح خفيفة للخدمات والإشعارات',
         read46('driver.html').includes('switch-track') /* v151 مفتاح نموذج 5 */
         && !read46('driver.html').includes('driverHomeChips') /* v153 نموذج 5 بلا أزرار كبيرة */
         && css46.includes('v59: شاشة سائق هادئة')
         && !read46('driver-expansions.js').includes('driverHomeChips')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v60: Firebase FCM — تسجيل رمز جهاز السائق وإرسال HTTP v1 بسر حساب خدمة بالبيئة فقط',
         server46.includes("app.post('/api/push/fcm-token'")
         && server46.includes('fcm.googleapis.com/v1/projects/')
         && server46.includes('FIREBASE_SERVICE_ACCOUNT_JSON')
         && read46('common.js').includes('WassalniNative')
         && read46('common.js').includes('/api/push/fcm-token')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v61: Leaflet محلي وفشل الخريطة لا يوقف تطبيق السائق — لا شاشة بيضاء',
         read46('driver.html').includes('/vendor/leaflet.js')
         && !read46('driver.html').includes('unpkg.com')
         && read46('driver.js').includes('فشل الخريطة لا يوقف التطبيق')
         && read46('sw.js').includes('/vendor/leaflet.js')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v62: رمز FCM — طلب صريح وإعادة محاولة وخطأ حقيقي وفصل إذن العرض عن إصدار الرمز',
         read46('common.js').includes('requestFcmToken')
         && read46('common.js').includes('getFcmTokenError')
         && read46('common.js').includes('getPushPermissionState')
         && read46('common.js').includes('رمز FCM لا يتطلب إذن الإشعارات')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v63: تحديث داخل التطبيق — إصدار الخادم لكل تطبيق وتحديث PWA دوري دون حذف',
         server46.includes("app.get('/api/app-version'")
         && server46.includes('APP_RELEASES')
         && server46.includes('com.wassalni.driver')
         && server46.includes("app.get('/updates/:file'")
         && read46('common.js').includes('visibilitychange')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v64: إذن موقع مرة واحدة بلا تحديد تلقائي ورجوع مقصد←مبدأ←رئيسية قابل للتعديل',
         read46('common.js').includes('geolocateIfGranted')
         && read46('common.js').includes('طلب واضح مرة واحدة')
@@ -4802,13 +4802,13 @@ async function main() {
         && read46('app.js').includes("if (S.picking === 'to') { startPicking('from'")
         && read46('app.js').includes("if (S.picking === 'from') { showHome()")
         && read46('driver.js').includes('لا طلب إذن موقع عند كل فتح')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v65: استضافة APK ذاتية — ملفات مضمّنة نصياً تُقدَّم من /updates دون 404',
         server46.includes('استضافة APK ذاتية مستدامة')
         && server46.includes('hostedApk')
         && server46.includes('application/vnd.android.package-archive')
         && read46('sw.js').includes("startsWith('/updates/')")
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v66: شريط الإشعارات — إذن النظام + تسجيل فعلي وتسجيل تلقائي عند المنح',
         server46.includes("app.post('/api/push/status'")
         && read46('common.js').includes('إذن النظام وحده لا يعني أن الجهاز مسجل')
@@ -4817,7 +4817,7 @@ async function main() {
         && read46('app.js').includes('T.pushState(() => S.token, { autoRegister: true })')
         && read46('app.js').includes('إشعارات الطلبات مسموحة لكن تسجيل الجهاز غير مكتمل')
         && !read46('app.js').includes('Notification.permission !==')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v93: ثماني خدمات صغيرة بالترتيب وصيدلية وبين المحافظات قسمان حقيقيان',
         (() => { const idx = read46('index.html');
           const labels = [...idx.matchAll(/<span class="svc-label">([^<]+)<\/span>/g)].map((m) => m[1]);
@@ -4832,7 +4832,7 @@ async function main() {
         && server46.includes('function storeSection')
         && read46('merchant.js').includes('value="sweets"')
         && read46('admin.js').includes("['حلويات', 'حلويات']")
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v68: بطاقة السوبر ماركت بلا «مقاضيك لباب البيت» وأزرار البطاقات الثمان بحجم واحد',
         (() => { const idx = read46('index.html');
           const ctas = [...idx.matchAll(/<span class="svc-cta">([^<]+)<span/g)].map((m) => m[1]);
@@ -4842,7 +4842,7 @@ async function main() {
         && read46('styles.css').includes('v68: أزرار بطاقات الخدمات الست بحجم واحد تماماً')
         && read46('styles.css').includes('width:min(82px,calc(100% - 34px));height:30px')
         && read46('styles.css').includes('white-space:nowrap')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v69: بطاقة التاجر اسم ثم سعر ثم متوفر، وخصم الصنف للزبون والسلة',
         (() => { const m = read46('merchant.js');
           const card = m.slice(m.indexOf('merchant-item-row'), m.indexOf('merchant-item-actions'));
@@ -4856,14 +4856,14 @@ async function main() {
         && read46('admin.js').includes("key: 'discountType'")
         && server46.includes('function itemDiscount')
         && server46.includes('itemsDiscount')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v70: بطاقة وشريحة السوبر ماركت ظاهرتان بألوان متباينة',
         read46('styles.css').includes('v70: بطاقة وشريحة السوبر ماركت ظاهرتان')
         && read46('styles.css').includes('.service-card.svc-market{')
         && read46('styles.css').includes('linear-gradient(150deg,#38bdf8,#0284c7 58%,#075985)')
         && read46('styles.css').includes('.chip-market{background:#c9f2f2;color:#075e63}')
         && read46('styles.css').includes('.chip-market .ic{color:#007d7d}')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v71: أقسام المحلات بلا خريطة — بحث صغير وتصنيفات فرعية ومحلات صغيرة بتقييم',
         (() => { const idx = read46('index.html'); const app = read46('app.js');
           return !idx.includes('sourcesMap') && !idx.includes('أقرب المحلات إليك على الخريطة')
@@ -4877,7 +4877,7 @@ async function main() {
         && read46('styles.css').includes('.sources-grid{display:grid;grid-template-columns:1fr 1fr')
         && read46('common.js').includes('donut:') && read46('common.js').includes('baklava:')
         && server46.includes('function sourceRating')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v74: لا بحث في الرئيسية وبطل أصغر مرفوع وخدمات أعلى وبحث الأقسام باقٍ',
         (() => { const idx = read46('index.html'); const app = read46('app.js');
           const home = idx.slice(idx.indexOf('id="homeScreen"'), idx.indexOf('id="stageAuth"'));
@@ -4893,7 +4893,7 @@ async function main() {
         && read46('styles.css').includes('.home-mascot{flex:0 1 46%;max-width:172px}')
         && read46('styles.css').includes('.home-chip{min-height:38px')
         && read46('styles.css').includes('#homeScreen .service-grid-lux .service-card{min-height:128px')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       /* v75 مركز الإشعارات: الجرس قائمة حقيقية لا رسالة دعم متصفح */
       const coupon75 = await req46('POST', '/api/admin/coupons',
         { code: 'BELL75', percent: 15, desc: 'خصم الجرس' }, aTok46);
@@ -4937,7 +4937,7 @@ async function main() {
         && read46('admin.html').includes('id="btnBellA"')
         && server46.includes('function recordNotification')
         && server46.includes("app.get('/api/notifications'")
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       /* v76 تتبع الطلب: ربع شاشة وخريطة حية وتسمية حسب القسم */
       check('v76: تسمية الموافقة حسب قسم الطلب — حلويات/خضروات/صيدلية متجر لا سوبر ماركت',
         app46.includes("section === 'sweets' || section === 'vegetables' || section === 'pharmacy') return 'المتجر'")
@@ -4958,7 +4958,7 @@ async function main() {
         && app46.includes("setVehicleMarker('orderDriver'")
         && app46.includes('followVehicle(S.orderDriverLoc)')
         && read46('common.js').includes("cls === 'tuktuk' ? 'tuktuk'")
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       /* v77 إعادة تصميم تطبيق التاجر: هوية بنفسجية/ذهبية ولوحة قيادة وتنقل سفلي */
       check('v77: تاجر بهوية خاصة وتنقل سفلي بخمسة أقسام ولوحة قيادة حية',
         read46('merchant.html').includes('merchant-bottom-nav')
@@ -4973,7 +4973,7 @@ async function main() {
         && read46('merchant.js').includes('مبيعات آخر 7 أيام')
         && read46('merchant.js').includes('يحتاج انتباهك')
         && read46('merchant.js').includes('الأكثر مبيعاً عندك')
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       check('v77: طلبات التاجر بفلاتر حالة وتقارير وتسويات حقيقية في الحساب',
         read46('merchant.js').includes('ORDER_FILTERS')
         && read46('merchant.js').includes('data-m-filter')
@@ -5017,7 +5017,7 @@ async function main() {
         && read46('index.html').includes('id="btnCancelRide"')
         && app46.includes("setVehicleMarker('orderDriver'")
         && app46.includes("setVehicleMarker('driver'")
-        && read46('sw.js').includes('taxi-iraq-v178'));
+        && read46('sw.js').includes('taxi-iraq-v179'));
       /* v79 بطاقات الخدمات: ألوان جذابة ورسوم كاملة فوق الزر لا تحته */
       check('v79: رسوم كاملة للخدمات ومنها تك تك كامل، لا صور مقصوصة تحت الزر (v129 طينية)', (() => {
         const css = read46('styles.css'); const v79 = css.slice(css.indexOf('v79: بطاقات الخدمات الست'), css.indexOf('v81: لوحة الإدارة'));
@@ -5041,7 +5041,7 @@ async function main() {
           && v79.includes('.chip-tuktuk{background:#ede9fe}')
           && v79.includes('grid-template-columns') === false
           && css.includes('#homeScreen .service-grid-lux{grid-template-columns:repeat(3,1fr)')
-          && read46('sw.js').includes('taxi-iraq-v178');
+          && read46('sw.js').includes('taxi-iraq-v179');
       })());
       /* v80 تعديل المبدأ/المقصد: لا دبوس سابق ولا خط مسار سابق */
       check('v80/v138: بدء اختيار أي نقطة يبقي باقي الدبابيس والخط ثابتة', (() => {
@@ -5070,7 +5070,7 @@ async function main() {
           && app46.includes("if (S.from && S.picking !== 'from') setMarker('from', [S.from.lat, S.from.lng], T.originIcon());")
           && goFn.includes("setMarker('from', [S.from.lat, S.from.lng], T.originIcon());")
           && goFn.includes("setMarker('to', [S.to.lat, S.to.lng], T.destIcon());")
-          && read46('sw.js').includes('taxi-iraq-v178');
+          && read46('sw.js').includes('taxi-iraq-v179');
       })());
       /* v81 لوحة إدارة فخمة: هوية كحلية ذهبية وقيادة حية وتنقل هاتف */
       check('v81: هوية الإدارة الكحلية الذهبية محصورة بلوحتها وبطل قيادة بشرائح حية', (() => {
@@ -5106,7 +5106,7 @@ async function main() {
           && js.includes('<button type="button" class="kpi tone-${tone}" data-goto="${go}">')
           && js.includes('const activeOrders = (S.data?.orders || [])')
           && js.includes('o.sourceLat') && js.includes('طلب توصيل نشط')
-          && read46('sw.js').includes('taxi-iraq-v178');
+          && read46('sw.js').includes('taxi-iraq-v179');
       })());
       /* v82 موقع السائق لا يشيخ وهو واقف متصلاً (آيفون/PWA) */
       check('v82: نبضة موقع كل 30 ثانية وإرسال locateOnce للخادم', (() => {
@@ -5127,7 +5127,7 @@ async function main() {
           && js.includes('إذن الموقع مرفوض') && js.includes('موقعك غير معروف بعد')
           && js.includes('آخر موقع وصلنا قبل ')
           && !js.includes('موقعك قديم أو غير معروف')
-          && read46('sw.js').includes('taxi-iraq-v178');
+          && read46('sw.js').includes('taxi-iraq-v179');
       })());
     } finally {
       await stopServer(srv46);
@@ -5252,7 +5252,7 @@ async function main() {
         && app83.includes("api('/api/delivery-fee/quote'")
         && app83.includes('رسم التوصيل (داخل ${zoneName')
         && app83.includes('إلى قضاء آخر)')
-        && read83('sw.js').includes('taxi-iraq-v178'));
+        && read83('sw.js').includes('taxi-iraq-v179'));
     } finally {
       await stopServer(srv83);
       geo83.close();
@@ -5283,7 +5283,7 @@ async function main() {
       && idx84.includes('lang-welcome')
       && css84.includes('.customer-app .lang-card h2{margin:6px 0 2px;font-size:28px;font-weight:600')
       && css84.includes('.customer-app .lang-choice{margin-top:16px;min-height:61px;border-radius:21px;')
-      && read84('sw.js').includes('taxi-iraq-v178'));
+      && read84('sw.js').includes('taxi-iraq-v179'));
   }
 
 
@@ -5303,7 +5303,7 @@ async function main() {
       && ['merchant-192.png','merchant-512.png','merchant-maskable-512.png',
           'merchant-apple-touch-icon.png','icon-512.png','driver-512.png',
           'admin-512.png'].every((n) => icons85.includes(`'${n}':`))
-      && read85('sw.js').includes('taxi-iraq-v178')
+      && read85('sw.js').includes('taxi-iraq-v179')
       && read85('sw.js').includes('/icons/merchant-512.png?v=133'));
     check('v85: APK التاجر 2.6 (versionCode 16 منذ v130) وإصدارات الزبون والإدارة محدّثة معه',
       srv85.includes("merchant: { pkg: 'com.wassalni.merchant', versionCode: 19, versionName: '2.9' }")
@@ -5328,7 +5328,7 @@ async function main() {
       && ['driver-192.png','driver-512.png','driver-maskable-512.png',
           'driver-apple-touch-icon.png','icon-512.png','merchant-512.png',
           'admin-512.png'].every((n) => icons86.includes(`'${n}':`))
-      && read86('sw.js').includes('taxi-iraq-v178')
+      && read86('sw.js').includes('taxi-iraq-v179')
       && read86('sw.js').includes('/icons/driver-512.png?v=135')
       && read86('sw.js').includes('/icons/merchant-512.png?v=133'));
     check('v86: APK السائق 2.5 (versionCode 15 منذ v135) وبقية الإصدارات محدّثة معه',
@@ -5408,7 +5408,7 @@ async function main() {
         && admin87js.includes('ستُلغى كل جلساته القديمة فوراً')
         && admin87js.includes("confirmText: 'نعم، صفّرها'")
         && admin87js.indexOf('confirmDialog') < admin87js.indexOf("api('/api/admin/reset-password'")
-        && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8').includes('taxi-iraq-v178'));
+        && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8').includes('taxi-iraq-v179'));
     } finally {
       await stopServer(srv87);
     }
@@ -5440,7 +5440,7 @@ async function main() {
         css88.includes(`html[data-theme="dark"] .customer-app .home-chip.${cls88}{`)
         && css88.includes(`color:${dark88};`)
         && css88.includes(`html[data-theme="dark"] .customer-app .home-chip.${cls88} .ic{color:${dark88}}`))
-      && read88('sw.js').includes('taxi-iraq-v178'));
+      && read88('sw.js').includes('taxi-iraq-v179'));
   }
 
 
@@ -5466,7 +5466,7 @@ async function main() {
       cards89.every(([cls89, , , darkBg89, darkColor89]) =>
         css89.includes(`html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .${cls89}{background:${darkBg89};`)
         && css89.includes(`html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .${cls89} .svc-label{color:${darkColor89}}`))
-      && read89('sw.js').includes('taxi-iraq-v178'));
+      && read89('sw.js').includes('taxi-iraq-v179'));
   }
 
 
@@ -5489,7 +5489,7 @@ async function main() {
         css90.includes(`.customer-app #homeScreen .service-grid-lux .${cls90}{background:${bg90};`))
       && css90.includes('html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi{\n  background:linear-gradient(155deg,#ffa53d,#f96d00 55%,#c2410c);border-color:transparent}')
       && css90.includes('html[data-theme="dark"] .customer-app #homeScreen .service-grid-lux .svc-taxi .svc-label{color:#fff}')
-      && read90('sw.js').includes('taxi-iraq-v178'));
+      && read90('sw.js').includes('taxi-iraq-v179'));
   }
 
   /* ---------- v91: عمولة ذي قار 15٪ عدا الناصرية ---------- */
@@ -5712,7 +5712,7 @@ async function main() {
         && server91.includes('defaultCommissionRules')
         && server91.includes("excludedDistricts: ['الناصرية']")
         && server91.includes('resolveCommissionRule')
-        && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8').includes('taxi-iraq-v178'));
+        && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8').includes('taxi-iraq-v179'));
     } finally {
       await stopServer(srv91);
       geo91.close();
@@ -6032,7 +6032,7 @@ async function main() {
         && read93('admin.js').includes("['صيدلية', 'صيدلية']")
         && read93('styles.css').includes('.svc-pharmacy')
         && read93('styles.css').includes('.svc-intercity')
-        && read93('sw.js').includes('taxi-iraq-v178'));
+        && read93('sw.js').includes('taxi-iraq-v179'));
       check('v93: شاشة بين المحافظات مبدأ/مقصد ودبوس GPS ومجسم كراسي أحمر/أخضر',
         idx93.includes('id="stageIntercity"') && idx93.includes('id="icFrom"')
         && idx93.includes('id="icTo"') && idx93.includes('id="btnIcGps"')
@@ -6052,7 +6052,7 @@ async function main() {
         && read93('app.js').includes('WASSALNI_IC_CAR')
         && read93('index.html').includes('/ic-car-art.js')
         && read93('sw.js').includes('/ic-car-art.js')
-        && read93('sw.js').includes('taxi-iraq-v178'));
+        && read93('sw.js').includes('taxi-iraq-v179'));
       check('v96: سيارة أصغر متوازنة وأرقام صغيرة منطقية واختيار الزبون أحمر لا ذهبي', (() => {
         const css = read93('styles.css');
         const sel = css.slice(css.indexOf('.ic-seat-sel{'), css.indexOf('.ic-seat-idle'));
@@ -6073,7 +6073,7 @@ async function main() {
         && read93('app.js').includes('body: { seats, payment: IC.payment, name, phone }')
         && read93('styles.css').includes('.ic-confirm{')
         && read93('driver.js').includes('الحجز باسم ')
-        && read93('sw.js').includes('taxi-iraq-v178'));
+        && read93('sw.js').includes('taxi-iraq-v179'));
       /* v97: قسم بين المحافظات في تطبيق السائق — الحجز باسم الزبون ورقمه
          يظهر لسائق الرحلة وحده في my-trips ولا يظهر في عرض الزبون */
       const book97 = await req93('POST', `/api/intercity/trips/${tripId93}/book`,
@@ -6109,7 +6109,7 @@ async function main() {
           && dx.includes('isSaloon') && dx.includes('صنفك الحالي لا تصله')
           && dx.includes('data-dx-ic-open')
           && read93('driver.html').includes('/ic-car-art.js')
-          && read93('sw.js').includes('taxi-iraq-v178');
+          && read93('sw.js').includes('taxi-iraq-v179');
       })());
       pSock93.close(); bikeSock93.close(); carSock93.close();
     } finally {
@@ -6349,7 +6349,7 @@ async function main() {
         && read98('admin.html').includes('id="pricingClassRadius"')
         && read98('admin.js').includes("key: 'driverClass'")
         && read98('admin.js').includes('data-price-radius')
-        && read98('sw.js').includes('taxi-iraq-v178'));
+        && read98('sw.js').includes('taxi-iraq-v179'));
     } finally {
       for (const s of socks98) { try { s.close(); } catch { /* تجاهل */ } }
       await stopServer(srv98);
@@ -6455,7 +6455,7 @@ async function main() {
         !read99('admin.js').includes("['intercity', 'تكسي محافظات (كم)']")
         && read99('admin.js').includes('خط ثابت من كراج إلى كراج')
         && read99('driver.html').includes('خط ثابت من كراج إلى كراج تحدّده أنت')
-        && read99('sw.js').includes('taxi-iraq-v178'));
+        && read99('sw.js').includes('taxi-iraq-v179'));
     } finally {
       for (const s of socks99) { try { s.close(); } catch { /* تجاهل */ } }
       await stopServer(srv99);
@@ -6568,7 +6568,7 @@ async function main() {
         && read100('styles.css').includes('.ic-car{position:relative;width:min(76%,300px);margin:0 auto}')
         && read100('app.js').includes('باقي لها') && read100('app.js').includes('ic-seat-prices')
         && !read100('app.js').includes('trip.departAt')
-        && read100('sw.js').includes('taxi-iraq-v178'));
+        && read100('sw.js').includes('taxi-iraq-v179'));
     } finally {
       for (const s of socks100) { try { s.close(); } catch { /* تجاهل */ } }
       await stopServer(srv100);
@@ -6710,7 +6710,7 @@ async function main() {
         && dx101.includes('data-dx-ic-booking-reject') && dx101.includes('اقبل الرحلة')
         && dx101.includes('/api/intercity/bookings/') && dx101.includes('.offer-wrap{z-index:1500!important}')
         && drv101.includes("ride.serviceType === 'intercity' ? 'اقبل الرحلة'")
-        && read101('sw.js').includes('taxi-iraq-v178'));
+        && read101('sw.js').includes('taxi-iraq-v179'));
     } finally {
       for (const s of socks101) { try { s.close(); } catch { /* تجاهل */ } }
       await stopServer(srv101);
@@ -6767,7 +6767,7 @@ async function main() {
         dx102.includes("icPrimary.id = 'dxIcPrimary'")
         && dx102.includes('body.driver-intercity-primary[data-driver-stage="stageHomeD"] #mapD')
         && dx102.includes('اقبل الرحلة')
-        && read102('sw.js').includes('taxi-iraq-v178'));
+        && read102('sw.js').includes('taxi-iraq-v179'));
     } finally {
       await stopServer(srv102);
     }
@@ -6868,7 +6868,7 @@ async function main() {
       check('v103: واجهة المحافظات تبقى فيها الرحلة الجارية فقط بلا نموذج ثانٍ وكاش v103',
         read103('driver-expansions.js').includes('رحلتي الجارية')
         && read103('driver-expansions.js').includes('إغلاق / إلغاء الرحلة الجارية')
-        && read103('sw.js').includes('taxi-iraq-v178')
+        && read103('sw.js').includes('taxi-iraq-v179')
         && read103('sw.js').includes('/driver-vehicle-art.js'));
     } finally {
       await stopServer(srv103);
@@ -6986,7 +6986,7 @@ async function main() {
         && dx104.includes('data-dx-ic-price') && dx104.includes('إعلان الرحلة — جاهز للانطلاق')
         && dx104.includes('رحلتي الجارية') && dx104.includes('اقبل الرحلة')
         && dx104.includes('data-dx-ic-cancel') && dx104.includes('إغلاق / إلغاء الرحلة الجارية')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       check('v105: زر خروج واضح لسائق المحافظات بتأكيد ونفس تسجيل خروج بقية الأصناف',
         dx104.includes('data-dx-ic-logout') && dx104.includes('dx-ic-logout')
         && dx104.includes("icon('logout')} خروج")
@@ -7012,7 +7012,7 @@ async function main() {
         && dx104.includes('dx-ic-bookings-list')
         && dx104.includes('data-dx-ic-create') && dx104.includes('حجوزات الزبائن')
         && dx104.includes('@media(max-height:650px)')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       const backIds = ['btnIntercityBack', 'btnSourcesBack', 'btnSourceBack',
         'btnCheckoutBack', 'btnOptBack', 'btnSearchBack', 'btnOrderBack'];
       check('v104: زر رجوع واضح بسهم وكلمة «رجوع» في كل قسم من أقسام الزبون',
@@ -7023,7 +7023,7 @@ async function main() {
         && app104.includes("$('btnPickCancel').addEventListener('click', pickBack)"),
         backIds.filter((id) => !new RegExp('id="' + id + '" class="icon-btn back-btn').test(html104)).join(','));
       check('v104: كاش v104 وبقاء الأساسيات (بلا «ضمن»، رحلة واحدة، نوع السيارة)',
-        read104('sw.js').includes('taxi-iraq-v178')
+        read104('sw.js').includes('taxi-iraq-v179')
         && !/ضمن\s*[0-9٥٢٠]+\s*كم/.test(dx104 + app104)
         && dx104.includes('رحلتي الجارية') && app104.includes('نوع السيارة:'));
       const common107 = read104('common.js');
@@ -7042,7 +7042,7 @@ async function main() {
         && app104.includes('T.hornStart()')
         && app104.includes("$('btnCancelSearch').addEventListener('click', cancelRide)")
         && css104.includes('.radar-core.horn-tap')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       check('v108: النص غير قابل للتحديد/النسخ في التطبيقات الأربعة وحقول الإدخال مستثناة',
         css104.includes('body{-webkit-user-select:none;-moz-user-select:none;-ms-user-select:none;user-select:none;')
         && css104.includes('-webkit-touch-callout:none}')
@@ -7063,7 +7063,7 @@ async function main() {
         && app104.includes("searchingStage.addEventListener('pointercancel', hornRelease)")
         && app104.includes('if (heldMs >= 380) T.hornStop();')
         && app104.includes('hornStopTimer = setTimeout(() => T.hornStop(), 380 - heldMs)')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       const srv109 = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
       const updManifest109 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'updates-data', 'manifest.json'), 'utf8'));
       const crypto109 = require('crypto'); const zlib109 = require('zlib');
@@ -7076,7 +7076,7 @@ async function main() {
         && updManifest109.customer.size === custRaw109.length
         && updManifest109.customer.sha256 === crypto109.createHash('sha256').update(custRaw109).digest('hex')
         && custRaw109.length > 1000000
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       check('v109: السائق محدّث مع v135 — حزمة تحديثه بصمتها الجديدة',
         updManifest109.driver.sha256 === 'e61db3995c985f5685153ad0c9dd1173bd465effece248269affd5618fcbab77'
         && srv109.includes("driver: { pkg: 'com.wassalni.driver', versionCode: 16, versionName: '2.6' }"));
@@ -7089,7 +7089,7 @@ async function main() {
         && updManifest109.merchant.size === merchRaw110.length
         && updManifest109.merchant.sha256 === crypto109.createHash('sha256').update(merchRaw110).digest('hex')
         && merchRaw110.length > 1000000
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       check('v110: الزبون والسائق محدّثان مع v135 — حزمتا تحديثهما ببصمتيهما الجديدتين',
         updManifest109.customer.sha256 === 'c95109924d000739c748571e0cb1afe54d68867b61bcf47f03c0884624498d6e'
         && updManifest109.driver.sha256 === 'e61db3995c985f5685153ad0c9dd1173bd465effece248269affd5618fcbab77'
@@ -7104,7 +7104,7 @@ async function main() {
         && updManifest109.admin.size === adminRaw111.length
         && updManifest109.admin.sha256 === crypto109.createHash('sha256').update(adminRaw111).digest('hex')
         && adminRaw111.length > 1000000
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       check('v111: الزبون والسائق محدّثة مع v135 والتاجر مع v133 — حزم تحديثها ببصماتها الجديدة، والتطبيقات الأربعة مسجلة',
         updManifest109.customer.sha256 === 'c95109924d000739c748571e0cb1afe54d68867b61bcf47f03c0884624498d6e'
         && updManifest109.driver.sha256 === 'e61db3995c985f5685153ad0c9dd1173bd465effece248269affd5618fcbab77'
@@ -7190,7 +7190,7 @@ async function main() {
         && oldClick112
         && css104.includes('.app-update-banner{position:fixed;top:0;')
         && css104.includes('body.has-app-update-banner .home-screen{top:var(--app-update-banner-h)}')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       const fresh112 = await runCommon112({ bridge: { code: 13 } });
       const browser112 = await runCommon112({ bridge: null });
       check('v112: لا شريط للمحدّث ولا للمتصفح/الآيفون، والقرار يشمل التطبيقات الأربعة',
@@ -7265,7 +7265,7 @@ async function main() {
         && adminJs113.includes('renderAppVersions')
         && common107.includes("api('/api/app-version/report'")
         && common107.includes('reportAppVersion(target)')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       /* v114: دومين wassalni.cv كان مرفوضاً من CORS السوكت فلا يتصل
          الزبون أبداً ويُرفض طلب الرحلة برسالة «الاتصال غير جاهز» */
       const handshake114 = async (origin) => {
@@ -7288,7 +7288,7 @@ async function main() {
         && app114.includes('await ensureSocketConnected()')
         && app114.includes('تعذّر الاتصال بالخادم الآن — تحقق من الإنترنت وحاول مجدداً')
         && !app114.includes("toast('الاتصال بالخادم غير جاهز، لحظة وحاول مجدداً'); return; }\n    let scheduledAt")
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       /* v115: دبوس المبدأ المؤكد يبقى ثابتاً بمكانه أثناء تحديد المقصد
          (بلاغ صاحب المنصة من آيفونه ببغداد)، مميزاً عن دبوس المقصد */
       check('v115/v138: بدء تحديد المقصد يبقي دبوسي المبدأ والمقصد الثاني ثابتين، للتكسي والتك تك', (() => {
@@ -7305,7 +7305,7 @@ async function main() {
             < startPick.indexOf('showConfirmedPins();')
           && app114.includes('showConfirmedOriginPin(); updatePickAddr(true);')
           && common115.includes('pin-glossy-') && css115.includes('.pin-glossy{')
-          && read104('sw.js').includes('taxi-iraq-v178');
+          && read104('sw.js').includes('taxi-iraq-v179');
       })());
       check('v115/v138: تعديل المبدأ يبقي المقصدين والخط، وبعد التأكيد يظهر بموضعه الجديد', (() => {
         const showFn = app114.slice(app114.indexOf('function showConfirmedPins'),
@@ -7342,7 +7342,7 @@ async function main() {
         && !roles116.admin
         && camp116.totals.attemptedDevices === 2
         && camp116.totals.acceptedDevices + camp116.totals.failedDevices === 2
-        && read104('sw.js').includes('taxi-iraq-v178'),
+        && read104('sw.js').includes('taxi-iraq-v179'),
         JSON.stringify(camp116.totals || {}));
       const resend116 = await req104('POST', '/api/admin/update-notification/send', {}, aTok104);
       const status116 = await req104('GET', '/api/admin/update-notification', undefined, aTok104);
@@ -7435,7 +7435,7 @@ async function main() {
         && legacy117.sandbox.Taxi.isLegacyAndroidApp() === true
         && legacy117.sandbox.Taxi.appUpdateDecision(
           { hasNative: false, currentCode: 0, latestCode: 13, legacy: true }) === true
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       const chrome117 = await runCommon117({
         userAgent: 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36' });
       const iphone117 = await runCommon117({
@@ -7546,7 +7546,7 @@ async function main() {
         Boolean(newBridge118.banner) && newClick118
         && newBridge118.banner.innerHTML.includes('يتوفر تحديث جديد')
         && !newBridge118.banner.innerHTML.includes('لاحقاً')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       const oldBridge118 = await runCommon118({
         userAgent: 'Mozilla/5.0 (Linux; Android 13) WassalniAndroid/1.0',
         bridge: (calls) => ({
@@ -7656,7 +7656,7 @@ async function main() {
         && !css119.includes('text-overflow:ellipsis')
         && !css119.includes('.app-update-link')
         && common107.includes('syncAppUpdateBannerHeight()')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       /* v120: صاحب المنصة طلب تحديثاً مباشراً بلا نسخ رابط. أقدم
          WebView بلا جسر يفتح خارجياً أي رابط يحوي google.com/maps،
          فعلامة الجزء بعد # تبدأ تنزيل APK الرسمي بضغطة واحدة. */
@@ -7669,7 +7669,7 @@ async function main() {
         && !common107.includes('الصقه في Chrome')
         && !common107.includes('الشريط الأخضر')
         && !common107.includes('copyLink')
-        && read104('sw.js').includes('taxi-iraq-v178'));
+        && read104('sw.js').includes('taxi-iraq-v179'));
       const direct120 = [];
       for (const pathname of ['/', '/driver.html', '/merchant.html', '/admin.html']) {
         const r = await runCommon118({
@@ -7778,7 +7778,7 @@ async function main() {
         && fs.readFileSync(path.join(__dirname, '..', 'public', 'admin-expansions.js'), 'utf8')
           .includes('كروات التكسي الداخلي الثابتة — من الرفاعي')
         && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8')
-          .includes('taxi-iraq-v178'));
+          .includes('taxi-iraq-v179'));
 
       const pass121 = await req121('POST', '/api/auth/register',
         { role: 'passenger', name: 'زبون كروات الرفاعي', phone: '07712100001', password: 'secret121' });
@@ -7917,7 +7917,7 @@ async function main() {
         inside122.json.total === 2000 && tuk122.json.total === 1000
         && !inter122.json.routeFare
         && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8')
-          .includes('taxi-iraq-v178'));
+          .includes('taxi-iraq-v179'));
     } finally {
       await stopServer(srv122);
       geo122.close();
@@ -7989,7 +7989,7 @@ async function main() {
         && fs.readFileSync(path.join(__dirname, '..', 'public', 'admin-expansions.js'), 'utf8')
           .includes('كروة التكسي الداخلي داخل قضاء الرفاعي — بالكيلومتر بسقف')
         && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8')
-          .includes('taxi-iraq-v178'));
+          .includes('taxi-iraq-v179'));
       const pass123 = await req123('POST', '/api/auth/register',
         { role: 'passenger', name: 'زبون داخل الرفاعي', phone: '07712300001', password: 'secret123' });
       const pSock123 = await connect(port123, pass123.json.token);
@@ -8052,7 +8052,7 @@ async function main() {
       && i18n124.includes("'حسابي':'My account'")
       && app124.includes("'Passenger' : 'راكب'")
       && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8')
-        .includes('taxi-iraq-v178'));
+        .includes('taxi-iraq-v179'));
   }
 
   /* ---------- v125: قائمة الإشعارات نموذج 1 ---------- */
@@ -8084,7 +8084,7 @@ async function main() {
       && common125.includes('notif-empty')
       && common125.includes("L('لا إشعارات بعد', 'No notifications yet')")
       && fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8')
-        .includes('taxi-iraq-v178'));
+        .includes('taxi-iraq-v179'));
   }
 
 
@@ -8120,7 +8120,7 @@ async function main() {
       && css126.includes('@media (max-width:380px)')
       && home126.includes('<h1>وين رايح <span>اليوم؟</span></h1>')
       && geom126
-      && read126('sw.js').includes('taxi-iraq-v178'));
+      && read126('sw.js').includes('taxi-iraq-v179'));
   }
 
 
@@ -8156,7 +8156,7 @@ async function main() {
       && css127.includes('.invoice-number{unicode-bidi:isolate;direction:ltr')
       && css127.includes('.invoice-row .row-end{flex:none;white-space:nowrap')
       && geom127
-      && read127('sw.js').includes('taxi-iraq-v178'));
+      && read127('sw.js').includes('taxi-iraq-v179'));
   }
 
 
@@ -8212,7 +8212,7 @@ async function main() {
       && css128.includes('[dir="rtl"] .drawer{transform:translateX(105%)}')
       && css128.includes('[dir="ltr"] .drawer{transform:translateX(-105%)}')
       && css128.includes('.drawer.on{transform:none;visibility:visible;pointer-events:auto;')
-      && read128('sw.js').includes('taxi-iraq-v178'));
+      && read128('sw.js').includes('taxi-iraq-v179'));
   }
 
   /* ---------- v129: أيقونات نموذج 4 الطينية على بطاقات الخدمات ---------- */
@@ -8260,7 +8260,7 @@ async function main() {
       && css129.includes('.customer-app #homeScreen .service-grid-lux .svc-clay{\n  height:86px;width:auto;max-width:100%;object-fit:contain')
       && css129.includes('.customer-app .home-chip .chip-clay{')
       && geom129
-      && read129('sw.js').includes('taxi-iraq-v178'));
+      && read129('sw.js').includes('taxi-iraq-v179'));
   }
 
   /* ---------- v130: نغمة البيانو 11 لطلب التاجر وهو مغلق ---------- */
@@ -8291,7 +8291,7 @@ async function main() {
     check('v130: داخل التطبيق نغمة البيانو 11 نفسها وكاش v130',
       merchant130.includes('notes: [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5]')
       && common130.includes('const notes = opts.notes')
-      && sw130.includes('taxi-iraq-v178'));
+      && sw130.includes('taxi-iraq-v179'));
     check('v130: إصدار المتجر المعلن 2.8 (18 منذ v133) وبقية التطبيقات كما هي',
       server130.includes("merchant: { pkg: 'com.wassalni.merchant', versionCode: 19, versionName: '2.9' }")
       && server130.includes("customer: { pkg: 'com.wassalni.app', versionCode: 16")
@@ -8318,7 +8318,7 @@ async function main() {
       && server131.includes("replace(/[٠-٩]/g"));
     check('v131: الاسم وصلني متجر ودخول حساب المتجر وكاش v131',
       merchantHtml131.includes('وصلني متجر') && merchantHtml131.includes('دخول حساب المتجر')
-      && !merchantHtml131.includes('وصلني تاجر') && sw131.includes('taxi-iraq-v178'));
+      && !merchantHtml131.includes('وصلني تاجر') && sw131.includes('taxi-iraq-v179'));
     check('v131: نموذج هادئة 1 لافندر وباستيل وأيقونة د', (() => {
       const css131 = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
       const man131 = fs.readFileSync(path.join(__dirname, '..', 'public', 'manifest-merchant.webmanifest'), 'utf8');
@@ -8380,7 +8380,7 @@ async function main() {
     check('v132: ترجمة إنجليزية لعناصر النموذج وكاش v133',
       i18n132.includes("'أرباح اليوم'") && i18n132.includes("'قيد التحضير':'Preparing'")
       && i18n132.includes("'قبول الطلب':'Accept order'")
-      && h132.includes('/i18n.js') && sw132.includes('taxi-iraq-v178'));
+      && h132.includes('/i18n.js') && sw132.includes('taxi-iraq-v179'));
   }
 
 
@@ -8409,7 +8409,7 @@ async function main() {
       && server133.includes("customer: { pkg: 'com.wassalni.app', versionCode: 16")
       && server133.includes("driver: { pkg: 'com.wassalni.driver', versionCode: 16")
       && server133.includes("admin: { pkg: 'com.wassalni.admin', versionCode: 16")
-      && sw133.includes('taxi-iraq-v178'));
+      && sw133.includes('taxi-iraq-v179'));
   }
 
 
@@ -8463,7 +8463,7 @@ async function main() {
       && srv134.includes("customer: { pkg: 'com.wassalni.app', versionCode: 16")
       && srv134.includes("driver: { pkg: 'com.wassalni.driver', versionCode: 16")
       && srv134.includes("merchant: { pkg: 'com.wassalni.merchant', versionCode: 19")
-      && sw134.includes('taxi-iraq-v178'));
+      && sw134.includes('taxi-iraq-v179'));
   }
 
 
@@ -8501,7 +8501,7 @@ async function main() {
       && srv135.includes("driver: { pkg: 'com.wassalni.driver', versionCode: 16, versionName: '2.6' }")
       && srv135.includes("merchant: { pkg: 'com.wassalni.merchant', versionCode: 19, versionName: '2.9' }")
       && srv135.includes("admin: { pkg: 'com.wassalni.admin', versionCode: 16, versionName: '2.6' }")
-      && sw135.includes('taxi-iraq-v178'));
+      && sw135.includes('taxi-iraq-v179'));
   }
 
   {
@@ -8513,7 +8513,7 @@ async function main() {
     check('v136: منع انزياح أفقي وpinch وخط إدخال 16 والخريطة مستثناة', css136.includes('overflow-x:clip')&&css136.includes('touch-action:pan-y')&&css136.includes('.leaflet-container{touch-action:none}')&&css136.includes('input,select,textarea{font-size:16px!important}'));
     const com136=fs.readFileSync(path.join(__dirname,'..','public','common.js'),'utf8');
     check('v136: منع gesture وdouble-tap وpinch في iOS عدا الخريطة', com136.includes('gesturestart')&&com136.includes('gesturechange')&&com136.includes("closest('.leaflet-container')")&&com136.includes('touches.length>1'));
-    check('v136: كاش v136', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v136: كاش v136', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
 
@@ -8533,7 +8533,7 @@ async function main() {
       idx137.includes('id="btnRoundTrip"') && idx137.includes('<span>مرجع</span>')
       && idx137.includes('id="btnSecondDest"') && app137.includes("startPicking('to2'")
       && i18n137.includes('Round trip (there and back)') && i18n137.includes('Second destination')
-      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
     const db137=path.join(os.tmpdir(),`wassalni-test-137-${Date.now()}.json`);
     const port137=4600+Math.floor(Math.random()*90);
     const srv137=startServer(port137,db137,{});
@@ -8588,7 +8588,7 @@ async function main() {
     check('v138: مقصد ثانٍ للتك تك في الواجهة ومرجع ظاهر له منذ v164 وكاش v167',
       app138.includes("$('btnRoundTrip').classList.remove('hidden')")
       && app138.includes('to2: S.to2 ? { ...S.to2 } : undefined')
-      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
     const db138=path.join(os.tmpdir(),`wassalni-test-138-${Date.now()}.json`);
     const port138=4700+Math.floor(Math.random()*90);
     const srv138=startServer(port138,db138,{});
@@ -8626,7 +8626,7 @@ async function main() {
       && drv139.includes("setMarker('source', [order.sourceLat, order.sourceLng], T.originIcon()")
       && drv139.includes("setMarker('delivery', [order.deliveryLat, order.deliveryLng], T.destIcon()")
       && !drv139.includes('ازدحام'));
-    check('v139: كاش v139', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v139: كاش v139', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
 
@@ -8640,7 +8640,7 @@ async function main() {
       && css142.includes('font-size:9.5px')
       && css142.includes('.center-pin{transform:translate(-14px,-35px)}')
       && !css142.includes('.pin-glossy svg{width:56px'));
-    check('v142: كاش v143', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v142: كاش v143', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
   {
@@ -8693,7 +8693,7 @@ async function main() {
       && css145.includes('grid-template-columns:1fr 2.2fr')
       && drv145.includes("$('offerDist').textContent = fmtKm(ride.distanceKm)")
       && drv145.includes("$('offerDur').textContent = fmtNum(ride.durationMin)"));
-    check('v145: كاش', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v145: كاش', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
 
@@ -8717,7 +8717,7 @@ async function main() {
       && css146.includes('.notif-center-wrap{background:rgba(3,46,38,.82)')
       && common146.includes("classList.add('notif-open')")
       && common146.includes("classList.remove('notif-open')"));
-    check('v146: كاش v146', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v146: كاش v146', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
 
@@ -8793,7 +8793,7 @@ async function main() {
       css147.includes('نموذج 4 المعتمد') && css147.includes('#stageRideD #btnRideAction')
       && fs.readFileSync(path.join(__dirname,'..','public','driver.html'),'utf8').includes('id="rideFareD"')
       && !css147.includes('أحمد الشمري') && !drv147.includes('أحمد الشمري'));
-    check('v147: كاش v147', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v147: كاش v147', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
   /* v149: تبسيط شاشات الزبون الثلاث بلا سحب وكلها ظاهرة */
@@ -8810,8 +8810,8 @@ async function main() {
       css149.includes('v149: تبسيط شاشات الزبون الثلاث')
       && css149.includes('body[data-stage="stageTracking"] .steps{display:none}')
       && css149.includes('#stageDone .done-actions')
-      && app149.includes('done-line') && css149.includes('taxi-iraq-v178')===false);
-    check('v149: كاش v149', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+      && app149.includes('done-line') && css149.includes('taxi-iraq-v179')===false);
+    check('v149: كاش v149', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
   /* v150: أخطاء شاشة رحلة السائق من صورة علي */
@@ -8941,9 +8941,9 @@ async function main() {
     check('v160: نموذج 5 والإشعارات ومراحل مقصدين باقية وكاش v167',
       html160.includes('id="driverHomeTop"') && drv160.includes('وصلت للمقصد الأول')
       && srv160.includes('normalizePushPayload')
-      && sw160.includes('taxi-iraq-v178')
+      && sw160.includes('taxi-iraq-v179')
       && fs.readFileSync(path.join(__dirname,'..','public','common.js'),'utf8').includes("'v176'")
-      && srv160.includes("version: 'v178'"));
+      && srv160.includes("version: 'v179'"));
   }
 
   /* v161: خيارات رحلة وانتظار مدفوع بعد 5 دقائق */
@@ -8963,7 +8963,7 @@ async function main() {
       && srv161.includes('settleStop(r)') && srv161.includes("socket.on('ride:stop'")
       && adm161.includes('stopPerMin') && app161.includes('btnStopRide')
       && drv161.includes('btnStopD') && !srv161.includes('WAITING_FREE_MIN'));
-    check('v161: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v161: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
   /* v163: حذف مجدولة والمحفظة العائلية وكتابة خيارات كاملة */
@@ -8988,7 +8988,7 @@ async function main() {
       !opt163.includes('options-more') && !opt163.includes('خيارات إضافية')
       && opt163.includes('id="btnOptBack"') && app163.includes("currentStage === 'stageOptions'")
       && app163.includes("startPicking('to', 'stageOptions', true)"));
-    check('v163: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v163: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
   /* v164: كل الفئات والتك تك تستقبل خيارات الرحلة */
@@ -9006,7 +9006,7 @@ async function main() {
       srv164.includes("state:'requested'") && srv164.includes('لا عدّاد إلا بعد قبول الطرف الآخر')
       && fs.readFileSync(path.join(__dirname,'..','public','common.js'),'utf8').includes('createStopRingtone')
       && app164.includes('btnStopAccept') && fs.readFileSync(path.join(__dirname,'..','public','driver.js'),'utf8').includes('btnStopAcceptD'));
-    check('v164: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v164: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
   /* v165: لا تكييف للتك تك */
@@ -9019,7 +9019,7 @@ async function main() {
       && srv165.includes('cleanRideOptions(p.options, !isTuktuk)')
       && srv165.includes("cleanRideOptions(r.options, r.serviceType !== 'tuktuk')")
       && srv165.includes('ac: allowAc && Boolean(o.ac)'));
-    check('v165: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v165: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
   /* v166: نغمة التوقف تُسمع — فك قفل بضغطة وفك ترميز */
@@ -9030,7 +9030,7 @@ async function main() {
       && com166.includes("document.addEventListener('pointerdown', unlock")
       && com166.includes('decodeAudioData') && com166.includes('createBufferSource')
       && com166.includes('audio.muted = true') && com166.includes('setInterval(burst, 1800)'));
-    check('v166: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+    check('v166: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
 
@@ -9047,8 +9047,8 @@ async function main() {
       && com167.includes("api('/api/notifications/clear-all'")
       && com167.includes('حذف كل الإشعارات؟ لا يمكن التراجع.')
       && com167.includes("L('لا إشعارات بعد', 'No notifications yet')"));
-    check('v167: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178')
-      && srv167.includes("version: 'v178'"));
+    check('v167: كاش v167', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179')
+      && srv167.includes("version: 'v179'"));
   }
 
   /* v169: تأكيد مسح الإشعارات فوق ورقة الإشعارات فوراً */
@@ -9058,8 +9058,8 @@ async function main() {
     check('v169: نافذة التأكيد والتنبيه فوق طبقة الإشعارات فيظهر مسح الكل فوراً',
       zOf('.notif-center-wrap')===1300 && zOf('.app-dialog-wrap')>zOf('.notif-center-wrap')
       && zOf('#toast')>zOf('.notif-center-wrap'));
-    check('v169: كاش v169', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178')
-      && fs.readFileSync(path.join(__dirname,'..','server.js'),'utf8').includes("version: 'v178'"));
+    check('v169: كاش v169', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179')
+      && fs.readFileSync(path.join(__dirname,'..','server.js'),'utf8').includes("version: 'v179'"));
   }
 
 
@@ -9081,8 +9081,8 @@ async function main() {
       && adm169.includes('renderNewCustomers') && adm169.includes('زبائن جدد اليوم')
       && adm169.includes("timeZone: 'Asia/Baghdad'")
       && html169.includes('id="newCustomersList"'));
-    check('v169: كاش v169', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178')
-      && srv169.includes("version: 'v178'"));
+    check('v169: كاش v169', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179')
+      && srv169.includes("version: 'v179'"));
   }
 
   /* v170: كمية المنتج بصفة الاسم والسعر وتنقص مع الطلب */
@@ -9104,8 +9104,8 @@ async function main() {
       && srv170.includes('const product = catalog.find')
       && srv170.includes('if (product.stock != null) product.stock -= qty;')
       && srv170.includes('store.menu : store.products'));
-    check('v170: كاش v171', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178')
-      && srv170.includes("version: 'v178'"));
+    check('v170: كاش v171', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179')
+      && srv170.includes("version: 'v179'"));
   }
 
 
@@ -9166,8 +9166,8 @@ async function main() {
         && two171.json.roundTrip===true && !two171.json.routeFare && two171.json.legs.length===3,
         JSON.stringify({reverse:reverse171.json.total,two:two171.json.total}));
     } finally { await stopServer(srvProc171); }
-    check('v171: كاش v171', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178')
-      && srv171.includes("version: 'v178'")
+    check('v171: كاش v171', fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179')
+      && srv171.includes("version: 'v179'")
       && fs.readFileSync(path.join(__dirname,'..','public','common.js'),'utf8').includes("'v176'"));
   }
 
@@ -9179,7 +9179,7 @@ async function main() {
       && !common172.includes('M5.5 16.5L9 9.5h4'));
     check('v172: شريحة التك تك بأيقونة تك تك لا دراجة، وكاش v172',
       idx172.includes('data-home-chip="tuktuk"><span data-icon="tuktuk"')
-      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178'));
+      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179'));
   }
 
   { /* v173: سيارة من الأعلى مثل سناب + خط يختفي خلفها */
@@ -9192,7 +9192,7 @@ async function main() {
       common173.includes('remainingRouteCoords') && app173.includes('renderRideRouteTrim')
       && app173.includes('renderOrderRouteTrim') && driver173.includes('renderNavRouteTrim')
       && driver173.includes('(S.ride || S.order) ? 1500 : 4000')
-      && rd173('sw.js').includes('taxi-iraq-v178'));
+      && rd173('sw.js').includes('taxi-iraq-v179'));
   }
 
   { /* v174: خطوط مرحلية فقط */ const app174=fs.readFileSync(path.join(__dirname,'..','public','app.js'),'utf8');
@@ -9208,7 +9208,7 @@ async function main() {
     check('v175: أيقونة السيارة أصغر (26/22) بالـCSS والأيقونة، وكاش v175',
       css175.includes('.veh-top{width:26px;height:26px') && css175.includes('.pin-veh.nearby .veh-top{width:22px')
       && common175.includes('iconSize: active ? [26, 26] : [22, 22]')
-      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v178')); }
+      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179')); }
   { /* v176: رابط تتبع المشوار المشترك — سكربت خارجي لا يحظره CSP */ const rd176=(f)=>fs.readFileSync(path.join(__dirname,'..','public',f),'utf8');
     const share176=rd176('share.html'), shareJs176=rd176('share.js');
     check('v176: صفحة التتبع بلا سكربت داخلي (CSP كان يحظره فتعلق بالتحميل) وتحمّل share.js',
@@ -9217,7 +9217,7 @@ async function main() {
     check('v176: سيارة برتقالية صغيرة متحركة ودبابيس مرحلية ومهلة تحميل، وكاش v176',
       shareJs176.includes('share-car') && shareJs176.includes('fill="#f97316"')
       && shareJs176.includes('showOnMap') && shareJs176.includes('12000')
-      && rd176('sw.js').includes('taxi-iraq-v178') && rd176('sw.js').includes("'/share.js'"));
+      && rd176('sw.js').includes('taxi-iraq-v179') && rd176('sw.js').includes("'/share.js'"));
     const app176=rd176('app.js'), idx176=rd176('index.html');
     check('v176: زر رجوع احترافي بشاشة الرحلة للرئيسية والتصفح، ودخول تكسي يرجع الرحلة',
       (idx176.match(/data-ride-back/g)||[]).length===2 && idx176.includes('aria-label="رجوع للرئيسية"')
@@ -9237,7 +9237,7 @@ async function main() {
       && !sos177.includes('sosEmergency') && !sos177.includes('الإسعاف') && !sos177.includes('الدفاع المدني')
       && !sos177.includes('tel:104') && !sos177.includes('tel:122') && !sos177.includes('tel:115')
       && app177.includes("$('sosShareLoc').addEventListener('click', sosShare)")
-      && rd177('sw.js').includes('taxi-iraq-v178')); }
+      && rd177('sw.js').includes('taxi-iraq-v179')); }
   { /* v178: أيقونات الرئيسية نموذج 4 أصغر — تكسي ثم تك تك */ const rd178=(f)=>fs.readFileSync(path.join(__dirname,'..','public',f),'utf8');
     const idx178=rd178('index.html'), css178=rd178('styles.css');
     const grid178=idx178.slice(idx178.indexOf('id="homeServiceGrid"'), idx178.indexOf('id="pushGuideSlot"'));
@@ -9251,7 +9251,18 @@ async function main() {
       css178.includes('v178: أيقونات الرئيسية نموذج 4')
       && css178.includes('min-height:118px') && css178.includes('.svc-clay{height:62px')
       && css178.includes('.chip-clay{height:20px')
-      && rd178('sw.js').includes('taxi-iraq-v178')); }
+      && rd178('sw.js').includes('taxi-iraq-v179')); }
+  { /* v179: تقوية أمان */ const srv179=fs.readFileSync(path.join(__dirname,'..','server.js'),'utf8');
+    check('v179: النسخة الاحتياطية بلا جلسات ولا أسرار، والاستعادة تحفظ الحالية',
+      srv179.includes('doc.sessions = {}; doc.revokedTokens = {};')
+      && srv179.includes('doc.smsSettings.apiKey = \'\'')
+      && srv179.includes('Object.assign(db, preservedSecrets)'));
+    check('v179: تغيير كلمة السر يلغي الجلسات الأخرى وكوكي مشوّه لا يكسّر الطلب',
+      srv179.includes('exceptToken') && srv179.includes('كوكي مشوّه يُتجاهل'));
+    check('v179: حد مصادقة ثلاثي وحد تسعير وقفل رموز الاستلام وكاش v179',
+      srv179.includes('authFailKeys') && srv179.includes('quoteHits')
+      && srv179.includes('codeLockedUntil')
+      && fs.readFileSync(path.join(__dirname,'..','public','sw.js'),'utf8').includes('taxi-iraq-v179')); }
   console.log(`\nالنتيجة: ${passed} ناجح، ${failed} فاشل`);
   process.exit(failed ? 1 : 0);
 }
